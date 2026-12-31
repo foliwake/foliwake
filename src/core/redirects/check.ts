@@ -3,20 +3,25 @@ import { isPattern, otherSlash, parts } from '@foliwake/release-formats/redirect
 import type { Problem } from '../../redirects/rows.js';
 import { visibility } from './access.js';
 import { coverage, coverageFor, type Inspected } from './coverage.js';
-import { siteReading } from '../../collections/reading.js';
-import { siteTables } from '../../collections/table-source.js';
+import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
+import { siteSecretValues } from '../../collections/reading.js';
+import { siteTables, tableDigests } from '../../collections/table-source.js';
+import { readCodeFacts } from '../../operations/release-diff/code-facts.js';
 import { readSourceInputs } from '../../operations/source-inputs.js';
 import { readCodeSiteConfig } from '../../publish/code-artifact.js';
 import { redirectReport } from '../../publish/redirect-steps.js';
 import { compileRedirects, type RedirectReview } from '../../redirects/compile.js';
 import { buildRedirectObject } from '../../redirects/object.js';
 import { readRedirects } from '../../redirects/read.js';
+import { secretMatcher } from '../../tabular/site-secrets.js';
+import { refusal } from '../errors.js';
 import { redirectReportSchema, safeProblem, safeReport } from '../redirect-report.js';
 import { siteReleaseId } from '../release-ids.js';
 import { scrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
 import { fingerprint, paging, totals, windowOf } from './page.js';
-import { channel, pinned } from './read.js';
+import { paged, scope, version, visibleRows } from './list-cache.js';
+import { channel, head, inspection } from './read.js';
 
 const stages = ['input', 'duplicates', 'chains', 'targets', 'object'] as const;
 const problem = redirectReportSchema.shape.examples.element.extend({
@@ -93,16 +98,36 @@ export const check = procedure
   .input(channel.extend(paging))
   .output(result)
   .query(async ({ ctx, input }) => {
-    const { config, store, site, release, fragments, facts } = await pinned(ctx, input);
-    const pages = new Set(Object.keys(release.cr.entries));
-    const { redirects = [] } = await readCodeSiteConfig(store, release.sr.code_release);
+    const { config, store, site } = await inspection(ctx, input.site);
+    const selected = await head(store, input.channel);
+    if (!selected) throw refusal('REDIRECTS_NO_RELEASE', 'not_found', 'There is no release on this channel.');
+    const { redirects = [] } = await readCodeSiteConfig(store, selected.sr.code_release);
     const configured = redirects.length > 0;
     const snapshots = await readSourceInputs(config);
-    // Hash the bytes actually parsed, including invalid cells and files that fail during parsing.
-    const files: string[] = [];
-    const reading = siteReading(config);
-    reading.tables = (pin) => siteTables(config, pin, (digest) => files.push(digest));
-    const source = await readRedirects(redirects, reading, snapshots);
+    const secrets = await siteSecretValues(config).catch(() => null);
+    const pin = ['check', site.id, input.channel, selected.id, version(selected.sr)];
+    const key = [scope(ctx, site, config), pin, redirects, snapshots, secrets];
+
+    async function current({ digest }: { digest: string }) {
+      const files = await tableDigests(config, snapshots, redirects).catch(() => null);
+      return files !== null && fingerprint(files) === digest;
+    }
+
+    const items = await paged('check', input, key, async () => {
+      const release = await selected.load();
+      const facts = await readCodeFacts(store, release.sr.code_release);
+      const fragments = fragmentPaths(facts.chrome, release.cr.entries);
+      const pages = new Set(Object.keys(release.cr.entries));
+      const files: string[] = [];
+      const tables = siteTables(config, snapshots, (digest) => files.push(digest));
+      const reading = {
+        tables: () => tables,
+        async secrets() {
+          if (!secrets) throw new Error('Cannot check credentials.');
+          return secretMatcher(secrets);
+        },
+      };
+      const source = await readRedirects(redirects, reading, snapshots);
     const review = compileRedirects(source, { pages, fragments });
     const missing = skipped(review, source.errors.length > 0, configured);
     if (configured) buildRedirectObject(review);
@@ -113,20 +138,21 @@ export const check = procedure
     const summaries = prefixNotes(review, inspected, pages);
     const problems = ordered(review);
     const revision = fingerprint([snapshots, files, problems]);
-    const pin = ['check', site.id, input.channel, release.id, revision];
-    const { page, ...counts } = windowOf(problems, input, pin);
-    const scrub = scrubberFor(site.privateValues);
-    const report = redirectReport(review);
-    return {
-      release: release.id,
-      configured,
-      fingerprint: revision,
-      skipped: missing,
-      ...safeReport(report, scrub),
-      ...counts,
-      problems: page.map((item) => {
+      const scrub = scrubberFor(site.privateValues);
+      const summary = {
+        release: release.id,
+        configured,
+        fingerprint: revision,
+        skipped: missing,
+        ...safeReport(redirectReport(review), scrub),
+      };
+      const { entry, add } = visibleRows<z.output<typeof problem>>();
+      for (const item of problems) {
         const coverage = summaries.get(item.at);
-        return { ...safeProblem(item, scrub), kind: item.kind, ...(coverage ? { coverage } : {}) };
-      }),
-    };
+        add({ ...safeProblem(item, scrub), kind: item.kind, ...(coverage ? { coverage } : {}) });
+      }
+      return { ...entry, summary, digest: fingerprint(files) };
+    }, current);
+    const { page, ...counts } = windowOf(items.rows, input, [...pin, items.summary.fingerprint]);
+    return { ...items.summary, ...counts, problems: page };
   });

@@ -59,6 +59,13 @@ export function checkTableFile(collection: TableSource): void {
   }
 }
 
+async function folderBytes(root: string, sourceId: string, file: string) {
+  const request = { scanId: 'read', path: file, maxBytes: TABLE_LIMITS.maxBytes };
+  const result = await readLocalTableFile(sourceId, root, request, [file]);
+  if (result.kind !== 'ready') throw new CollectionProblem(result.diagnostic.code, result.diagnostic.message);
+  return result.bytes;
+}
+
 async function folderTable(
   root: string,
   sourceId: string,
@@ -68,11 +75,9 @@ async function folderTable(
   observe?: (digest: string) => void,
 ) {
   const { path: file } = collection.from;
-  const request = { scanId: 'read', path: file, maxBytes: TABLE_LIMITS.maxBytes };
-  const result = await readLocalTableFile(sourceId, root, request, [file]);
-  if (result.kind !== 'ready') throw new CollectionProblem(result.diagnostic.code, result.diagnostic.message);
-  observe?.(bytesDigest(result.bytes));
-  return readTable(result.bytes, tableFormatOf(file)!, columns, TABLE_LIMITS, { physicalLines });
+  const bytes = await folderBytes(root, sourceId, file);
+  observe?.(bytesDigest(bytes));
+  return readTable(bytes, tableFormatOf(file)!, columns, TABLE_LIMITS, { physicalLines });
 }
 
 /** A snapshot holds table files and Sheet tabs; a file path never names a tab. */
@@ -88,7 +93,7 @@ function sourceOf(site: Site, collection: TableSource): SourceConfig {
 
 type SnapshotId = `ss_${string}`;
 
-async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
+async function snapshotDigest(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
   const manifest = await readManifest(site, source.id, snapshot);
   const digest = manifest.tables?.[tableKey(collection.from)];
   if (digest === undefined) {
@@ -97,16 +102,47 @@ async function snapshotTable(site: Site, source: SourceConfig, snapshot: Snapsho
     const why = `the selected snapshot of "${source.id}" holds no table ${what}; sync the source`;
     throw new CollectionProblem('COLLECTION_NEEDS_SYNC', why);
   }
+  return digest;
+}
+
+async function snapshotTable(
+  site: Site,
+  source: SourceConfig,
+  snapshot: SnapshotId,
+  collection: TableSource,
+  observe?: (digest: string) => void,
+) {
+  const digest = await snapshotDigest(site, source, snapshot, collection);
   const folder = snapshotDir(site, source.id, snapshot);
   const bytes = await readFile(tableFile(folder, digest)).catch(async (error: unknown) => {
     throw await snapshotReadError(folder, source.id, error);
   });
   if (bytesDigest(bytes) !== digest) throw new CollectionProblem('COLLECTION_TABLE_INVALID', 'table digest mismatch');
+  observe?.(digest);
   return parseRawTable(bytes);
 }
 
 /** The snapshot of each snapshot-mode source an operation pinned its pages with (its `inputs`). */
 export type PinnedSnapshots = Readonly<Record<string, { snapshot: string }>>;
+
+/** Immutable snapshots name their tables. A working folder must supply the current bytes even on a continuation. */
+export async function tableDigests(site: Site, pinned: PinnedSnapshots, inputs: readonly Collection['from'][]) {
+  const digests = [];
+  for (const from of inputs) {
+    const source = sourceOf(site, { from });
+    if (isWorkingFolder(source)) {
+      checkTableFile({ from });
+      const root = await openWorkingFolder(source);
+      digests.push(bytesDigest(await folderBytes(root, source.id, from.path)));
+    } else {
+      checkSnapshotTable({ from });
+      const snapshot = pinned[source.id]?.snapshot as SnapshotId | undefined;
+      if (!snapshot) return null;
+      digests.push(await snapshotDigest(site, source, snapshot, { from }));
+    }
+  }
+  return digests;
+}
 
 /**
  * Whatever else fails while a table is read (a file of the state folder gone, a permission) is reported without
@@ -160,7 +196,7 @@ export function siteTables(
     if (snapshot === null) {
       throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
     }
-    return snapshotTable(site, source, snapshot, collection);
+    return snapshotTable(site, source, snapshot, collection, observe);
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),

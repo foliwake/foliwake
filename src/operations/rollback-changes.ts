@@ -101,9 +101,7 @@ export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRe
   return pages.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-async function sideOf(store: Pick<Store, 'get'>, id: string): Promise<Side | null> {
-  const sr = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(id as SiteReleaseId));
-  if (!sr) return null;
+async function sideOf(store: Pick<Store, 'get'>, sr: SiteReleaseRecord): Promise<Side> {
   const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
   const chrome = await readChrome(store, sr.code_release).catch(() => null);
   return { sr, cr, chrome: { chrome, entries: cr.entries } };
@@ -122,13 +120,26 @@ export async function rollbackChanges(
   target: RollbackTarget,
 ): Promise<RollbackChanges | RollbackChangesProblem> {
   const store = openStoreToRead(site.store);
+  const pair = await rollbackPair(store, target);
+  return typeof pair === 'string' ? pair : comparePages(store, pair);
+}
+
+type Pair = Pick<RollbackChanges, 'live' | 'to' | 'current' | 'target'>;
+
+export async function rollbackPair(store: Store, target: RollbackTarget): Promise<Pair | RollbackChangesProblem> {
   const ref = await jsonAt<SiteRefRecord>(store, refKey('live'));
   if (!ref) return 'not-live';
   const to = await targetId(store, target);
   if (to === 'unknown-target' || to === 'no-earlier') return to;
-  const [live, chosen] = await Promise.all([sideOf(store, ref.site_release), sideOf(store, to)]);
-  if (!live) return 'not-live';
+  const current = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(ref.site_release));
+  if (!current) return 'not-live';
+  const chosen = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(to as SiteReleaseId));
   if (!chosen) return 'unknown-target';
+  return { live: ref.site_release, to, current, target: chosen };
+}
+
+export async function comparePages(store: Store, pair: Pair): Promise<RollbackChanges> {
+  const [live, chosen] = await Promise.all([sideOf(store, pair.current), sideOf(store, pair.target)]);
   const code = {
     changes: live.sr.code_release !== chosen.sr.code_release,
     live: live.sr.code_release,
@@ -139,10 +150,7 @@ export async function rollbackChanges(
   return {
     beforeEntries: live.cr.entries,
     afterEntries: chosen.cr.entries,
-    current: live.sr,
-    target: chosen.sr,
-    live: ref.site_release,
-    to,
+    ...pair,
     code,
     pages,
     pagesAfter: ordinaryPages(chosen.chrome),

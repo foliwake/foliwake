@@ -5,7 +5,8 @@ import { readReleaseRedirects } from '../../redirects/object.js';
 import type { Store } from '../../store/types.js';
 import { fieldScrubberFor } from '../scrub.js';
 import type { SitePrivateValues } from '../runtime.js';
-import { type Paging, totals, windowOf } from './page.js';
+import { visibleRows } from './list-cache.js';
+import { totals } from './page.js';
 import { coverageFor } from './coverage.js';
 import { visibility } from './access.js';
 import { changeSchema, differences, showChange } from './rows.js';
@@ -20,14 +21,13 @@ export const rollbackRedirects = z.object({
 export async function compareRollback(
   store: Store,
   plan: RollbackChanges,
-  input: Paging & { site: string },
   privateValues: SitePrivateValues,
   allowed: boolean,
 ) {
-  const { current, target, live, to } = plan;
+  const { current, target } = plan;
   const scrub = fieldScrubberFor(privateValues);
   const changedTable = current.redirects?.digest !== target.redirects?.digest;
-  if (!current.redirects && !target.redirects && !input.cursor) return {};
+  const { entry, add } = visibleRows<z.output<typeof changeSchema>>();
   // The page comparison stands on its own. A damaged release must not block its own rollback.
   async function read() {
     if (!allowed) return null;
@@ -47,12 +47,12 @@ export async function compareRollback(
   }
   const comparison = await read();
   const complete = comparison !== null;
-  const pin = ['rollback', input.site, live, to, complete];
-  const { page, ...counts } = windowOf(comparison?.items ?? [], input, pin);
-  const rows = [];
   if (comparison) {
-    for (const change of page) rows.push(await showChange(change, comparison.access, scrub));
+    for (const change of comparison.items) {
+      await comparison.access.pause();
+      add(await showChange(change, comparison.access, scrub));
+    }
   }
-  const changes = changedTable || counts.total > 0;
-  return { redirects: { changes, complete, rows, ...counts } };
+  const changes = changedTable || entry.rows.length > 0;
+  return { ...entry, complete, changes };
 }

@@ -1379,9 +1379,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Assets and engine routes are reserved. Regular expressions and automatic moves are unsupported.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
-- Core keeps up to four visible redirect lists per process, charging the UTF-8 size of each serialized row
-  plus 128 bytes against a shared 64 MiB budget. It drops the least recently used lists first. A larger list
-  still works, but each page rebuilds it. A new release, filter or set of private values gets its own list.
+- List, check, publication review and rollback share up to four completed results per process.
+  The 96 MiB budget charges each row and the summary at their serialized UTF-8 size plus 128 bytes each.
+  The least recently used result goes first. Each page of an oversized result needs a new computation.
+  A first page reads afresh. Check hashes working files on every page, even when the result is in memory.
   Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
@@ -1389,7 +1390,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   tables with active prefixes use a root up to 5 MiB and 128 slots. A slot holds up to 8,192 sources
   and 2 MiB. Unusually concentrated addresses can reach that limit before the site totals.
 - A cold eligible lookup reads the root and one part when any parts exist. For an empty slot the reader
-  loads the first listed part and ignores its result. Delivery drops provenance after validation.
+  takes the slot number modulo the directory size as a zero-based index and ignores the part's result.
+  Warm misses can differ in read count depending on the cached parts. Delivery drops provenance after validation.
   The record cache charges object bytes plus 240 bytes per active source, suppressed source or directory
   entry. Even the largest allowed root and one largest part cost under 9.2 MiB together, beside 21 MiB
   for a 12 MiB content record in the 32 MiB cache. Other records and more parts can cause eviction.

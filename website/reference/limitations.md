@@ -558,6 +558,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   all mutable entries. A missing page target can affect any part. Removing a page or changing its path
   can require a full scan, as can review, inspection of lists and rollback. Storage latency matters.
   Coverage uses representative spellings and cannot enumerate every old address.
+  List, check, review and rollback can reuse results between pages on one server. An eviction or a result
+  larger than the shared 96 MiB budget can repeat the scan. Check rereads working files on every page.
+  On a warm reader, two misses can cost different numbers of reads depending on which parts are cached.
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.

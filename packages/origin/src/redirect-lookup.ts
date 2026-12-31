@@ -66,11 +66,12 @@ export function redirectTables(
     if (!validRedirectManifest(manifest)) throw new Unavailable('Invalid redirect manifest');
     const root = await load(manifest);
     if (!root.parts.size) return matchingRule(root, path);
-    const part = root.parts.get(redirectSlot(path));
+    const slot = redirectSlot(path);
+    const part = root.parts.get(slot);
     if (part) return matchingRule(await load(part), path, root);
     // Match the cold read count of a hidden row. An unrelated part cannot affect this slot, even if missing.
-    const first = root.parts.values().next().value!;
-    await load(first).catch(() => undefined);
+    const filler = [...root.parts.values()][slot % root.parts.size]!;
+    await load(filler).catch(() => undefined);
     return matchingRule(root, path);
   };
 }

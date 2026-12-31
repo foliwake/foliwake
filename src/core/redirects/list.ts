@@ -7,8 +7,8 @@ import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
 import { coverageFor } from './coverage.js';
 import { visibility } from './access.js';
-import { listCache, visibleRows } from './list-cache.js';
-import { fingerprint, paging, totals, windowOf } from './page.js';
+import { paged, scope, version, visibleRows } from './list-cache.js';
+import { paging, totals, windowOf } from './page.js';
 import { head, inspection } from './read.js';
 import { changeSchema, differences, rowOf, rowSchema, showChange } from './rows.js';
 
@@ -25,42 +25,36 @@ const result = z.object({
   ...totals,
 });
 
-// Keep a typical 100,000-row result through its continuation requests.
-const cached = listCache(64 * 1024 * 1024);
-type Head = Awaited<ReturnType<typeof head>>;
-
-function version(release: Head) {
-  return release && [release.sr.code_release, release.sr.content_release, release.sr.redirects?.digest];
-}
-
 export const list = procedure
   .input(request)
   .output(result)
   .query(async ({ ctx, input }) => {
-    const { site, store } = await inspection(ctx, input.site);
-    const live = await head(store, 'live');
-    const preview = await head(store, 'preview');
-    const ids = { live: live?.id ?? null, preview: preview?.id ?? null };
+    const { site, store, config } = await inspection(ctx, input.site);
+    const left = await head(store, 'live');
+    const right = await head(store, 'preview');
+    const ids = { live: left?.id ?? null, preview: right?.id ?? null };
     const { channel, find = '' } = input;
-    const pin = ['list', site.id, channel, ids, find];
+    const pin = ['list', site.id, channel, ids, find, version(left?.sr), version(right?.sr)];
     const scrub = fieldScrubberFor(site.privateValues);
     const matches = (row: z.output<typeof rowSchema> | undefined) =>
       row && (row.source.includes(find) || row.destination?.includes(find));
     // Refresh permissions and heads on every page. A changed scrubber must never reuse earlier text.
-    const key = fingerprint([pin, version(live), version(preview), site.privateValues]);
-    const items = await cached(key, async () => {
+    const key = [scope(ctx, site, config), pin];
+    const items = await paged('list', input, key, async () => {
+      const live = channel === 'preview' ? null : await left?.load();
+      const preview = channel === 'live' ? null : await right?.load();
       const { entry, add } = visibleRows();
       const facts: CodeFacts[] = [];
-      if (live && channel !== 'preview') facts.push(await readCodeFacts(store, live.sr.code_release));
+      if (live) facts.push(await readCodeFacts(store, live.sr.code_release));
       const sharedCode = channel === 'changes' && live?.sr.code_release === preview?.sr.code_release;
-      if (preview && channel !== 'live' && !sharedCode) {
+      if (preview && !sharedCode) {
         facts.push(await readCodeFacts(store, preview.sr.code_release));
       }
       const access = visibility(facts);
       const inspect = coverageFor(access, site.privateValues);
       if (channel !== 'changes') {
         const release = channel === 'live' ? live : preview;
-        if (!release) return entry;
+        if (!release) return { ...entry, summary: ids };
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
         const inspected = await inspect(table?.rules, release.cr.entries, facts[0], release.sr.content_release);
@@ -70,7 +64,7 @@ export const list = procedure
           const row = rowOf(rule, scrub);
           if (matches(row)) add(row);
         }
-        return entry;
+        return { ...entry, summary: ids };
       }
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
@@ -86,8 +80,8 @@ export const list = procedure
         const row = await showChange(change, access, scrub);
         if (matches(row.before) || matches(row.after)) add(row);
       }
-      return entry;
+      return { ...entry, summary: ids };
     });
-    const { page, ...counts } = windowOf(items, input, pin);
+    const { page, ...counts } = windowOf(items.rows, input, pin);
     return { ...ids, ...counts, rows: page };
   });

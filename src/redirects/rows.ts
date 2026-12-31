@@ -56,7 +56,7 @@ function targetAdvice(source: string, target: string | null, status: number) {
   if (!isPattern(path)) return 'Give a safe local path starting with /.';
   if (!isPattern(source)) return 'Only a source with a star can use a star in its destination.';
   if (path.replace(/\/$/, '') === source) return 'Use a destination folder different from the source folder.';
-  return 'Use a lower-case page folder ending in /* with no other star, such as /new/*.';
+  return 'Use a lower-case page folder followed by a slash and a single star.';
 }
 
 function addRow(input: RedirectInput, from: RedirectSource, table: RawTable, row: RawRow) {
