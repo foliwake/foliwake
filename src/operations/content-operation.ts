@@ -33,6 +33,8 @@ export interface ContentOperationRequest {
   expect?: ExpectedVersion | null;
   includeRedirects?: boolean;
   acceptRedirectOmissions?: boolean;
+  expectLive?: string;
+  redirectReview?: string;
   useSelected?: string[];
   requestedBy: string;
   onProgress?: (event: PublishProgress) => void;
@@ -213,6 +215,8 @@ function publishContent(
           ...common,
           pages: request.pages ?? [],
           ...(request.expect ? { expect: request.expect } : {}),
+          ...(request.expectLive ? { expectLive: request.expectLive } : {}),
+          ...(request.redirectReview ? { redirectReview: request.redirectReview } : {}),
           ...(request.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
         })
       : publisher.preview({

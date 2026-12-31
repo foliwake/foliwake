@@ -58,6 +58,8 @@ export const INTENT_FIELDS = {
   redirect_activation: 'fact',
   redirect_urls: 'list',
   redirect_base: 'fact',
+  redirect_requested: 'fact',
+  redirect_omissions: 'fact',
   redirect_report: 'fact',
   redirect_selection: 'fact',
   preview_mode: 'fact',

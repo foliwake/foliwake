@@ -25,6 +25,7 @@ const diagnostic = z.object({
 });
 
 export const operationResultSchema = z.object({
+  accepted: z.object({ pages: z.boolean(), redirects: z.boolean() }).optional(),
   redirects: redirectReportSchema.optional(),
   operationId: z.string(),
   /** The engine's state: `done`, `committed` (delivery pending), `noop`, `failed`, `conflict`, `superseded`, … */
@@ -78,6 +79,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
   const blockMessages = (result.blockWarnings ?? []).map((warning) => warning.message);
   const redirectMessages = result.redirects?.message ? [result.redirects.message] : [];
   return {
+    ...(result.accepted ? { accepted: result.accepted } : {}),
     ...(result.redirects ? { redirects: safeReport(result.redirects, scrub) } : {}),
     operationId: result.operationId,
     state: result.state,

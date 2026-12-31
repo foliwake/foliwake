@@ -51,24 +51,72 @@ Source,Destination,Status
 3. Read the operation result. Its `redirects` field gives counts and examples with file or tab and row numbers.
    A duplicate, a circle or an unsafe address rejects the table. Pages can still proceed with the previous rules.
    A chain ends at the final page in one response. A missing target or occupied source leaves out that row.
-4. Compare the preview with live using `channels.changes` with `detail: true`. Try the old URL on the preview
-   host. Check the response status and `Location` before following it. Test both slash spellings.
-5. Call `channels.publish` with the reviewed `expect.preview`, `includeRedirects: true` and the page IDs to
-   publish together. Give `pages: []` for the table alone. Only set `acceptRedirectOmissions: true` after
-   reviewing the omitted rows. Without confirmation a combined publication can publish the pages alone.
-6. Wait for cache refresh and request the old address on live. Check that the destination itself answers 200.
-   To undo the change, restore the previous site release with a full rollback. This also restores its pages and code.
+4. Call `redirects.list` with `channel: "changes"` to see which rows differ from live. Save the `live` and
+   `preview` release IDs in the answer. Try the old URL on the preview host and check both slash spellings.
+5. [Check the selected pages](#check-the-selected-pages) before sending the table live. Read the operation
+   result after publishing. If `accepted.pages` is true and `accepted.redirects` is false, the pages went live
+   and the requested table did not. Check `redirects.message` before trying again.
+6. Wait for cache refresh. Request the old address on live and check that the destination itself answers 200.
+   To undo the change, use `channels.rollbackChanges` with `before` set to the publication's release ID.
+   A true `redirects.changes` means a full rollback can restore a different table even if pages and code match.
+   Check the rows it would bring back. A full rollback also restores that release's pages and code.
 
-`redirects.check` checks the current source against the pages and code of the named channel. `redirects.test`
-looks up the published or previewed copy. For example, these are query inputs for the two calls, respectively.
+## Check the source and try addresses
+
+`redirects.check` checks the current source against the pages and code of the named channel. For example,
+start with this query.
 
 ```json
-{ "site": "paper", "channel": "preview" }
+{ "site": "paper", "channel": "preview", "limit": 50 }
 ```
+
+Read `problems` for each table, row, column and suggested fix. If `skipped` lists any checks, fix the earlier
+errors and try again. For this call and `redirects.list`, repeat the request with the returned `cursor` until
+it is null. Start over if the server reports a stale cursor. Use `channel: "preview"` or `"live"` to list
+one stored table. Add `find: "bridge"` to search either end of a rule.
+
+`redirects.test` uses a stored release. This query tests a single path.
 
 ```json
 { "site": "paper", "channel": "live", "address": "/news/today?lang=en" }
 ```
+
+For a list, send JSON by POST to `/api/rpc/redirects.testBatch`. Keep each request within 1,000 addresses
+and 1,000,000 bytes, including the JSON around the paths. The server does not save or log the list.
+
+```json
+{ "site": "paper", "channel": "preview", "addresses": ["/news/today?lang=en", "/news/withdrawn"] }
+```
+
+`answers` follows the input order. With the example table, the first answer is 302. Its `match.at` names
+row 4 and its `destination` is `/news/new-bridge?lang=en#opening`. The second is 410. Check the `release`
+ID before combining batches. These tests cannot see emergency restrictions on a running listener.
+
+## Check the selected pages
+
+A rule might work in preview only because its target is a new page. If you publish the table without that
+page, the rule will be left out. Send the planned page IDs and both release IDs by POST to
+`/api/rpc/redirects.review`. Use `pages: []` for just the table. For example, to send one page with the table,
+replace the sample IDs below with your own.
+
+```json
+{
+  "site": "paper",
+  "expect": { "live": "sr_…", "preview": "sr_…" },
+  "pages": ["bridge"]
+}
+```
+
+Read all pages of `rows` using the returned `cursor`. Check the omitted rows by file or tab and row number,
+then the additions, replacements and removals. The server uses the saved preview even if somebody has since
+edited the source. A restricted change is marked `withheld` and its addresses stay hidden.
+
+To publish, call `channels.publish` with the same input, `includeRedirects: true` and the returned
+`redirectReview`. If you agree to leave out the listed rows, add `acceptRedirectOmissions: true`.
+If you change the selection or either release moves, check again before confirming. To take pages off live
+alongside a replacement table, add `unpublish: true` to the check and use `channels.unpublish` for the write.
+
+## Change or remove rules
 
 To delete a row, remove it upstream and publish the new table. To clear every rule, publish a table containing
 just the headings or remove `redirects` from `site.yaml`. The preview shows the removals. Removing a page can

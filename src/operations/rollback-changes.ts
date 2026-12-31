@@ -12,10 +12,10 @@ import type {
   SiteReleaseRecord,
 } from '../publish/records.js';
 import type { CredentialedSite } from '../sites/config.js';
-import { openStore } from '../store/index.js';
+import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
 import { type ChromeSide, ordinaryPages, sharedSlot } from './rollback-shared.js';
-import { readChrome } from './shell-chrome.js';
+import { type CodeFacts, readCodeFacts } from './release-diff/code-facts.js';
 
 /** `returns`: not on live, back with the rollback; `removed`: on live, gone after it; `moved`: another address. */
 export type PageChange = 'returns' | 'removed' | 'changed' | 'moved';
@@ -33,6 +33,9 @@ export interface RollbackPage {
 }
 
 export interface RollbackChanges {
+  facts: CodeFacts[];
+  current: SiteReleaseRecord;
+  target: SiteReleaseRecord;
   live: string;
   to: string;
   code: { changes: boolean; live: string; to: string };
@@ -50,6 +53,7 @@ export type RollbackChangesProblem = 'not-live' | 'unknown-target' | 'no-earlier
 interface Side {
   sr: SiteReleaseRecord;
   cr: ContentReleaseRecord;
+  facts: CodeFacts;
   chrome: ChromeSide;
 }
 
@@ -99,8 +103,8 @@ async function sideOf(store: Pick<Store, 'get'>, id: string): Promise<Side | nul
   const sr = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(id as SiteReleaseId));
   if (!sr) return null;
   const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
-  const chrome = await readChrome(store, sr.code_release).catch(() => null);
-  return { sr, cr, chrome: { chrome, entries: cr.entries } };
+  const facts = await readCodeFacts(store, sr.code_release);
+  return { sr, cr, facts, chrome: { chrome: facts.chrome, entries: cr.entries } };
 }
 
 async function targetId(store: Pick<Store, 'get'>, target: RollbackTarget): Promise<string | RollbackChangesProblem> {
@@ -115,7 +119,7 @@ export async function rollbackChanges(
   site: CredentialedSite,
   target: RollbackTarget,
 ): Promise<RollbackChanges | RollbackChangesProblem> {
-  const store = openStore(site.store);
+  const store = openStoreToRead(site.store);
   const ref = await jsonAt<SiteRefRecord>(store, refKey('live'));
   if (!ref) return 'not-live';
   const to = await targetId(store, target);
@@ -130,7 +134,16 @@ export async function rollbackChanges(
   };
   const sides = [live.chrome, chosen.chrome];
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
-  return { live: ref.site_release, to, code, pages, pagesAfter: ordinaryPages(chosen.chrome) };
+  return {
+    facts: code.changes ? [live.facts, chosen.facts] : [live.facts],
+    current: live.sr,
+    target: chosen.sr,
+    live: ref.site_release,
+    to,
+    code,
+    pages,
+    pagesAfter: ordinaryPages(chosen.chrome),
+  };
 }
 
 /** Every address a page has in the comparison: after the rollback and on live now. */

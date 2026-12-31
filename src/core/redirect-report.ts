@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { RedirectReport } from '../publish/redirect-steps.js';
 import type { Scrub } from './scrub.js';
 
-const position = z.object({
+export const position = z.object({
   source: z.string(),
   path: z.string(),
   tab: z.string().nullable(),
@@ -27,20 +27,22 @@ export const redirectReportSchema = z.object({
   ),
 });
 
+export function safePosition({ source, path, tab, row }: z.output<typeof position>, scrub: Scrub) {
+  return { source: scrub(source), path: scrub(path), tab: tab && scrub(tab), row };
+}
+
 /** Expose the cell to fix, never its contents. A failed reader may have included private text in its advice. */
-export function safeReport(report: RedirectReport, scrub: Scrub) {
-  const location = ({ source, path, tab, row }: z.output<typeof position>) => ({
-    source: scrub(source),
-    path: scrub(path),
-    tab: tab && scrub(tab),
-    row,
-  });
-  const examples = report.examples.map(({ code, at, column, fix, related }) => ({
+export function safeProblem({ code, at, column, fix, related }: RedirectReport['examples'][number], scrub: Scrub) {
+  return {
     code,
-    at: location(at),
+    at: safePosition(at, scrub),
     column,
     fix: scrub(fix),
-    ...(related ? { related: location(related) } : {}),
-  }));
+    ...(related ? { related: safePosition(related, scrub) } : {}),
+  };
+}
+
+export function safeReport(report: RedirectReport, scrub: Scrub) {
+  const examples = report.examples.map((item) => safeProblem(item, scrub));
   return { ...report, examples, ...(report.message ? { message: scrub(report.message) } : {}) };
 }
