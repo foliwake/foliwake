@@ -306,12 +306,13 @@ describe('a decision that takes its time, with a real server', T, () => {
     await assertNeverRefused(parts, UNKNOWN);
   });
 
-  test('a refusal, then a lost answer, closed while the server is still asked: no word of the refusal', async () => {
+  test('a refusal, then a lost answer, while the server is still asked, also closed: no word of the refusal', async () => {
     const parts = await refusedThenLost();
     let isAnswering = false;
     await parts.page.route('**/operation-details/decisions/**', (route) =>
       isAnswering ? route.continue() : route.abort(),
     );
+    await parts.refused.waitFor({ state: 'detached' }); // it was of the choice before
     await parts.page.keyboard.press('Escape');
     await parts.dialog.waitFor({ state: 'detached' });
     await assertNeverRefused(parts, /Asking it what became of the choice/);

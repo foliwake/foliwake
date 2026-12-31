@@ -80,7 +80,9 @@ function useNumbers(siteId: string, reload: () => void) {
     },
     [],
   );
-  return { dialog, read, close };
+  /** What was told of the choice before says nothing of the one that is sent now. */
+  const forgetProblem = useCallback(() => setDialog((now) => ({ ...now, problem: null })), []);
+  return { dialog, read, close, forgetProblem };
 }
 
 /** `setLatest`: keeps what is known of the choice, apart from the dialog. `earlier`: see LatestChoice. */
@@ -97,7 +99,7 @@ export function useDecision(
   },
 ) {
   const { api } = useApp();
-  const { dialog, read, close } = useNumbers(siteId, reload);
+  const { dialog, read, close, forgetProblem } = useNumbers(siteId, reload);
   const isMounted = useRef(true);
   const isOpen = useRef(false);
   isOpen.current = dialog.isOpen;
@@ -125,6 +127,7 @@ export function useDecision(
     if (numbers === null) return;
     const sent: LatestChoice = { id: numbers.id, choice, status: 'sent', text: null, earlier };
     setLatest(sent);
+    forgetProblem();
     const refusal = await send(sent);
     if (!isMounted.current) return;
     setLatest(withOutcome(sent, refusal));
