@@ -11,7 +11,12 @@ import type { SiteReleaseEligibility, SiteReleaseFiles } from './release-fields.
 import type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
-export type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+export type {
+  IndexManifestEntry,
+  SiteReleaseEligibility,
+  SitemapFilesEntry,
+  SitemapManifestEntry,
+} from './release-fields.js';
 export type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 // ---------------------------------------------------------------- IDs

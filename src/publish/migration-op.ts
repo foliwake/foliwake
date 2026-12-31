@@ -134,7 +134,8 @@ function objectToLive(
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'liveRedirects'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'liveRedirects'> &
+  Pick<PublisherSteps, 'releaseSitemap'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
@@ -195,6 +196,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await steps.liveRedirects(intent, srRecord, live, entries, redirects);
+    await steps.releaseSitemap(intent, srRecord, live, entries, artifact.sitemap ?? null);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

@@ -72,6 +72,7 @@ function resultSteps(core: PublisherCore) {
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
+    if (intent.wider_sitemap) out.widerSitemap = intent.wider_sitemap;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (
       (intent.kind === 'code_release' || intent.kind === 'rollback_code' || intent.kind === 'site_migration') &&

@@ -49,11 +49,16 @@
 //                                 is missing from the store or holds other bytes; the preview is unchanged
 //   PUBLISH_INDEX_LIMIT           query index (query-index.md §2): a built index exceeds a limit (rows,
 //                                 value length, object or release size); nothing is truncated
+//   PUBLISH_SITEMAP_LIMIT         the sitemap of site.yaml has too many parts, an address or a file that is too large;
+//                                 nothing is truncated
+//   SITEMAP_WIDER                 a rollback whose sitemap would name pages that live does not show in it now, without a
+//                                 yes to exactly this result (sitemap-wider.ts); live is unchanged
 //   PUBLISH_DATA_LIMIT            a data file exceeds its kind's limit on the site, or the data files of the
 //                                 composed release exceed the site's `files.maxReleaseBytes`;
 //                                 nothing further is written and nothing is committed
 //   PUBLISH_INDEX_INVALID         query index: an index object a full rollback reuses is missing or does
-//                                 not match its digest, or a code release's query.yaml cannot be read
+//                                 not match its digest, or a code release's query.yaml, or the access.yaml its sitemap
+//                                 depends on, cannot be read
 //   PUBLISH_SOURCE_RETIRED        the release would bring back a page of a source that was removed from the site for
 //                                 good after this work read its content (retired-pages.ts); no reference moves
 //   OPERATION_DETAILS_REMOVED     the lists of an old operation are gone (intent-facts.ts): it cannot be recovered or
@@ -112,6 +117,8 @@ export type PublishErrorCode =
   | 'PUBLISH_PREVIEW_IS_LIVE'
   | 'PUBLISH_INDEX_LIMIT'
   | 'PUBLISH_INDEX_INVALID'
+  | 'PUBLISH_SITEMAP_LIMIT'
+  | 'SITEMAP_WIDER'
   | 'PUBLISH_REDIRECTS_INVALID'
   | 'PUBLISH_REDIRECTS_UNSUPPORTED'
   | 'PUBLISH_SOURCE_RETIRED'

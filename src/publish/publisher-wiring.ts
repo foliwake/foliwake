@@ -33,6 +33,7 @@ import type { PublishResult } from './publisher-types.js';
 import { boundedUploads, writeReceipts } from './receipts.js';
 import { type TrustedRecords, createRecordReader, trustRecord } from './records.js';
 import { redirectSteps } from './redirect-steps.js';
+import { sitemapSteps } from './sitemap-steps.js';
 import { createUploadSession } from './upload-session.js';
 
 /** The facts of one publisher over its store and state database. */
@@ -56,6 +57,9 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   // Code ID -> what content is compiled with: block definitions, templates, compilation policy, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
+  const uploadSession = (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting });
+  // Who closes every page when the code has no access rules: a delivery by a Worker.
+  const closedWithoutRules = deliveryCeiling !== null;
   const steps = {
     ...compilation,
     ...redirectSteps(core, settings, compilation),
@@ -65,7 +69,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentResults(core),
     ...intentEvents({ hooks, onProgress }),
     ...intentCreation(core, origins),
-    uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
+    uploadSession,
     verifyExisting,
     ...dataLimit(settings.data, settings.fileCeilings, deliveryCeiling),
     ...catalogFileChecks(store, { forEachBounded, delivery: deliveryCeiling }),
@@ -75,6 +79,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     liveCode: createLiveCodeCheck(store),
     ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
+    ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...codeDeclarations(store),
     sitemapOrigin: origins.sitemapOrigin,
     commitLoop,

@@ -52,6 +52,7 @@ export {
   type EntryDigestInput,
   type EntryObject,
   type IndexManifestEntry,
+  type SitemapFilesEntry,
   type SitemapManifestEntry,
   type KeyPrefix,
   type OperationId,

@@ -4,6 +4,7 @@
 // reference tables added (content-components.md §3.7).
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockPack } from '../content/pack.js';
 import type { PageReferences } from '../content/reference-resolve.js';
@@ -33,6 +34,8 @@ export interface CompilationCode {
   externalLinksOf(codeRelease: CodeReleaseId): Promise<string[]>;
   /** The `chrome` of its site.yaml: the site's header and footer pages; null without. */
   chromeOf(codeRelease: CodeReleaseId): Promise<SiteChrome | null>;
+  /** The `sitemap` of its site.yaml; null without. */
+  sitemapOf(codeRelease: CodeReleaseId): Promise<SitemapSetting | null>;
   referencesOf(codeRelease: CodeReleaseId): Promise<CompiledReferences>;
 }
 
@@ -166,6 +169,7 @@ export function compilationCodeReader(
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
     redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,
+    sitemapOf: async (codeRelease) => (await siteConfigOf(codeRelease)).sitemap ?? null,
     referencesOf: cached((codeRelease, record) => readCodeReferences(store, codeRelease, record)),
   };
 }

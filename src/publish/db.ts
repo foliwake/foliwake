@@ -42,7 +42,7 @@ import type {
 import type { RetainedEntry } from './retained-entry.js';
 import type { LinkedFile } from './catalog-files.js';
 import type { RecordGateEvidence } from './size-gate.js';
-import type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
+import type { ExpectedVersion, SitemapIntent, SkippedPage, SourceInput } from './intent-parts.js';
 
 export type { RetainedEntry } from './retained-entry.js';
 export type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
@@ -140,7 +140,7 @@ export interface IntentInvalidation {
  * `created_at` and `message` from their columns). Fields are added as the
  * operation advances; optional ones are absent until then.
  */
-export interface PublishIntent {
+export interface PublishIntent extends SitemapIntent {
   operation_id: OperationId;
   kind: OperationKind;
   site: string;
@@ -262,17 +262,6 @@ export interface PublishIntent {
   dropped?: string[];
   /** Preview `selected` (unpreview.ts): pages whose base preview entry is removed, not kept (they follow live again). */
   unpreview?: string[];
-  /**
-   * Query index sitemap (query-index.md §3): the canonical origin read once when
-   * the operation was created (null: none configured). Every (re)build of this
-   * operation's site release uses it. Absent: an intent from before it (no sitemap).
-   */
-  sitemap_origin?: string | null;
-  /**
-   * The origin of the site's live address (`liveUrl`), read once when the operation was created, for the sitemap that
-   * site.yaml asks for. Nothing reads it yet. Absent: none was configured, or an intent from before it.
-   */
-  live_origin?: string;
   /**
    * The request carried a precommit check. Every CAS of this intent needs it:
    * a commit attempt without the check (recovery rebuilding the target after

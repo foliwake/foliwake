@@ -68,6 +68,8 @@ export interface CodeArtifact {
   pageImage: PageImageSetting | null;
   /** the `links.external` globs of the release's site.yaml; empty with no file or no key */
   externalLinks: string[];
+  /** the `sitemap` of the release's site.yaml; absent with no file or no `sitemap` */
+  sitemap?: SiteConfig['sitemap'];
 }
 
 /** Code file reads of one verification in flight at most. */
@@ -189,8 +191,8 @@ export async function readCodeArtifact(
 }
 
 // The settings that pages are compiled with and checked against.
-function pageSettings({ externalLinks, redirects, ...config }: SiteConfig) {
-  const settings = { ...policyOnly(config), externalLinks };
+function pageSettings({ externalLinks, redirects, sitemap, ...config }: SiteConfig) {
+  const settings = { ...policyOnly(config), externalLinks, ...(sitemap ? { sitemap } : {}) };
   return redirects ? { ...settings, redirects } : settings;
 }
 

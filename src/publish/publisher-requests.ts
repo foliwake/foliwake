@@ -118,6 +118,8 @@ export interface RollbackRequest {
    * before the CAS.
    */
   expectLive?: string | null;
+  /** The yes to a wider sitemap: `widerSitemap.accept` of the refusal, for that live release and that result only. */
+  acceptWiderSitemap?: string | null;
 }
 
 export interface CaptureRequest {

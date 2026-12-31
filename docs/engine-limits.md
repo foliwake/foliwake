@@ -1290,6 +1290,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   With small records a batch has 20 operations, so such a history takes some ten minutes; the
   command can be stopped and run again.
 
+- The files of the sitemap that `sitemap` in `site.yaml` asks for are built whole for every live release, and no route
+  serves them yet. Measured on an M-series Mac: 32 ms for 18,000 pages (4 parts), 0.2 s for 100,000 (21 parts, a
+  manifest of 2.7 KB). A build that starts from the last manifest was left out: it would save this time only. Files
+  that live has already are checked, not sent again. A stored release and `release diff` do not say yet why a site that
+  asks for a sitemap has none, and the storage graph does not draw its files.
+
 ### Author view (`/_foliwake/view/<document>`)
 
 - Only Google Docs documents of `google-drive-markdown` sources with `"docs": "read"` can be viewed. Markdown files of

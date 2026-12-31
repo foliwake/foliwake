@@ -127,8 +127,14 @@ export type RollbackSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'term
 export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
   const { newIntent, guarded, terminal, requireLive, setBase, walkChain, buildTarget, commitLoop } = steps;
 
-  async function rollback({ to, requestedBy, expectLive }: RollbackRequest = {}): Promise<PublishResult> {
+  async function rollback({
+    to,
+    requestedBy,
+    expectLive,
+    acceptWiderSitemap,
+  }: RollbackRequest = {}): Promise<PublishResult> {
     const intent = newIntent('rollback_full', { requestedBy, rollbackTo: typeof to === 'string' ? to : null });
+    if (acceptWiderSitemap) intent.accept_wider_sitemap = acceptWiderSitemap;
     return guarded(intent, async () => {
       if (!isSiteReleaseId(to))
         throw new PublishError('PUBLISH_BAD_REQUEST', '`to` must be a site release ID (sr_<32 hex>).');
@@ -244,7 +250,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop' | 'checkDataLimit'> &
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
-  Pick<PublisherSteps, 'selectRedirects'> &
+  Pick<PublisherSteps, 'selectRedirects' | 'isSitemapStale'> &
   ReturnType<typeof expectedPreview> &
   ReturnType<typeof reviewedBindings> &
   ReturnType<typeof pinPrepare> &
@@ -297,7 +303,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       db.saveIntent(intent, ts());
 
       refuseTakenPaths(intent, live);
-      if (classifySelected(intent, live).allSatisfied) {
+      if (classifySelected(intent, live).allSatisfied && !(await steps.isSitemapStale(intent, live))) {
         return terminal(intent, 'noop', null, 'Live already has these page versions; nothing to commit.');
       }
       const changing = changingEntries(prepared, live);

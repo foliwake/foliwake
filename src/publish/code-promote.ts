@@ -143,6 +143,7 @@ export function promotionOrder(
 }
 
 export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'liveRedirects'> &
+  Pick<PublisherSteps, 'releaseSitemap'> &
   CodeRules;
 
 /** The prepared site release of a code operation. */
@@ -201,6 +202,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await uploadIndexes(builtIndexes, '');
     await steps.liveRedirects(intent, srRecord, live, live.cr.entries);
+    await steps.releaseSitemap(intent, srRecord, live, live.cr.entries, artifact.sitemap ?? null);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
@@ -210,7 +212,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
 }
 
 export type PromoteSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'isSitemapStale'> &
   Pick<ReturnType<typeof provenanceResolution>, 'resolveProvenance'> &
   Pick<ReturnType<typeof codeProvenance>, 'provenanceRepository'> &
   Pick<Order, 'setCodeBase' | 'orderPromotion'> &
@@ -257,7 +259,8 @@ export function promoteOp({ db, ts }: PublisherCore, steps: PromoteSteps) {
       db.saveIntent(intent, ts());
       const ordered = await orderPromotion(intent, live);
       if (ordered) return ordered;
-      if (live.sr.code_release === codeRelease && intent.deploy_sequence === undefined) {
+      const isLive = live.sr.code_release === codeRelease && intent.deploy_sequence === undefined;
+      if (isLive && !(await steps.isSitemapStale(intent, live, artifact.sitemap ?? null))) {
         return terminal(intent, 'noop', null, `Live already uses ${codeRelease}; nothing to commit.`);
       }
       await buildCodeTarget(intent, live, artifact);

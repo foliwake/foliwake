@@ -43,6 +43,19 @@ export interface SitemapManifestEntry {
   target?: string;
 }
 
+/**
+ * The sitemap that `sitemap` in site.yaml asks for (releases-delivery.md §3.7): the digest of its manifest
+ * `sitemap-manifests/sha256/<hex>`, the live origin its addresses were built with, where its index is, and how many
+ * parts and addresses it has. The list itself is only in the manifest.
+ */
+export interface SitemapFilesEntry {
+  manifest: Digest;
+  origin: string;
+  target: string;
+  parts: number;
+  urls: number;
+}
+
 /** What a site release serves beside its pages: files of their own, named here by their digests. */
 export interface SiteReleaseFiles {
   /** Private exact redirects. An older release with no manifest has no redirects. */
@@ -53,8 +66,10 @@ export interface SiteReleaseFiles {
    * or the release predates query indexes; its index routes answer 404.
    */
   indexes?: Record<string, IndexManifestEntry>;
-  /** The sitemap (query-index.md §3); absent: none was built (no sitemap configured, no origin, or an older release). */
+  /** The sitemap (query-index.md §3); absent: none was built (none configured, no origin, or an older release). */
   sitemap?: SitemapManifestEntry;
+  /** The sitemap of site.yaml, built again for every release; absent: its code asks for none, or it lists no page. */
+  sitemap_files?: SitemapFilesEntry;
 }
 
 /**
