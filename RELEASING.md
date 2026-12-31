@@ -9,33 +9,52 @@ The `foliwake` command line and the packages for site code are released from
 - **`0.x.Y`**, a patch: fixes only. Nothing to do by hand, and no upgrade of stored state.
 - **`0.X.0`**, a minor: may break something and may upgrade stored state. The notes say so.
 - Fixes go into the newest release only, security fixes too.
-- A number is higher than every one before it, and is never used twice.
+- A number is higher than every one before it, and is never used twice, not even one that was
+  [given up](#give-up).
 
 ## Before the first release: set up GitHub {#setup}
 
-Only an administrator of the repository can do this. The workflow refuses to release while the first step is missing;
-**it cannot see the others**, so do them first.
+Only an administrator of the repository can do this, in this order. The release workflow refuses to run without the
+switch and without a reviewer; **it cannot see the rest**.
 
-1. **Environment.** Settings › Environments › New environment, name `engine-release`:
+**The switch of the images.** `ENGINE_IMAGES_ENABLED` replaces `IMAGE_PUBLISH_ENABLED`, which older definitions of the
+workflow *Docker image* obey: a run from before, started again, moves `:main` back to its old image, and a tag `v*` on
+an old commit publishes a numbered one. In this order `:main` is published all the time:
+
+1. **Before** the new workflows are merged: create the repository variable `ENGINE_IMAGES_ENABLED` with the value `true`
+   (Settings › Secrets and variables › Actions › Variables). The old workflow does not know it, so nothing changes yet.
+2. Merge the new workflows. Wait for the run of *Docker image* on that commit, and see that `:main` is its image:
+   `docker buildx imagetools inspect ghcr.io/foliwake/foliwake:main` shows the digest that the job `publish` logged.
+   Without the variable this run fails and says so; `:main` stays as it was. Then create the variable and run all its
+   jobs again.
+3. When no older run of *Docker image* is in progress: set `IMAGE_PUBLISH_ENABLED` to `false`. **Not earlier**: until
+   the merge it is what publishes `:main`.
+4. Take the entry about `:main` out of `website/reference/limitations.md`.
+
+GitHub says that a run which is started again reads secrets anew, and says nothing of variables. 30 days after the merge
+no old run can be started again in any case.
+
+**The release.**
+
+5. **Environment.** Settings › Environments › New environment, name `engine-release`:
    - **Required reviewers**: at least one person. Leave **Prevent self-review** off when the same person merges and
      approves: with it on, nobody else could.
    - **Allow administrators to bypass configured protection rules**: off.
    - **Deployment branches and tags** › Selected branches and tags › add the branch `main`.
    - No secrets: the release needs none.
-2. **Tags.** Settings › Rules › Rulesets › New tag ruleset, enforcement **Active**, target `v*`: **Restrict updates**,
+6. **Tags.** Settings › Rules › Rulesets › New tag ruleset, enforcement **Active**, target `v*`: **Restrict updates**,
    **Restrict deletions** and **Block force pushes**, with an empty bypass list. **Restrict creations** as well only if
    the bypass list can hold the app "GitHub Actions": otherwise the release itself could not make its tag.
-3. **Immutable releases.** Settings › General › Releases › **Enable release immutability**: a published release then
+7. **Immutable releases.** Settings › General › Releases › **Enable release immutability**: a published release then
    keeps its files and its tag.
-4. **Main.** Its ruleset must keep blocking force pushes and deletions: the order of all engines is counted on it.
-5. The repository variable `IMAGE_PUBLISH_ENABLED` is `true` (it is needed for `:main` too), and the package
-   `ghcr.io/foliwake/foliwake` gives this repository the role **Write** or **Admin** (Package settings › Manage Actions
-   access).
+8. **Main.** Its ruleset must keep blocking force pushes and deletions: the order of all engines is counted on it.
+9. **Package.** `ghcr.io/foliwake/foliwake` is public and gives this repository the role **Write** or **Admin** (Package
+   settings › Manage Actions access).
 
 ## Make a release
 
 1. **Prepare a pull request** with a section at the top of `CHANGELOG.md`, below `## Unreleased`, made from the pull
-   requests since the last tag:
+   requests since the last release:
 
    ```md
    ## 1.2.3 (2027-01-12)
@@ -46,53 +65,92 @@ Only an administrator of the repository can do this. The workflow refuses to rel
    ```
 
    Only these headings, only those needed, in this order: **Breaking**, **Update order**, **Security**, **New**,
-   **Fixed**. `Security` makes every server without this release warn its owner; `Breaking` is said in the notice.
-2. **Go through the checklist** for a release in the pull request template. The full test suite does not run on GitHub.
-3. **Merge it.** The workflow *Engine release* checks the section, runs the tests on that commit, builds the image for
-   both platforms once and pushes it without a name, and runs the smoke test against it: with this checkout's command
-   line and with the newest published one.
-4. **Approve it.** The page of the run shows the notes. The waiting job names the number, the commit and the digest. To
+   **Fixed**. `Security` makes every server without this release warn its owner; `Breaking` is said in the notice. A
+   heading stands at the start of its line; anything that Markdown could read as another heading is refused.
+2. **One section at a time.** While the newest section is not released, the check *hygiene* of a pull request refuses a
+   further one. Wait for the release, then run the check again.
+3. **Go through the checklist** for a release in the pull request template. The full test suite does not run on GitHub.
+4. **Merge it**, and then **merge no change of `.github/workflows/` until the release is out**: GitHub does not let a
+   workflow make a release from a commit whose workflow files differ from those on `main`.
+5. The workflow *Engine release* checks the section, runs the tests on that commit, builds the image for both platforms
+   once, sends it to the registry without a name, and tries it by its digest:
+   - with the command line of this checkout: the owner's flow, with a restart;
+   - with the newest published command line: `foliwake docker install`, `page check` of a new project, `create`,
+     `preview`, `publish`.
+6. **Approve it.** The page of the run shows the notes. The waiting job names the number, the commit and the digest. To
    try the image first: `foliwake docker install try --image ghcr.io/foliwake/foliwake@sha256:…`.
-5. **What happens then**, in this order: the tag with the digest in its text, `:1.2.3`, the attestation, the release
-   page with its notes and `releases.json`, `:1.2`, `:latest`. For a short time the page is there and `:latest` is still
-   the old image; `:1.2.3` works by then.
+7. **What happens then**, in this order: the tag, `:1.2.3`, the attestation, the release page with its notes and
+   `releases.json`, `:1.2`, `:latest`. For a short time the page is there and `:latest` is still the old image; `:1.2.3`
+   works by then.
 
 To check an image: `gh attestation verify oci://ghcr.io/foliwake/foliwake:1.2.3 --repo foliwake/foliwake`.
 
 ## Change your mind
 
 - **Before the approval**: correct the section, or take it out, in another pull request. Then **reject** the waiting
-  run: runs wait for each other, so the next one starts only when this one has ended. An old run that is started again
-  releases nothing that `main` does not ask for any more.
+  run: runs wait for each other, so the next one starts only when this one has ended. The old run publishes nothing that
+  `main` does not ask for any more.
 - **After the tag**: finish the release. To take something back, release the next number.
 - **After the release** the notes may be edited on GitHub. Leave its files, its tag and its images alone.
 
 ## A release that stopped {#stopped}
 
-Start the run again: **Re-run failed jobs** keeps the image that was approved, **Re-run all jobs** works too. Every step
-looks first at what is there, does what is missing, and stops at what is different. Once the tag exists, nothing is
-built again: the image is the one that the tag names. The next release is refused until this one is finished.
+**One run releases one number.** Open that run and choose **Re-run failed jobs**. What the other jobs found, built and
+tested stays with the run, so the image is the one that was approved. The job asks for the approval again, looks at each
+step at what is there, does what is missing, and stops at what is different.
 
-GitHub starts a run again only for 30 days. After that, merge any change of `CHANGELOG.md` whose newest section is still
-this release: its run finishes it, with the tag's commit and image.
+**Never choose "Re-run all jobs" once the tag exists.** GitHub then forgets what the run had, and the number is lost: no
+run takes over a tag that exists. Before the tag it is harmless; it builds and tests a new image.
 
-What the messages mean:
+GitHub runs jobs again for 30 days, 50 times at most.
 
 | The run says | Do this |
 | --- | --- |
-| no required reviewer | The [set-up](#setup) is missing. Then start the run again. |
-| … is not finished | Finish that release first. |
-| … was never released | An older section has no release: move its notes into the new one, or take it out. |
-| the image or the tag was not made by a release | Somebody made it by hand. Find out who and why before you delete it. |
-| `:latest` leads to an image that no release made | Somebody moved it. Lead it back to the last release, then start again. |
-| GitHub's latest release is another one | Mark the release as the latest on its page, then start the run again. |
-| status 403 for `git/refs` | See below. |
+| no required reviewer | The [set-up](#setup) is missing. Then run the failed jobs again. |
+| … is not released yet | Finish the release before, or [give it up](#give-up). Then run the failed jobs again. |
+| the tag … exists already | Go to the run that it names. If that cannot go on, [give the number up](#give-up). |
+| … is not the one of this run, or exists without a tag | Somebody made it. Find out why, and use the next number. |
+| … which is no release | Somebody moved the name. Lead it back, then run the failed jobs again. |
+| GitHub's latest release is another one | Mark the release as the latest on its page, then run the failed jobs again. |
+| status 403 or 404 for `git/refs` or `releases` | See below. |
 
-GitHub may refuse the tag when workflow files on `main` have changed since the commit of the release: a workflow's own
-token may not touch them. This was not tried. If it happens before there is a tag, take the section out and ask for the
-release again with a newer commit. So merge no change of `.github/workflows/` while a release waits.
+The last one probably means that workflow files on `main` have changed since the commit of the release. Undo that change
+on `main`, run the failed jobs again, and then bring the change back.
+
+### Give a number up {#give-up}
+
+When the run cannot go on and **its release page is not published**: in one pull request, add the next number with all
+the notes, and leave the old one without them, as
+
+```md
+## 1.2.3 (not released)
+
+Its run could not be continued. The changes are in 1.2.4.
+```
+
+Nothing of the old number is moved or deleted: a tag or an image that it has stays, no server is told of it, and its run
+publishes nothing any more.
+
+When the page **is** published, the number is released, even if `:1.2` or `:latest` were not moved: the next release
+moves them.
+
+## What only the first real release can prove {#unproven}
+
+The tests run the script against a registry and a GitHub of their own. A pull request that touches the image builds it
+the way a release does. Each merge to `main` sends an image and moves a name with the same script. Nothing before the
+first release shows:
+
+- that the environment holds the job back, and that a job which is run again keeps what the others handed on and asks
+  for the approval again;
+- that the workflow's own token may make the tag under your tag rules, and the release under immutability;
+- that both trials work on GitHub's computers with an image that has only a digest;
+- the attestation, and `gh attestation verify` of the published image;
+- the public address of `releases.json`, and what a server makes of it.
+
+Look at each of them at the first release, before you announce it.
 
 ## After a release
 
 1. In foliwake-js: try and pin the new engine, and release the command line if it needs something of it.
-2. Look at the release page, and at the dashboard of a server that follows `:latest`: after a day it names the release.
+2. Look at the release page, and at the dashboard of a server that runs **an older engine**: within a day it names the
+   release. One that was updated already says that there is no newer one.

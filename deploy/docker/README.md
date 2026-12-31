@@ -12,8 +12,15 @@ One container, one port, one volume. The user guide is [website/guide/docker-ins
 | `write-version.mjs` | Build step: writes `/app/version.json` ([below](#which-build-an-image-is)). |
 | `jaeger/` | The Jaeger configurations of the profile (memory, Badger); in the template of `foliwake docker` as environment variables (`--config=env:…`). |
 | `smoke-test.mjs` | The owner's flow against a real container (below). |
-| `../../.github/workflows/docker-image.yml` | Builds amd64 + arm64. Job `build` (pull requests, forks): no registry rights. Job `publish` (pushes to `main` in this repository; the only job with `packages: write`): `:sha-<short>`, and `:main` while the commit is the newest one. |
-| `../../.github/workflows/release.yml` | Releases what `CHANGELOG.md` asks for, once a person has approved it: `:X.Y.Z`, `:X.Y`, `:latest` ([RELEASING.md](../../RELEASING.md)). |
+| `published-cli-test.mjs` | A published command line against an image (below). |
+
+Workflows in `.github/workflows/`:
+
+- `image-build.yml` builds the image for amd64 and arm64 into a folder, without any rights to the registry.
+- `docker-image.yml` runs that for pull requests, forks and `main`. For a push to `main` of this repository its job
+  `publish` sends the image as `:sha-<short>`, and as `:main` while the commit is the newest one.
+- `release.yml` releases what `CHANGELOG.md` asks for, once a person has approved it: `:X.Y.Z`, `:X.Y`, `:latest`
+  ([RELEASING.md](../../RELEASING.md)).
 
 ## How it runs
 
@@ -58,6 +65,16 @@ The build needs BuildKit (`docker buildx build`, the default builder of Docker 2
 
 The smoke test starts a container on `127.0.0.1:18480`, signs in with the logged link, runs `foliwake login` from this checkout (isolated `FOLIWAKE_CONFIG_DIR`, file token store), runs `foliwake create mytest --create-site` from this checkout (sites.create on the container: a folder of the default storage, release 1 from the commit), previews and publishes its pages with `foliwake preview` and `foliwake publish --yes` from the project folder, checks `mytest.live.localhost:18480` and the preview hand-over, restarts the container and checks again, then removes the container and its volume.
 
+A release also tries its image with the newest published command line. The image must be in a registry:
+
+```sh
+FOLIWAKE_SMOKE_CLI=<folder>/node_modules/@foliwake/cli/dist/bin.js \
+  node deploy/docker/published-cli-test.mjs ghcr.io/foliwake/foliwake@sha256:…
+```
+
+It installs an instance with `foliwake docker install`, runs `foliwake page check` on a new project, creates, previews
+and publishes a site, and removes the instance with its data.
+
 ## Which build an image is
 
 `/app/version.json` and the labels `dev.foliwake.engine.*` name the kind of build, its commit, its position on `main`
@@ -67,8 +84,8 @@ and its release. The official workflow finds them (`tools/engine-identity.mjs`) 
 They are what the builder says, not a proof. Anybody can build an image with the same values, and an image made `FROM`
 an official one inherits them. Only the registry and the digest say where an image comes from.
 
-`:main` follows the newest commit of `main`: an old run that is started again leaves it. `:X.Y.Z`, `:X.Y` and `:latest`
-come only from a release ([RELEASING.md](../../RELEASING.md)).
+`:main` follows the newest commit of `main`, and `:X.Y.Z`, `:X.Y` and `:latest` come only from a release. That holds for
+the present workflows; how older definitions of them are turned off is in [RELEASING.md](../../RELEASING.md#setup).
 
 ## Pulling the private image
 

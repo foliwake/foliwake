@@ -1,44 +1,25 @@
-// What is out there of every release: its tag, its image, its page on GitHub, and the moving names.
-import { compareNumbers, isNumber, lineOf } from './changelog.mjs';
+// Which numbers are used: every one that has a tag or a page on GitHub. A number is released when its page is
+// published. A tag alone says only that a run began to publish it.
+import { compareNumbers, isNumber } from './changelog.mjs';
 
 /** The place of a commit on main, from 1; 0 when it is not there. `history`: main's own commits, the oldest first. */
 export const positionOf = (history, commit) => history.indexOf(commit) + 1;
 
-/** Where a moving name leads: `{ digest, position }`; null: no such name. No tag names the image: position null. */
-async function movingName(registry, name, known) {
-  const digest = await registry.digestOf(name);
-  if (digest === null) return null;
-  const release = known.find((each) => each.digest === digest);
-  return { digest, position: release?.position ?? null };
-}
+const RUN = /^Run: (https:\/\/github\.com\/\S+)$/m;
 
-/** The parts of one number: `image` is the digest that its exact name has, `page` its published release. */
-async function releaseOf(number, { tag, page = null }, { registry, history }) {
-  const { commit = null, digest = null } = tag ?? {};
-  const image = await registry.digestOf(number);
-  return { number, commit, digest, position: positionOf(history, commit), image, page };
-}
+/** The address of the run that made a tag; null when no run did. */
+export const runOf = ({ message }) => RUN.exec(message ?? '')?.[1] ?? null;
 
-/** `{ known, names }`: each number that has a tag or a page, the newest first, and name → where it leads now. */
-export async function readState({ github, registry, history }) {
+/** `{ number, tag, page, position }` of each used number, the newest first. `tag` and `page` may be null. */
+export async function readUsed({ github, history }) {
   const [tags, releases] = await Promise.all([github.tags(), github.releases()]);
-  const parts = new Map(tags.map((tag) => [tag.number, { tag }]));
-  for (const page of releases.filter(({ draft }) => !draft)) {
-    const number = page.tag_name.replace(/^v/, '');
-    parts.set(number, { ...parts.get(number), page });
-  }
-  const numbers = [...parts.keys()].filter(isNumber).sort((a, b) => compareNumbers(b, a));
-  const known = await Promise.all(numbers.map((number) => releaseOf(number, parts.get(number), { registry, history })));
-  const names = ['latest', ...new Set(numbers.map(lineOf))];
-  const found = await Promise.all(names.map(async (name) => [name, await movingName(registry, name, known)]));
-  return { known, names: Object.fromEntries(found) };
-}
-
-/** Whether a moving name leads to this release or to a newer one. */
-const isReached = (name, position) => name?.position != null && name.position >= position;
-
-/** Whether nothing is left to do for a release. A newer one may have the moving names since. */
-export function isComplete({ number, digest, image, position, page }, { names }) {
-  if (digest === null || position === 0 || image !== digest || page === null) return false;
-  return isReached(names[lineOf(number)], position) && isReached(names.latest, position);
+  const tagOf = new Map(tags.map((tag) => [tag.number, tag]));
+  const pages = releases.filter(({ draft }) => !draft);
+  const pageOf = new Map(pages.map((page) => [page.tag_name.replace(/^v/, ''), page]));
+  const numbers = [...new Set([...tagOf.keys(), ...pageOf.keys()])].filter(isNumber);
+  const used = numbers.map((number) => {
+    const tag = tagOf.get(number) ?? null;
+    return { number, tag, page: pageOf.get(number) ?? null, position: positionOf(history, tag?.commit) };
+  });
+  return used.sort((a, b) => compareNumbers(b.number, a.number));
 }

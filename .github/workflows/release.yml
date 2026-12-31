@@ -1,12 +1,18 @@
 name: Engine release
 
 # Releases what CHANGELOG.md asks for: its newest section with a number, once a person has approved it (RELEASING.md).
-# Without such a section, and when its release is finished, a run does nothing.
-#   check      whether this commit may release, from what is published (tools/release.mjs)
+# Without such a section, and when it is released, a run does nothing.
+#   check      whether this commit may release, and what: the later jobs get it from here
 #   tests      the pull request checks again, on this very commit
-#   candidate  the image for both platforms, pushed without a name, and the smoke test against it
+#   build      the image for both platforms
+#   candidate  the image goes to the registry, without a name
+#   try        a server from this image, with the command line of this checkout and with the published one
 #   publish    after the approval: tag, image name, attestation, release page, moving names
-# There is no start by hand and no tag trigger. A run that stopped is started again and goes on where it was.
+# One run releases one number. A run that stopped goes on only with "Re-run failed jobs": GitHub keeps what the other
+# jobs handed on. No other run takes its tag over. There is no start by hand and no tag trigger.
+#
+# Only candidate and publish may write. They run tools/release.mjs of this commit and actions of GitHub, and nothing
+# from npm, no command line and no image.
 on:
   push:
     branches: [main]
@@ -21,7 +27,7 @@ concurrency:
 
 jobs:
   check:
-    if: vars.IMAGE_PUBLISH_ENABLED == 'true'
+    if: vars.ENGINE_IMAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -30,7 +36,7 @@ jobs:
     outputs:
       number: ${{ steps.check.outputs.number }}
       commit: ${{ steps.check.outputs.commit }}
-      digest: ${{ steps.check.outputs.digest }}
+      release: ${{ steps.check.outputs.release }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -47,85 +53,91 @@ jobs:
 
   tests:
     needs: check
-    if: needs.check.outputs.number != '' && needs.check.outputs.digest == ''
+    if: needs.check.outputs.number != ''
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
 
+  build:
+    needs: check
+    if: needs.check.outputs.number != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/image-build.yml
+    with:
+      kind: release
+      number: ${{ needs.check.outputs.number }}
+
   candidate:
-    needs: [check, tests]
+    needs: [tests, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     outputs:
-      digest: ${{ steps.build.outputs.digest }}
+      digest: ${{ steps.send.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: 10.33.0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
-      - name: Which build of the engine this is
-        id: engine
-        env:
-          NUMBER: ${{ needs.check.outputs.number }}
-        run: |
-          arguments=$(node tools/engine-identity.mjs release "v$NUMBER")
-          echo "$arguments"
-          { echo 'arguments<<END_OF_ARGUMENTS'; echo "$arguments"; echo END_OF_ARGUMENTS; } >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Sign in to GHCR
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push without a name
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          outputs: type=image,name=ghcr.io/foliwake/foliwake,push-by-digest=true,name-canonical=true,push=true
-          build-args: ${{ steps.engine.outputs.arguments }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/foliwake/foliwake
-            org.opencontainers.image.revision=${{ needs.check.outputs.commit }}
-            org.opencontainers.image.version=${{ needs.check.outputs.number }}
-            org.opencontainers.image.licenses=Apache-2.0
-      - name: Smoke test with the command line of this engine
+          name: image
+          path: ${{ runner.temp }}/image
+      - name: Send the image without a name
+        id: send
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release.mjs send-image "$RUNNER_TEMP/image"
+
+  try:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        with: [this checkout, the published command line]
+    name: try (${{ matrix.with }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE: ghcr.io/foliwake/foliwake@${{ needs.candidate.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: matrix.with == 'this checkout'
+        with:
+          version: 10.33.0
+      - name: The owner's flow with the command line of this checkout
+        if: matrix.with == 'this checkout'
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-          node deploy/docker/smoke-test.mjs "ghcr.io/foliwake/foliwake@$DIGEST"
-      - name: Smoke test with the newest published command line
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          node deploy/docker/smoke-test.mjs "$IMAGE"
+      - name: Install, check, create, preview and publish with the newest published command line
+        if: matrix.with == 'the published command line'
         run: |
           npm install --prefix "$RUNNER_TEMP/cli" @foliwake/cli@latest
           export FOLIWAKE_SMOKE_CLI="$RUNNER_TEMP/cli/node_modules/@foliwake/cli/dist/bin.js"
-          node deploy/docker/smoke-test.mjs "ghcr.io/foliwake/foliwake@$DIGEST"
+          node deploy/docker/published-cli-test.mjs "$IMAGE"
 
   publish:
-    needs: [check, tests, candidate]
-    # A release that has its tag goes on with the image of that tag: then nothing was tested or built again.
-    if: >-
-      !cancelled() && needs.check.outputs.number != '' &&
-      (needs.check.outputs.digest != '' || needs.candidate.result == 'success')
+    needs: [check, candidate, try]
     name: >-
       Publish engine ${{ needs.check.outputs.number }} (commit ${{ needs.check.outputs.commit }},
-      image ${{ needs.check.outputs.digest || needs.candidate.outputs.digest }})
+      image ${{ needs.candidate.outputs.digest }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: engine-release
@@ -136,7 +148,8 @@ jobs:
       id-token: write
       packages: write
     env:
-      DIGEST: ${{ needs.check.outputs.digest || needs.candidate.outputs.digest }}
+      RELEASE: ${{ needs.check.outputs.release }}
+      DIGEST: ${{ needs.candidate.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -149,8 +162,7 @@ jobs:
         id: image
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MAY_PUSH: 'true'
-        run: node tools/release.mjs publish-image "$DIGEST"
+        run: node tools/release.mjs publish-image
       - name: Attest how the image was built
         if: steps.image.outputs.attested == 'false'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -160,5 +172,4 @@ jobs:
       - name: Release page and moving names
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MAY_PUSH: 'true'
-        run: node tools/release.mjs publish-release "$DIGEST"
+        run: node tools/release.mjs publish-release

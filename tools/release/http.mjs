@@ -4,10 +4,10 @@
 const TIMEOUT_MS = 60_000;
 
 /** `good`: the statuses that are no error, such as 404 where "not there" is an answer. */
-export async function send(url, { method = 'GET', headers = {}, body, good = [200] } = {}) {
+export async function send(url, { method = 'GET', headers = {}, body, good = [200], timeoutMs = TIMEOUT_MS } = {}) {
   const { host, pathname } = new URL(url);
   const what = `${method} ${host}${pathname}`;
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, { method, headers, body, signal }).catch((error) => {
     throw new Error(`${what}: no answer (${error.cause?.code ?? error.name}).`);
   });

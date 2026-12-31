@@ -22,7 +22,11 @@
 - [ ] **Update order** says whether servers, preview services or Workers must be updated first, or nothing needs it
 - [ ] Every security fix since the last release is under **Security**
 - [ ] The full test suite ran on this commit (`pnpm test`); date and result:
-- [ ] With the published command line: `foliwake docker install`, `update` from the last release and back, and
-      `foliwake dev`
-- [ ] The templates and the showroom demos were tried with this engine
 - [ ] The environment `engine-release` and the rules for tags are set up as RELEASING.md says
+
+The release tries its image with the published command line: `docker install`, `page check` of a new project, `create`,
+`preview` and `publish`. It does **not** try the following; do it by hand with an image of this commit:
+
+- [ ] `foliwake docker update` from the last release, and back
+- [ ] `foliwake dev`
+- [ ] The other templates, and the demos of the showroom: `create`, `page check`, `preview`

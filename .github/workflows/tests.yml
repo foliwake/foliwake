@@ -40,6 +40,11 @@ jobs:
         env:
           FOLIWAKE_PRIVATE_NAMES: ${{ vars.FOLIWAKE_PRIVATE_NAMES }}
         run: node tools/oss/scan.mjs
+      - name: CHANGELOG.md is well formed and asks for one release at a time
+        if: github.event_name == 'pull_request' && github.repository == 'foliwake/foliwake'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release.mjs review
 
   typecheck:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private

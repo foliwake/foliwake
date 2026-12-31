@@ -1,5 +1,5 @@
-// The image registry (GHCR), as far as a release needs it. A name is given to an image by sending the very bytes of its
-// manifest again: the digest cannot change, and nothing is built or uploaded.
+// The image registry (GHCR), as far as an image and its names need it. A name is given to an image by sending the very
+// bytes of its manifest again: the digest cannot change, and nothing is built or uploaded.
 import { createHash } from 'node:crypto';
 
 import { send } from './http.mjs';
@@ -12,6 +12,9 @@ const MANIFESTS = [
 ].join(', ');
 
 const LABEL = 'dev.foliwake.engine.';
+/** A sign-in of the registry may end after 5 minutes, and an image can take longer to send. */
+const TOKEN_MS = 4 * 60_000;
+const BLOB_MS = 10 * 60_000;
 
 export const digestOf = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
@@ -26,8 +29,9 @@ export class Registry {
   }
 
   async #authorization() {
-    this.#token ??= await this.#newToken();
-    return { Authorization: `Bearer ${this.#token}` };
+    const isOld = this.#token === null || Date.now() - this.#token.since > TOKEN_MS;
+    if (isOld) this.#token = { since: Date.now(), text: await this.#newToken() };
+    return { Authorization: `Bearer ${this.#token.text}` };
   }
 
   async #newToken() {
@@ -68,12 +72,30 @@ export class Registry {
     return manifest;
   }
 
+  /** Sends one file of an image, unless the registry has it. `read`: gives its bytes. */
+  async addBlob(digest, read) {
+    const url = `${this.url}/v2/${this.name}/blobs`;
+    const headers = await this.#authorization();
+    const { status } = await send(`${url}/${digest}`, { method: 'HEAD', headers, good: [200, 404] });
+    if (status === 200) return;
+    const begun = await send(`${url}/uploads/`, { method: 'POST', headers, good: [202] });
+    const place = new URL(begun.headers.get('location'), url);
+    place.searchParams.set('digest', digest);
+    const type = { 'Content-Type': 'application/octet-stream' };
+    const options = { method: 'PUT', headers: { ...headers, ...type }, good: [201], timeoutMs: BLOB_MS };
+    await send(place, { ...options, body: read() });
+  }
+
+  /** Sends a manifest under `reference`: a name, or its own digest. */
+  async addManifest(reference, { type, bytes }) {
+    const headers = { 'Content-Type': type, ...(await this.#authorization()) };
+    const url = `${this.url}/v2/${this.name}/manifests/${reference}`;
+    await send(url, { method: 'PUT', headers, body: bytes, good: [201] });
+  }
+
   /** Gives `name` to the image `digest` and reads it back. */
   async setName(name, digest) {
-    const { type, bytes } = await this.#existing(digest);
-    const headers = { 'Content-Type': type, ...(await this.#authorization()) };
-    const url = `${this.url}/v2/${this.name}/manifests/${name}`;
-    await send(url, { method: 'PUT', headers, body: bytes, good: [201] });
+    await this.addManifest(name, await this.#existing(digest));
     const found = await this.digestOf(name);
     if (found !== digest) throw new Error(`The name :${name} leads to ${found} after it was given to ${digest}.`);
   }
@@ -95,5 +117,13 @@ export class Registry {
       return [`${platform.os}/${platform.architecture}`, await this.#engineLabels(image)];
     });
     return Object.fromEntries(await Promise.all(entries));
+  }
+
+  /** `{ digest, position }` of the release that a moving name leads to; null: no such name. Position 0: no release. */
+  async releaseAt(name) {
+    const digest = await this.digestOf(name);
+    if (digest === null) return null;
+    const [labels = {}] = Object.values(await this.platforms(digest));
+    return { digest, position: labels.kind === 'release' ? Number(labels.position) || 0 : 0 };
   }
 }

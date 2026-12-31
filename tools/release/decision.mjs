@@ -1,87 +1,89 @@
-// What a run may do, from CHANGELOG.md and from what is published, never from the order of the runs.
+// What may be released, from CHANGELOG.md and from what GitHub has.
 import { compareNumbers } from './changelog.mjs';
-import { isComplete, positionOf } from './state.mjs';
+import { positionOf, runOf } from './state.mjs';
 
-/** Why a run must not release. Its text tells the maintainer what to do. */
+/** Why a run or a pull request must not go on. Its text tells the maintainer what to do. */
 export class Refusal extends Error {}
 
 export function refuseUnless(isRight, message) {
   if (!isRight) throw new Refusal(message);
 }
 
-const AGAIN = 'start its run again (Actions, Engine release, Re-run), or read "A release that stopped" in RELEASING.md';
-
-/** Every earlier release is finished and has its section, and every older section was released. */
-function checkEarlier(older, earlier, state) {
-  const sections = new Set(older.map(({ number }) => number));
-  const released = new Set(earlier.map(({ number }) => number));
-  for (const release of earlier) {
-    const { number, commit } = release;
-    refuseUnless(isComplete(release, state), `${number} (commit ${commit}) is not finished: ${AGAIN}.`);
-    refuseUnless(sections.has(number), `CHANGELOG.md has no section for ${number}, which is released.`);
-  }
-  for (const { number } of older) {
-    refuseUnless(released.has(number), `${number} was never released: move its notes up, or take the section out.`);
-  }
-}
-
-/** Where a moving name leads must be known, or nobody could tell what is newer. */
-export function checkName(name, now) {
-  const isKnown = now === null || now.position > 0;
-  refuseUnless(isKnown, `:${name} leads to ${now?.digest}, which no release made. Find out who moved it.`);
-}
-
-const isSameSection = (a, b) => a.number === b?.number && a.date === b.date && a.notes === b.notes;
-
-/** A number that nothing has yet: higher and later than every other one, and still wanted by main. */
-async function checkNew({ section, commit, position, mainSections, state, registry }) {
-  const { number } = section;
-  const isWanted = isSameSection(section, mainSections[0]);
-  refuseUnless(
-    isWanted,
-    `CHANGELOG.md on main does not ask for this ${number} any more. A newer run does what it asks.`,
-  );
-  for (const other of state.known) {
-    refuseUnless(compareNumbers(number, other.number) > 0, `${number} is not higher than ${other.number}.`);
-    refuseUnless(position > other.position, `Commit ${commit} is not newer than the one of ${other.number}.`);
-  }
-  const image = await registry.digestOf(number);
-  refuseUnless(image === null, `The image :${number} exists without a tag v${number}. Find out who made it.`);
-}
-
-/** A number that has a tag goes on, from any run, with the commit and the image that the tag names. */
-function checkTagged({ number, digest, image, commit, position, page }) {
-  refuseUnless(digest !== null, `The tag v${number} was not made by a release. Find out who made it.`);
-  refuseUnless(position > 0, `The tag v${number} names ${commit}, which is not a commit of main.`);
-  refuseUnless(image === null || image === digest, `:${number} leads to ${image}, but its tag names ${digest}.`);
-  refuseUnless(image !== null || page === null, `${number} is published, but its image :${number} is gone.`);
-}
+const STOPPED = 'RELEASING.md, "A release that stopped"';
 
 /**
- * `{ kind: 'nothing', why }`, or `{ kind: 'release', … }` with the section, the commit and position of the release (of
- * its tag, if it has one), `digest` (the image that the tag names; null: a candidate must be built) and `releases` for
- * the list, the newest first. Anything else is a Refusal.
+ * One release at a time: only the newest section may wait for its release. Every older one has its page, or says that
+ * it was given up, and no used number is missing.
  */
-export async function decide({ sections, mainSections, commit, history, state, registry }) {
+export function checkSections(sections, used) {
+  const released = new Set(used.filter(({ page }) => page !== null).map(({ number }) => number));
+  const listed = new Set(sections.map(({ number }) => number));
+  for (const { number } of used) {
+    refuseUnless(listed.has(number), `CHANGELOG.md has no section for ${number}, which is used already.`);
+  }
+  for (const { number, isGivenUp } of sections) {
+    const isRight = !isGivenUp || !released.has(number);
+    refuseUnless(isRight, `CHANGELOG.md says that ${number} is not released, but it has its page on GitHub.`);
+  }
+  const waiting = sections.slice(1).find(({ number, isGivenUp }) => !isGivenUp && !released.has(number));
+  const what = `${waiting?.number} is not released yet, and there is one release at a time.`;
+  const how = `Wait until its run has published it. If that run cannot go on, give the number up: ${STOPPED}.`;
+  refuseUnless(!waiting, `${what} ${how}`);
+}
+
+function checkNewCommit({ number, commit, position }, used) {
+  refuseUnless(position > 0, `${commit} is not a commit of main (first parents).`);
+  for (const other of used) {
+    const isNewer = position > other.position;
+    refuseUnless(isNewer, `Commit ${commit} of ${number} is not newer than the one of ${other.number}.`);
+  }
+}
+
+function checkUnused(number, own) {
+  const run = own && runOf(own.tag);
+  const next = `If it cannot, use the next number (${STOPPED}).`;
+  const whose = run ? `Only its own run can go on, with "Re-run failed jobs": ${run}.` : 'No run made it.';
+  refuseUnless(!own, `The tag v${number} exists already. ${whose} ${next}`);
+}
+
+/** `releases` for the list that servers read: this one and every earlier one, the newest first. */
+function releasesFor(section, place, older, used) {
+  const placeOf = (number) => {
+    const { tag, position } = used.find((each) => each.number === number);
+    refuseUnless(tag, `The release ${number} has a page and no tag. Find out who removed the tag.`);
+    return { commit: tag.commit, position };
+  };
+  const earlier = older.filter(({ isGivenUp }) => !isGivenUp);
+  return [{ ...section, ...place }, ...earlier.map((each) => ({ ...each, ...placeOf(each.number) }))];
+}
+
+/** `{ why }` when there is nothing to release, or `{ section, commit, position, releases }`. Else a Refusal. */
+export function decide({ sections, commit, history, used }) {
   const [section, ...older] = sections;
-  if (!section) return { kind: 'nothing', why: 'CHANGELOG.md has no section with a number.' };
-  const tagged = state.known.find(({ number }) => number === section.number);
-  if (tagged && isComplete(tagged, state)) return { kind: 'nothing', why: `${section.number} is released already.` };
+  if (!section) return { why: 'CHANGELOG.md has no section with a number.' };
+  const { number, isGivenUp } = section;
+  if (isGivenUp) return { why: `${number} was given up, and there is no newer number.` };
+  const own = used.find((each) => each.number === number);
+  if (own?.page) return { why: `${number} is released already.` };
 
-  const here = { commit, position: positionOf(history, commit) };
-  refuseUnless(here.position > 0, `${commit} is not a commit of main (first parents).`);
-  for (const [name, now] of Object.entries(state.names)) checkName(name, now);
-  if (tagged) checkTagged(tagged);
-  else await checkNew({ section, ...here, mainSections, state, registry });
-  const earlier = state.known.filter(({ number }) => compareNumbers(number, section.number) < 0);
-  checkEarlier(older, earlier, state);
+  checkSections(sections, used);
+  checkUnused(number, own);
+  const place = { commit, position: positionOf(history, commit) };
+  checkNewCommit({ number, ...place }, used);
+  return { section, ...place, releases: releasesFor(section, place, older, used) };
+}
 
-  const placed = earlier.map((release) => ({
-    ...older.find(({ number }) => number === release.number),
-    commit: release.commit,
-    position: release.position,
-  }));
-  const place = tagged ? { commit: tagged.commit, position: tagged.position } : here;
-  const releases = [{ ...section, ...place }, ...placed];
-  return { kind: 'release', section, ...place, digest: tagged?.digest ?? null, releases };
+/** Before the tag main must still have the very section; after it, main must not have given the number up. */
+export function checkWanted({ number, date, notes }, mainSections, isTagged) {
+  const now = mainSections.find((each) => each.number === number);
+  const isThere = now !== undefined && !now.isGivenUp;
+  const isSame = isThere && now.date === date && now.notes === notes;
+  const message = `CHANGELOG.md on main does not ask for this ${number} any more. This run publishes nothing more.`;
+  refuseUnless(isTagged ? isThere : isSame, message);
+}
+
+/** A number that has no page yet does not come after a higher one. */
+export function checkNotOvertaken(number, used) {
+  const higher = used.find((each) => compareNumbers(each.number, number) > 0);
+  refuseUnless(!higher, `${higher?.number} is used already, so ${number} is not published any more.`);
 }

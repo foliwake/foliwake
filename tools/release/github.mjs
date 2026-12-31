@@ -2,11 +2,10 @@
 import { send } from './http.mjs';
 
 const TAG = /^refs\/tags\/v(.+)$/;
-const DIGEST = /^Image: ghcr\.io\/foliwake\/foliwake@(sha256:[0-9a-f]{64})$/m;
 
-/** The tag's text. It keeps the digest, so that a release that stopped is finished with the same image. */
-export const tagMessage = (number, digest) =>
-  `Foliwake engine ${number}\n\nImage: ghcr.io/foliwake/foliwake@${digest}\n`;
+/** The tag's text. It names the run, so that no other one takes the tag for its own. */
+export const tagMessage = (number, digest, run) =>
+  `Foliwake engine ${number}\n\nImage: ghcr.io/foliwake/foliwake@${digest}\nRun: ${run}\n`;
 
 const ASSET = 'releases.json';
 
@@ -38,21 +37,21 @@ export class GitHub {
     }
   }
 
-  /** `{ number, commit, digest }` of every tag `v…`. A tag that no release made has no digest. */
+  /** `{ number, commit, message }` of every tag `v…`. A tag without a text of its own has the message null. */
   async tags() {
     const refs = await this.#all('/git/matching-refs/tags/v');
     return Promise.all(refs.map(({ ref, object }) => this.#tag(TAG.exec(ref)[1], object)));
   }
 
   async #tag(number, { type, sha }) {
-    if (type !== 'tag') return { number, commit: sha, digest: null };
+    if (type !== 'tag') return { number, commit: sha, message: null };
     const { object, message } = await this.#json(`/git/tags/${sha}`);
-    return { number, commit: object.sha, digest: DIGEST.exec(message)?.[1] ?? null };
+    return { number, commit: object.sha, message };
   }
 
-  /** Makes the tag. False when one of this name came first: whose it is must be read again. */
-  async createTag(number, commit, digest) {
-    const body = { tag: `v${number}`, message: tagMessage(number, digest), object: commit, type: 'commit' };
+  /** Makes the tag. False when one of this name came first. */
+  async createTag(number, commit, message) {
+    const body = { tag: `v${number}`, message, object: commit, type: 'commit' };
     const { sha } = await this.#json('/git/tags', { method: 'POST', body, good: [201] });
     const ref = { ref: `refs/tags/v${number}`, sha };
     const response = await this.#ask('/git/refs', { method: 'POST', body: ref, good: [201, 422] });
@@ -78,9 +77,9 @@ export class GitHub {
     return this.#json(`/releases/${id}`, { method: 'PATCH', body: change });
   }
 
-  /** The text of the release's `releases.json`; null when it has none. */
+  /** The text of the release's `releases.json`; null when it has none, or one whose upload broke off. */
   async feedOf({ assets }) {
-    const asset = assets.find(({ name }) => name === ASSET);
+    const asset = assets.find(({ name, state }) => name === ASSET && state === 'uploaded');
     if (!asset) return null;
     const response = await this.#ask(`/releases/assets/${asset.id}`, { accept: 'application/octet-stream' });
     return response.text();

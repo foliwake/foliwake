@@ -1,13 +1,16 @@
 // The steps after a person has approved. Each one looks first: not there → do it; there and right → go on; there and
-// different → stop. So a run that stopped anywhere is started again and goes on from there, with the same image.
-import { lineOf } from './changelog.mjs';
-import { checkName, refuseUnless } from './decision.mjs';
-import { feedText } from './feed.mjs';
+// different → stop. So the failed job of a run is run again and goes on where it was, with the same image.
+//
+// `release` is what the first job of the run found (tools/release.mjs, check): number, date, commit, position, notes
+// and `feed`, the text of releases.json.
+import { compareNumbers, lineOf } from './changelog.mjs';
+import { refuseUnless } from './decision.mjs';
+import { tagMessage } from './github.mjs';
 
 const PLATFORMS = 'linux/amd64, linux/arm64';
 
 /** The image was built as this release, from this commit, for both platforms. */
-async function checkCandidate(registry, { section: { number }, commit, position }, digest) {
+async function checkCandidate(registry, { number, commit, position }, digest) {
   const platforms = await registry.platforms(digest);
   const found = Object.keys(platforms).sort().join(', ');
   refuseUnless(found === PLATFORMS, `The image ${digest} is for "${found}", not for ${PLATFORMS}.`);
@@ -21,19 +24,35 @@ async function checkCandidate(registry, { section: { number }, commit, position 
   }
 }
 
-/** The tag, then the exact name. From the tag on, this release must be finished before any other. */
-export async function publishImage({ github, registry, log }, release, digest) {
-  const { section, commit } = release;
-  const { number } = section;
-  const isSame = release.digest === null || release.digest === digest;
-  refuseUnless(isSame, `The tag v${number} names ${release.digest}, not ${digest}.`);
-  await checkCandidate(registry, release, digest);
-  if (release.digest === null) {
-    const isMade = await github.createTag(number, commit, digest);
-    refuseUnless(isMade, `Another run made the tag v${number} meanwhile. Start this run again.`);
+/** The tag is the one that this very run makes, for this commit and this image. */
+export function checkOwnTag(tag, { number, commit }, digest, run) {
+  const isOwn = tag?.commit === commit && tag.message === tagMessage(number, digest, run);
+  refuseUnless(isOwn, `The tag v${number} is not the one of this run (${run}) and of ${digest}.`);
+}
+
+/** A moving name must lead to a release, or nobody could tell what is newer. */
+export async function readMovingName(registry, name) {
+  const now = await registry.releaseAt(name);
+  const isKnown = now === null || now.position > 0;
+  refuseUnless(isKnown, `:${name} leads to ${now?.digest}, which is no release. Find out who moved it.`);
+  return now;
+}
+
+/** The tag, then the exact name. From the tag on, the number belongs to this run. */
+export async function publishImage({ github, registry, run, log }, release, digest, own) {
+  const { number, commit } = release;
+  if (own) {
+    checkOwnTag(own.tag, release, digest, run);
+  } else {
+    await checkCandidate(registry, release, digest);
+    refuseUnless((await registry.digestOf(number)) === null, `The image :${number} exists without a tag v${number}.`);
+    const isMade = await github.createTag(number, commit, tagMessage(number, digest, run));
+    refuseUnless(isMade, `Somebody else made the tag v${number} meanwhile.`);
     log(`Tag v${number} at ${commit}`);
   }
-  if ((await registry.digestOf(number)) === digest) return;
+  const named = await registry.digestOf(number);
+  if (named === digest) return;
+  refuseUnless(named === null, `:${number} leads to ${named}, not to ${digest}.`);
   await registry.setName(number, digest);
   log(`:${number} is ${digest}`);
 }
@@ -48,33 +67,34 @@ async function draftOf(github, { number, notes }) {
 }
 
 /** The page with its notes and releases.json, complete before anybody sees it. */
-async function publishPage({ github, log }, section, text) {
-  const { number } = section;
-  const draft = await draftOf(github, section);
-  if ((await github.feedOf(draft)) !== text) await github.setFeed(draft, text);
+async function publishPage({ github, log }, release) {
+  const { number, feed } = release;
+  const draft = await draftOf(github, release);
+  if ((await github.feedOf(draft)) !== feed) await github.setFeed(draft, feed);
   const filled = (await github.releases()).find(({ id }) => id === draft.id);
-  const isRight = (await github.feedOf(filled)) === text;
+  const isRight = (await github.feedOf(filled)) === feed;
   refuseUnless(isRight, `The draft of v${number} does not have the right releases.json.`);
   await github.updateRelease(draft.id, { draft: false, make_latest: 'true' });
   log(`Release page v${number}`);
 }
 
-/** The published page has the right file, and GitHub gives it to servers as the newest one. */
-async function checkPage(github, number, text) {
+/** The published page has the right file, and GitHub gives servers the file of this release or of a newer one. */
+async function checkPage(github, { number, feed }) {
   const isPage = ({ draft, tag_name: tag }) => !draft && tag === `v${number}`;
   const page = (await github.releases()).find(isPage);
   refuseUnless(page, `v${number} is not published.`);
-  const isRight = (await github.feedOf(page)) === text;
+  const isRight = (await github.feedOf(page)) === feed;
   refuseUnless(isRight, `releases.json of v${number} is not the one that this release makes.`);
   const latest = await github.latestTag();
-  refuseUnless(latest === `v${number}`, `GitHub's latest release is ${latest}, not v${number}.`);
+  const isReached = latest !== null && compareNumbers(latest.slice(1), number) >= 0;
+  refuseUnless(isReached, `GitHub's latest release is ${latest}, not v${number}.`);
 }
 
 /** Leads a moving name to this release. It only ever goes to a higher position. */
-async function moveName({ registry, log }, name, { position, digest }, now) {
+async function moveName({ registry, log }, name, { position }, digest) {
+  const now = await readMovingName(registry, name);
   if (now?.digest === digest) return;
-  checkName(name, now);
-  if (now !== null && now.position > position) {
+  if (now !== null && now.position >= position) {
     log(`:${name} leads to a newer release and stays`);
     return;
   }
@@ -83,18 +103,14 @@ async function moveName({ registry, log }, name, { position, digest }, now) {
 }
 
 /** The page, then the moving names; `latest` last, so whoever follows it finds everything else in place. */
-export async function publishRelease(world, release, { known, names }) {
-  const { section, digest } = release;
-  const { number } = section;
-  refuseUnless(digest !== null, `There is no tag v${number} yet.`);
-  const now = known.find((each) => each.number === number);
-  refuseUnless(now.image === digest, `The image :${number} is not published yet.`);
-  const text = feedText(release.releases);
-  if (now.page === null) await publishPage(world, section, text);
-  await checkPage(world.github, number, text);
-  const line = lineOf(number);
-  await moveName(world, line, release, names[line] ?? null);
-  await moveName(world, 'latest', release, names.latest);
+export async function publishRelease(world, release, digest, own) {
+  const { number } = release;
+  checkOwnTag(own?.tag, release, digest, world.run);
+  refuseUnless((await world.registry.digestOf(number)) === digest, `:${number} does not lead to ${digest}.`);
+  if (own.page === null) await publishPage(world, release);
+  await checkPage(world.github, release);
+  await moveName(world, lineOf(number), release, digest);
+  await moveName(world, 'latest', release, digest);
 }
 
 /** `:main` for the image of this commit, while it is still the newest one of main. */

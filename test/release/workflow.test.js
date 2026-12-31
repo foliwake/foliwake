@@ -1,5 +1,5 @@
-// The workflows of a release: what starts them, which rights each job has, and that no other way leads to an image name
-// of a release. The logic itself is in tools/release.mjs (release.test.js).
+// The workflows of the image and of a release: what starts them, which rights each job has and what it runs, and that
+// no other way leads to an image name of a release. The logic itself is in tools/release.mjs (release.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -15,78 +15,128 @@ const FOLDER = path.join(ROOT, '.github/workflows');
 const workflow = (name) => YAML.parse(readFileSync(path.join(FOLDER, name), 'utf8'));
 const release = workflow('release.yml');
 const image = workflow('docker-image.yml');
-const stepsWith = (job, text) => job.steps.filter((step) => (step.run ?? '').includes(text));
+const imageBuild = workflow('image-build.yml');
+const IS_ON = "vars.ENGINE_IMAGES_ENABLED == 'true'";
+const runsOf = ({ steps }) => steps.map(({ run }) => run).filter(Boolean);
+const mayWrite = ({ permissions = {} }) => Object.values(permissions).includes('write');
 
 describe('release.yml', () => {
   test('only a change of CHANGELOG.md on main starts it, and no waiting run is dropped', () => {
     assert.deepEqual(release.on, { push: { branches: ['main'], paths: ['CHANGELOG.md'] } });
     assert.deepEqual(release.concurrency, { group: 'engine-release', queue: 'max' });
-    assert.equal(release.jobs.check.if, "vars.IMAGE_PUBLISH_ENABLED == 'true'");
+    assert.equal(release.jobs.check.if, IS_ON);
   });
 
-  test('nothing after the check runs without a number, and nothing is published without a person', () => {
-    const { tests, candidate, publish } = release.jobs;
-    assert.equal(tests.if, "needs.check.outputs.number != '' && needs.check.outputs.digest == ''");
-    assert.equal(tests.uses, './.github/workflows/tests.yml');
-    assert.deepEqual([tests.needs, candidate.needs, candidate.if], ['check', ['check', 'tests'], undefined]);
+  test('without a number everything after the check is skipped, and nothing is published without a person', () => {
+    const { tests, build, candidate, try: tried, publish } = release.jobs;
+    for (const job of [tests, build]) {
+      assert.deepEqual([job.needs, job.if], ['check', "needs.check.outputs.number != ''"]);
+    }
+    // No condition of their own: a job that was skipped or failed before them skips them.
+    assert.deepEqual([candidate.if, tried.if, publish.if], [undefined, undefined, undefined]);
+    assert.deepEqual(
+      [candidate.needs, tried.needs, publish.needs],
+      [['tests', 'build'], 'candidate', ['check', 'candidate', 'try']],
+    );
+    assert.deepEqual(
+      [tests.uses, build.uses],
+      ['./.github/workflows/tests.yml', './.github/workflows/image-build.yml'],
+    );
     assert.equal(publish.environment, 'engine-release');
-    assert.match(publish.if, /^!cancelled\(\) && needs\.check\.outputs\.number != ''/);
-    assert.match(publish.if, /needs\.check\.outputs\.digest != '' \|\| needs\.candidate\.result == 'success'/);
     for (const part of ['number', 'commit', 'digest']) assert.match(publish.name, new RegExp(`outputs\\.${part}`));
   });
 
-  test('only the job that a person approves may write tags, releases and attestations', () => {
-    const { check, tests, candidate, publish } = release.jobs;
-    assert.deepEqual(release.permissions, {});
-    assert.deepEqual(check.permissions, { contents: 'read', actions: 'read' });
-    assert.deepEqual(tests.permissions, { contents: 'read' });
-    assert.deepEqual(candidate.permissions, { contents: 'read', packages: 'write' });
+  test('what was tested and approved goes from job to job inside the run', () => {
+    const { check, candidate, try: tried, publish } = release.jobs;
+    assert.equal(check.outputs.release, '${{ steps.check.outputs.release }}');
+    assert.equal(candidate.outputs.digest, '${{ steps.send.outputs.digest }}');
+    assert.equal(tried.env.IMAGE, 'ghcr.io/foliwake/foliwake@${{ needs.candidate.outputs.digest }}');
+    assert.deepEqual(publish.env, {
+      RELEASE: '${{ needs.check.outputs.release }}',
+      DIGEST: '${{ needs.candidate.outputs.digest }}',
+    });
+  });
+
+  test('tag and image name, attestation, release page and moving names, in this order', () => {
+    const steps = release.jobs.publish.steps.slice(-3);
+    assert.equal(steps[0].run, 'node tools/release.mjs publish-image');
+    assert.match(steps[1].uses, /^actions\/attest@/);
+    assert.equal(steps[1].if, "steps.image.outputs.attested == 'false'");
+    assert.equal(steps[2].run, 'node tools/release.mjs publish-release');
+  });
+
+  test('the image is tried with the command line of this checkout and with the published one', () => {
+    const { strategy, steps } = release.jobs.try;
+    assert.deepEqual(strategy.matrix.with, ['this checkout', 'the published command line']);
+    const [own, published] = steps.filter(({ run }) => run);
+    assert.equal(own.if, "matrix.with == 'this checkout'");
+    assert.match(own.run, /node deploy\/docker\/smoke-test\.mjs "\$IMAGE"/);
+    assert.equal(published.if, "matrix.with == 'the published command line'");
+    assert.match(published.run, /@foliwake\/cli@latest[^]*node deploy\/docker\/published-cli-test\.mjs "\$IMAGE"/);
+  });
+});
+
+describe('rights', () => {
+  const jobs = Object.entries({ ...release.jobs, main: image.jobs.publish, imageBuild: imageBuild.jobs.build });
+  const writers = jobs.filter(([, job]) => mayWrite(job));
+
+  test('only the jobs that send an image or publish may write, and only the approved one more than packages', () => {
+    for (const { permissions } of [release, image, imageBuild]) assert.deepEqual(permissions, {});
+    const rights = Object.fromEntries(writers.map(([name, { permissions }]) => [name, permissions]));
+    const packages = { contents: 'read', packages: 'write' };
     const all = { actions: 'read', attestations: 'write', contents: 'write', 'id-token': 'write', packages: 'write' };
-    assert.deepEqual(publish.permissions, all);
-    for (const { steps = [] } of Object.values(release.jobs)) {
+    assert.deepEqual(rights, { candidate: packages, publish: all, main: packages });
+  });
+
+  test('a job that may write runs the release script and actions of GitHub, nothing else', () => {
+    for (const [name, job] of writers) {
+      for (const run of runsOf(job))
+        assert.match(run, /^node tools\/release\.mjs [a-z-]+( "\$RUNNER_TEMP\/image")?$/, name);
+      for (const { uses } of job.steps.filter((step) => step.uses)) assert.match(uses, /^actions\//, name);
+    }
+  });
+
+  test('no job signs in to the registry, and every action is pinned by its commit', () => {
+    for (const [name, { steps = [] }] of jobs) {
       for (const { uses, with: given } of steps.filter((step) => step.uses)) {
         assert.match(uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/, `${uses} pinned by commit`);
+        assert.doesNotMatch(uses, /login/, name);
         if (uses.startsWith('actions/checkout@')) {
-          assert.deepEqual([given['persist-credentials'], given['fetch-depth']], [false, 0]);
+          assert.deepEqual([given['persist-credentials'], given['fetch-depth']], [false, 0], name);
         }
       }
     }
   });
-
-  test('the candidate is built once, for both platforms, and pushed without a name; then it is tried', () => {
-    const { steps } = release.jobs.candidate;
-    const builds = steps.filter(({ uses = '' }) => uses.startsWith('docker/build-push-action@'));
-    assert.equal(builds.length, 1);
-    const { platforms, outputs, tags, push, 'build-args': args } = builds[0].with;
-    assert.equal(platforms, 'linux/amd64,linux/arm64');
-    assert.match(outputs, /push-by-digest=true,name-canonical=true,push=true$/);
-    assert.deepEqual([tags, push, args], [undefined, undefined, '${{ steps.engine.outputs.arguments }}']);
-    const smoke = stepsWith(release.jobs.candidate, 'smoke-test.mjs "ghcr.io/foliwake/foliwake@$DIGEST"');
-    assert.equal(smoke.length, 2);
-    assert.match(smoke[1].run, /@foliwake\/cli@latest/);
-  });
-
-  test('tag and image name, attestation, release page and moving names, in this order', () => {
-    const { steps } = release.jobs.publish;
-    const at = (found) => steps.findIndex(found);
-    const order = [
-      at(({ run = '' }) => run.includes('release.mjs publish-image')),
-      at(({ uses = '' }) => uses.startsWith('actions/attest@')),
-      at(({ run = '' }) => run.includes('release.mjs publish-release')),
-    ];
-    assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], order.join());
-    assert.equal(order[2], steps.length - 1);
-  });
 });
 
 describe('no other way to a release', () => {
-  test('docker-image.yml has no tag trigger, publishes only pushes to main, and names no release', () => {
+  test('docker-image.yml publishes only pushes to main, with a switch that older definitions do not know', () => {
     assert.deepEqual(image.on.push, { branches: ['main'] });
-    assert.match(image.jobs.publish.if, /^github\.event_name == 'push' && /);
     assert.equal(image.on.workflow_dispatch, null, 'a start by hand has no input, and only builds');
-    const { tags, flavor } = image.jobs.publish.steps.find(({ id }) => id === 'meta').with;
-    assert.deepEqual([tags, flavor], ['type=sha,prefix=sha-,format=short', 'latest=false']);
-    assert.equal(stepsWith(image.jobs.publish, 'release.mjs move-main "$DIGEST"').length, 1);
+    const { build, publish } = image.jobs;
+    assert.equal(publish.if, `github.event_name == 'push' && ${IS_ON}`);
+    assert.equal(build.with.kind, `\${{ github.event_name == 'push' && ${IS_ON} && 'main' || '' }}`);
+    assert.deepEqual(runsOf(publish), ['node tools/release.mjs publish-main "$RUNNER_TEMP/image"']);
+    for (const name of readdirSync(FOLDER)) {
+      const text = readFileSync(path.join(FOLDER, name), 'utf8');
+      assert.doesNotMatch(text, /IMAGE_PUBLISH_ENABLED/, name);
+    }
+  });
+
+  test('a push to main of this repository fails loudly while nobody has decided about the switch', () => {
+    const { if: when, steps } = image.jobs.switch;
+    const isUndecided = "vars.ENGINE_IMAGES_ENABLED == ''";
+    assert.equal(when, `github.event_name == 'push' && github.repository == 'foliwake/foliwake' && ${isUndecided}`);
+    const run = spawnSync('bash', ['-e', '-c', steps[0].run], { encoding: 'utf8', timeout: 20_000 });
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /^::error::Set the repository variable ENGINE_IMAGES_ENABLED/);
+  });
+
+  test('a run that is started again, or by hand, does not take the place of the newest push', () => {
+    const { group, 'cancel-in-progress': cancels } = image.concurrency;
+    const own = '${{ github.run_attempt > 1 && github.run_id || github.ref }}';
+    assert.equal(group, `docker-image-\${{ github.event_name }}-${own}`);
+    assert.equal(cancels, "${{ github.event_name == 'pull_request' }}");
   });
 
   test('no other workflow may write packages, and none is started by a tag', () => {
@@ -98,14 +148,7 @@ describe('no other way to a release', () => {
     }
   });
 
-  test('tests.yml called by a release has a group of its own, so another run does not end it', () => {
-    const { on, concurrency } = workflow('tests.yml');
-    assert.ok('workflow_call' in on);
-    assert.equal(concurrency.group, "tests-${{ github.event_name == 'push' && github.run_id || github.ref }}");
-  });
-
   test('the script writes only in a workflow of a push to main', () => {
-    const digest = `sha256:${'0'.repeat(64)}`;
     const right = { GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'push' };
     const wrong = [
       {},
@@ -115,12 +158,26 @@ describe('no other way to a release', () => {
       { ...right, GITHUB_EVENT_NAME: 'workflow_dispatch' },
     ];
     for (const env of wrong) {
-      for (const command of ['publish-image', 'publish-release', 'move-main']) {
-        const args = [path.join(ROOT, 'tools/release.mjs'), command, digest];
+      for (const command of ['send-image', 'publish-image', 'publish-release', 'publish-main']) {
+        const args = [path.join(ROOT, 'tools/release.mjs'), command, 'folder'];
         const run = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 20_000 });
         assert.equal(run.status, 1);
         assert.match(run.stderr, /^::error::Only the workflow of a push to main publishes\.$/m);
       }
     }
+  });
+});
+
+describe('tests.yml', () => {
+  const { on, concurrency, jobs } = workflow('tests.yml');
+
+  test('called by a release has a group of its own, so another run does not end it', () => {
+    assert.ok('workflow_call' in on);
+    assert.equal(concurrency.group, "tests-${{ github.event_name == 'push' && github.run_id || github.ref }}");
+  });
+
+  test('a pull request has its CHANGELOG.md checked against what is released', () => {
+    const step = jobs.hygiene.steps.find(({ run }) => run === 'node tools/release.mjs review');
+    assert.equal(step.if, "github.event_name == 'pull_request' && github.repository == 'foliwake/foliwake'");
   });
 });

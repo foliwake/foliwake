@@ -238,6 +238,15 @@ export async function publishFromProject(client) {
   assert.equal(published.code, 0, published.out);
 }
 
+/** A project that is linked to no site: `foliwake page check` runs the engine of the instance on its files, in Docker. */
+export async function checkLocalProject(client) {
+  const created = await run(client, ['create', 'plain', '--no-connect', '--no-interactive']);
+  assert.equal(created.code, 0, created.out);
+  const checked = await run(client, ['page', 'check'], path.join(client.home, 'plain'));
+  assert.equal(checked.code, 0, checked.out);
+  return checked.out;
+}
+
 /** Live on *.live.localhost:<port>, without a restart after the site appeared. */
 export async function assertLive(target) {
   const deadline = Date.now() + 10_000;

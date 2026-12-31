@@ -1,16 +1,17 @@
 // A GitHub and an image registry in this process, as far as a release uses them, and a run of the workflow against
 // them. Nothing leaves this computer. Any write can be made to fail, before it takes effect or after.
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 
-import { check, imageStep, releaseStep } from '../../tools/release.mjs';
+import { check, imageStep, releaseStep, sendStep } from '../../tools/release.mjs';
 import { GitHub } from '../../tools/release/github.mjs';
 import { Registry } from '../../tools/release/registry.mjs';
+import { makeImage, sha256, writeImage } from './image.js';
 
-const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 export const commitOf = (position) => `${position}`.padStart(40, '0');
-const INDEX = 'application/vnd.oci.image.index.v1+json';
-const IMAGE = 'application/vnd.oci.image.manifest.v1+json';
 
 /** What GitHub and the registry hold. */
 export class Services {
@@ -21,7 +22,7 @@ export class Services {
   reviewers = [{ type: 'User' }];
   main = { commits: [], changelog: '' };
   manifests = new Map(); // digest → { type, bytes }
-  blobs = new Map();
+  blobs = new Map(); // digest → { bytes }
   names = new Map(); // name → digest
   /** Every write that took effect, as `METHOD path`. */
   writes = [];
@@ -29,6 +30,7 @@ export class Services {
   fault = null;
   /** Called before each write, once: what another run does meanwhile. */
   meanwhile = null;
+  folder = mkdtempSync(path.join(os.tmpdir(), 'foliwake-release-'));
   #server;
   #count = 0;
 
@@ -39,6 +41,7 @@ export class Services {
   }
 
   stop() {
+    rmSync(this.folder, { recursive: true, force: true });
     this.#server.closeAllConnections();
     return new Promise((resolve) => this.#server.close(resolve));
   }
@@ -59,7 +62,7 @@ export class Services {
       query: url.searchParams,
       body: Buffer.concat(chunks),
     };
-    const isWrite = req.method !== 'GET';
+    const isWrite = !['GET', 'HEAD'].includes(req.method);
     if (isWrite) {
       const other = this.meanwhile;
       this.meanwhile = null;
@@ -71,6 +74,7 @@ export class Services {
     if (isWrite && status < 300) this.writes.push(`${request.method} ${request.path}`);
     if (isFault) return void res.destroy();
     const text = Buffer.isBuffer(value) || typeof value === 'string' ? value : JSON.stringify(value ?? {});
+    if (status === 202) res.setHeader('location', value.location);
     res.writeHead(status, { 'content-type': type ?? 'application/json' });
     return void res.end(status === 204 ? undefined : text);
   }
@@ -88,51 +92,60 @@ export class Services {
     return [200, { token: canPush ? 'push' : 'pull' }];
   }
 
-  #registry({ req, method, path, body }) {
-    const [, kind, reference] = /^\/v2\/foliwake\/foliwake\/(manifests|blobs)\/(.+)$/.exec(path);
-    if (kind === 'blobs') return [200, this.blobs.get(reference), 'application/octet-stream'];
-    if (method === 'PUT') {
-      if (req.headers.authorization !== 'Bearer push') return [403, { errors: ['denied'] }];
-      this.manifests.set(sha256(body), { type: req.headers['content-type'], bytes: body });
-      this.names.set(reference, sha256(body));
-      return [201];
-    }
+  #registry({ req, method, path: at, query, body }) {
+    const [, kind, reference] = /^\/v2\/foliwake\/foliwake\/(manifests|blobs)\/(.+)$/.exec(at);
+    const isRead = ['GET', 'HEAD'].includes(method);
+    if (!isRead && req.headers.authorization !== 'Bearer push') return [403, { errors: ['denied'] }];
+    if (kind === 'blobs') return this.#blob({ method, reference, query, body });
+    if (method === 'PUT') return this.#addManifest(reference, { type: req.headers['content-type'], bytes: body });
     const found = this.manifests.get(this.names.get(reference) ?? reference);
     return found ? [200, found.bytes, found.type] : [404, { errors: ['unknown'] }];
   }
 
-  #addManifest(type, value) {
-    const bytes = Buffer.from(JSON.stringify(value));
-    this.manifests.set(sha256(bytes), { type, bytes });
-    return { mediaType: type, digest: sha256(bytes), size: bytes.length };
+  #blob({ method, reference, query, body }) {
+    if (method === 'POST') return [202, { location: `/v2/foliwake/foliwake/blobs/uploads/${randomUUID()}?state=1` }];
+    if (method === 'PUT') {
+      if (query.get('state') !== '1' || query.get('digest') !== sha256(body)) return [400, { errors: ['digest'] }];
+      this.blobs.set(sha256(body), { bytes: body });
+      return [201];
+    }
+    const found = this.blobs.get(reference);
+    return found ? [200, found.bytes, 'application/octet-stream'] : [404, { errors: ['unknown'] }];
+  }
+
+  /** As a registry does: refused while something that the manifest names is not there. */
+  #addManifest(reference, manifest) {
+    const { config, layers = [], manifests = [] } = JSON.parse(manifest.bytes.toString());
+    const files = config ? [config, ...layers] : [];
+    const isWhole = files.every((file) => this.blobs.has(file.digest));
+    if (!isWhole || !manifests.every((each) => this.manifests.has(each.digest))) return [400, { errors: ['missing'] }];
+    const digest = sha256(manifest.bytes);
+    if (reference.startsWith('sha256:') && reference !== digest) return [400, { errors: ['digest'] }];
+    this.manifests.set(digest, manifest);
+    if (reference !== digest) this.names.set(reference, digest);
+    return [201];
   }
 
   /** Puts an image without a name into the registry, different at each call; its digest. */
-  build(labels, architectures = ['amd64', 'arm64']) {
-    const engine = Object.entries(labels).map(([name, value]) => [`dev.foliwake.engine.${name}`, `${value}`]);
-    const manifests = architectures.map((architecture) => {
-      const config = Buffer.from(
-        JSON.stringify({ architecture, id: randomUUID(), config: { Labels: Object.fromEntries(engine) } }),
-      );
-      this.blobs.set(sha256(config), config);
-      const image = this.#addManifest(IMAGE, { schemaVersion: 2, config: { digest: sha256(config) } });
-      return { ...image, platform: { os: 'linux', architecture } };
-    });
-    const record = this.#addManifest(IMAGE, { schemaVersion: 2, record: randomUUID() });
-    const parts = [...manifests, { ...record, platform: { os: 'unknown', architecture: 'unknown' } }];
-    return this.#addManifest(INDEX, { schemaVersion: 2, manifests: parts }).digest;
+  hold(labels, architectures) {
+    const { digest, manifests, blobs } = makeImage(labels, architectures);
+    for (const [each, manifest] of manifests) this.manifests.set(each, manifest);
+    for (const [each, blob] of blobs) this.blobs.set(each, blob);
+    return digest;
   }
 
   // ---- GitHub
 
-  #github({ req, method, path, query, body }) {
-    const route = `${method} ${path.replace('/repos/foliwake/foliwake', '')}`;
+  #github({ req, method, path: at, query, body }) {
+    const route = `${method} ${at.replace('/repos/foliwake/foliwake', '')}`;
     const mayWrite = req.headers.authorization === 'Bearer writer';
     if (method !== 'GET' && !mayWrite) return [403, { message: 'Resource not accessible' }];
     const input =
       method === 'POST' && route.includes('/upload') ? body.toString() : body.length ? JSON.parse(body) : null;
     if (Number(query.get('page') ?? 1) > 1) return [200, []];
-    return this.#tagRoutes(route, input) ?? this.#releaseRoutes(route, input, mayWrite) ?? this.#otherRoutes(route);
+    return (
+      this.#tagRoutes(route, input) ?? this.#releaseRoutes(route, input, mayWrite) ?? this.#otherRoutes(route, input)
+    );
   }
 
   #tagRoutes(route, input) {
@@ -170,7 +183,7 @@ export class Services {
     const [, id, isUpload] = /^(?:PATCH|POST) \/releases\/([^/]+)(\/upload)?$/.exec(route) ?? [];
     if (!id) return null;
     const release = this.releases.find((each) => each.id === id);
-    if (isUpload) release.assets.push({ id: randomUUID(), name: 'releases.json', text: input });
+    if (isUpload) release.assets.push({ id: randomUUID(), name: 'releases.json', state: 'uploaded', text: input });
     else this.#updateRelease(release, input);
     return [isUpload ? 201 : 200, release];
   }
@@ -195,7 +208,7 @@ export class Services {
     return [204];
   }
 
-  #otherRoutes(route) {
+  #otherRoutes(route, input) {
     if (route === 'GET /environments/engine-release') {
       if (this.reviewers === null) return [404];
       const rules = this.reviewers.length > 0 ? [{ type: 'required_reviewers', reviewers: this.reviewers }] : [];
@@ -203,6 +216,10 @@ export class Services {
     }
     if (route === 'GET /contents/CHANGELOG.md') return [200, this.main.changelog, 'text/plain'];
     if (route === 'GET /git/ref/heads/main') return [200, { object: { sha: this.main.commits.at(-1) } }];
+    if (route === 'POST /attestations') {
+      this.attested.add(input.digest);
+      return [201];
+    }
     if (route.startsWith('GET /attestations/')) {
       return this.attested.has(route.replace('GET /attestations/', '')) ? [200, { attestations: [{}] }] : [404];
     }
@@ -210,57 +227,90 @@ export class Services {
   }
 }
 
-/** A run of the workflow at one commit. It keeps what its jobs gave, as "Re-run failed jobs" does. */
+const ORDER = ['check', 'build', 'candidate', 'publish'];
+let runs = 0;
+
+/**
+ * A run of the workflow at one commit: check → build → candidate → publish. It keeps what each job that succeeded
+ * handed on, as GitHub does for "Re-run failed jobs".
+ */
 export class Run {
-  outputs = {};
-  digest = null;
+  handedOn = {};
   builds = 0;
   lines = [];
   summary = '';
 
   constructor(services, commit, changelog) {
     Object.assign(this, { services, commit, changelog });
+    this.address = `https://github.com/foliwake/foliwake/actions/runs/${++runs}`;
   }
 
-  /** `job`: with the rights of the publishing job. */
-  world(isPublishing = true) {
+  /** `output`: where the job's outputs go. `mayWrite`: whether the job has the rights to. */
+  world({ output = {}, mayWrite = true } = {}) {
     const { url } = this.services;
-    const credentials = isPublishing ? { user: 'actor', password: 'writer' } : null;
     return {
-      github: new GitHub({ url, token: isPublishing ? 'writer' : 'reader' }),
-      registry: new Registry({ url, credentials }),
+      github: new GitHub({ url, token: mayWrite ? 'writer' : 'reader' }),
+      registry: new Registry({ url, credentials: mayWrite ? { user: 'actor', password: 'writer' } : null }),
       checkout: () => ({ commit: this.commit, history: [...this.services.main.commits], changelog: this.changelog }),
+      run: this.address,
       log: (line) => this.lines.push(line),
-      output: (values) => Object.assign(this.outputs, values),
+      output: (values) => Object.assign(output, values),
       summary: (text) => (this.summary += text),
     };
   }
 
-  async check() {
-    this.outputs = {};
-    await check(this.world(false));
-    return this.outputs.number ?? null;
+  /** What the publishing job gets from the ones before it. */
+  approved() {
+    return { release: JSON.parse(this.handedOn.check.release), digest: this.handedOn.candidate.digest };
   }
 
-  /** The candidate job: the image that this commit makes. */
-  build() {
-    this.builds++;
-    const position = this.services.main.commits.indexOf(this.commit) + 1;
-    const { number: release, commit } = this.outputs;
-    this.digest = this.services.build({ kind: 'release', commit, position, release, 'release-position': position });
+  jobs = {
+    check: (output) => check(this.world({ output, mayWrite: false })),
+
+    build: (output) => {
+      this.builds++;
+      const { number: release, commit, position } = JSON.parse(this.handedOn.check.release);
+      const image = makeImage({ kind: 'release', commit, position, release, 'release-position': position });
+      output.folder = writeImage(this.services.folder, image);
+    },
+
+    candidate: (output) => sendStep(this.world({ output }), this.handedOn.build.folder),
+
+    publish: async (output) => {
+      const approved = this.approved();
+      await imageStep(this.world({ output }), approved);
+      if (output.attested === 'false') await this.#attest(approved);
+      await releaseStep(this.world(), approved);
+    },
+  };
+
+  /** What `actions/attest` does. */
+  async #attest({ digest }) {
+    const headers = { authorization: 'Bearer writer' };
+    const url = `${this.services.url}/repos/foliwake/foliwake/attestations`;
+    const { ok } = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ digest }) });
+    if (!ok) throw new Error('The attestation failed.');
   }
 
-  async publish() {
-    const digest = this.outputs.digest || this.digest;
-    await imageStep(this.world(), digest);
-    if (this.outputs.attested === 'false') this.services.attested.add(digest);
-    await releaseStep(this.world(), digest);
+  /** Runs one job; what it hands on is kept only when it succeeds. */
+  async job(name) {
+    delete this.handedOn[name];
+    const output = {};
+    await this.jobs[name](output);
+    this.handedOn[name] = output;
   }
 
-  /** The whole run, from the start: every job again. */
+  /** "Re-run failed jobs", or the first attempt: the jobs that have not succeeded yet. */
+  async goOn() {
+    for (const name of ORDER.filter((each) => !(each in this.handedOn))) {
+      if (name !== 'check' && !this.handedOn.check.number) return;
+      await this.job(name);
+    }
+  }
+
+  /** "Re-run all jobs": nothing is kept. */
   async all() {
-    if ((await this.check()) === null) return;
-    if (this.outputs.digest === '') this.build();
-    await this.publish();
+    this.handedOn = {};
+    await this.goOn();
   }
 }

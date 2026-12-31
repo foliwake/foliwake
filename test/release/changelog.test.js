@@ -1,7 +1,6 @@
 // CHANGELOG.md as a release reads it, and the list that servers get from it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { allReleases, parseFeed } from '../../dist/engine-updates/feed.js';
@@ -13,6 +12,9 @@ import { commitOf } from './world.js';
 const NEWEST = '## 9.10.0 (2027-02-01)\n\n### Breaking\n\n- This.\n\n### Fixed\n\n- That.\n';
 const OLDER = '## 9.9.0 (2027-01-12)\n\n### Security\n\n- A fix.\n';
 
+/** Where a changelog begins, before anything was released. */
+const EMPTY = '# Changelog\n\nThere is no numbered release yet.\n\n## Unreleased\n\n- Later: see\n#123.\n';
+
 test('the sections with a number, with their notes and what they mean for servers', () => {
   const [newest, older, ...others] = parseChangelog(
     `# Changelog\n\nText.\n\n## Unreleased\n\n- Later.\n\n${NEWEST}\n${OLDER}`,
@@ -20,6 +22,7 @@ test('the sections with a number, with their notes and what they mean for server
   assert.equal(others.length, 0);
   assert.deepEqual(newest, {
     number: '9.10.0',
+    isGivenUp: false,
     date: '2027-02-01',
     notes: '### Breaking\n\n- This.\n\n### Fixed\n\n- That.',
     security: false,
@@ -29,9 +32,55 @@ test('the sections with a number, with their notes and what they mean for server
   assert.ok(compareNumbers('9.10.0', '9.9.0') > 0);
 });
 
-test('this repository asks for no release: its CHANGELOG.md has no section with a number', () => {
-  const text = readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8');
-  assert.deepEqual(parseChangelog(text), []);
+test('a changelog without a numbered section asks for no release', () => {
+  assert.deepEqual(parseChangelog(EMPTY), []);
+  assert.deepEqual(parseChangelog('# Changelog\n'), []);
+});
+
+test('a number that was given up keeps its place, without notes of its own', () => {
+  const text = `${EMPTY}\n${NEWEST}\n## 9.9.1 (not released)\n\nIts run stopped.\n\n${OLDER}`;
+  const [, givenUp, older] = parseChangelog(text);
+  assert.deepEqual([givenUp, older.number], [{ number: '9.9.1', isGivenUp: true }, '9.9.0']);
+  const withNotes = '## 9.9.1 (not released)\n\n### Security\n\n- A fix.\n';
+  assert.throws(() => parseChangelog(withNotes), /9\.9\.1 is not released: move its headings into the release/);
+});
+
+test('a heading that Markdown and this reader could take differently is refused, with its line', () => {
+  const ambiguous = [
+    ' ### Security',
+    '    ### Security',
+    '\t### Security',
+    '###Security',
+    '###\tSecurity',
+    '#### Security',
+    '# Security',
+    '##',
+    '- ### Security',
+    '1. ### Security',
+    '> ### Security',
+    'Security\n---',
+    'Security\n===',
+    '<h3>Security</h3>',
+    '<!--\n### Security\n-->',
+    '  ```',
+    '- ```',
+  ];
+  for (const text of ambiguous) {
+    const changelog = `## 9.9.0 (2027-01-12)\n\n### Fixed\n\n- x\n\n${text}\n\n- A fix.\n`;
+    assert.throws(() => parseChangelog(changelog), /^Error: CHANGELOG\.md, line [78]: /, text);
+    assert.throws(() => parseChangelog(`# Changelog\n\n## Unreleased\n\n${text}\n`), /CHANGELOG\.md, line/, text);
+  }
+});
+
+test('what looks like a heading in a block of code is text; a block without an end is refused', () => {
+  const code = '```sh\n# a comment\n### Security\n## 1.0.0\n```\n';
+  const text = `## 9.9.0 (2027-01-12)\n\n### Fixed\n\n${code}\n---\n\n<https://example.com>\n`;
+  const [section] = parseChangelog(text);
+  assert.equal(section.security, false);
+  assert.match(section.notes, /### Security\n## 1\.0\.0/);
+  assert.throws(() => parseChangelog(text.replace('```\n\n---', '---')), /a block of code \(```\) has no end/);
+  const [old] = parseChangelog(text.replaceAll('\n', '\r'));
+  assert.equal(old.notes, section.notes);
 });
 
 test('what is not well formed is refused, and the message names it', () => {
