@@ -244,7 +244,11 @@ test('a release that an older engine made gets its sitemap with the next one, an
     committed(await run(moved));
     const { entry, urls } = await liveSitemap(store);
     assert.equal(entry.origin, NEW, what);
-    assert.deepEqual(urls, listed.map((path) => NEW + path), what);
+    assert.deepEqual(
+      urls,
+      listed.map((path) => NEW + path),
+      what,
+    );
     assert.deepEqual(moved.scopes, [true], 'nobody knows which address the pages name');
   }
 });
