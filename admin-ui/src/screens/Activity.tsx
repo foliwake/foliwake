@@ -9,6 +9,7 @@ import { PageHeader } from '../components/page-header';
 import { useCoreOperations } from '../core-operations';
 import { useOperations } from '../operations';
 import { ActivityList } from './activity/ActivityList';
+import { OldOperations } from './activity/old-operations/OldOperations';
 import { type ActivityRow, activityDays, jobRow, operationRow } from './activity/activity-rows';
 import { HistoryTabs } from './history/HistoryTabs';
 import { zoneLabel } from './history/version-text';
@@ -43,7 +44,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
         actions={<span className="text-muted-foreground text-[0.8125rem]">{zoneLabel()}</span>}
       />
       <HistoryTabs siteId={site.id} activity />
-      <div className="grid gap-3">
+      <OldOperations siteId={site.id}>
         {ops.error ? <ReadError testId="jobs-error">{ops.error}</ReadError> : null}
         {recorded.error ? <ReadError testId="recorded-error">{recordedText(recorded.error)}</ReadError> : null}
         {reading ? <p className="text-muted-foreground">Reading…</p> : null}
@@ -60,7 +61,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
             onSettled={() => void recorded.reload()}
           />
         ) : null}
-      </div>
+      </OldOperations>
     </>
   );
 }

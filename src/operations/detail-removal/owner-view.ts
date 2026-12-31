@@ -1,0 +1,137 @@
+// What the owner sees of the old operations of a site under History › Activity. It is cheap: it reads the approval, the
+// journal and the notes of the server's last look, not the operations.
+import { DatabaseSync } from 'node:sqlite';
+
+import { rollBack } from '../../shared/sqlite-transaction.js';
+import type { Site } from '../../sites/config.js';
+import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
+import { doesExist, readStateFolder, unreadable } from './folder.js';
+import { type LastLook, readLook } from './looks.js';
+import { type Approval, type Cleaning, automaticKeepDays, isApproved, lastCleaning, readApproval } from './records.js';
+import { type KeepDays, keepDaysInForce } from './retention.js';
+import { type Blocker, DAY_MS, isUncertain } from './rule.js';
+
+/** Work and other processes end by themselves; after this time somebody should know that they did not. */
+const PATIENCE_MS = 7 * DAY_MS;
+
+/** What "Finish it" can finish: an operation of core, or a commit of the publisher whose answer never came. */
+export type Finishable = { kind: 'operation'; id: string } | { kind: 'commit'; id: string; of: 'live' | 'preview' };
+
+export interface DetailsProblem {
+  /** `unclear`: damaged, unknown or not provable, so waiting does not help. `waiting`: busy or unfinished for long. */
+  kind: 'unclear' | 'waiting';
+  since: string | null;
+  operation: string | null;
+  reason: string;
+  /** Null: recovery has nothing to do here. */
+  finish: Finishable | null;
+}
+
+export interface DetailsView {
+  keepDays: InForce<KeepDays>;
+  approval: Approval | null;
+  lastCleaning: Cleaning | null;
+  /** What could go by the setting and is not approved; null: nothing, or nobody has to be asked. */
+  due: { operations: number; bytes: number } | null;
+  /** From when on the server removes by itself, while its clock has not gone on for long enough; else null. */
+  startsAt: string | null;
+  problem: DetailsProblem | null;
+}
+
+interface Stored {
+  approval: Approval | null;
+  lastCleaning: Cleaning | null;
+  look: LastLook | null;
+  hasPublications: boolean;
+  finish: Finishable | null;
+}
+
+const EMPTY: Stored = { approval: null, lastCleaning: null, look: null, hasPublications: false, finish: null };
+
+const hasTable = (db: DatabaseSync, name: string): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+
+/** An operation of core whose process is gone, or whose outcome is not known. */
+const STOPPED = `
+  SELECT 1 FROM core_operations
+  WHERE id = ? AND (state = 'unknown' OR (state IN ('queued', 'running') AND lease_until < ?))`;
+const COMMIT = "SELECT kind FROM operations WHERE operation_id = ? AND state IN ('commit_pending', 'commit_unknown')";
+
+function finishableOf(db: DatabaseSync, id: string | null, now: Date): Finishable | null {
+  if (id === null) return null;
+  if (hasTable(db, 'core_operations') && db.prepare(STOPPED).get(id, now.getTime())) return { kind: 'operation', id };
+  const commit = hasTable(db, 'operations') ? db.prepare(COMMIT).get(id) : undefined;
+  return commit === undefined ? null : { kind: 'commit', id, of: commit.kind === 'preview' ? 'preview' : 'live' };
+}
+
+function readStored({ dbPath, id }: Site, now: Date): Stored {
+  if (!doesExist(dbPath)) return EMPTY;
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout = 1000; BEGIN');
+    const look = readLook(db, id);
+    return {
+      approval: readApproval(db, id),
+      lastCleaning: lastCleaning(db, id),
+      look,
+      hasPublications: hasTable(db, 'operations') && db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined,
+      finish: finishableOf(db, look?.problem?.blocker?.operation ?? null, now),
+    };
+  } finally {
+    rollBack(db);
+    db.close();
+  }
+}
+
+const unclear = ({ operation, detail }: Blocker, since: string | null): DetailsProblem => ({
+  kind: 'unclear',
+  since,
+  operation,
+  reason: detail,
+  finish: null,
+});
+
+function problemOfLook({ look, finish }: Stored, now: Date): DetailsProblem | null {
+  const problem = look?.problem ?? null;
+  if (problem === null) return null;
+  const { reason, blocker, since } = problem;
+  if (blocker !== null && isUncertain(blocker)) return unclear(blocker, since);
+  if (now.getTime() - Date.parse(since) < PATIENCE_MS) return null;
+  return { kind: 'waiting', since, operation: blocker?.operation ?? null, reason, finish };
+}
+
+const isKept = (approval: Approval | null, setting: KeepDays): boolean =>
+  setting === FOREVER || approval?.keepDays === FOREVER;
+
+function startOf({ approval, look }: Stored, setting: KeepDays, now: Date): string | null {
+  if (automaticKeepDays(approval, setting) === null || look === null) return null;
+  return Date.parse(look.settledAt) > now.getTime() ? look.settledAt : null;
+}
+
+function dueOf({ approval, look }: Stored, setting: KeepDays): DetailsView['due'] {
+  if (look === null || look.due.operations === 0 || isKept(approval, setting)) return null;
+  return isApproved(approval, setting) ? null : look.due;
+}
+
+/** While everything is kept, nothing can stand in the way of a removal. */
+export async function detailsView(site: Site, now = new Date()): Promise<DetailsView> {
+  const keepDays = keepDaysInForce(site.operationDetails);
+  const folder = await readStateFolder(site);
+  let stored = EMPTY;
+  let blocker: Blocker | undefined;
+  try {
+    stored = readStored(site, now);
+  } catch (error) {
+    blocker = unreadable(`the state database cannot be read (${(error as Error).message})`);
+  }
+  blocker ??= folder.blockersWith(stored.hasPublications).find(isUncertain);
+  const problem = blocker === undefined ? problemOfLook(stored, now) : unclear(blocker, null);
+  return {
+    keepDays,
+    approval: stored.approval,
+    lastCleaning: stored.lastCleaning,
+    due: blocker === undefined ? dueOf(stored, keepDays.value) : null,
+    startsAt: startOf(stored, keepDays.value, now),
+    problem: isKept(stored.approval, keepDays.value) ? null : problem,
+  };
+}

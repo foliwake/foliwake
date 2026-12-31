@@ -164,8 +164,8 @@ most of a site's state database. You can remove them from old operations:
 |---|---|---|---|
 | `operationDetails.keepDays` | `90` | 7 to 3650, or `"forever"` | An operation keeps its lists for this many days after its end. With `"forever"` none is ever removed. |
 
-**The setting alone removes nothing.** A person has to approve the removal for the site once. This command asks for it,
-and then removes the lists that are old enough:
+**The setting alone removes nothing.** A person has to approve the removal for the site once: in the
+[dashboard](#operation-details-dashboard), or with this command, which then removes the lists that are old enough:
 
 ```sh
 foliwake operation gc --site my-site                                  # how much is how old; changes nothing
@@ -202,6 +202,27 @@ other site asks, also one that was adopted, or made by an earlier version.
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
 it (`unknown key`).
+
+### In the dashboard {#operation-details-dashboard}
+
+The owner of the installation finds it under **History › Activity**. When lists are old enough and nobody has decided
+about them, a line above the operations says how many can go and how large they are. **Decide…** shows the numbers and
+offers two choices:
+
+- **Remove them, and from now on by itself** approves the time of the setting, as the command does, and removes what was
+  shown.
+- **Keep everything** approves `"forever"`: nothing is removed until somebody decides otherwise.
+
+Closing the dialog decides nothing. When something changed since the numbers were read, nothing is done, and the dialog
+shows the new ones. The numbers in the line are those of the server's last look at the site, so they first come about 10
+minutes after its start.
+
+Below the operations stands what was decided, with the last removal, and **Change…** opens the choices again. An old
+sync without its lists says on which day they were removed.
+
+Another line says when lists cannot be removed: at once when a record is damaged or unknown, and after seven days when
+the site was busy or unfinished all that time. It names the operation. **Finish it** is there when that operation has
+stopped halfway.
 
 ### What the server does by itself {#operation-details-server}
 

@@ -1250,6 +1250,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   after 10 seconds. The table `operation_looks` has a row per site: the time of the last look, since when the clock has
   gone on without a break (a step back or more than 48 hours start it again, and seven days are needed), the last look
   without a problem, and the reason of the present one.
+- The dashboard asks the same process for the numbers and for a decision (`/api/sites/:id/operation-details`,
+  `src/admin/operation-details.ts`). A decision reads the site again as of the moment that was shown and compares a hash
+  of the setting, the approval, the sizes and the operations; numbers older than an hour are refused too.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover
   --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.

@@ -42,6 +42,7 @@ import type { AdminHistory } from '../history/admin.js';
 import { type HistoryListenerOptions, startHistoryListener } from './history-start.js';
 import type { Site } from '../sites/config.js';
 import { startBackgroundWork } from './background-work.js';
+import { OperationDetails } from './operation-details.js';
 // ---- Worker B: setup drafts, site-ID rules, storage preparation
 import { setting } from '@foliwake/release-formats/brand';
 import { siteIdRules } from '../sites/site-id.js';
@@ -86,6 +87,14 @@ async function siteIdRulesOf(configFile: string) {
   const snapshot = await readProjectSnapshot(configFile);
   const raw = snapshot.exists && !snapshot.parseError && isObject(snapshot.raw) ? snapshot.raw : {};
   return siteIdRules(safeDefaults(raw.addresses), raw.provisioning !== undefined);
+}
+
+function decode(value: string | undefined, what: string): string {
+  try {
+    return decodeURIComponent(value ?? '');
+  } catch {
+    throw new ApiError(400, 'BAD_REQUEST', `Malformed ${what}.`);
+  }
 }
 
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
@@ -161,6 +170,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   // ---- end Worker B
 
+  const details = new OperationDetails(configFile);
   const runCheck = siteCheckRunner({ configFile, checkTimeoutMs, resolvedSite });
 
   async function api(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -237,13 +247,11 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
         return send(res, 200, await sourceChecks.run(site, sourceId, { registry: await registryOf(env), env, timeoutMs: checkTimeoutMs }));
       }
       // Explicit Sync / Preview / Publish as jobs; progress and results by polling `…/operations`.
-      const decode = (value: string | undefined, what: string): string => {
-        try {
-          return decodeURIComponent(value ?? '');
-        } catch {
-          throw new ApiError(400, 'BAD_REQUEST', `Malformed ${what}.`);
-        }
-      };
+      if (rest.startsWith('/operation-details')) {
+        const { site } = await resolvedSite(siteId);
+        const asked = { method, rest: rest.slice('/operation-details'.length), site, principal: ctx.actor };
+        return send(res, ...(await details.api(asked, body)));
+      }
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
@@ -353,7 +361,8 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = await openedPeople(serverAuth, publicOrigin, server);
   coreRuntime.people = people;
-  const background = startBackgroundWork(configFile, options.dataDir ?? null, async () => usableSites(await project()));
+  const sites = async () => usableSites(await project());
+  const background = startBackgroundWork({ configFile, dataDir: options.dataDir ?? null, sites, details });
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});
   if (historyOptions) {

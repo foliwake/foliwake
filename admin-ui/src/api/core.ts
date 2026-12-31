@@ -74,6 +74,8 @@ export interface CoreOperation {
   error?: { code: string; message: string };
   startedAt: string;
   finishedAt?: string;
+  /** When the long lists of this old operation were removed; the rest of it is as it was. */
+  detailsRemovedAt?: string;
   /** Its trace, recorded only while the server exports traces. */
   trace?: Trace;
   /** What a finished operation that changes live answers (src/core/operation-result.ts). */

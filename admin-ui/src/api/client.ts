@@ -384,6 +384,12 @@ export class AdminApi {
     return this.request('POST', `/api/sites/${enc(siteId)}/initialize`);
   }
 
+  /** The long lists of old operations (operation-details.ts); with a body it is a POST. */
+  operationDetails<T>(siteId: string, path: string, body?: unknown): Promise<T> {
+    const method = body === undefined ? 'GET' : 'POST';
+    return this.request(method, `/api/sites/${enc(siteId)}/operation-details${path}`, body);
+  }
+
   operation(siteId: string, jobId: string): Promise<Job> {
     return this.request('GET', `/api/sites/${enc(siteId)}/operations/${enc(jobId)}`);
   }

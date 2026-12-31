@@ -124,3 +124,24 @@ export function noteResult(db: DatabaseSync, site: string, { problem, due }: Loo
     db.prepare(BAD).run(problem.reason, blocker, due.operations, due.bytes, site);
   });
 }
+
+/** What the last look left. */
+export interface LastLook {
+  settledAt: string;
+  due: LookNote['due'];
+  problem: (NonNullable<LookNote['problem']> & { since: string }) | null;
+}
+
+/** Null: the server has not looked at the site yet. Throws when the row cannot be read. */
+export function readLook(db: DatabaseSync, site: string): LastLook | null {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(LOOKS_TABLE);
+  const row = has && db.prepare(`SELECT * FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
+  if (!row) return null;
+  const blocker = row.blocker === null ? null : (JSON.parse(String(row.blocker)) as Blocker);
+  const problem = { reason: String(row.reason), blocker, since: String(row.failing_since) };
+  return {
+    settledAt: new Date(timeIn(row.unbroken_since) + OBSERVED_FOR_MS).toISOString(),
+    due: { operations: Number(row.due_operations), bytes: Number(row.due_bytes) },
+    problem: row.failing_since === null ? null : problem,
+  };
+}

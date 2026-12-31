@@ -63,6 +63,8 @@ export interface CleaningRequest {
    * (automaticKeepDays). It approves nothing, and ends when either of the two is not as it was.
    */
   automaticKeepDays?: number;
+  /** Set when the person keeps everything whatever the setting says: that is approved, and nothing goes. */
+  approves?: typeof FOREVER;
   /** Ends the run after the batch that is being done. */
   signal?: AbortSignal;
   limits?: BatchLimits;
@@ -70,7 +72,7 @@ export interface CleaningRequest {
   pauseMs?: number;
   /** How long the run waits for a busy site, each time, before it gives up. */
   patienceMs?: number;
-  /** For tests: called right before and right after each commit. */
+  /** Called right before and right after each commit. */
   onCommit?: (name: CommitName, when: 'before' | 'after') => void;
 }
 
@@ -181,6 +183,10 @@ const blockedNow = (blockers: readonly Blocker[]): Stop =>
 
 const nowText = (): string => new Date().toISOString();
 
+/** How long the lists stay in this run, and what a person's yes approves. */
+const ruleOf = ({ automaticKeepDays: days, approves, shown }: CleaningRequest): KeepDays =>
+  days ?? approves ?? shown.keepDays.value;
+
 const hasPublications = (db: DatabaseSync): boolean =>
   db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
 
@@ -188,20 +194,19 @@ const isSameDecision = (a: Approval | null, b: Approval | null): boolean =>
   a?.keepDays === b?.keepDays && a?.by === b?.by && a?.at === b?.at;
 
 /** What was decided since the person looked is not overwritten, unless it is the same. */
-function refuseOtherDecision({ db, request: { site, shown } }: Run): void {
+function refuseOtherDecision({ db, request }: Run): void {
+  const { site, shown } = request;
   const now = readApproval(db, site.id);
-  if (now?.keepDays === shown.keepDays.value || isSameDecision(now, shown.approval)) return;
+  if (now?.keepDays === ruleOf(request) || isSameDecision(now, shown.approval)) return;
   throw new Stop('approval-changed', 'somebody else decided about this site since it was shown');
 }
 
-/** How long the lists stay in this run. */
-const ruleOf = ({ automaticKeepDays: days, shown }: CleaningRequest): KeepDays => days ?? shown.keepDays.value;
 
 /** Whether the approval as it is now allows the run. */
 function isStillApproved({ db, request }: Run): boolean {
   const { site, shown, automaticKeepDays: days } = request;
   const approval = readApproval(db, site.id);
-  if (days === undefined) return approval?.keepDays === shown.keepDays.value;
+  if (days === undefined) return approval?.keepDays === ruleOf(request);
   return automaticKeepDays(approval, shown.keepDays.value) === days;
 }
 
@@ -212,11 +217,11 @@ function refuseOtherApproval(run: Run): void {
 
 /** Writes the approval of a person; a run by itself needs the one that is there. */
 function settleApproval(run: Run, at: string): void {
-  const { site, shown, by, automaticKeepDays: days } = run.request;
+  const { site, by, automaticKeepDays: days } = run.request;
   if (days !== undefined) return refuseOtherApproval(run);
   refuseOtherDecision(run);
   makeCleaningTables(run.db);
-  writeApproval(run.db, site.id, { keepDays: shown.keepDays.value, by, at });
+  writeApproval(run.db, site.id, { keepDays: ruleOf(run.request), by, at });
 }
 
 /** Settles the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
@@ -327,7 +332,7 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
   try {
     run = await patiently(request, () => openRun(request));
     id = await begin(run);
-    if (request.automaticKeepDays === undefined) approved = request.shown.keepDays.value;
+    if (request.automaticKeepDays === undefined) approved = ruleOf(request);
     if (id !== null) await removeAll(run, id, removed);
     return { approved, ended: 'done', reason: null, blocked: null, isLockForeign: false, removed };
   } catch (error) {

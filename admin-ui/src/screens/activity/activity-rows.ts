@@ -161,6 +161,10 @@ function operationFailure(operation: CoreOperation, steps: ActivityStep[]): Acti
   return { what, where: failedStep(steps), fix: (code && FIXES[code]) || DEFAULT_FIX, code };
 }
 
+/** "3 Mar 2027": the year too, for an old operation. */
+const dateOf = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
 /** One recorded operation as a row. */
 export function operationRow(operation: CoreOperation): ActivityRow {
   const state = operation.abandoned ? 'stopped' : OPERATION_STATE[operation.state];
@@ -172,7 +176,7 @@ export function operationRow(operation: CoreOperation): ActivityRow {
     kind: operation.kind,
     at: operation.startedAt,
     title: titleOf(operation.kind, state),
-    detail: null,
+    detail: operation.detailsRemovedAt ? `details removed on ${dateOf(operation.detailsRemovedAt)}` : null,
     code: isCodeKind(operation.kind),
     state,
     stage: state === 'running' ? (operation.stage ?? null) : null,

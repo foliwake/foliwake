@@ -10,7 +10,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { lookInChild } from '../../dist/operations/detail-removal/look-in-child.js';
+import { doInChild } from '../../dist/operations/detail-removal/look-in-child.js';
 import { noteSeen, openForNotes } from '../../dist/operations/detail-removal/looks.js';
 import {
   DUE,
@@ -46,6 +46,8 @@ async function readySite(fill = dueHistory) {
   return { file, site };
 }
 
+const look = (configFile, site, signal) => doInChild({ configFile, site, task: { kind: 'look' } }, signal);
+
 /** Enough old syncs for many batches, each with a pause of a second after it. */
 function longHistory(db) {
   for (let i = 0; i < 200; i++) addCore(db, { id: `co_${i}`, days: 200 });
@@ -62,8 +64,8 @@ async function until(isTrue) {
 describe('a look in a process of its own', T, () => {
   test('it reads the configuration itself, removes what is due, and answers', async () => {
     const { file, site } = await readySite();
-    const look = await lookInChild({ configFile: file, site: 'docs' }, new AbortController().signal);
-    assert.deepEqual([look.site, look.result], ['docs', 'good']);
+    const found = await look(file, 'docs', new AbortController().signal);
+    assert.deepEqual([found.site, found.result], ['docs', 'good']);
     for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
     assertWholeBatches(site);
   });
@@ -71,14 +73,31 @@ describe('a look in a process of its own', T, () => {
   test('a site that the configuration does not have any more; a configuration that cannot be read', async () => {
     const { file } = await readySite();
     const { signal } = new AbortController();
-    assert.equal(await lookInChild({ configFile: file, site: 'gone' }, signal), null);
-    await assert.rejects(lookInChild({ configFile: `${file}.not`, site: 'docs' }, signal), /cannot read the file/);
+    assert.equal(await look(file, 'gone', signal), null);
+    await assert.rejects(look(`${file}.not`, 'docs', signal), /cannot read the file/);
+  });
+
+  test('the numbers, and a decision about them: the approval is told before the removal ends', async () => {
+    const { file, site } = await readySite();
+    const { signal } = new AbortController();
+    const request = (task) => ({ configFile: file, site: 'docs', task });
+    const { report, seen } = await doInChild(request({ kind: 'show' }), signal);
+    assert.equal(report.blocked, null);
+    const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    let removedThen = null;
+    const onApproved = () => {
+      removedThen = removedIds(site).length;
+    };
+    const { cleaning } = await doInChild(request({ kind: 'decide', decision }), signal, onApproved);
+    assert.deepEqual([cleaning.ended, cleaning.approved], ['done', 90]);
+    assert.notEqual(removedThen, null);
+    for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
   });
 
   test('the server ends: the process ends after its batch, and the journal says how it ended', async () => {
     const { file, site } = await readySite(longHistory);
     const stop = new AbortController();
-    const looking = lookInChild({ configFile: file, site: 'docs' }, stop.signal);
+    const looking = look(file, 'docs', stop.signal);
     await until(() => removedIds(site).length > 0);
     const started = performance.now();
     stop.abort();
@@ -99,7 +118,7 @@ describe('a look in a process of its own', T, () => {
     const { file, site } = await readySite(longHistory);
     const child = fork(CHILD, [], { execArgv: ['--no-warnings'], timeout: 30_000 });
     const ended = once(child, 'exit');
-    child.send({ configFile: file, site: 'docs' });
+    child.send({ configFile: file, site: 'docs', task: { kind: 'look' } });
     await until(() => removedIds(site).length > 0);
     child.disconnect();
     assert.deepEqual(await ended, [0, null]);
@@ -108,6 +127,6 @@ describe('a look in a process of its own', T, () => {
   });
 
   test('after the end of the server no process starts', async () => {
-    assert.equal(await lookInChild({ configFile: 'none.json', site: 'docs' }, AbortSignal.abort()), null);
+    assert.equal(await look('none.json', 'docs', AbortSignal.abort()), null);
   });
 });
