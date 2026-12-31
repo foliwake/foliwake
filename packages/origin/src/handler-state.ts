@@ -110,6 +110,8 @@ export interface HandlerState extends IndexReadState {
   /** Label -> code release IDs. */
   branchCode: Map<string, Set<string>>;
 
+  /** The release whose sitemap was last refused and logged. */
+  sitemapRefusals: Set<string>;
   cacheTargets: WeakMap<ServerResponse, CacheTarget>;
   /** Responses authorized by a service token: send() keeps them out of every downstream cache. */
   closedResponses: WeakSet<ServerResponse>;
@@ -209,6 +211,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
     readsInProgress: new Map(),
     descriptorProblems: new Set(),
+    sitemapRefusals: new Set(),
     indexCache: { entries: new Map(), bytes: 0, limitBytes: readLimits?.indexCacheBytes ?? null },
     committed,
     liveCommitted,

@@ -37,13 +37,14 @@ import {
 import type { BrokerRefusal, BrokerStreamResult } from './broker-answers.js';
 import { liveDownloads } from './broker-downloads.js';
 import { ReadRefused, brokerRecords } from './broker-records.js';
+import { brokerSitemap } from './broker-sitemap.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
 import { signalledGet, withReadSignal } from './broker-signals.js';
 import { type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
-import { type BrokerPages, hashOf, isChromeBodyOf } from './broker-chrome.js';
-import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import { type BrokerPages, brokerChrome, hashOf, isChromeBodyOf } from './broker-chrome.js';
+import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 /** What delivery is serving when it asks. */
 export interface ReadGrant {
@@ -85,6 +86,7 @@ interface SiteRelease {
   content_release: string;
   indexes?: Record<string, { digest: string }>;
   sitemap?: { digest: string; target?: string } | null;
+  sitemap_files?: SitemapFilesEntry;
 }
 
 type PageEntries = BrokerPages;
@@ -92,7 +94,7 @@ type PageEntries = BrokerPages;
 type StoreObject =
   | { kind: 'public' }
   | { kind: 'download' }
-  | { kind: 'page-body' | 'index' | 'sitemap'; hash: string }
+  | { kind: 'page-body' | 'index' | 'sitemap' | 'sitemap-manifest'; hash: string }
   | { kind: 'unknown' };
 
 const RELEASE_ID = '[0-9a-f]{32,64}';
@@ -111,6 +113,7 @@ const ROUTE_KEYS = [
   { kind: 'page-body', pattern: /^blobs\/sha256\/([0-9a-f]{64})$/ },
   { kind: 'index', pattern: /^indexes\/sha256\/([0-9a-f]{64})$/ },
   { kind: 'sitemap', pattern: /^sitemaps\/sha256\/([0-9a-f]{64})$/ },
+  { kind: 'sitemap-manifest', pattern: /^sitemap-manifests\/sha256\/([0-9a-f]{64})$/ },
 ] as const;
 
 /** A key that could mean something else once a store normalizes it: `..`, `.`, empty segments, escapes. */
@@ -249,13 +252,9 @@ export function createReadBroker({
 
   const readAccessRules = brokerAccess(records, readsToInspect);
 
-  /** The site chrome of a release's shell (site-chrome.ts); null without one. */
-  async function readChrome(release: SiteRelease): Promise<SiteChrome | null> {
-    const codeKey = `code-releases/${release.code_release}.json`;
-    const codeRelease = await readImmutable<{ shell: string }>(codeKey);
-    const shell = await readImmutable<{ chrome?: SiteChrome }>(`code/${release.code_release}/${codeRelease.shell}`);
-    return shell.chrome ?? null;
-  }
+  const readChrome = brokerChrome(records);
+  const sitemapParts = { records, store: readsToInspect, accessRules: readAccessRules, emergencyDeny };
+  const isPublicSitemapObject = brokerSitemap(sitemapParts);
 
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
@@ -278,6 +277,8 @@ export function createReadBroker({
       }
       case 'index':
         return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
+      case 'sitemap-manifest':
+        return false; // broker-sitemap.ts decides on it
       case 'sitemap':
         return route === sitemapTargetOf(release.sitemap) && hashOf(release.sitemap?.digest) === object.hash;
     }
@@ -307,6 +308,7 @@ export function createReadBroker({
     if (!grant) return refusal('key', `read of ${key} refused`);
 
     const release = await readLiveRelease();
+    if (await isPublicSitemapObject(object, grant.path, release)) return null;
     const belongs = await objectBelongsToRoute(object, grant.path, release);
     const allowed = belongs && (await callerMayReadRoute(grant, release));
     return allowed ? null : refusal('key', `read of ${key} refused for ${grant.path}`);

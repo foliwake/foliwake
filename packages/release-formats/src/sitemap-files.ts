@@ -4,7 +4,7 @@
 import { type Digest, hexOf } from '@foliwake/versioned-repository/canonical';
 
 import { publicOrigin } from './discovery.js';
-import { SITEMAP_PARTS_LIMIT, sitemapSettingTargetProblem } from './sitemap-setting.js';
+import { SITEMAP_PARTS_LIMIT, sitemapPartPath, sitemapSettingTargetProblem } from './sitemap-setting.js';
 
 export const SITEMAP_FILES_SCHEMA = 'sitemap/1';
 
@@ -26,6 +26,27 @@ export interface SitemapManifest {
   urls: number;
   /** In path order. */
   parts: SitemapPart[];
+}
+
+/** The addresses the index and `parts` parts are served at. */
+export const sitemapRoutes = (target: string, parts: number): string[] => [
+  target,
+  ...Array.from({ length: parts }, (_, i) => sitemapPartPath(target, i + 1)),
+];
+
+/** The number of the part that `route` is of the sitemap at `target`; null: it is no part of it. */
+export function sitemapPartNumber(target: string, route: string): number | null {
+  const found = /-([1-9][0-9]{0,4})\.xml$/.exec(route);
+  if (!found) return null;
+  const number = Number(found[1]);
+  return number <= SITEMAP_PARTS_LIMIT && sitemapPartPath(target, number) === route ? number : null;
+}
+
+/** The digest of the file that is served at `route`; null: none is. */
+export function sitemapFileAt({ target, index, parts }: SitemapManifest, route: string): Digest | null {
+  if (route === target) return index;
+  const number = sitemapPartNumber(target, route);
+  return number === null ? null : (parts[number - 1]?.[1] ?? null);
 }
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;

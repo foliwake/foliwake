@@ -8,8 +8,13 @@ import {
   isAdvertised,
   sitemapClosedProblem,
 } from '@foliwake/release-formats/advertised';
-import { SITEMAP_FILES_SCHEMA, type SitemapManifest, type SitemapPart } from '@foliwake/release-formats/sitemap-files';
-import { SITEMAP_PARTS_LIMIT, type SitemapSetting, sitemapPartPath } from '@foliwake/release-formats/sitemap-setting';
+import {
+  SITEMAP_FILES_SCHEMA,
+  type SitemapManifest,
+  type SitemapPart,
+  sitemapRoutes,
+} from '@foliwake/release-formats/sitemap-files';
+import { SITEMAP_PARTS_LIMIT, type SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import { type SiteChrome, fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
@@ -144,12 +149,6 @@ function refuseLarge(what: string, { bytes }: BuiltFile, { objectBytes }: Sitema
   throw overLimit(`has ${what} of ${bytes.byteLength} bytes; at most ${objectBytes} are allowed`);
 }
 
-/** The addresses the index and `count` parts are served at. */
-const routesOf = (target: string, count: number): string[] => [
-  target,
-  ...Array.from({ length: count }, (_, i) => sitemapPartPath(target, i + 1)),
-];
-
 function filesOf(side: SitemapSide, origin: string, cut: readonly Line[][], limits: SitemapBuildLimits): SitemapBuild {
   const { target } = side.setting;
   const parts = cut.map((lines) =>
@@ -158,7 +157,7 @@ function filesOf(side: SitemapSide, origin: string, cut: readonly Line[][], limi
       lines.map(({ xml }) => xml),
     ),
   );
-  const [, ...partRoutes] = routesOf(target, parts.length);
+  const [, ...partRoutes] = sitemapRoutes(target, parts.length);
   const names = partRoutes.map((route) => `<sitemap><loc>${escaped(origin + route)}</loc></sitemap>\n`);
   const index = xmlFile(INDEX, names);
   refuseLarge('an index', index, limits);
@@ -190,7 +189,7 @@ export function planSitemap(
   if (cut.length > limits.parts) {
     throw overLimit(`would have ${cut.length} parts; at most ${limits.parts} are allowed`);
   }
-  const closed = sitemapClosedProblem(routesOf(side.setting.target, cut.length), side);
+  const closed = sitemapClosedProblem(sitemapRoutes(side.setting.target, cut.length), side);
   if (closed !== null) return { none: closed };
   if (lines.length === 0) return { none: 'no page may be listed' };
   return { build: filesOf(side, origin, cut, limits) };

@@ -47,6 +47,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
+import { answeredSitemapFile } from './sitemap-routes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -114,11 +115,15 @@ async function answerRoute(
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
 
+  // Before any cache: a sitemap of site.yaml is decided anew for each answer.
+  const sitemapRef = isSitemapShaped(pathname) ? await readChannelRef(state) : null;
+  if (sitemapRef && (await answeredSitemapFile(state, exchange, pathname, sitemapRef))) return;
+
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
     const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
-    const pin = await pinRelease(state, exchange, pathname, escaped);
+    const pin = await pinRelease(state, exchange, pathname, escaped ?? sitemapRef ?? undefined);
     if (pin.answered) return;
     pinnedRef = pin.siteRef;
   }
