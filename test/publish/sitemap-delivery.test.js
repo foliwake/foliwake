@@ -81,7 +81,14 @@ async function workerOrigin(t, store, options = {}) {
   const { liveUrl = ORIGIN, verifyToken = async () => false, sitemaps = true, cache = keepingCache() } = options;
   const deny = [];
   const readLimits = WORKER_READ_LIMITS;
-  const broker = createReadBroker({ store, site: 'local', verifyToken, emergencyDeny: deny, limits: readLimits, sitemaps });
+  const broker = createReadBroker({
+    store,
+    site: 'local',
+    verifyToken,
+    emergencyDeny: deny,
+    limits: readLimits,
+    sitemaps,
+  });
   const viaBroker = createBrokerStore(
     brokerEntrypoint(() => broker),
     readLimits.maxObjectBytes,
@@ -151,7 +158,8 @@ test('one release gives the same bytes on Node and on the Worker, and no part th
   assert.deepEqual(await assertShown(worker, ['/a', '/b']), etags);
   for (const route of FILES) assert.equal((await node.ask(route)).text, (await worker.ask(route)).text);
   const others = ['0', '01', '2', '1-1', '50000', '50001'].map((number) => `/sitemap-${number}.xml`);
-  for (const origin of [node, worker]) await assertRefused(origin, 404, {}, [...others, '/other.xml', '/a/sitemap.xml']);
+  for (const origin of [node, worker])
+    await assertRefused(origin, 404, {}, [...others, '/other.xml', '/a/sitemap.xml']);
   assert.equal(worker.cache.entries.size, 0, 'nothing is kept, a 404 neither');
 });
 

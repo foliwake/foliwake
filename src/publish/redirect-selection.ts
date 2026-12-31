@@ -25,7 +25,8 @@ export function selectionSteps({ readRecord, db }: PublisherCore) {
     }
     const { base, report, evidence } = reviewedBase(reviewed, sr, live.sr);
     const changed = sr.redirects?.digest !== live.sr.redirects?.digest;
-    if (report.omitted && !acceptOmissions && (changed || token)) {
+    const digest = intent.kind === 'unpublish' && evidence.redirect_occupied_digest;
+    if (!digest && report.omitted && !acceptOmissions && (changed || token)) {
       throw new PublishError('PUBLISH_BAD_REQUEST', 'Review the omitted redirect rows and confirm their omission.');
     }
     const choice = {
@@ -36,7 +37,9 @@ export function selectionSteps({ readRecord, db }: PublisherCore) {
       unpublish: intent.kind === 'unpublish',
     };
     const proof = token ? { key: reviewKey(choice, sr, evidence, recordedOmissions(db, evidence)), token } : undefined;
-    intent.redirect_selection = { base, manifest: sr.redirects ?? null, acceptOmissions, ...(proof ? { proof } : {}) };
+    intent.redirect_selection = { base, manifest: sr.redirects ?? null, acceptOmissions };
+    if (proof) intent.redirect_selection.proof = proof;
+    if (digest) intent.redirect_selection.occupied = { digest, changed };
   }
 
   async function selectRedirects(...args: Parameters<typeof select>) {

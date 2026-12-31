@@ -359,7 +359,8 @@ test('a sitemap at another place, and many parts at once, refresh everything tha
   assert.deepEqual(purged(entry(), entry({ parts: 3 })), [more, false]);
   assert.deepEqual(purged(entry({ parts: 3 }), entry()), [more, false], 'the parts that go');
   assert.deepEqual(purged(entry(), entry({ parts: 200 })), [['/a'], true]);
-  for (const parts of [50_001, -1, 1.5]) assert.deepEqual(purged(entry({ parts }), entry()), [['/a'], true], `${parts}`);
+  for (const parts of [50_001, -1, 1.5])
+    assert.deepEqual(purged(entry({ parts }), entry()), [['/a'], true], `${parts}`);
 });
 
 /** `store`, where storing an object whose key `isRefused` fails. */

@@ -42,7 +42,7 @@ import type {
 import type { RetainedEntry } from './retained-entry.js';
 import type { LinkedFile } from './catalog-files.js';
 import type { RecordGateEvidence } from './size-gate.js';
-import type { ExpectedVersion, SitemapIntent, SkippedPage, SourceInput } from './intent-parts.js';
+import type { ExpectedVersion, RedirectIntent, SitemapIntent, SkippedPage, SourceInput } from './intent-parts.js';
 
 export type { RetainedEntry } from './retained-entry.js';
 export type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
@@ -140,7 +140,7 @@ export interface IntentInvalidation {
  * `created_at` and `message` from their columns). Fields are added as the
  * operation advances; optional ones are absent until then.
  */
-export interface PublishIntent extends SitemapIntent {
+export interface PublishIntent extends RedirectIntent, SitemapIntent {
   operation_id: OperationId;
   kind: OperationKind;
   site: string;
@@ -224,18 +224,6 @@ export interface PublishIntent extends SitemapIntent {
    * (the live-plus-prepared rebuild). Absent: an intent written before this
    * field existed; it is never rebased (a lost CAS ends in `conflict`).
    */
-  refresh_redirects?: boolean;
-  /** Live operation: the prepared release has other redirects than the live one it replaces (`true` only). */
-  changes_redirects?: true;
-  previous_redirects?: string;
-  redirect_activation?: true;
-  redirect_urls?: string[];
-  redirect_base?: string | null;
-  redirect_requested?: true;
-  redirect_omissions_digest?: string;
-  redirect_omissions?: import('./redirect-review.js').OmissionGroup[];
-  redirect_report?: import('./redirect-steps.js').RedirectReport;
-  redirect_selection?: import('./redirect-steps.js').RedirectSelection;
   preview_mode?: 'selected' | 'full' | 'migration';
   /** Preview `selected`: page IDs of every page in the pinned content root (see `preview_pinned_base` for when an absent page is dropped). */
   source_pages?: string[];

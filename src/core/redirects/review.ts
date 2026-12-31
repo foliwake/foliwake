@@ -6,6 +6,7 @@ import { readCodeFacts } from '../../operations/release-diff/code-facts.js';
 import { PublishError } from '../../publish/errors.js';
 import { metaQueries, previewReads, statementCache } from '../../publish/db-intents.js';
 import { PREVIEW_PREFIX } from '../../publish/records.js';
+import { occupiedRows, restoreTable } from '../../publish/redirect-occupied.js';
 import { confirmation, recordedOmissions, reviewedBase, reviewKey } from '../../publish/redirect-review.js';
 import { type PagePaths, recheckRedirects } from '../../redirects/compile.js';
 import { readReleaseRedirects } from '../../redirects/object.js';
@@ -41,14 +42,17 @@ const result = z.object({
   ...totals,
 });
 
-async function evidence(dbPath: string, id: string) {
+async function evidence(dbPath: string, id: string, unpublish: boolean) {
   if (!existsSync(dbPath)) return null;
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const sql = statementCache(db);
     const recorded = previewReads(sql).committedPreview(id);
-    return recorded && { recorded, prior: recordedOmissions(metaQueries(sql), recorded) };
+    const meta = metaQueries(sql);
+    if (!recorded) return null;
+    const waiting = unpublish ? occupiedRows(meta, recorded.redirect_occupied_digest) : [];
+    return { recorded, prior: recordedOmissions(meta, recorded), waiting };
   } finally {
     db.close();
   }
@@ -57,13 +61,13 @@ async function evidence(dbPath: string, id: string) {
 type Request = z.output<typeof request>;
 
 async function reviewed(dbPath: string, input: Request, live: ChannelRelease, preview: ChannelRelease) {
-  const saved = await evidence(dbPath, preview.id);
-  if (!saved) throw refusal('REDIRECT_PREVIEW_UNKNOWN', 'refused', 'Preview the redirect table again.');
-  const { recorded, prior } = saved;
-  const choice = { site: input.site, ...input.expect, pages: input.pages, unpublish: !!input.unpublish };
   try {
+    const saved = await evidence(dbPath, preview.id, !!input.unpublish);
+    if (!saved) throw refusal('REDIRECT_PREVIEW_UNKNOWN', 'refused', 'Preview the redirect table again.');
+    const { recorded, prior, waiting } = saved;
+    const choice = { site: input.site, ...input.expect, pages: input.pages, unpublish: !!input.unpublish };
     reviewedBase(recorded, preview.sr, live.sr);
-    return { prior, key: reviewKey(choice, preview.sr, recorded, prior) };
+    return { prior, waiting, key: reviewKey(choice, preview.sr, recorded, prior) };
   } catch (error) {
     if (!(error instanceof PublishError)) throw error;
     if (error.code === 'PUBLISH_CONFLICT') {
@@ -114,18 +118,25 @@ export const review = procedure
     if (live?.id !== input.expect.live || preview?.id !== input.expect.preview) {
       throw refusal('REDIRECT_REVIEW_STALE', 'conflict', 'The releases changed. Compare them again.');
     }
-    const { key, prior } = await reviewed(config.dbPath, input, live, preview);
+    const { key, prior, waiting } = await reviewed(config.dbPath, input, live, preview);
     const entries = composed(live, preview, input);
     const facts = await readCodeFacts(store, live.sr.code_release);
     const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(facts.chrome, entries) };
     const current = await readReleaseRedirects(store, '', live.sr);
     const table = await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr);
-    const checked = recheckRedirects(table?.rules.values() ?? [], paths);
+    const rules = table?.rules.values() ?? [];
+    const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths);
+    if (restored && !restored.build) {
+      const fix = restored.review.errors[0].fix;
+      throw refusal('PUBLISH_BAD_REQUEST', 'refused', 'The table cannot replace these pages. ' + fix);
+    }
+    const checked = restored?.review ?? recheckRedirects(rules, paths);
     const next = new Map(checked.rules.map((rule) => [rule.source, rule]));
     const changes = differences(current?.rules ?? new Map(), next);
     const retained = input.pages.length ? retainedSources(current?.rules, paths) : null;
-    const redirectReview = confirmation(key, checked.omitted);
-    const omissions = [...prior, ...checked.omitted];
+    const redirectReview = confirmation(key, checked.omitted, restored?.build?.manifest.digest);
+    const remaining = restored ? prior.filter(restored.remains) : prior;
+    const omissions = [...remaining, ...checked.omitted];
     const scrub = fieldScrubberFor(site.privateValues);
     const items = [...omissions.map(({ at, code }) => ({ change: 'omitted' as const, at, code })), ...changes];
     const { page, ...counts } = windowOf(items, input, ['review', redirectReview]);
