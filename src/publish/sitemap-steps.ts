@@ -44,28 +44,14 @@ function entryOf({ setting }: SitemapSide, origin: string | null, { build, none 
 
 const isRollback = ({ kind }: PublishIntent): boolean => kind === 'rollback_full' || kind === 'rollback_code';
 
-/** Only the sitemap of a rollback failed: its release goes live without one. Never thrown at another operation. */
-export class SitemapLeftOut extends PublishError {
-  constructor(why: string) {
-    super('PUBLISH_INDEX_INVALID', why);
-  }
-}
-
 /**
- * What a failure of the sitemap means for the operation, in this one place. A rollback repairs a site, so it goes on
- * without a sitemap; every other operation fails as it would (null).
+ * Why a rollback is built without a sitemap: it repairs a site, so a sitemap that cannot be planned or stored never
+ * stops it. Null: the failure stops the operation, as it does every other one.
  */
-function leftOutBy(error: unknown, intent: PublishIntent): SitemapLeftOut | null {
+function leftOutBy(error: unknown, intent: PublishIntent): string | null {
   if (!isRollback(intent)) return null;
-  if (error instanceof PublishError) return new SitemapLeftOut(error.message);
-  return storeErrorOf(error) === null ? null : new SitemapLeftOut(storeFailure(error));
-}
-
-/** The release `sr` has no files, and the result says why. */
-export function leaveOutSitemap(intent: PublishIntent, sr: SiteReleaseRecord, target: string, why: string): void {
-  sr.sitemap_files = { origin: originOf(intent), target, parts: 0, urls: 0, none: 'off' };
-  intent.sitemap_off = why;
-  delete intent.sitemap_manifest;
+  if (error instanceof PublishError) return error.message;
+  return storeErrorOf(error) === null ? null : storeFailure(error);
 }
 
 /**
@@ -117,9 +103,10 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
       sr.sitemap_files = await storedPlan(intent, setting, { code: sr.code_release, entries }, live);
       intent.sitemap_manifest = sr.sitemap_files.manifest ?? null;
     } catch (error) {
-      const leftOut = leftOutBy(error, intent);
-      if (leftOut === null) throw error;
-      leaveOutSitemap(intent, sr, setting.target, leftOut.message);
+      const why = leftOutBy(error, intent);
+      if (why === null) throw error;
+      sr.sitemap_files = { origin: originOf(intent), target: setting.target, parts: 0, urls: 0, none: 'off' };
+      intent.sitemap_off = why;
     }
     refreshMovedPages(intent, live.sr, sr);
   }
@@ -131,21 +118,13 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   }
 
   /**
-   * Right before a reference is written: what the release needs for its sitemap is in the store, and whole. A rollback
-   * gets back why its release has to be replaced by one without; every other operation is refused.
+   * Right before a reference is written, also by recovery: what the prepared release needs for its sitemap is in the
+   * store, and whole. Else the operation fails, a rollback too: started again, it is built from what is there then.
    */
-  async function sitemapProblem(intent: PublishIntent, code: CodeReleaseId): Promise<SitemapLeftOut | null> {
-    const { sitemap_manifest: manifest } = intent;
-    if (manifest === undefined) return null;
-    try {
-      await timings.phase('sitemap.check', () => requireWhole(manifest, code));
-      return null;
-    } catch (error) {
-      const leftOut = leftOutBy(error, intent);
-      if (leftOut === null) throw error;
-      return leftOut;
-    }
+  async function requireSitemap({ sitemap_manifest: manifest }: PublishIntent, code: CodeReleaseId): Promise<void> {
+    if (manifest === undefined) return;
+    await timings.phase('sitemap.check', () => requireWhole(manifest, code));
   }
 
-  return { releaseSitemap, sitemapProblem };
+  return { releaseSitemap, requireSitemap };
 }

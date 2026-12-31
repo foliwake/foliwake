@@ -228,10 +228,12 @@ test('a release that an older engine made gets its sitemap with the next one, an
   await site.write('c');
   await site.publish('c');
   const toLive = (older) => ({ to: older, requestedBy: 'test' });
-  for (const [what, run] of Object.entries({
-    'a publication': async ({ publish }) => (await site.write('a', { text: 'changed' }), publish('a')),
-    'an unpublication': ({ publisher }) => publisher.unpublish({ pages: ['c'], requestedBy: 'test' }),
-  })) {
+  const change = async ({ publish }) => (await site.write('a', { text: 'changed' }), publish('a'));
+  const unpublish = ({ publisher }) => publisher.unpublish({ pages: ['c'], requestedBy: 'test' });
+  for (const [what, run, listed] of [
+    ['a publication', change, ['/a', '/b', '/c']],
+    ['an unpublication', unpublish, ['/a', '/b']],
+  ]) {
     const older = await releaseOfOlderEngine(store);
     const moved = await reopened(t, site);
     const code = { codeRelease, sourceRevision: REVISION, requestedBy: 'test' };
@@ -240,7 +242,9 @@ test('a release that an older engine made gets its sitemap with the next one, an
     assert.equal((await moved.publisher.rollback(toLive(older))).state, 'noop');
     assert.equal(await liveSitemap(store), null, 'nothing was written');
     committed(await run(moved));
-    assert.equal((await liveSitemap(store)).entry.origin, NEW, what);
+    const { entry, urls } = await liveSitemap(store);
+    assert.equal(entry.origin, NEW, what);
+    assert.deepEqual(urls, listed.map((path) => NEW + path), what);
     assert.deepEqual(moved.scopes, [true], 'nobody knows which address the pages name');
   }
 });
@@ -365,36 +369,48 @@ test('files that cannot be stored refuse a code release, but no rollback', async
   }
 });
 
-test('a sitemap lost after a rollback was prepared leaves it without one, also in recovery', async (t) => {
+test('a file lost after a rollback was prepared fails it, in recovery too, and the next one goes through', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
   const site = await siteBeforeRollback(t, store);
-  const lose = async ({ sitemap_manifest: manifest }) => void (manifest && gone.add(sitemapManifestKey(manifest)));
-  for (const rollback of Object.values(site.ways)) {
-    const early = await reopened(t, site, { liveUrl: OLD, hooks: { afterPrepared: lose } });
-    const done = committed(await rollback(early.publisher));
-    await assertLeftOut(store, site.codeRelease, done, /lost the list of parts/);
-    gone.clear();
-    await site.restore();
+  const before = (await live(store)).ref;
+  const lost = {
+    'the manifest': ({ sitemap_manifest: manifest }) => sitemapManifestKey(manifest),
+    'the rules': () => codeFileKey(site.codeRelease, 'access.yaml'),
+  };
+  for (const [what, keyOf] of Object.entries(lost)) {
+    for (const [way, rollback] of Object.entries(site.ways)) {
+      const label = `${what}, ${way}`;
+      const lose = (intent) => void gone.add(keyOf(intent));
+      const early = await reopened(t, site, { liveUrl: OLD, hooks: { afterPrepared: lose } });
+      const refused = await rollback(early.publisher);
+      const isCode = what === 'the rules' && way === 'the whole version'; // its code is checked first
+      const code = isCode ? 'CODE_RELEASE_INVALID' : 'PUBLISH_INDEX_INVALID';
+      assert.deepEqual([refused.state, refused.code], ['failed', code], label);
+      gone.clear();
 
-    let sent;
-    const crash = (intent) => {
-      sent = structuredClone(intent);
-      throw new Error('simulated crash');
-    };
-    const crashing = await open(site.ws, store, { liveUrl: OLD, hooks: { beforeCas: crash } });
-    await assert.rejects(rollback(crashing), /simulated crash/);
-    crashing.close();
-    await lose(sent);
-    const { operations } = await (await reopened(t, site, { liveUrl: OLD })).publisher.recover();
-    committed(operations[0]);
-    await assertLeftOut(store, site.codeRelease, operations[0], /lost the list of parts/);
-    const { ref } = await live(store);
-    assert.notEqual(ref.site_release, sent.target.site_release);
-    assert.equal(ref.generation, sent.target.generation, 'the fence is no release');
-    const late = await store.putIfMatch('refs/live.json', Buffer.from(sent.cas_body), sent.base.ref_token);
-    assert.equal(late.status, 'precondition_failed', 'the first write cannot land any more');
-    gone.clear();
-    await site.restore();
+      let sent;
+      const crash = (intent) => {
+        sent = intent;
+        throw new Error('simulated crash');
+      };
+      const crashing = await open(site.ws, store, { liveUrl: OLD, hooks: { beforeCas: crash } });
+      await assert.rejects(rollback(crashing), /simulated crash/);
+      crashing.close();
+      lose(sent);
+      const recovering = await reopened(t, site, { liveUrl: OLD });
+      const { operations } = await recovering.publisher.recover();
+      assert.equal(operations[0].state, 'failed', label);
+      const { ref } = await live(store);
+      assert.deepEqual([ref.site_release, ref.generation], [before.site_release, before.generation], label);
+      gone.clear();
+      const late = await store.putIfMatch('refs/live.json', Buffer.from(sent.cas_body), sent.base.ref_token);
+      assert.equal(late.status, 'precondition_failed', 'the first write cannot land any more');
+
+      committed(await rollback(recovering.publisher));
+      assert.deepEqual((await liveSitemap(store)).urls, [`${OLD}/a`, `${OLD}/b`], label);
+      await site.restore();
+      Object.assign(before, (await live(store)).ref);
+    }
   }
 });
 

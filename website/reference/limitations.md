@@ -522,7 +522,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
   `access.yaml`: leave closed pages out of that index yourself.
 - A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
-  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need it.
+  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
+  it.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
