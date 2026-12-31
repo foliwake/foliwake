@@ -11,6 +11,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, placed } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
+import { looksSame } from '../helpers/looks.js';
 import { pdfOf } from '../helpers/documents.js';
 import { boxModel } from '../helpers/model.js';
 
@@ -359,7 +360,7 @@ describe('Media, full window', { timeout: 300_000 }, () => {
       await shot(`model-${width}-${colorScheme}`);
       await back().click();
       await settled();
-      assert.ok(inDrawer.equals(await seenModel()), 'looked at from the same side');
+      assert.ok(await looksSame(inDrawer, await seenModel()), 'looked at from the same side');
       assert.equal(await page.evaluate(() => window.misfits), 0);
       assert.ok(await isKept(stage.locator('canvas')));
       await grow().click();
@@ -367,7 +368,8 @@ describe('Media, full window', { timeout: 300_000 }, () => {
       const before = await stage.locator('canvas').screenshot();
       await page.mouse.wheel(0, -200);
       await settled();
-      assert.ok(!before.equals(await stage.locator('canvas').screenshot()), 'the wheel zooms without a click');
+      const nearer = await stage.locator('canvas').screenshot();
+      assert.ok(!(await looksSame(before, nearer)), 'the wheel zooms without a click');
       await page.keyboard.press('Escape');
       await full().waitFor({ state: 'detached' });
       await drawer().getByRole('button', { name: 'Close', exact: true }).click();
@@ -391,7 +393,7 @@ describe('Media, full window', { timeout: 300_000 }, () => {
       await settled();
       await back().click();
       await settled();
-      assert.ok(first.equals(await seenModel()));
+      assert.ok(await looksSame(first, await seenModel()));
     });
   }
 
