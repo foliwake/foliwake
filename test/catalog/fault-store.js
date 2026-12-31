@@ -36,12 +36,46 @@ const THROWN_AFTER = { 'ambiguous-after': 'ambiguous', 'unsupported-after': 'uns
 export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
   const log = [];
   const phases = [];
+  const looks = [];
   let order = 0;
+  let current = null;
+  let stoodStill = 0;
+
+  /** The time of this store: the monotonic clock, and what `standStill` added to it. */
+  const time = () => performance.now() + stoodStill;
+
+  /**
+   * The clock a catalog over this store is given: the monotonic one, noting each look with the invocation and the
+   * order it came after. A look counts as the time of the one thing its invocation does next in the same synchronous
+   * step (sending a call, beginning a work): the machine may stand still between the two, and the engine decided by
+   * what it read. It counts once: a second call in that step needs a look of its own.
+   */
+  const clock = {
+    now() {
+      const { invocation = null } = context.getStore() ?? {};
+      const look = { ms: time(), after: order, invocation };
+      looks.push(look);
+      current = look;
+      queueMicrotask(() => {
+        if (current === look) current = null;
+      });
+      return look.ms;
+    },
+  };
+
+  /** Takes the look the running invocation made for what it does now: undefined when it made none. */
+  function takeLook() {
+    const { invocation = null } = context.getStore() ?? {};
+    if (current?.invocation !== invocation) return undefined;
+    const { ms } = current;
+    current = null;
+    return ms;
+  }
 
   /** Notes that the running invocation began another kind of work, and when that work ends (`onPhase` of a catalog). */
   function phase(name, endsAtMs) {
     const { invocation = null } = context.getStore() ?? {};
-    phases.push({ name, endsAtMs, invocation, at: ++order, atMs: performance.now() });
+    phases.push({ name, endsAtMs, invocation, at: ++order, atMs: takeLook() ?? time() });
   }
 
   function take(op, key, bytes) {
@@ -55,7 +89,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
 
   function record(op, key, bytes) {
     const { invocation = null, request = null } = context.getStore() ?? {};
-    const sent = { invokedAt: ++order, invokedAtMs: performance.now() };
+    const lookedAtMs = takeLook();
+    const sent = { invokedAt: ++order, invokedAtMs: lookedAtMs ?? time(), hasLook: lookedAtMs !== undefined };
     const call = { op, key, bytes, invocation, request, ...sent, appliedAt: null, outcome: null };
     log.push(call);
     return call;
@@ -67,7 +102,7 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
    */
   async function perform(call, real) {
     const result = await real();
-    call.doneAtMs = performance.now();
+    call.doneAtMs = time();
     if (call.op === 'get') {
       call.observedAt = ++order;
       call.returned = result.status === 'ok' ? result.body : null;
@@ -77,7 +112,7 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
 
   /** A get answered by a rule instead of the store: what it returned, as an observation. */
   function observed(call, result) {
-    call.doneAtMs = performance.now();
+    call.doneAtMs = time();
     call.observedAt = ++order;
     call.returned = result.status === 'ok' ? result.body : null;
     return result;
@@ -132,6 +167,11 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     log,
     phases,
     phase,
+    looks,
+    clock,
+    time,
+    /** The machine stands still for `ms` at this point: every time taken after it is that much later. */
+    standStill: (ms) => void (stoodStill += ms),
     rules,
     /** A point in the order of calls and applications: when an answer was delivered. */
     mark: () => ++order,
