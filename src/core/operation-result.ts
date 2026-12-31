@@ -24,7 +24,19 @@ const diagnostic = z.object({
   fix: z.string().nullable(),
 });
 
+const sitemapReport = z.object({
+  target: z.string(),
+  urls: z.number(),
+  /** Why there is none, as a code and in words; null: there is one. */
+  none: z.enum(['no-address', 'closed', 'no-pages', 'off']).nullable(),
+  why: z.string().nullable(),
+  /** A preview: how many addresses would come and go if exactly this went live. */
+  changes: z.object({ added: z.number(), removed: z.number() }).optional(),
+});
+
 export const operationResultSchema = z.object({
+  /** The sitemap of what went live, or of a preview if it did; absent: the site code asks for none. */
+  sitemap: sitemapReport.optional(),
   accepted: z.object({ pages: z.boolean(), redirects: z.boolean() }).optional(),
   redirects: redirectReportSchema.optional(),
   operationId: z.string(),
@@ -81,6 +93,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
   return {
     ...(result.accepted ? { accepted: result.accepted } : {}),
     ...(result.redirects ? { redirects: safeReport(result.redirects, scrub) } : {}),
+    ...(result.sitemap ? { sitemap: result.sitemap } : {}),
     operationId: result.operationId,
     state: result.state,
     code: result.code ?? null,

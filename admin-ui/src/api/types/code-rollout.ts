@@ -38,7 +38,11 @@ export interface CodeRolloutReady {
     sourceRevision: string | null;
     committedAt: string;
     kind?: string | null;
+    /** The sitemap the site code asks for; `none`: why there is none. Null: it asks for none. */
+    sitemap?: { target: string; urls: number; none: string | null } | null;
   } | null;
+  /** Settings of the site that mean nothing any more, and what to do instead. */
+  notes?: string[];
   /** Where Roll back one step goes: that release's code and the commit it came from. */
   rollbackTarget?: {
     siteRelease: string;

@@ -29,9 +29,9 @@ export const HEADER = '/parts/header';
  * A code release with these header and footer pages. `query`, `access`: the texts of query.yaml and access.yaml;
  * `head`: the site's icons.
  */
-export function codeOf(chrome, { head, query, access } = {}) {
+export function codeOf(chrome, { head, query, access, settings } = {}) {
   const shell = JSON.stringify({ chrome, head });
-  const all = { 'shell.json': shell, 'query.yaml': query, 'access.yaml': access };
+  const all = { 'shell.json': shell, 'query.yaml': query, 'access.yaml': access, 'site.yaml': settings };
   const texts = Object.entries(all).filter(([, text]) => text !== undefined);
   const files = Object.fromEntries(texts.map(([name, text]) => [name, digestBytes(Buffer.from(text))]));
   const record = { schema: 'code-release/1', html_contract: 2, shell: 'shell.json', files };

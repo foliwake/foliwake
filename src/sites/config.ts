@@ -12,7 +12,6 @@ import { classifyBranchDomainHost } from '@foliwake/origin/hosts';
 import { type ResolvedSiteAddresses, addressDefaultsProblems, parseAddressDefaults, resolveSiteAddresses } from './addresses.js';
 import { provisioningProblems } from './provisioning.js';
 import { baseUrlProblem, previewUrlProblem } from './urls.js';
-import { sitemapSettingProblems } from '../publish/indexes.js';
 import { codeReleaseProblems } from './code-release.js';
 import { mediaSettingProblems } from '../media/resize.js';
 import { fileCeilingsOf, installationFileProblems } from './file-limits.js';
@@ -209,7 +208,6 @@ function validateShape(raw: unknown, dir: string, problems: string[], resolved: 
       const problem = site[key] === undefined ? null : baseUrlProblem(site[key], key);
       if (problem) problems.push(`${where}: ${problem}`);
     }
-    for (const problem of sitemapSettingProblems(site.sitemap)) problems.push(`${where}: ${problem}`);
     for (const problem of settingProblems(site, raw)) problems.push(`${where}: ${problem}`);
     if (site.previewTokenEnv !== undefined && (typeof site.previewTokenEnv !== 'string' || !ENV_NAME.test(site.previewTokenEnv))) problems.push(`${where}: "previewTokenEnv" must be an environment variable name`);
     // String(): RegExp.prototype.test converts its argument the same way.

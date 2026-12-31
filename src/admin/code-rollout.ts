@@ -258,8 +258,10 @@ export class CodeRollout {
         sourceRevision: status.live.source_revision ?? liveCode?.sourceRevision ?? null,
         committedAt: status.live.committed_at,
         kind: status.live.operation_kind,
+        sitemap: status.live.sitemap,
       },
       ...status.codeRollout,
+      notes: status.notes,
       rollbackTarget: back,
       // The content preview: on other code than live (not new code waiting: that is `pending`).
       previewOnOtherCode: Boolean(version && !pending && version.live_code_release && version.code_release !== version.live_code_release),

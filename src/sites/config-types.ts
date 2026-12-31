@@ -105,11 +105,8 @@ export interface RawSiteConfig {
    * turns site-qualified branch hosts off.
    */
   branchHostDomain?: string | null;
-  /**
-   * Query index sitemap: the canonical
-   * `https://` origin of the sitemap's URLs. Absent: no sitemap is built.
-   */
-  sitemap?: { origin: string };
+  /** Retired: the sitemap is a setting of the site code. Read by nothing, and no reason not to start. */
+  sitemap?: unknown;
   /** Who resizes images and how they load (src/media/resize.ts); absent = the engine, lazy. */
   media?: RawMediaSetting;
   /** What a production deploy does with new code (src/sites/code-release.ts); absent = `auto`. */
@@ -208,8 +205,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   branchHostDomain: string | null;
   /** The resolved addresses with their origin (managed / custom); the fields above hold the same effective values. */
   addresses: ResolvedSiteAddresses;
-  /** `sitemap.origin`, normalised (query-index.md §3); null: no sitemap. */
-  sitemapOrigin: string | null;
+  /** The entry still has `sitemap`, which means nothing any more: `sites.status` says so. */
+  hasRetiredSitemap?: true;
   codeRelease: CodeReleaseMode;
   /** The site's `files` setting (src/sites/file-settings.ts); absent: data files are off (the key is not set). */
   data?: DataSettings;

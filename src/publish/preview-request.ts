@@ -62,7 +62,9 @@ function notePreview(out: PublishResult, pages: PreparedPages, dropped: readonly
     );
   }
   notes.push(...more);
-  if (notes.length > 0 && !out.message) out.message = notes.join(' ');
+  // Why a preview was not made stands alone; anything else that is said already goes with the notes.
+  if (out.message && !out.siteRelease) return;
+  if (notes.length > 0) out.message = [...notes, ...(out.message ? [out.message] : [])].join(' ');
 }
 
 type WriteSteps = Pick<PublisherSteps, 'progress' | 'commitLoop'> &

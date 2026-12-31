@@ -34,8 +34,8 @@ function readsOf(state: HandlerState): SitemapReads {
 
 /** Says once for a release why its sitemap is not shown: it is asked for again and again. */
 function logRefusal(state: HandlerState, { site_release: release }: SiteRefRecord, problem: string): void {
-  if (state.sitemaps.refused === release) return;
-  state.sitemaps.refused = release;
+  if (state.refusedSitemap === release) return;
+  state.refusedSitemap = release;
   state.log(`[origin] the sitemap of ${release} is not shown: ${problem}`);
 }
 
@@ -48,11 +48,17 @@ async function serveFile(state: HandlerState, exchange: Exchange, digest: Digest
   send(state, exchange, 200, { ...headers, 'Content-Length': bytes.length }, bytes);
 }
 
+function answerNone(state: HandlerState, exchange: Exchange): void {
+  send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
+}
+
 /**
- * GET/HEAD on live of any address that a sitemap could have (`isSitemapShaped`), whatever the release declares: the
- * file, a 404 or a 503, and nothing else answers. `broken` is thrown, and answered as every 503.
+ * GET/HEAD of any address that a sitemap could have (`isSitemapShaped`), before a cache is looked at or written: the
+ * index or a part of the sitemap of the release that is live, else 404 or 503, and nothing else answers. Preview and
+ * branch hosts have none, and nothing is read for them: a preview may run without a password.
  */
 export async function serveSitemapAddress(state: HandlerState, exchange: Exchange, route: string): Promise<void> {
+  if (state.channel !== 'live') return answerNone(state, exchange);
   const siteRef = await readChannelRef(state);
   if (!siteRef) return answerNotPublished(state, exchange);
   const release = await readSiteRelease(state, siteRef.site_release);
@@ -61,5 +67,5 @@ export async function serveSitemapAddress(state: HandlerState, exchange: Exchang
   if (decision.status === 'broken')
     throw new Unavailable(`the sitemap of ${siteRef.site_release}: ${decision.problem}`);
   if (decision.status === 'closed') logRefusal(state, siteRef, decision.problem);
-  send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
+  answerNone(state, exchange);
 }

@@ -19,7 +19,7 @@
 //   chrome:                       # the pages whose bodies are every page's <header> and <footer>
 //     header: /nav
 //     footer: /footer
-//   sitemap: true                 # checked, and refused until it is available (sitemap-setting.ts)
+//   sitemap: true                 # the open pages, at /sitemap.xml (sitemap-setting.ts)
 //
 // `authoring` is the default dialect of the site's pages; front matter overrides it per page.
 // No file, or no key, means the default of that key. Pure: no store, no clock, no environment.

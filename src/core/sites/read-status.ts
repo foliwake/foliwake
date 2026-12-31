@@ -79,6 +79,18 @@ async function deploySettings(runtime: CoreRuntime, siteId: string) {
   }
 }
 
+const RETIRED_SITEMAP =
+  'The setting "sitemap" of this site is not used any more. Remove it, set "liveUrl", and write `sitemap: true` in ' +
+  'site.yaml of the site code.';
+
+async function retiredSettings(runtime: CoreRuntime, id: string): Promise<string[]> {
+  try {
+    return (await runtime.siteSettings(id)).hasRetiredSitemap ? [RETIRED_SITEMAP] : [];
+  } catch {
+    return []; // the status says elsewhere what cannot be read
+  }
+}
+
 /** `none`: the answer lists no operation; the reader is asked only for the one `codeRollout` reads. */
 export interface SiteStatusOptions {
   operations: 'all' | 'none';
@@ -110,6 +122,7 @@ export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite, optio
       cache: { configured: status.cache.configured, target: scrubOptional(status.cache.target, scrub) },
       codeRollout: codeRolloutOf(status, previewVersion, scrub, operationCode, deploy),
       files,
+      notes: await retiredSettings(runtime, site.id),
     };
   } finally {
     reader.close();

@@ -7,7 +7,6 @@ import { toldFailure } from './told-failure.js';
 import type { LiveState } from './live-state.js';
 import type { ProgressStage, PublishProgress } from './progress-events.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { PinnedOrigins } from './publisher-settings.js';
 import type { IntentHookName, PublishResult, PublisherHooks, SnapshotObservation } from './publisher-types.js';
 import { type Channel, newOperationId } from './records.js';
 import { StoreError } from '../store/errors.js';
@@ -49,9 +48,12 @@ export function toldWarnings(
   return channel === 'preview' && !COMMITTED_STATES.has(state) ? [] : warnings;
 }
 
-/** Said with the result: nobody chose to go without. */
-const sitemapNote = ({ sitemap_off: why }: PublishIntent): string | null =>
-  why === undefined ? null : `This release has no sitemap. ${why} The next publication tries again.`;
+/** Why a release goes without the sitemap it asks for: said, since nobody chose it. */
+function sitemapNote({ sitemap_report: report }: PublishIntent): string | null {
+  if (!report?.why) return null;
+  if (report.none !== 'off') return `No sitemap: ${report.why}.`;
+  return `This release has no sitemap. ${report.why} The next publication tries again.`;
+}
 
 function resultSteps(core: PublisherCore) {
   const { db, ts } = core;
@@ -87,6 +89,7 @@ function resultSteps(core: PublisherCore) {
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
+    if (intent.sitemap_report && COMMITTED_STATES.has(out.state)) out.sitemap = intent.sitemap_report;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (
       (intent.kind === 'code_release' || intent.kind === 'rollback_code' || intent.kind === 'site_migration') &&
@@ -213,7 +216,7 @@ export function intentEvents({ hooks, onProgress }: IntentEventOptions) {
   return { progress, hook, observeSnapshot };
 }
 
-export function intentCreation(core: PublisherCore, { sitemapOrigin, liveOrigin }: PinnedOrigins) {
+export function intentCreation(core: PublisherCore, liveOrigin: string | null) {
   const { site, ts } = core;
   // Annotated: db.insertIntent is an assertion function (TS2775).
   const db: PublisherDatabase = core.db;
@@ -248,8 +251,7 @@ export function intentCreation(core: PublisherCore, { sitemapOrigin, liveOrigin 
       invalidation: null,
       rollback_to: rollbackTo,
       init,
-      // Read once, here: a restart or rebuild of this operation uses the same origin (query-index.md §3).
-      sitemap_origin: sitemapOrigin,
+      // Read once, here: a restart or a rebuild of this operation uses the same address.
       ...(liveOrigin === null ? {} : { live_origin: liveOrigin }),
     };
     db.insertIntent(intent, 'requested', ts());

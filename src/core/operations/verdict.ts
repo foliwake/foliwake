@@ -3,7 +3,7 @@
 // links, after the publisher's own recovery settled its intents.
 import type { DatabaseSync } from 'node:sqlite';
 
-import { acceptance } from '../../publish/intent-lifecycle.js';
+import { COMMITTED_STATES, acceptance } from '../../publish/intent-lifecycle.js';
 import { safeReport } from '../redirect-report.js';
 import type { PublishIntent } from '../../publish/db.js';
 import type { IntentFacts } from '../../publish/intent-facts.js';
@@ -87,6 +87,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
   const result: OperationResult = {
     ...acceptance(intent),
     ...(intent.redirect_report ? { redirects: safeReport(intent.redirect_report, scrub) } : {}),
+    ...(intent.sitemap_report && COMMITTED_STATES.has(intent.state) ? { sitemap: intent.sitemap_report } : {}),
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,

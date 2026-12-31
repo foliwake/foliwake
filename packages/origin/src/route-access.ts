@@ -1,12 +1,12 @@
 // Which routes anyone may read, for one release: shared by the origin and the read broker, so that
 // both give the same answer. An index is open only if its target and every page it lists are open,
-// because its rows copy page titles and descriptions. The sitemap lists pages without an index to check
-// here, so it stays closed, at whatever `.xml` path a release serves it.
+// because its rows copy page titles and descriptions. A sitemap has a decision of its own (public-sitemap.ts),
+// so any address of that shape is closed here.
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import { type AccessConfig, isOpenPath, parseAccessConfig } from '@foliwake/release-formats/access';
 import { isSitemapShaped } from '@foliwake/release-formats/query';
 
-export { isSitemapShaped, sitemapTargetOf } from '@foliwake/release-formats/query';
+export { isSitemapShaped } from '@foliwake/release-formats/query';
 
 // Plain and Markdown URLs map only page paths of this shape.
 export const PAGE_PATH = /^(?:\/[a-z0-9]+(?:[-_][a-z0-9]+)*)+$/;
@@ -41,7 +41,7 @@ export async function routeIsOpen(
   pathname: string,
   { config, index, entries, indexRows }: RouteFacts,
 ): Promise<boolean> {
-  if (isSitemapShaped(pathname)) return false; // any sitemap target (`sitemap.target`), whatever the release
+  if (isSitemapShaped(pathname)) return false;
   if (index) {
     if (!isOpenPath(config, pathname)) return false;
     if (index.digest === null) return true; // answers 404

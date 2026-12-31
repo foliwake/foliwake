@@ -411,7 +411,6 @@ describe('body, Markdown and index responses of a branch host', () => {
       assert.equal(index.headers['x-index-unavailable'], 'branch-host');
       const sitemap = await request(port, '/sitemap.xml', host);
       assertNoBareRelease(sitemap, 404, 'sitemap');
-      assert.equal(sitemap.headers['x-index-unavailable'], 'branch-host');
     } finally {
       close();
     }

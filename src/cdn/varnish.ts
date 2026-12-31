@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { PurgeRequest, Purger } from '../publish/index.js';
 import { ASSET_ADDRESS_VCL } from './varnish-assets.js';
+import { SITEMAP_PASS_VCL } from './varnish-sitemaps.js';
 import { withSliceRules } from './varnish-slices.js';
 
 const CONFIG_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../config/varnish');
@@ -69,7 +70,8 @@ export async function renderVcl({
     .replaceAll('@BACKEND_HOST@', backendHost)
     .replaceAll('@BACKEND_PORT@', String(backendPort))
     .replaceAll('@PURGE_TOKEN@', purgeToken)
-    .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL);
+    .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL)
+    .replace('@SITEMAP_PASS@', () => SITEMAP_PASS_VCL);
 }
 
 /**
@@ -150,6 +152,7 @@ backend site_${index} {
     .replace('@BAN_TOKENS@', banTokens)
     .replace('@HOST_MAP@', hostMap)
     .replace('@ASSET_ADDRESS@', () => ASSET_ADDRESS_VCL)
+    .replace('@SITEMAP_PASS@', () => SITEMAP_PASS_VCL)
     .replaceAll('@BACKEND_HOST@', backendHost)
     .replaceAll('@BACKEND_PORT@', String(backendPort));
 }

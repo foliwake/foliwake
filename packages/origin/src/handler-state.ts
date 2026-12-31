@@ -45,8 +45,6 @@ export interface SiteHandlerOptions {
   slices?: SliceSize | null;
   /** Live only: the site's public address; pages name their canonical address under it. */
   liveUrl?: string | null;
-  /** See OriginOptions.sitemaps. */
-  sitemaps?: boolean;
   /** Both channels: the public addresses of the discovery document. */
   discovery?: SiteDiscoveryFacts | null;
   log?: Log;
@@ -111,8 +109,8 @@ export interface HandlerState extends IndexReadState {
   /** Label -> code release IDs. */
   branchCode: Map<string, Set<string>>;
 
-  /** Whether the sitemap of site.yaml is delivered, and the release whose files were last refused and logged. */
-  sitemaps: { isOn: boolean; refused: string | null };
+  /** The release whose sitemap was last refused and logged. */
+  refusedSitemap: string | null;
   cacheTargets: WeakMap<ServerResponse, CacheTarget>;
   /** Responses authorized by a service token: send() keeps them out of every downstream cache. */
   closedResponses: WeakSet<ServerResponse>;
@@ -172,7 +170,6 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     readLimits = null,
     slices = null,
     liveUrl = null,
-    sitemaps = false,
     discovery = null,
     log = logToStderr,
   } = options;
@@ -212,7 +209,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
     readsInProgress: new Map(),
     descriptorProblems: new Set(),
-    sitemaps: { isOn: sitemaps, refused: null },
+    refusedSitemap: null,
     indexCache: createRecordCache(readLimits?.indexCacheBytes),
     committed,
     liveCommitted,

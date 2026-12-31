@@ -10,16 +10,20 @@ import { checkStoredBytes } from '@foliwake/versioned-repository/store';
 
 import { type Digest, digestBytes } from '../shared/canonical.js';
 import { PublishError } from './errors.js';
-import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { boundedUploads } from './receipts.js';
-import { JSON_TYPE } from './records.js';
+import { JSON_TYPE, type SiteReleaseRecord } from './records.js';
 import type { SitemapBuild } from './sitemap-build.js';
 import type { UploadSession } from './upload-session.js';
 
 export interface SitemapStoreSteps {
   uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
   forEachBounded: ReturnType<typeof boundedUploads>['forEachBounded'];
+}
+
+/** What a release takes the place of, as far as its sitemap goes: the live release, or nothing yet. */
+export interface Replaced {
+  sr: Pick<SiteReleaseRecord, 'sitemap_files'>;
 }
 
 const digestsOf = ({ index, parts }: SitemapManifest): Digest[] => [index, ...parts.map(([, digest]) => digest)];
@@ -39,7 +43,7 @@ export function sitemapStore({ store }: PublisherCore, { uploadSession, forEachB
   }
 
   /** Stores what live does not have already. A file of live is looked at first, and stored again when it is gone. */
-  async function storeSitemap({ manifest, files }: SitemapBuild, live: LiveState): Promise<void> {
+  async function storeSitemap({ manifest, files }: SitemapBuild, live: Replaced): Promise<void> {
     const digest = live.sr.sitemap_files?.manifest;
     const known = digest === undefined ? null : await readManifest(digest);
     const digests = known === null ? [] : digestsOf(known);

@@ -31,7 +31,7 @@ export interface IndexManifestEntry {
 }
 
 /**
- * The sitemap of a site release (query-index.md §3): the digest of the
+ * The retired sitemap of query.yaml, in releases of older engines; no address serves it any more: the digest of the
  * immutable object `<prefix>sitemaps/sha256/<hex>`, the canonical origin its
  * URLs were built with (pinned at preparation), the number of URLs, and the path it is served at when
  * query.yaml names one other than `/sitemap.xml` (absent: `/sitemap.xml`).

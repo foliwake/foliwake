@@ -5,6 +5,8 @@
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, type QueryConfig, parseQueryConfig } from '@foliwake/release-formats/query';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import { type SiteHead, faviconFile } from '@foliwake/release-formats/site-head';
 import { checkAccessFile } from '@foliwake/origin/route-access';
 
@@ -16,7 +18,7 @@ import { chromeIn, requireShell } from '../shell-chrome.js';
 export interface CodeFacts {
   chrome: SiteChrome | null;
   hasIcon: boolean;
-  /** Null: the code has no query.yaml, and so no index and no sitemap. */
+  /** Null: the code has no query.yaml, and so no index. */
   query: QueryConfig | null;
   /** Its access rules, with the digest of their file; null: it has none. */
   access: { digest: string; config: AccessConfig } | null;
@@ -62,4 +64,19 @@ export async function readCodeFacts(store: Pick<Store, 'get'>, code: string): Pr
     query: await readQuery(store, code, files),
     access: await readAccess(store, code, files),
   };
+}
+
+/**
+ * The `sitemap` of a code release's site.yaml; null: it asks for none. Apart from the facts, because only a comparison
+ * with a live release that has a sitemap needs it. Rejects as readCodeFacts does.
+ */
+export async function readSitemapSetting(store: Pick<Store, 'get'>, code: string): Promise<SitemapSetting | null> {
+  const { record } = await requireShell(store, code);
+  if (codeReleaseId(record) !== code) throw damaged('record');
+  const { files } = record as unknown as CodeReleaseRecord;
+  const file = await readListed(store, code, files, SITE_FILE);
+  if (file === null) return null;
+  const { config } = parseSiteConfig(file.body);
+  if (config === undefined) throw damaged(SITE_FILE);
+  return config.sitemap ?? null;
 }

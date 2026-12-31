@@ -101,6 +101,10 @@ sub vcl_recv {
   }
   # An asset has one stored copy, whatever prefix or query string it was asked with.
   call asset_address;
+  # A sitemap is the origin's to answer, every time: nothing kept from before may stand in for it.
+  if (req.url ~ "^[^?#]+\.xml(?:[?#]|$)" && req.url !~ "^(?:/media|/components|/scripts|/styles|/_dev|/code|/_preview|/references|/editor)/") {
+    return (pass);
+  }
   # Stale objects are used only while the origin is unhealthy (stale-if-error);
   # a healthy origin is always asked once an object's TTL has expired.
   if (std.healthy(req.backend_hint)) {

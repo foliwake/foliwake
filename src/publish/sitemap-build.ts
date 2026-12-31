@@ -98,7 +98,8 @@ function sitemapRule(side: SitemapSide): (path: string, entry: ContentEntry) => 
   return (path, entry) => path.startsWith(folder) && isAdvertised(path, entry.metadata.fields, release);
 }
 
-function listedPaths(side: SitemapSide): string[] {
+/** The pages the side's sitemap lists, in order. */
+export function listedPaths(side: SitemapSide): string[] {
   const isListed = sitemapRule(side);
   return Object.keys(side.entries)
     .filter((path) => isListed(path, side.entries[path]!))

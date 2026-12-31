@@ -218,7 +218,7 @@ describe('headers and footers', () => {
 });
 
 describe('public addresses that are no pages', () => {
-  const query = (targets, sitemap) =>
+  const query = (targets) =>
     [
       'version: 1',
       'indices:',
@@ -228,13 +228,12 @@ describe('public addresses that are no pages', () => {
         `    target: ${target}`,
         '    properties: [title]',
       ]),
-      ...(sitemap ? ['sitemap:', '  source: i0', `  target: ${sitemap}`] : []),
       '',
     ].join('\n');
-  /** Rules that open everything but the sitemap, which is never open, and `/closed`. */
+  /** Rules that open everything but `/closed`. */
   const rules = (more = '') => `version: 1\nallow: ["/**"]\ndeny: ["/closed/**"${more}]\n`;
   const head = { icon: 'icons/site.png' };
-  const full = { head, query: query(['/a.json', '/b.json'], '/map.xml') };
+  const full = { head, query: query(['/a.json', '/b.json']), settings: 'version: 1\nsitemap: { target: /map.xml }\n' };
   const codes = {
     WITH: codeOf(null, { ...full, access: rules() }),
     WITHOUT: codeOf(null, { query: query(['/b.json', '/c.json']), access: rules(', "/more/**"') }),
@@ -249,14 +248,14 @@ describe('public addresses that are no pages', () => {
     code: WITH,
     record: {
       indexes: { '/a.json': { digest, rows: 0, columns: [] }, '/b.json': { digest, rows: 0, columns: [] } },
-      sitemap: { digest, origin: 'https://www.example.com', urls: 1, target: '/map.xml' },
+      sitemap_files: { manifest: digest, origin: 'https://www.example.com', target: '/map.xml', parts: 1, urls: 1 },
     },
   };
 
   before(async () => {
     for (const code of Object.values(codes)) await s.acme.writeCode(code);
   });
-  after(() => Object.assign(s.settings, { sitemapOrigin: undefined }));
+  after(() => Object.assign(s.settings, { liveUrl: null }));
 
   const goneIn = async (previewOptions, pages = {}) => {
     const answer = await s.changes(pages.live ?? [await s.page('p')], pages.preview ?? [await s.page('p')], {
@@ -267,7 +266,7 @@ describe('public addresses that are no pages', () => {
   };
 
   test('an index, the sitemap and the icon that new code no longer has, with the results they go in', async () => {
-    s.settings.sitemapOrigin = 'https://www.example.com';
+    s.settings.liveUrl = 'https://www.example.com';
     const { answer, gone } = await goneIn({ code: WITHOUT, update: 'migration' });
     const when = ['new-code', 'migration'];
     assert.deepEqual(gone, [
@@ -282,18 +281,17 @@ describe('public addresses that are no pages', () => {
     ]);
   });
 
-  test('live keeps its code: every address stays, but the sitemap of a site without its origin goes', async () => {
-    s.settings.sitemapOrigin = 'https://www.example.com';
+  test('live keeps its code: every address stays; without a live address no sitemap to begin with', async () => {
+    s.settings.liveUrl = 'https://www.example.com';
     const kept = await goneIn({ code: WITH });
     assert.deepEqual([kept.gone, codesOf(kept.answer)], [[], []]);
-    s.settings.sitemapOrigin = null;
+    s.settings.liveUrl = null;
     const { answer, gone } = await goneIn({ code: WITH });
-    assert.deepEqual(gone, [{ path: '/map.xml', kind: 'sitemap', how: 'removed', when: ['pages'] }]);
-    assert.deepEqual(codesOf(answer), ['PUBLIC_ADDRESS_GONE']);
+    assert.deepEqual([gone, codesOf(answer)], [[], []], 'nobody sees files of another address');
   });
 
   test('a page /index beside the root page: their one plain address answers neither', async () => {
-    s.settings.sitemapOrigin = 'https://www.example.com';
+    s.settings.liveUrl = 'https://www.example.com';
     const root = await s.page('root', { path: '/' });
     const both = { live: [root], preview: [root, await s.page('index', { path: '/index' })] };
     const { gone } = await goneIn({ code: WITH }, both);
@@ -303,7 +301,7 @@ describe('public addresses that are no pages', () => {
   });
 
   test('a restricted page that joins a public index closes it, under the same rules', async () => {
-    s.settings.sitemapOrigin = 'https://www.example.com';
+    s.settings.liveUrl = 'https://www.example.com';
     const [p, closed] = [await s.page('p'), await s.page('secret', { path: '/closed/secret' })];
     const joins = await goneIn({ code: WITH }, { live: [p], preview: [p, closed] });
     const when = ['pages'];
@@ -317,7 +315,7 @@ describe('public addresses that are no pages', () => {
   });
 
   test('other rules close the index and the icon they name', async () => {
-    s.settings.sitemapOrigin = 'https://www.example.com';
+    s.settings.liveUrl = 'https://www.example.com';
     const { gone } = await goneIn({ record: { prepared_for_code: codes.STRICT.id }, code: WITH });
     const when = ['new-code'];
     assert.deepEqual(gone, [

@@ -27,7 +27,7 @@ import { NotFound, Unavailable } from './errors.js';
 import { FAVICON_PATH, serveFavicon } from './favicon.js';
 import { type HandlerState, type SiteHandlerOptions, createHandlerState } from './handler-state.js';
 import type { BranchHost } from './hosts.js';
-import { indexCacheQuery, serveIndex, serveSitemap } from './index-routes.js';
+import { indexCacheQuery, serveIndex } from './index-routes.js';
 import { markdownPagePath, serveMarkdownRoute } from './markdown-pages.js';
 import { servePage } from './pages.js';
 import { servePlainRoute } from './plain-pages.js';
@@ -116,9 +116,7 @@ async function answerRoute(
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
 
   // Before any cache is asked or written and before any rule for pages: a sitemap has a decision of its own.
-  if (state.sitemaps.isOn && state.channel === 'live' && isSitemapShaped(pathname)) {
-    return serveSitemapAddress(state, exchange, pathname);
-  }
+  if (isSitemapShaped(pathname)) return serveSitemapAddress(state, exchange, pathname);
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
@@ -131,7 +129,6 @@ async function answerRoute(
 
   // Query indexes (query-index.md §4): any explicit branch host, known or not, has none.
   if (isIndexPath(pathname)) return serveIndex(state, exchange, pathname, host, pinnedRef);
-  if (isSitemapShaped(pathname)) return serveSitemap(state, exchange, pathname, host, pinnedRef);
 
   const branch = await resolveRequestBranch(state, exchange, host);
   if (!branch) return;

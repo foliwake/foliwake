@@ -1,5 +1,5 @@
-// Sites whose live code asks for a sitemap. Preparing such code is refused, so a test stores it the way a later engine
-// could have left it: a prepared code release with other settings files, and the record of its revision.
+// Sites whose live code asks for a sitemap. A test stores such code directly, without a Git commit for each variant:
+// a prepared code release with other settings files, and the record of its revision.
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { parseSitemapManifest, sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { sitemapKey } from '@foliwake/release-formats/indexes';

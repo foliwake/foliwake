@@ -39,7 +39,10 @@ function pictureFolderProblems(files: ReadonlyMap<string, Buffer>): string[] {
 export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[] {
   const problems: string[] = [];
   const query = files.get(QUERY_FILE);
-  if (query !== undefined) problems.push(...(parseQueryConfig(query).problems ?? []));
+  if (query !== undefined) {
+    const { problems: invalid = [], ...read } = parseQueryConfig(query);
+    problems.push(...invalid, ...('moved' in read && read.moved ? [read.moved] : []));
+  }
   const access = files.get(ACCESS_FILE);
   if (access !== undefined) problems.push(...(parseAccessConfig(access).problems ?? []));
   const collections = collectionFilesProblem(collectionFilesOf(files));

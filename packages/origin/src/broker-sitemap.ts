@@ -12,14 +12,13 @@ interface Parts {
   records: BrokerRecords;
   store: Pick<Store, 'get'>;
   emergencyDeny: readonly CompiledGlob[];
-  isOn: boolean;
 }
 
 /**
  * Whether an index, a part or a manifest is what `route` needs of the public sitemap of `release`; null: it is another
- * object, or the option `sitemaps` is off.
+ * object.
  */
-export function brokerSitemap({ records, store, emergencyDeny, isOn }: Parts) {
+export function brokerSitemap({ records, store, emergencyDeny }: Parts) {
   const object = async (key: string) => {
     const found = await store.get(key);
     return found.status === 'ok' ? found.body : null;
@@ -39,7 +38,7 @@ export function brokerSitemap({ records, store, emergencyDeny, isOn }: Parts) {
     route: string,
     release: SitemapRelease,
   ): Promise<boolean | null> => {
-    if (!isOn || (object.kind !== 'sitemap' && object.kind !== 'sitemap-manifest')) return null;
+    if (object.kind !== 'sitemap' && object.kind !== 'sitemap-manifest') return null;
     // It lists pages without saying which: with any restriction in force none of it is shown.
     if (emergencyDeny.length > 0) return false;
     const decision = await publicSitemapFile(release, route, reads);

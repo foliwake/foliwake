@@ -1,5 +1,6 @@
 // Writes the fixed store the origin golden test reads: a published site with pages, a plain URL, indexes,
-// a sitemap, media, access rules and a preview. Run only to change the scenario, then regenerate the golden
+// media, access rules and a preview. The code it prepares asks for no sitemap; the one in the stored site is of an
+// older engine, and is lost when the store is written anew. Run only to change the scenario, then regenerate the golden
 // responses: `node test/origin-golden/generate-store.mjs`.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -22,8 +23,6 @@ indices:
     include: ["/**"]
     target: /mixed-list.json
     properties: [title]
-sitemap:
-  source: mixed
 `;
 
 const ws = await makeWorkspace();
@@ -32,7 +31,7 @@ await writeFile(path.join(ws, 'query.yaml'), QUERY);
 git(ws, 'add', 'access.yaml', 'query.yaml');
 commitCode(ws, 'rules');
 const store = createMemoryStore();
-const publisher = await open(ws, store, { sitemapOrigin: 'https://example.org' });
+const publisher = await open(ws, store, { liveUrl: 'https://example.org' });
 await publisher.init({});
 await writeContent(ws, 'open.md', page('open', '/open'));
 await writeContent(ws, 'lesson.md', page('lesson', '/lessons/a'));

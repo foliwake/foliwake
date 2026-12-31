@@ -4,6 +4,7 @@
 import type { Digest } from '../shared/canonical.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
+import type { SitemapReport } from './sitemap-report.js';
 
 /** The selected snapshot a snapshot-mode source's pages were read from. */
 export interface SourceInput {
@@ -48,11 +49,6 @@ export interface SkippedPage {
 /** The sitemap facts of an operation: read once when it is created, so a restart or a rebase builds with the same. */
 export interface SitemapIntent {
   /**
-   * Query index sitemap (query-index.md §3): the canonical origin (null: none configured). Every (re)build of this
-   * operation's site release uses it. Absent: an intent from before it (no sitemap).
-   */
-  sitemap_origin?: string | null;
-  /**
    * The origin of the site's live address (`liveUrl`), for the sitemap of site.yaml. Absent: none was configured, or an
    * intent from before it; no such sitemap is built then.
    */
@@ -62,8 +58,8 @@ export interface SitemapIntent {
    * rules of its code. Absent: its code asks for no sitemap.
    */
   sitemap_manifest?: Digest | null;
-  /** A rollback that went on without its sitemap: why. */
-  sitemap_off?: string;
+  /** What the operation answers of the sitemap, when the code asks for one. */
+  sitemap_report?: SitemapReport;
 }
 
 /** What an operation records of the redirects it prepares; PublishIntent has these fields. */

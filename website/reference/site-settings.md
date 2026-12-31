@@ -35,6 +35,7 @@ chrome:
 redirects:
   from:
     - path: moves.csv
+sitemap: true
 ```
 
 | Key | Default | Meaning |
@@ -53,10 +54,10 @@ redirects:
 | `head.themeColor` | none | A hex colour (`"#1f6feb"`), or `light` and/or `dark` colours: `<meta name="theme-color">`, one per scheme. |
 | `head.siteName` | none | The site's name in link previews (`og:site_name`): one line of at most 100 characters. |
 | `head.image` | none | The link preview image of a page without its own `image`: a `.png`, `.jpg` or `.jpeg` file of the site code. |
+| `sitemap` | none | `true`: a [sitemap](/guide/sitemap) of the pages that anybody may read, at `/sitemap.xml`. `target` names another path: it ends in `.xml`, is lower case, has at most 194 characters and is outside the reserved prefixes. It needs the site's `liveUrl`. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
-Any other key refuses the code release. So does `sitemap`, which is known but [not available
-yet](/reference/limitations#delivery): a sitemap comes from [`query.yaml`](#query-yaml-sitemap-target).
+Any other key refuses the code release.
 
 ### `pageImage` {#page-image}
 
@@ -386,18 +387,6 @@ the same host, the text can go into `srcset` as it is.
   preview has one size, the stored picture.
 - A cell has at most 1,000 characters. Only a CDN with a host name of about 100 characters or more goes over it: the
   publication is refused then (`PUBLISH_INDEX_LIMIT`). Use a shorter name, or leave `image.srcset` out.
-
-## `query.yaml`: `sitemap.target`
-
-```yaml
-sitemap:
-  source: news
-  target: /news/sitemap.xml
-```
-
-`target` is the path the sitemap is served at; without it, `/sitemap.xml`. It must end in `.xml`,
-be lower case and stay outside the reserved prefixes. The sitemap's addresses use the origin set in
-the site's `sitemap.origin` setting.
 
 ## The site's public address
 

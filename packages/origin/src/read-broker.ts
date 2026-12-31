@@ -41,7 +41,7 @@ import { brokerSitemap } from './broker-sitemap.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
 import { signalledGet, withReadSignal } from './broker-signals.js';
 import { type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
-import { plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
+import { plainPagePath, routeIsOpen } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
 import { type BrokerPages, brokerChrome, hashOf, isChromeBodyOf } from './broker-chrome.js';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
@@ -85,7 +85,6 @@ interface SiteRelease {
   code_release: string;
   content_release: string;
   indexes?: Record<string, { digest: string }>;
-  sitemap?: { digest: string; target?: string } | null;
   sitemap_files?: SitemapFilesEntry;
 }
 
@@ -125,14 +124,13 @@ function isUnsafeKey(key: string): boolean {
 }
 
 /** What a store key holds, judged by its shape alone. */
-function classifyKey(key: string, sitemaps: boolean): StoreObject {
+function classifyKey(key: string): StoreObject {
   if (isUnsafeKey(key)) return { kind: 'unknown' };
   const isPublic = PUBLIC_KEYS.some((pattern) => pattern.test(key));
   if (isPublic) return { kind: isDownloadOnly(key) ? 'download' : 'public' };
   for (const { kind, pattern } of ROUTE_KEYS) {
     const match = pattern.exec(key);
-    const isOff = kind === 'sitemap-manifest' && !sitemaps;
-    if (match && !isOff) return { kind, hash: match[1] };
+    if (match) return { kind, hash: match[1] };
   }
   return { kind: 'unknown' };
 }
@@ -221,8 +219,6 @@ export interface ReadBrokerOptions {
   verifyToken: ServiceTokenVerifier;
   limits?: ReadLimits | null;
   emergencyDeny?: readonly CompiledGlob[];
-  /** As OriginOptions.sitemaps, for the delivery it reads for. */
-  sitemaps?: boolean;
 }
 
 export function createReadBroker({
@@ -231,7 +227,6 @@ export function createReadBroker({
   verifyToken,
   limits = null,
   emergencyDeny = [],
-  sitemaps = false,
 }: ReadBrokerOptions): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
@@ -259,7 +254,7 @@ export function createReadBroker({
   const readAccessRules = brokerAccess(records, readsToInspect);
 
   const readChrome = brokerChrome(records);
-  const decideOnSitemap = brokerSitemap({ records, store: readsToInspect, emergencyDeny, isOn: sitemaps });
+  const decideOnSitemap = brokerSitemap({ records, store: readsToInspect, emergencyDeny });
 
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
@@ -282,10 +277,8 @@ export function createReadBroker({
       }
       case 'index':
         return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
-      case 'sitemap-manifest':
-        return false; // broker-sitemap.ts decides on it
-      case 'sitemap':
-        return route === sitemapTargetOf(release.sitemap) && hashOf(release.sitemap?.digest) === object.hash;
+      default:
+        return false; // a sitemap: broker-sitemap.ts has decided on it
     }
   }
 
@@ -304,7 +297,7 @@ export function createReadBroker({
 
   /** Null when this caller may read this key now; else the refusal. Throws only when a record cannot be read. */
   async function refusalOf(key: string, grant: ReadGrant | null): Promise<Refusal | null> {
-    const object = classifyKey(key, sitemaps);
+    const object = classifyKey(key);
     if (object.kind === 'public') return null;
     if (object.kind === 'unknown') return refusal('class', `read of ${key} refused`);
     if (object.kind === 'download') {
@@ -322,7 +315,7 @@ export function createReadBroker({
 
   /** The key, if it names a code or media file anyone may read: all a stream is for. */
   async function assetKeyOrRefuse(key: string): Promise<string> {
-    const { kind } = classifyKey(key, sitemaps);
+    const { kind } = classifyKey(key);
     const isFile = (kind === 'public' || kind === 'download') && /^(code|media)\//.test(key);
     if (!isFile) throw new ReadRefused(`asset read of ${key} refused`);
     throwRefusal(await refusalOf(key, null));

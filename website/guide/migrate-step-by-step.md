@@ -42,7 +42,7 @@ a path mapping of its source: `path: /news/a-new-bridge` serves `www.example.com
 |---|---|
 | `/news` and `/news/*` | The section's pages, and their `.plain.html` bodies if apps embed them. |
 | `/news/_fw/*` | The section's code and pictures, with the asset prefix of [step 3](#_3-delivery-service-settings). |
-| `/news/sitemap.xml` | The section's sitemap, with `sitemap.target`. |
+| `/news/sitemap.xml` | The section's [sitemap](/guide/sitemap), and its parts `/news/sitemap-1.xml` and so on. |
 | `/news/query-index.json` | A query index, if the section's code uses one (any target you choose under `/news`). |
 
 Write the rule as two patterns, `/news` and `/news/*`. A single `/news*` also catches `/newsletter`.
@@ -73,18 +73,11 @@ The prefix ends in a segment that starts with `_`, which no page path can have, 
 page. The delivery service answers the default form too, so the change needs no other setting. It
 takes effect when that code release goes live; a code rollback takes it back.
 
-The sitemap goes in the section's own path, in `query.yaml`:
+The sitemap goes in the section's own path, in the same file:
 
 ```yaml
-# query.yaml
-version: 1
-indices:
-  news:
-    include: ["/news/**"]
-    target: /news/query-index.json
-    properties: [title, description]
+# site.yaml, continued
 sitemap:
-  source: news
   target: /news/sitemap.xml
 ```
 
@@ -94,13 +87,12 @@ In the site's entry of `foliwake.config.json`, the public address names the shar
 {
   "id": "news",
   "liveHosts": ["www.example.com"],
-  "liveUrl": "https://www.example.com",
-  "sitemap": { "origin": "https://www.example.com" }
+  "liveUrl": "https://www.example.com"
 }
 ```
 
-- `liveUrl` gives every live page its canonical link (see [SEO](#_7-seo)).
-- `sitemap.origin` is the start of every address in the sitemap.
+- `liveUrl` gives every live page its canonical link (see [SEO](#_7-seo)), and is the start of every address in the
+  sitemap.
 - `liveHosts` lists the host names the Docker delivery service answers for: the `Host` the CDN sends.
   If the CDN sends its own name for the delivery service, such as `news-origin.example.com`, list that
   name instead. The Cloudflare Worker does not look at `Host`.
@@ -205,7 +197,8 @@ its pages. Choose one:
 - **Canonical links.** With `liveUrl` set (`LIVE_URL` on the Worker), every live page links
   `<link rel="canonical" href="https://www.example.com/news/…">`. A page with `lang` in its front matter
   also links itself as its `hreflang` alternate.
-- **Sitemap.** Served at `/news/sitemap.xml` with addresses on `https://www.example.com`. Add it to the
+- **Sitemap.** Served at `/news/sitemap.xml` with addresses on `https://www.example.com`, for the pages
+  below `/news/`. Add it to the
   CMS's `robots.txt`: `Sitemap: https://www.example.com/news/sitemap.xml`, and remove the section's
   pages from the CMS sitemap.
 - **Old addresses.** Route the old paths to Foliwake as well as the new ones. For a page now at
@@ -223,8 +216,8 @@ its pages. Choose one:
 
 ## 9. Cut over, and roll back
 
-1. Publish the section in Foliwake: its pages, and the code release with `site.yaml`, `access.yaml`
-   and `query.yaml`.
+1. Publish the section in Foliwake: its pages, and the code release with `site.yaml` and
+   `access.yaml`.
 2. Check the delivery service before any reader can reach it: open a page, a picture under
    `/news/_fw/media/`, the sitemap and a missing page on the delivery service's own address (the
    Docker origin, or the Worker on a test route).
@@ -258,7 +251,7 @@ These are the gaps today. Each has a workaround above or at the CDN.
 | The missing page is a plain one, kept 60 seconds. | A custom error page at the CDN for `/news/*`. |
 | No place for another system's header and footer. | [Step 6](#_6-header-and-footer). |
 | One live host is one site on the Docker delivery service; one Worker serves one site. | One site for all moved sections. |
-| On the Cloudflare Worker, every page is closed without `access.yaml`, and the sitemap is always closed. | Open the section in `access.yaml`; for a public sitemap, serve it from the Docker delivery service or keep the section in the CMS sitemap. |
+| On the Cloudflare Worker, every page and the sitemap are closed without `access.yaml`. | Open the section in `access.yaml`. |
 | No cache clearing for CloudFront and other CDNs. | A short page TTL, and invalidations by hand. |
 | Query strings of pages are ignored. | Keep them out of the cache key. |
 | Page fields in query indexes are served as the author wrote them, and `.plain.html` bodies keep `/media/…` addresses. | For the pictures of pages list [`image.src`](/reference/site-settings#catalogue-with-pictures), which has the prefix; apps that embed bodies rewrite picture addresses themselves. |

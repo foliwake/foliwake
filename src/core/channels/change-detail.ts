@@ -1,6 +1,8 @@
 // `channels.changes` with `detail`: how the preview differs from live, and above all what pages would lose
 // (docs/contracts/release-diff.md). Both releases are read once and pinned; the cursor of a long list names both, and
 // a ref that moved while an answer was made is told in it. Reads only.
+import { publicOrigin } from '@foliwake/release-formats/discovery';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { z } from 'zod';
 
 import {
@@ -13,10 +15,11 @@ import {
   type AddressGone,
   type RoleChanges,
   addressesGone,
+  sitemapOfLive,
   otherAccessRules,
   roleChanges,
 } from '../../operations/release-diff/addresses.js';
-import { type CodeFacts, readCodeFacts } from '../../operations/release-diff/code-facts.js';
+import { type CodeFacts, readCodeFacts, readSitemapSetting } from '../../operations/release-diff/code-facts.js';
 import { type CodesRead, type OutcomeName, outcomesOf } from '../../operations/release-diff/outcomes.js';
 import { partsShown } from '../../operations/release-diff/parts-shown.js';
 import { redirectChanges } from './redirect-changes.js';
@@ -90,15 +93,40 @@ function codeFacts({ runtime, site, store }: DetailReads, code: string): Promise
 
 const NO_CODE: CodeFacts = { chrome: null, hasIcon: false, query: null, access: null };
 
+type SitemapSettings = Map<CodeFacts, SitemapSetting | null>;
+
+interface CodesWithSitemaps extends CodesRead {
+  sitemaps: SitemapSettings;
+}
+
+/** The `sitemap` line of each code that a result may run: read only when live has a sitemap that could go. */
+async function sitemapSettings(
+  { runtime, site, store, config }: DetailReads,
+  { live }: PinnedPair,
+  codes: ReadonlyArray<readonly [string, CodeFacts]>,
+): Promise<SitemapSettings> {
+  const settings: SitemapSettings = new Map();
+  if (live === null || sitemapOfLive(live.sr, publicOrigin(config.liveUrl)) === null) return settings;
+  for (const [code, facts] of codes) {
+    const read = () => readSitemapSetting(store, code);
+    settings.set(facts, await keptOr(runtime, site.id, JSON.stringify(['sitemap-setting', code]), read));
+  }
+  return settings;
+}
+
 /** The facts of every code a result may run; null when the records of one cannot be read. */
-async function readCodes(reads: DetailReads, { preview, live }: PinnedPair): Promise<CodesRead | null> {
+async function readCodes(reads: DetailReads, { preview, live }: PinnedPair): Promise<CodesWithSitemaps | null> {
   const newCode = live && publicationCode(preview.sr, live.sr.code_release).newCode;
   try {
-    return {
+    const facts = {
       preview: await codeFacts(reads, preview.sr.code_release),
       live: live === null ? NO_CODE : await codeFacts(reads, live.sr.code_release),
       newCode: newCode === null ? null : await codeFacts(reads, newCode),
     };
+    const named: Array<[string, CodeFacts]> = [[preview.sr.code_release, facts.preview]];
+    if (live !== null) named.push([live.sr.code_release, facts.live]);
+    if (newCode !== null && facts.newCode !== null) named.push([newCode, facts.newCode]);
+    return { ...facts, sitemaps: await sitemapSettings(reads, { preview, live }, named) };
   } catch (error) {
     reads.runtime.logDetail(`release detail: the records of a code release were not read: ${String(error)}`);
     return null;
@@ -130,7 +158,9 @@ async function addressFacts(
   if (live === null) return { roles: new Map(), gone: [], access: [] };
   const publication = publicationCode(preview.sr, live.sr.code_release);
   const outcomes = outcomesOf({ live, preview, sent, publication, codes });
-  const from = { live, code: codes.live, outcomes, sitemapOrigin: config.sitemapOrigin ?? null };
+  const closedWithoutRules = Boolean(config.deliveryCeiling);
+  const sitemap = { settings: codes.sitemaps, origin: publicOrigin(config.liveUrl), closedWithoutRules };
+  const from = { live, code: codes.live, outcomes, sitemap };
   return {
     roles: roleChanges(live, codes.live, outcomes),
     gone: await addressesGone(from),
@@ -141,7 +171,7 @@ async function addressFacts(
 /** What one answer is made of, each thing read once. */
 interface AnswerParts {
   pair: PinnedPair;
-  codes: CodesRead | null;
+  codes: CodesWithSitemaps | null;
   local: LocalFacts;
 }
 

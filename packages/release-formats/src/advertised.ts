@@ -1,7 +1,7 @@
 // Which pages of a release may be advertised: named to a stranger by the site itself, in its sitemap or as the
-// counterpart of another page. One rule, so that every place that advertises pages gives the same answer. Nothing
-// uses it yet. It knows the release only: a restriction of the delivery (an emergency deny) comes on top of it, and
-// no token ever makes it wider.
+// counterpart of another page. One rule, so that every place that advertises pages gives the same answer. It knows
+// the release only: a restriction of the delivery (an emergency deny) comes on top of it, and no token ever makes it
+// wider.
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import { ACCESS_FILE, type AccessConfig, isOpenPath, parseAccessConfig } from './access.js';

@@ -102,16 +102,6 @@ test('it is not served without a live address, nor by its store keys, and a prev
   assert.equal(await statusOf('/a'), 200);
 });
 
-test('the sitemap of query.yaml goes on beside it as it was', async (t) => {
-  const query = 'version: 1\nindices:\n  all: { include: ["/**"], target: /all.json, properties: [title] }\n';
-  const files = { ...asking(), 'query.yaml': `${query}sitemap: { source: all, target: /old.xml }\n` };
-  const { store, release } = await sitemapSite(t, { sitemapOrigin: 'https://old.example.com' });
-  committed(await release(files));
-  const { sr } = await live(store);
-  assert.deepEqual([sr.sitemap.origin, sr.sitemap.target, sr.sitemap.urls], ['https://old.example.com', '/old.xml', 2]);
-  assert.equal(sr.sitemap_files.origin, ORIGIN);
-});
-
 test('pages that the rules close, `noindex` pages and a Worker without rules are left out', async (t) => {
   const { store, write, publish, release } = await sitemapSite(t);
   await write('c', { more: 'robots: noindex\n' });

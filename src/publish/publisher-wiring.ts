@@ -53,7 +53,7 @@ type CommitLoop = (intent: PublishIntent) => Promise<PublishResult>;
 /** The steps every operation picks from; `commitLoop` is the late-bound commit point (index.ts). */
 export function sharedSteps(core: PublisherCore, settings: PublisherSettings, commitLoop: CommitLoop) {
   const { store, readStoredRecord } = core;
-  const { hooks, onProgress, origins, objectConcurrency, verifyExisting, deliveryCeiling } = settings;
+  const { hooks, onProgress, liveOrigin, objectConcurrency, verifyExisting, deliveryCeiling } = settings;
   // Code ID -> what content is compiled with: block definitions, templates, compilation policy, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
@@ -61,6 +61,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   // Who closes every page when the code has no access rules: a delivery by a Worker.
   const closedWithoutRules = deliveryCeiling !== null;
   const steps = {
+    closedWithoutRules,
     ...compilation,
     ...redirectSteps(core, settings, compilation),
     ...liveStateSteps(core),
@@ -68,7 +69,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     forEachBounded,
     ...intentResults(core),
     ...intentEvents({ hooks, onProgress }),
-    ...intentCreation(core, origins),
+    ...intentCreation(core, liveOrigin),
     uploadSession,
     verifyExisting,
     ...dataLimit(settings.data, settings.fileCeilings, deliveryCeiling),
@@ -81,7 +82,6 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...indexObjects(store, forEachBounded),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...codeDeclarations(store),
-    sitemapOrigin: origins.sitemapOrigin,
     commitLoop,
   };
   return { ...steps, ...contentTarget(core, steps) };

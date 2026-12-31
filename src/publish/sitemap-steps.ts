@@ -10,22 +10,16 @@ import type { Digest } from '../shared/canonical.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
-import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
 import { purgeSitemap } from './sitemap-purge.js';
+import { originOf, previewSitemap, reportOf, unusableRules } from './sitemap-report.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
-import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
+import { type Replaced, type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { storeFailure } from './told-failure.js';
 
 export type SitemapStepOptions = SideSteps & SitemapStoreSteps;
-
-const originOf = (intent: PublishIntent): string | null => intent.live_origin ?? null;
-
-function unusableRules(code: CodeReleaseId, problem: string): PublishError {
-  return new PublishError('PUBLISH_INDEX_INVALID', `Code release ${code}: ${problem}; no sitemap can go with it.`);
-}
 
 /** What the site release says: always the live address, and the files or why there are none. */
 function entryOf({ setting }: SitemapSide, origin: string | null, { build, none }: SitemapPlan): SitemapFilesEntry {
@@ -53,7 +47,7 @@ export function isSitemapDue(intent: PublishIntent, { sitemap_files: files }: Si
 }
 
 /** Every page names its canonical address: all are refreshed when it moved, or when nobody knows what it was. */
-function refreshMovedPages(intent: PublishIntent, before: SiteReleaseRecord, after: SiteReleaseRecord): void {
+function refreshMovedPages(intent: PublishIntent, before: Replaced['sr'], after: SiteReleaseRecord): void {
   const known = before.sitemap_files;
   if (known !== undefined && known.origin === after.sitemap_files?.origin) return;
   required(intent.invalidation, 'invalidation', intent).all_html = true;
@@ -61,15 +55,23 @@ function refreshMovedPages(intent: PublishIntent, before: SiteReleaseRecord, aft
 
 export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   const { sitemapOf } = options;
-  const { sideOf, readRules } = sitemapSides(core, options);
+  const sides = sitemapSides(core, options);
+  const { sideOf, readRules } = sides;
   const { storeSitemap, requireStored } = sitemapStore(core, options);
 
-  /** Builds the files of a pair and stores them. */
-  async function storedPlan(side: SitemapSide, origin: string | null, live: LiveState): Promise<SitemapFilesEntry> {
+  /** Builds the files of a pair, stores them, and says so. */
+  async function storedPlan(
+    intent: PublishIntent,
+    side: SitemapSide,
+    origin: string | null,
+    live: Replaced,
+  ): Promise<SitemapFilesEntry> {
     const plan = await timings.phase('sitemap.build', async () => planSitemap(side, origin));
     const { build } = plan;
     if (build) await timings.phase('sitemap.upload', () => storeSitemap(build, live));
-    return entryOf(side, origin, plan);
+    const entry = entryOf(side, origin, plan);
+    intent.sitemap_report = reportOf(entry, plan);
+    return entry;
   }
 
   /** The sitemap of the release `sr` is about to be: its files stored, its field set. */
@@ -82,11 +84,11 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   async function buildSitemap(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
-    live: LiveState,
+    live: Replaced,
     entries: ContentReleaseRecord['entries'],
   ): Promise<void> {
     delete intent.sitemap_manifest;
-    delete intent.sitemap_off;
+    delete intent.sitemap_report;
     const setting = await sitemapOf(sr.code_release);
     if (setting === null) return;
     // The rules are code: a listed file that is lost or damaged is no reason to go on without a sitemap.
@@ -94,12 +96,12 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     if (side.access.state === 'unreadable') throw unusableRules(sr.code_release, side.access.problem);
     const origin = originOf(intent);
     try {
-      sr.sitemap_files = await storedPlan(side, origin, live);
+      sr.sitemap_files = await storedPlan(intent, side, origin, live);
     } catch (error) {
       const why = leftOutBy(error, intent);
       if (why === null) throw error;
       sr.sitemap_files = { origin, target: setting.target, parts: 0, urls: 0, none: 'off' };
-      intent.sitemap_off = why;
+      intent.sitemap_report = { target: setting.target, urls: 0, none: 'off', why };
     }
     intent.sitemap_manifest = sr.sitemap_files.manifest ?? null;
     refreshMovedPages(intent, live.sr, sr);
@@ -121,5 +123,5 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     await timings.phase('sitemap.check', () => requireWhole(manifest, code));
   }
 
-  return { releaseSitemap, requireSitemap };
+  return { releaseSitemap, requireSitemap, ...previewSitemap(options, sides) };
 }

@@ -156,12 +156,6 @@ export interface PublisherOptions {
   /** Runs inside the state lease before every mutating call (the site's binding check: binding-guard.ts). */
   writeGuard?: (() => Promise<void>) | null;
   /**
-   * Query index sitemap: the site's canonical
-   * origin (`sites[].sitemap.origin`, an https:// origin). Pinned on every new
-   * intent; null or absent: no sitemap is built.
-   */
-  sitemapOrigin?: string | null;
-  /**
    * The site's public live address (`sites[].liveUrl`). Its origin is pinned on every new intent (`live_origin`);
    * null or absent: none.
    */
@@ -222,6 +216,8 @@ export interface PublishResult {
   leftOut?: SkippedPage[];
   /** Live publish: what the post-commit recheck of skipped objects found (also in `message`); absent when none. */
   objectWarnings?: ObjectWarning[];
+  /** What the release, or a preview if it went live, has as a sitemap; absent: its code asks for none. */
+  sitemap?: import('./sitemap-report.js').SitemapReport;
 }
 
 /**
@@ -270,6 +266,13 @@ export interface RecoverResult {
   invalidations: InvalidationRun;
 }
 
+/** `address-changed`: the live address is another one than the release was made for, also one that was set since. */
+export interface LiveSitemapStatus {
+  target: string;
+  urls: number;
+  none: import('@foliwake/versioned-repository/foliwake-records').SitemapNone | 'address-changed' | null;
+}
+
 export interface PublisherStatus {
   live: {
     generation: number;
@@ -283,6 +286,8 @@ export interface PublisherStatus {
     /** The release before live on the chain (null: the first), and what made live (`rollback_full`: a rollback). */
     parent: SiteReleaseId | null;
     operation_kind: SiteReleaseOperationKind;
+    /** Its sitemap, when its code asks for one. */
+    sitemap: LiveSitemapStatus | null;
   } | null;
   preview: {
     generation: number;

@@ -60,6 +60,15 @@ const live = z.object({
   source_repository: repository,
   parent: nullableString,
   operation_kind: nullableString,
+  /** The sitemap that the site code asks for (null: it does not); `none`: why there is none. */
+  sitemap: z
+    .object({
+      target: z.string(),
+      urls: z.number(),
+      none: z.enum(['no-address', 'closed', 'no-pages', 'off', 'address-changed']).nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 
 const preview = z.object({
@@ -177,6 +186,8 @@ export const siteStatusSchema = z.object({
   cache: z.object({ configured: z.boolean(), target: nullableString }),
   codeRollout,
   files: fileLimits.nullable().default(null),
+  /** Settings of the site that mean nothing any more, and what to do instead. */
+  notes: z.array(z.string()).default([]),
 });
 
 export type SiteStatus = z.output<typeof siteStatusSchema>;

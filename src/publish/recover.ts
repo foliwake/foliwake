@@ -19,6 +19,7 @@ import type {
 } from './publisher-types.js';
 import type { PendingForCache, Purger } from './purge-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
+import { sitemapStatusOf } from './sitemap-report.js';
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 
@@ -141,6 +142,7 @@ export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
   Pick<ReturnType<typeof reconciliation>, 'pendingByCache'> & {
     activePurger: Purger | null;
     activeTarget: string | null;
+    liveOrigin: string | null;
   };
 
 /** An open write of live that brings other redirects: recovery may bring them live, so whoever confirms it is told. */
@@ -200,6 +202,7 @@ export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) 
         source_repository: loaded.sr.source_repository ?? null,
         parent: loaded.sr.parent,
         operation_kind: loaded.sr.operation.kind,
+        sitemap: sitemapStatusOf(loaded.sr, steps.liveOrigin),
       };
     }
     let previewState: PublisherStatus['preview'] = null;
