@@ -49,10 +49,11 @@ after(async () => {
 afterEach(() => context?.close());
 
 /** A signed-in dashboard whose server gives `answer` at each reading. */
-async function open(notice, { status = KNOWN, login = server.loginUrl } = {}) {
+async function open(notice, { status = KNOWN, login = server.loginUrl, now = null } = {}) {
   answer = { status, notice };
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
+  if (now) await page.clock.setFixedTime(now);
   const asked = [];
   await page.route('**/api/engine-updates', async (route) => {
     asked.push(route.request().url());
@@ -181,12 +182,62 @@ test('a missed security release: a warning above every screen until the server h
 
 const openMenu = (page) => page.getByTestId('account-button').click();
 
+/** Waits until the dashboard has asked `count` times and has had time to show what came. */
+async function readings(page, asked, count) {
+  while (asked.length < count) await page.waitForTimeout(10);
+  await page.waitForTimeout(100);
+}
+
+test('a first reading that fails says so, until a good one', async () => {
+  const { page, line, warning } = await open(null, { status: 502 });
+  await line.waitFor();
+  assert.equal(await textOf(line), 'The news about newer engines cannot be read now.');
+  answer = { status: KNOWN, notice: noticeWith({ security: releaseOf('9.9.0') }) };
+  await openMenu(page);
+  await warning.waitFor();
+  assert.match(await textOf(line), /^Engine 9\.9\.0/);
+});
+
+test('a refused first reading says nothing, and neither does a failure after it', async () => {
+  for (const status of [401, 403]) {
+    const { page, asked, line, warning } = await open(null, { status });
+    await readings(page, asked, 1);
+    assert.equal(await line.count(), 0);
+    answer = { status: 502 };
+    await openMenu(page);
+    await readings(page, asked, 2);
+    assert.deepEqual([await line.count(), await warning.count()], [0, 0]);
+    await context.close();
+  }
+});
+
+test('"today" does not outlive the day when the readings fail', async () => {
+  const now = new Date(2026, 0, 20, 9, 31);
+  const { page, line } = await open(null, { status: { state: 'known', asOf: now.toISOString() }, now });
+  await line.getByText('No newer engine release as of today 09:31.').waitFor();
+  answer = { status: 502 };
+  await page.clock.setFixedTime(new Date(2026, 0, 21, 0, 30));
+  await openMenu(page);
+  await line.getByText('No newer engine release as of 20 Jan 09:31.').waitFor();
+});
+
 test('a reading that fails changes nothing, not even the date; the next good one counts', async () => {
   const { page, asked, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
   await warning.waitFor();
   const before = await textOf(warning);
-  const wrong = { status: KNOWN, notice: noticeWith({ advice: { kind: 'update', command: {} } }) };
-  for (const failure of [{ status: 502 }, { body: {} }, { body: wrong }]) {
+  const wrong = [
+    {},
+    { status: { state: 'known' }, notice: null },
+    { status: { state: 'other' }, notice: null },
+    { status: KNOWN },
+    { status: KNOWN, notice: noticeWith({ breaking: 'maybe' }) },
+    { status: KNOWN, notice: noticeWith({ security: {} }) },
+    { status: KNOWN, notice: noticeWith({ advice: { kind: 'update', command: {} } }) },
+    { status: KNOWN, notice: noticeWith({ advice: { kind: 'pinned', to: {} } }) },
+    { status: KNOWN, notice: noticeWith({ advice: { ...LINE, newest: {} } }) },
+    { status: KNOWN, notice: noticeWith({ advice: { kind: 'other' } }) },
+  ];
+  for (const failure of [{ status: 502 }, ...wrong.map((body) => ({ body }))]) {
     answer = failure;
     const count = asked.length;
     await openMenu(page);

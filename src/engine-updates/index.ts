@@ -4,8 +4,8 @@ import { type Env, setting } from '@foliwake/release-formats/brand';
 
 import { type EngineIdentity, engineIdentity } from '../shared/engine-identity.js';
 import { parseFeed } from './feed.js';
-import { followedImage } from './followed-image.js';
-import { type Answer, readMemory, updateMemory } from './memory.js';
+import { type Followed, followedImage } from './followed-image.js';
+import { type Answer, type Known, readMemory, writeMemory } from './memory.js';
 import { type EngineNotice, noticeOf } from './notice.js';
 import { FeedFailure, requestFeed } from './request.js';
 
@@ -23,7 +23,8 @@ const FORGOTTEN_AFTER_MS = 14 * DAY_MS;
 
 /**
  * What the server can say of newer engines. `none`: this process never checks (`foliwake admin`). `known`: it had a
- * good answer at `asOf`. `unknown`: it has none, or the last one, at `since`, is too old. Times are ISO 8601.
+ * good answer at `asOf`. `unknown`: it has none, or the last one, at `since`, is too old, or a later one was lost.
+ * Times are ISO 8601.
  */
 export type EngineStatus =
   { state: 'none' } | { state: 'off' } | { state: 'known'; asOf: string } | { state: 'unknown'; since: string | null };
@@ -77,54 +78,68 @@ function answerIn(text: string | null, hasRelease: boolean): Answer {
   return { at: Date.now(), feed };
 }
 
+const CANNOT_WRITE =
+  'The check for a newer engine cannot write .engine-updates.json in the data folder. It still runs once a day while ' +
+  'this server runs, but a server that starts again may not know what it learned, and may ask again sooner.';
+
 /** What a server knows, in memory and in the file of its data folder, which another server may share. */
 class Knowledge {
-  #answer: Answer | null = null;
-  #askedAt: number | null = null;
-  #cannotRemember = false;
+  #known: Known = { answer: null, isUnfinished: false };
+  #askedAt = 0;
+  #canWrite = true;
 
   constructor(
     private readonly dataDir: string,
     private readonly log: (line: string) => void,
   ) {}
 
-  /** The newest answer, here or in the file. */
-  get answer(): Answer | null {
-    const { answer } = readMemory(this.dataDir);
-    if (answer && answer.at > (this.#answer?.at ?? 0)) this.#answer = answer;
-    return this.#answer;
+  /** The newest answer, here or in the file. The mark of an unfinished request does not hide what is known here. */
+  get known(): Known {
+    const { answer, isUnfinished } = readMemory(this.dataDir);
+    const [there, here] = [answer?.at ?? 0, this.#known.answer?.at ?? 0];
+    if (there > here || (there === here && !isUnfinished)) this.#known = { answer, isUnfinished };
+    return this.#known;
   }
 
   /** How long until a day has passed since the last request, of this server or another one. */
   get waitMs(): number {
-    const askedAt = Math.max(readMemory(this.dataDir).askedAt ?? 0, this.#askedAt ?? 0);
+    const askedAt = Math.max(readMemory(this.dataDir).askedAt ?? 0, this.#askedAt);
     return Math.max(0, askedAt + DAY_MS - Date.now());
   }
 
-  /** Notes a request that is about to be made. False: it must not be made. */
-  mayAsk(): boolean {
-    if (this.waitMs > 0) return false;
-    const isKept = updateMemory(this.dataDir, { askedAt: Date.now() });
-    if (!isKept && !this.#cannotRemember) {
-      this.log('The check for a newer engine cannot remember when it ran: it runs once now, and not again.');
-    }
-    this.#cannotRemember = !isKept;
-    if (!isKept && this.#askedAt !== null) return false;
+  /** Notes that a request begins. Until it is finished, the file says so. */
+  begin(): void {
     this.#askedAt = Date.now();
-    return true;
+    this.#write({ ...this.known, isUnfinished: true });
   }
 
-  keep(answer: Answer): void {
-    this.#answer = answer;
-    updateMemory(this.dataDir, { answer });
+  /** Notes how the request ended. Null: without an answer, so what was known before still is. */
+  finish(answer: Answer | null): void {
+    if (answer) this.#known = { answer, isUnfinished: false };
+    this.#write(this.known);
+  }
+
+  #write(known: Known): void {
+    const isWritten = writeMemory(this.dataDir, { askedAt: this.#askedAt, ...known });
+    if (!isWritten && this.#canWrite) this.log(CANNOT_WRITE);
+    this.#canWrite = isWritten;
   }
 }
 
-function statusOf(answer: Answer | null): EngineStatus {
-  if (answer === null) return { state: 'unknown', since: null };
+const isOver = ({ at }: Answer): boolean => Date.now() - at > FORGOTTEN_AFTER_MS;
+
+/**
+ * What may be said of `known`. After an unfinished request a newer release that was known still is one, but that there
+ * is none can no longer be said: the lost answer may have named one.
+ */
+function viewOf({ answer, isUnfinished }: Known, position: number | null, followed: Followed): EngineUpdatesView {
+  if (answer === null) return { status: { state: 'unknown', since: null }, notice: null };
   const at = new Date(answer.at).toISOString();
-  const isOver = Date.now() - answer.at > FORGOTTEN_AFTER_MS;
-  return isOver ? { state: 'unknown', since: at } : { state: 'known', asOf: at };
+  const notice = answer.feed && noticeOf(answer.feed, position, followed);
+  const isUnknown = isOver(answer) || (isUnfinished && notice === null);
+  return isUnknown
+    ? { status: { state: 'unknown', since: at }, notice: null }
+    : { status: { state: 'known', asOf: at }, notice };
 }
 
 export function startEngineUpdates({
@@ -142,18 +157,29 @@ export function startEngineUpdates({
   let timer: NodeJS.Timeout;
   let hasFailed = false;
 
-  async function check(): Promise<void> {
-    if (!knowledge.mayAsk()) return;
+  function sayFailure(error: unknown): void {
+    if (stopping.signal.aborted || hasFailed) return;
+    hasFailed = true;
+    const why = error instanceof FeedFailure ? error.message : 'unexpected error';
+    log(`The check for a newer engine failed (${why}). It runs again once a day; nothing else depends on it.`);
+  }
+
+  async function ask(): Promise<Answer | null> {
     try {
       const text = await request({ signal: stopping.signal });
-      knowledge.keep(answerIn(text, namesRelease(identity) || Boolean(knowledge.answer?.feed)));
+      const answer = answerIn(text, namesRelease(identity) || Boolean(knowledge.known.answer?.feed));
       hasFailed = false;
+      return answer;
     } catch (error) {
-      if (stopping.signal.aborted || hasFailed) return;
-      hasFailed = true;
-      const why = error instanceof FeedFailure ? error.message : 'unexpected error';
-      log(`The check for a newer engine failed (${why}). It runs again once a day; nothing else depends on it.`);
+      sayFailure(error);
+      return null;
     }
+  }
+
+  async function check(): Promise<void> {
+    if (knowledge.waitMs > 0) return;
+    knowledge.begin();
+    knowledge.finish(await ask());
   }
 
   const checkAfter = (ms: number): void => {
@@ -164,12 +190,7 @@ export function startEngineUpdates({
   checkAfter(Math.max(FIRST_FROM_MS + random() * (FIRST_TO_MS - FIRST_FROM_MS), knowledge.waitMs));
 
   return {
-    view: () => {
-      const { answer } = knowledge;
-      const status = statusOf(answer);
-      const feed = status.state === 'known' ? answer?.feed : null;
-      return { status, notice: feed ? noticeOf(feed, identity.position, followed) : null };
-    },
+    view: () => viewOf(knowledge.known, identity.position, followed),
     stop: () => {
       stopping.abort();
       clearTimeout(timer);

@@ -4,7 +4,7 @@ Which engine a server runs, how it learns of a newer one, and exactly what it as
 itself, and the dashboard has no button for it: `foliwake docker update` does it, when you decide.
 
 ::: tip There is no numbered release yet
-Until the first one, the check below finds nothing and says nothing.
+Until the first one, the check below finds none, and the dashboard says `No newer engine release as of …`.
 :::
 
 ## Which engine runs
@@ -26,8 +26,11 @@ The line always says how old this is. The date is the one of GitHub's last good 
 - `Engine 1.2.3 … is available … As of 3 Jan 09:31.`
 - `No newer engine release as of 3 Jan 09:31.`
 - `Nothing known of newer engines since 3 Jan 09:31.` No check has worked for 14 days, so the last answer is forgotten,
-  a security warning too.
+  a security warning too. It also says this after a restart that lost the answer of the last check
+  ([the request](#request)).
+- `Nothing known of newer engines yet.` No check has worked so far.
 - `The check for newer engines is off.`
+- `The news about newer engines cannot be read now.` The dashboard got no usable answer from your server.
 
 What it advises depends on the image in the settings of the instance (`FOLIWAKE_IMAGE` in `.env`):
 
@@ -59,9 +62,12 @@ Host: github.com
   `objects.githubusercontent.com`.
 - The whole request has 5 seconds, and the answer at most 64 KiB. A list with anything wrong in it is not used.
 - The time of the request and the last good answer are kept in the file `.engine-updates.json` of the data folder, so a
-  server that starts again asks no sooner than a day after its last request. When the file cannot be written, the
-  server asks once after each start and not again, and the log says that it cannot remember. A restored backup brings
-  back the file as it was then.
+  server that starts again asks no sooner than a day after its last request. A restored backup brings back the file as
+  it was then.
+- When that file cannot be written, the log says so. The server then asks once after each start, and once a day while it
+  runs. What it learns is lost when it stops. If the file could still take the time of the request but not the answer,
+  a server that starts again waits for the day to pass. Until then it still names a newer release that it knew before,
+  but it does not repeat that there is none: it says `Nothing known of newer engines since …`.
 - When the check fails, nothing else changes, and the log has one line.
 - Your browser asks GitHub for nothing until you open the notes. `foliwake dev` and `foliwake admin` never ask.
 

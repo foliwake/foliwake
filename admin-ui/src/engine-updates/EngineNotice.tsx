@@ -95,6 +95,7 @@ function Advice({ notice: { advice, security } }: { notice: EngineNotice }) {
 /** What is known when there is no newer release to name. The date is always the one of GitHub's last good answer. */
 function statusText(status: EngineStatus): string {
   if (status.state === 'off') return 'The check for newer engines is off.';
+  if (status.state === 'unreadable') return 'The news about newer engines cannot be read now.';
   if (status.state === 'known') return `No newer engine release as of ${when(status.asOf)}.`;
   if (status.state === 'unknown' && status.since) return `Nothing known of newer engines since ${when(status.since)}.`;
   return 'Nothing known of newer engines yet.';
