@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import { showSite } from '../../dist/operations/detail-removal/decide.js';
 import { detailsView } from '../../dist/operations/detail-removal/owner-view.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { DUE, filledSite, holdSite, setKeepDays, withDatabase } from './detail-apply-site.js';
@@ -55,6 +56,16 @@ describe('something to decide', T, () => {
     await look(site);
     const { due, keepDays } = await detailsView({ ...site, operationDetails: { keepDays: 30 } }, NOW);
     assert.deepEqual([due.keepDays, keepDays.value], [90, 30]);
+  });
+
+  test('the basis: the same as that of the numbers, until somebody decides or the setting changes', async () => {
+    const site = await siteWith();
+    const { basis } = await showSite(site, () => NOW);
+    assert.equal((await detailsView(site, NOW)).basis, basis);
+    const other = { ...site, operationDetails: { keepDays: 30 } };
+    assert.notEqual((await detailsView(other, NOW)).basis, basis);
+    approve(site, 90);
+    assert.notEqual((await detailsView(site, NOW)).basis, basis);
   });
 
   test('a count of an earlier version, without time and setting, is not told; the next look adds them', async () => {

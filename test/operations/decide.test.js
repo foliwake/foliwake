@@ -9,10 +9,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 
 import { decideAbout, showSite } from '../../dist/operations/detail-removal/decide.js';
+import { storedDecision } from '../../dist/operations/detail-removal/owner-view.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
+import { waitFor } from '../admin/helpers.js';
 import { DUE, filledSite, records, removedIds, setKeepDays, withDatabase } from './detail-apply-site.js';
 import { NOW, addCore, bind } from './detail-removal-site.js';
-import { approve } from './look-after-site.js';
+import { approve, look, observeForAWeek } from './look-after-site.js';
 
 const T = { timeout: 60_000 };
 const now = () => NOW;
@@ -22,14 +24,21 @@ before(() => {
 });
 after(() => rmSync(root, { recursive: true, force: true }));
 
+let submissions = 0;
+/** A new submission about what was shown. */
+const decisionOn = ({ report, seen, basis }, choice) => {
+  const id = String(++submissions).padStart(32, '0');
+  return { id, choice, seen, basis, scannedAt: report.scannedAt, by: 'user:owner' };
+};
+
 const decideNow = (site, decision, more = {}) =>
   decideAbout({ site, decision, now, mayApprove: async () => true, ...more });
 
 /** Decides about what `showSite` showed, after `meanwhile` happened. */
 async function decide(site, choice, { meanwhile = () => {}, ...more } = {}) {
-  const { report, seen } = await showSite(site, now);
+  const decision = decisionOn(await showSite(site, now), choice);
   await meanwhile();
-  return decideNow(site, { choice, seen, scannedAt: report.scannedAt, by: 'user:owner' }, more);
+  return decideNow(site, decision, more);
 }
 
 const assertUntouched = (site) => {
@@ -55,6 +64,37 @@ describe('a decision', T, () => {
     assert.deepEqual([cleaning.ended, cleaning.approved], ['done', 'forever']);
     assert.deepEqual(records(site), { approvals: [['docs', 'forever']], runs: [] });
     assert.deepEqual(removedIds(site), []);
+  });
+
+  test('keep while a removal by itself runs: it stops there, and the rest keeps its lists', async () => {
+    const { site } = await filledSite(root, (db) => {
+      for (let i = 0; i < 200; i++) addCore(db, { id: `co_${i}`, days: 200 });
+    });
+    approve(site, 90);
+    observeForAWeek(site);
+    const decision = decisionOn(await showSite(site, now), 'keep');
+    const looking = look(site, { pauseMs: 400 });
+    await waitFor(() => removedIds(site).length > 0, 'the first lists have gone');
+    const { cleaning } = await decideNow(site, decision);
+    assert.equal(cleaning.approved, 'forever');
+    const removedThen = removedIds(site).length;
+    assert.ok(removedThen > 0 && removedThen < 200, String(removedThen));
+    assert.equal((await looking).result, 'changed');
+    assert.deepEqual([removedIds(site).length, records(site).runs[0].ended], [removedThen, 'approval-changed']);
+    assert.deepEqual(records(site).approvals, [['docs', 'forever']]);
+  });
+
+  test('each has its submission in the database, in the transaction of the approval, and once', async () => {
+    const { site } = await filledSite(root);
+    const decision = decisionOn(await showSite(site, now), 'keep');
+    assert.equal(storedDecision(site, decision.id), null);
+    await decideNow(site, decision);
+    const { by, choice } = storedDecision(site, decision.id);
+    assert.deepEqual([by, choice], ['user:owner', 'keep']);
+    const again = decisionOn(await showSite(site, now), 'remove');
+    const { cleaning } = await decideNow(site, { ...again, id: decision.id });
+    assert.deepEqual([cleaning.ended, cleaning.approved], ['failed', null]);
+    assert.deepEqual([records(site).approvals, removedIds(site)], [[['docs', 'forever']], []]);
   });
 
   test('either choice replaces the approval that was shown', async () => {
@@ -101,10 +141,8 @@ describe('the right of the account', T, () => {
 describe('nothing is approved', T, () => {
   test('when the operations are not as they were shown', async () => {
     const { site } = await filledSite(root);
-    for (const choice of ['remove', 'keep']) {
-      const meanwhile = () => withDatabase(site, (db) => addCore(db, { id: `co_${choice}`, days: 300 }));
-      assert.equal((await decide(site, choice, { meanwhile })).state, 'changed');
-    }
+    const meanwhile = () => withDatabase(site, (db) => addCore(db, { id: 'co_other', days: 300 }));
+    assert.equal((await decide(site, 'remove', { meanwhile })).state, 'changed');
     assertUntouched(site);
   });
 
@@ -112,16 +150,19 @@ describe('nothing is approved', T, () => {
     const { site } = await filledSite(root);
     assert.equal((await decide(site, 'remove', { meanwhile: () => approve(site, 'forever') })).state, 'changed');
     assert.deepEqual([records(site).approvals, removedIds(site)], [[['docs', 'forever']], []]);
+    assert.equal((await decide(site, 'keep', { meanwhile: () => approve(site, 30) })).state, 'changed');
+    assert.deepEqual(records(site).approvals, [['docs', '30']]);
   });
 
   test('when the setting is another one', async () => {
     const { file, site } = await filledSite(root);
     const { cleaning } = await decide(site, 'remove', { meanwhile: () => setKeepDays(file, 30) });
     assert.equal(cleaning.ended, 'setting-changed');
-    const { report, seen } = await showSite(site, now);
+    const shown = await showSite(site, now);
     const again = (await loadProjectConfig({ file, env: {} })).sites.get('docs');
-    const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
-    assert.equal((await decideNow(again, decision)).state, 'changed');
+    for (const choice of ['remove', 'keep']) {
+      assert.equal((await decideNow(again, decisionOn(shown, choice))).state, 'changed', choice);
+    }
     assertUntouched(site);
   });
 
@@ -144,14 +185,13 @@ describe('nothing is approved', T, () => {
 
   test('while somebody uses a restored database: neither the numbers nor a decision wait for it', async () => {
     const { site } = await filledSite(root);
-    const { report, seen } = await showSite(site, now);
+    const shown = await showSite(site, now);
     withDatabase(site, (db) => db.exec('PRAGMA journal_mode = DELETE'));
     const reader = new DatabaseSync(site.dbPath, { readOnly: true });
     reader.exec('BEGIN');
     reader.prepare('SELECT count(*) FROM operations').get();
     assert.match((await showSite(site, now)).obstacle.detail, /somebody uses the database/);
-    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
-    assert.equal((await decideNow(site, decision)).state, 'blocked');
+    assert.equal((await decideNow(site, decisionOn(shown, 'keep'))).state, 'blocked');
     reader.close();
     assertUntouched(site);
   });
@@ -197,14 +237,21 @@ describe('nothing is approved', T, () => {
     const elsewhere = `${site.stateDir}-copy`;
     withDatabase(site, (db) => db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
     cpSync(site.stateDir, elsewhere, { recursive: true });
-    const { report, seen } = await showSite(site, now);
-    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    const shown = await showSite(site, now);
     const copy = { ...site, stateDir: elsewhere, dbPath: path.join(elsewhere, path.basename(site.dbPath)) };
     const moved = { ...site, storageTarget: `${site.storageTarget}-other` };
-    for (const other of [copy, moved]) assert.equal((await decideNow(other, decision)).state, 'changed');
+    const statesOf = async (other) => {
+      const states = [];
+      for (const choice of ['remove', 'keep']) {
+        states.push((await decideNow(other, decisionOn(shown, choice))).state);
+      }
+      return states;
+    };
+    assert.deepEqual(await statesOf(copy), ['changed', 'changed']);
+    assert.deepEqual(await statesOf(moved), ['changed', 'blocked']); // the folder says that it has another storage
     renameSync(site.stateDir, `${site.stateDir}-before`);
     renameSync(elsewhere, site.stateDir); // at the same path, and still not the folder that was shown
-    assert.equal((await decideNow(site, decision)).state, 'changed');
+    assert.deepEqual(await statesOf(site), ['changed', 'changed']);
     assertUntouched(site);
   });
 

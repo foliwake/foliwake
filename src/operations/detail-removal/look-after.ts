@@ -8,10 +8,11 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Site } from '../../sites/config.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
-import { type CleaningResult, type Removed, cleanSite, foreignHolder } from './cleaning.js';
+import { type CleaningResult, type Removed, cleanSite } from './cleaning.js';
 import { type LookNote, type Observation, noteResult, noteSeen, openForNotes } from './looks.js';
 import type { Blocker } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
+import { foreignHolder } from './site-holder.js';
 import { isProvenOwner, readyToRead } from './write-ahead.js';
 
 /** Who removes, in the journal. */

@@ -1,6 +1,6 @@
 // One decision about the lists of old operations while it is carried out, and how it ended. This is the one truth
-// about it: the page asks for it, also after a reload or when the answer to the decision was lost. It is in memory:
-// after a restart of the server nothing runs, and the approval and the journal of the site say what was done.
+// about it: the page asks for it, also after a reload or when the answer to the decision was lost. It is in memory.
+// After a restart nothing runs, and the site's database has every decision that was approved, by its ID.
 import type { Decision, DecisionResult } from '../operations/detail-removal/decide.js';
 import type { DecisionParent } from '../operations/detail-removal/look-in-child.js';
 import { noAnswer, refusalOf, siteGone } from './details-refusals.js';
@@ -10,9 +10,9 @@ import type { ApiError } from './errors.js';
 const TOLD_FOR_MS = 24 * 60 * 60 * 1000;
 
 export interface DecisionRecord {
+  /** The submission: the page made it when the button was pressed. */
+  id: string;
   choice: Decision['choice'];
-  /** What was shown, which names the decision: each reading of the numbers has another one. */
-  seen: string;
   since: string;
   /** `asked`: the site is read again, nothing is approved yet. `approved`: the choice holds, and the lists go. */
   step: 'asked' | 'approved' | 'ended';
@@ -28,6 +28,8 @@ export interface DecisionOptions {
   /** Whether the account that decides may still do so. */
   isAllowed: () => Promise<boolean>;
   carryOut: CarryOut;
+  /** Whether the approval of this submission is in the database. */
+  isStored: () => boolean;
   /** Set when the server ends. */
   stopping: AbortSignal;
   /** What went wrong, for the log only. */
@@ -48,8 +50,8 @@ export class RunningDecision {
   #refuse!: (reason: ApiError) => void;
 
   constructor(private readonly options: DecisionOptions) {
-    const { choice, seen } = options.decision;
-    this.record = { choice, seen, since: nowText(), step: 'asked', end: null };
+    const { id, choice } = options.decision;
+    this.record = { id, choice, since: nowText(), step: 'asked', end: null };
     this.approved = new Promise((resolve, reject) => {
       this.#approve = resolve;
       this.#refuse = reject;
@@ -59,6 +61,12 @@ export class RunningDecision {
 
   get isRunning(): boolean {
     return this.record.step !== 'ended';
+  }
+
+  /** Whether this is the same submission, sent again. */
+  isSame({ choice, by }: Decision): boolean {
+    const { decision } = this.options;
+    return decision.choice === choice && decision.by === by;
   }
 
   isTold(now = Date.now()): boolean {
@@ -76,10 +84,21 @@ export class RunningDecision {
     try {
       const result = await carryOut(parent);
       if (result !== null) return refusalOf(result);
-      return stopping.aborted ? noAnswer(this.#hadYes, true) : siteGone();
+      return stopping.aborted ? this.#refusalWithoutAnswer() : siteGone();
     } catch (error) {
       onFailure(error);
-      return noAnswer(this.#hadYes, stopping.aborted);
+      return this.#refusalWithoutAnswer();
+    }
+  }
+
+  /** The process is gone, so what the database has is how it ended; null: the approval is there. */
+  #refusalWithoutAnswer(): ApiError | null {
+    const { stopping, isStored } = this.options;
+    if (!this.#hadYes) return noAnswer(false, stopping.aborted);
+    try {
+      return isStored() ? null : noAnswer(false, stopping.aborted);
+    } catch {
+      return noAnswer(true, stopping.aborted);
     }
   }
 

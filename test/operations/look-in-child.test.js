@@ -93,9 +93,9 @@ describe('a look in a process of its own', T, () => {
     const { file, site } = await readySite(longHistory);
     const { signal } = new AbortController();
     const request = (task) => ({ configFile: file, site: 'docs', task });
-    const { report, seen } = await doInChild(request({ kind: 'show' }), signal);
+    const { report, seen, basis } = await doInChild(request({ kind: 'show' }), signal);
     assert.equal(report.blocked, null);
-    const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    const decision = { id: 'first', choice: 'remove', seen, basis, scannedAt: report.scannedAt, by: 'user:owner' };
     const before_ = records(site).approvals;
     const order = [];
     const mayApprove = async () => {
@@ -121,8 +121,8 @@ describe('a look in a process of its own', T, () => {
       throw new Error('the accounts cannot be read');
     };
     for (const mayApprove of [undefined, async () => false, async () => 'yes', failing]) {
-      const { report, seen } = await doInChild(request({ kind: 'show' }), signal);
-      const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+      const { report, seen, basis } = await doInChild(request({ kind: 'show' }), signal);
+      const decision = { id: 'first', choice: 'remove', seen, basis, scannedAt: report.scannedAt, by: 'user:owner' };
       const onApproved = () => assert.fail('it was approved');
       const parent = mayApprove && { mayApprove, onApproved };
       const { cleaning } = await doInChild(request({ kind: 'decide', decision }), signal, parent);
@@ -134,8 +134,8 @@ describe('a look in a process of its own', T, () => {
   test('the server is gone while the process waits for its answer: nothing is written', async () => {
     const { file, site } = await filledSite(root);
     const { signal } = new AbortController();
-    const { report, seen } = await doInChild({ configFile: file, site: 'docs', task: { kind: 'show' } }, signal);
-    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    const { report, seen, basis } = await doInChild({ configFile: file, site: 'docs', task: { kind: 'show' } }, signal);
+    const decision = { id: 'first', choice: 'keep', seen, basis, scannedAt: report.scannedAt, by: 'user:owner' };
     const child = fork(CHILD, [], { execArgv: ['--no-warnings'], timeout: 30_000 });
     const ended = once(child, 'exit');
     child.send({ configFile: file, site: 'docs', task: { kind: 'decide', decision } });

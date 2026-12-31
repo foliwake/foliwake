@@ -7,7 +7,11 @@ import { setImmediate as soon } from 'node:timers/promises';
 
 import { OperationDetails } from '../../dist/admin/operation-details.js';
 
-const BODY = { choice: 'remove', seen: 'abc', scannedAt: '2027-01-01T00:00:00.000Z' };
+const FIRST_ID = '0'.repeat(32);
+const BODY = { id: FIRST_ID, choice: 'remove', seen: 'abc', basis: 'def', scannedAt: '2027-01-01T00:00:00.000Z' };
+let submissions = 0;
+/** The same choice, made anew. */
+const another = (more = {}) => ({ ...BODY, id: String(++submissions).padStart(32, '0'), ...more });
 const ended = (more = {}) => ({ state: 'ended', cleaning: { approved: 90, ended: 'done', reason: null, ...more } });
 const siteOf = (id) => ({ id, stateDir: '/nowhere', dbPath: '/nowhere/publisher.sqlite', storageTarget: null });
 const session = { id: 'session-1', grant: { principal: 'user:owner' } };
@@ -32,7 +36,7 @@ beforeEach(() => {
 const api = (method, rest, body = {}, site = 'docs') =>
   details.api({ method, rest, site: siteOf(site), session }, body);
 const numbers = (site) => api('POST', '/numbers', {}, site);
-const post = (body = BODY, site = 'docs') => api('POST', '/decision', body, site);
+const post = (body = another(), site = 'docs') => api('POST', '/decision', body, site);
 const decision = async () => (await api('GET', ''))[1].decision;
 const codeOf = (code) => (error) => error.code === code;
 
@@ -117,10 +121,10 @@ test('the server keeps what runs: asked, approved with the answer, and how it en
     });
   };
   assert.equal(await decision(), null);
-  const deciding = post();
+  const deciding = post(BODY);
   await soon();
   const { since, ...known } = await decision();
-  assert.deepEqual(known, { choice: 'remove', seen: 'abc', step: 'asked', end: null });
+  assert.deepEqual(known, { id: FIRST_ID, choice: 'remove', step: 'asked', end: null });
   assert.ok(Date.now() - Date.parse(since) < 10_000);
   approve();
   assert.deepEqual(await deciding, [200, { approved: true }]);
@@ -188,16 +192,55 @@ test('a process that fails is said in the log, not to the browser; the next deci
   assert.deepEqual(await post(), [200, { approved: true }]);
 });
 
-test('a process that dies after the last yes: nobody claims that nothing was done', async (t) => {
+test('the same submission again: the answer of the first, also while it runs, and nothing is done again', async () => {
+  const { finish } = held();
+  const both = [post(BODY), post(BODY)];
+  await soon();
+  finish(ended());
+  assert.deepEqual(await Promise.all(both), Array(2).fill([200, { approved: true }]));
+  const later = post(); // it takes the place of the first on the page
+  await soon();
+  finish(ended());
+  await later;
+  assert.deepEqual(await post(BODY), [200, { approved: true }]);
+  assert.equal(asked.length, 2);
+  await assert.rejects(post({ ...BODY, choice: 'keep' }), codeOf('OPERATION_DETAILS_OTHER_SUBMISSION'));
+  const [, { decision: known }] = await api('GET', `/decisions/${FIRST_ID}`);
+  assert.deepEqual([known.step, known.end.isApproved], ['ended', true]);
+  assert.deepEqual(await api('GET', '/decisions/none'), [200, { decision: null }]);
+});
+
+test('a refused submission again: the same refusal', async () => {
+  answer = () => ({ state: 'changed' });
+  await assert.rejects(post(BODY), codeOf('OPERATION_DETAILS_CHANGED'));
+  answer = () => ended();
+  await assert.rejects(post(BODY), codeOf('OPERATION_DETAILS_CHANGED'));
+  assert.equal(asked.length, 1);
+});
+
+test('a process that dies after the last yes, and an unreadable database: nobody claims an outcome', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const dbPath = import.meta.filename; // no database
+  answer = async ({ mayApprove }) => {
+    await mayApprove();
+    site.dbPath = dbPath;
+    throw new Error('killed');
+  };
+  const site = siteOf('docs');
+  const deciding = details.api({ method: 'POST', rest: '/decision', site, session }, another());
+  await assert.rejects(deciding, codeOf('OPERATION_DETAILS_UNKNOWN'));
+  const { end } = await decision();
+  assert.equal(end.isApproved, null);
+  assert.doesNotMatch(end.text, /Nothing was done/);
+});
+
+test('a process that dies after the last yes: the database says that nothing was approved', async (t) => {
   t.mock.method(console, 'error', () => {});
   answer = async ({ mayApprove }) => {
     await mayApprove();
     throw new Error('killed');
   };
-  await assert.rejects(post(), codeOf('OPERATION_DETAILS_UNKNOWN'));
-  const { end } = await decision();
-  assert.equal(end.isApproved, null);
-  assert.doesNotMatch(end.text, /Nothing was done/);
+  await assert.rejects(post(), (error) => error.code === 'INTERNAL' && /Nothing was done/.test(error.message));
 });
 
 test('how a decision ended is told for a day', async (t) => {
@@ -210,7 +253,15 @@ test('how a decision ended is told for a day', async (t) => {
 });
 
 test('a decision that is not whole, and an address that is none', async () => {
-  for (const body of [{}, null, { ...BODY, choice: 'all' }, { ...BODY, seen: 1 }, { ...BODY, scannedAt: undefined }]) {
+  for (const body of [
+    {},
+    null,
+    { ...BODY, choice: 'all' },
+    { ...BODY, seen: 1 },
+    { ...BODY, scannedAt: undefined },
+    { ...BODY, basis: null },
+    { ...BODY, id: 'short' },
+  ]) {
     await assert.rejects(post(body), codeOf('BAD_REQUEST'));
   }
   await assert.rejects(api('POST', ''), codeOf('NOT_FOUND'));

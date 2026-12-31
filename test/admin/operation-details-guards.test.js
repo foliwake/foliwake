@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 
-import { DUE, filledSite, holdSite, records, removedIds } from '../operations/detail-apply-site.js';
+import { DUE, filledSite, holdSite, records, removedIds, withDatabase } from '../operations/detail-apply-site.js';
 import { OWNER, request, signIn, startAdmin, waitFor } from './helpers.js';
 
 const T = { timeout: 90_000 };
@@ -18,6 +18,7 @@ const SECOND_OWNER = 'second-owner@example.com';
 
 let root;
 let site;
+let file;
 let admin;
 let accounts;
 before(() => {
@@ -26,7 +27,7 @@ before(() => {
 after(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(async () => {
   const filled = await filledSite(root);
-  site = filled.site;
+  ({ site, file } = filled);
   admin = await startAdmin(filled.file);
   await admin.signInLink(); // makes the owner
   accounts = (await admin.openAuth()).accounts;
@@ -35,11 +36,14 @@ afterEach(() => admin?.stop());
 
 const assertUntouched = () => assert.deepEqual([records(site), removedIds(site)], [{ approvals: [], runs: [] }, []]);
 
+let submissions = 0;
+const newId = () => String(++submissions).padStart(32, '0');
+
 /** A choice about the numbers as they are now. */
 async function choiceOf(client, choice = 'remove') {
   const { status, json, text } = await client.post(`${DETAILS}/numbers`, {});
   assert.equal(status, 200, text);
-  return { choice, seen: json.seen, scannedAt: json.report.scannedAt };
+  return { id: newId(), choice, seen: json.seen, basis: json.basis, scannedAt: json.report.scannedAt };
 }
 
 const decisionNow = async (client) => (await client.get(DETAILS)).json.decision;
@@ -53,6 +57,7 @@ describe('who may ask', T, () => {
     const orgAdmin = await signIn(admin, ORG_ADMIN);
     for (const [method, address, body] of [
       ['GET', DETAILS, undefined],
+      ['GET', `${DETAILS}/decisions/${choice.id}`, undefined],
       ['POST', `${DETAILS}/numbers`, {}],
       ['POST', `${DETAILS}/decision`, choice],
     ]) {
@@ -111,7 +116,7 @@ describe('a decision that is carried out', T, () => {
     assertUntouched();
     for (const [address, body] of [
       ['numbers', {}],
-      ['decision', { ...choice, choice: 'keep' }],
+      ['decision', { ...choice, id: newId(), choice: 'keep' }],
     ]) {
       const busy = await other.post(`${DETAILS}/${address}`, body);
       assert.deepEqual([busy.status, busy.json.error.code], [409, 'OPERATION_DETAILS_BUSY'], address);
@@ -123,10 +128,27 @@ describe('a decision that is carried out', T, () => {
     for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
   });
 
+  test('the same submission after a restart: its outcome is known, and nothing is done again', async () => {
+    const choice = await choiceOf(await signIn(admin), 'keep');
+    const before_ = await signIn(admin);
+    assert.equal((await before_.post(`${DETAILS}/decision`, choice)).status, 200);
+    await waitFor(async () => (await decisionNow(before_)).step === 'ended', 'the decision has ended');
+    await admin.stop();
+    withDatabase(site, (db) => db.exec("UPDATE operation_retention SET keep_days = '90'")); // somebody decided since
+    admin = await startAdmin(file);
+    const owner = await signIn(admin);
+    assert.equal(await decisionNow(owner), null);
+    const { decision } = (await owner.get(`${DETAILS}/decisions/${choice.id}`)).json;
+    assert.deepEqual([decision.choice, decision.step, decision.end.isApproved], ['keep', 'ended', true]);
+    assert.deepEqual((await owner.post(`${DETAILS}/decision`, choice)).json, { approved: true });
+    assert.deepEqual([records(site).approvals, removedIds(site)], [[['docs', '90']], []]);
+    assert.equal((await owner.get(`${DETAILS}/decisions/${newId()}`)).json.decision, null);
+  });
+
   test('several readings at once have the same answer, and the next decision is about it', async () => {
     const owner = await signIn(admin);
     const [first, ...others] = await Promise.all([1, 2, 3].map(() => choiceOf(owner, 'keep')));
-    for (const other of others) assert.deepEqual(other, first);
+    for (const { seen, basis } of others) assert.deepEqual([seen, basis], [first.seen, first.basis]);
     assert.equal((await owner.post(`${DETAILS}/decision`, first)).status, 200);
     await waitFor(async () => (await decisionNow(owner)).step === 'ended', 'the decision has ended');
     assert.deepEqual([records(site).approvals, removedIds(site)], [[['docs', 'forever']], []]);

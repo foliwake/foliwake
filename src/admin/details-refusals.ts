@@ -17,6 +17,9 @@ const notAllowed = (): ApiError => {
   return new ApiError(403, 'OPERATION_DETAILS_NOT_ALLOWED', message);
 };
 
+export const otherSubmission = (): ApiError =>
+  refused('OTHER_SUBMISSION', 'This ID belongs to another decision. Nothing was done.');
+
 export const siteGone = (): ApiError => new ApiError(404, 'SITE_NOT_FOUND', 'This site is not configured any more.');
 
 export function blockedBy(blocker: Blocker | null): ApiError {
@@ -36,7 +39,7 @@ export function refusalOf(result: DecisionResult): ApiError | null {
   return refused('REFUSED', `Nothing was done: ${reason ?? ended}.`);
 }
 
-/** The process ended without an answer. Before it had the last yes of the server, it cannot have written anything. */
+/** The process ended without an answer, and whether it had written the approval may not be known. */
 export function noAnswer(mayHaveApproved: boolean, isStopping: boolean): ApiError {
   if (mayHaveApproved) {
     const message = 'It is not known whether this decision was taken: look at what holds now.';

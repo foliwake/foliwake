@@ -7,22 +7,13 @@
 //
 // It may stop at any point, also when its process is killed: what was committed is in the journal, and a new run goes
 // on with the rest.
-import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { openOperationTable } from '../../core/operations/table.js';
 import { openDatabase } from '../../publish/db.js';
-import { FileLockBusy } from '../../shared/file-lock.js';
 import { sleep } from '../../shared/sleep.js';
 import { rollBack } from '../../shared/sqlite-transaction.js';
-import { isBusy } from '../../shared/sqlite-wal.js';
-import {
-  type LeaseHolder,
-  type StateLock,
-  StateLockedError,
-  createStateLock,
-  readStateLock,
-} from '../../shared/state-lock.js';
+import { type StateLock, createStateLock } from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER } from '../../sources/snapshot-retention.js';
 import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';
@@ -34,16 +25,19 @@ import {
   type Approval,
   type Counts,
   type Ending,
+  type Submission,
   automaticKeepDays,
   beginCleaning,
   endCleaning,
   makeCleaningTables,
+  noteDecision,
   readApproval,
   writeApproval,
 } from './records.js';
 import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
+import { holderOf, isForeignLock } from './site-holder.js';
 import { signOfOthers } from './write-ahead.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
@@ -73,6 +67,8 @@ export interface CleaningRequest {
   automaticKeepDays?: number;
   /** The time of a run by itself: each batch checks that the clock has gone on steadily until then (looks.ts). */
   clock?: () => Date;
+  /** The submission of the dashboard: it is noted with the approval, once. */
+  submission?: Submission;
   /** Set when the person keeps everything whatever the setting says: that is approved, and nothing goes. */
   approves?: typeof FOREVER;
   /**
@@ -103,19 +99,6 @@ export interface CleaningResult {
   removed: Removed;
 }
 
-/** The lock of a process of another host name, as a restored backup can have it: nobody here can tell if it lives. */
-const isForeign = ({ host }: LeaseHolder): boolean => host !== os.hostname();
-const isForeignLock = (error: unknown): boolean => error instanceof StateLockedError && isForeign(error.holder);
-
-const holderText = ({ command, pid, host, acquired_at: since }: LeaseHolder): string =>
-  `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
-
-/** Who holds the site from another host name, in words; null: nobody. It only reads. */
-export function foreignHolder(db: DatabaseSync): string | null {
-  const holder = readStateLock(db);
-  return holder !== null && isForeign(holder) ? `the site is busy: ${holderText(holder)}` : null;
-}
-
 /** Ends the run: nothing of the transaction it is thrown in is kept, but for a ClockStop. */
 class Stop extends Error {
   constructor(
@@ -133,13 +116,6 @@ class ClockStop extends Stop {
   constructor() {
     super('clock-changed', 'the clock of the server was changed, or its steady time began again');
   }
-}
-
-/** Who keeps the site busy, when that is what `error` says; else null. */
-function holderOf(error: unknown): string | null {
-  if (error instanceof StateLockedError) return holderText(error.holder);
-  if (error instanceof FileLockBusy) return 'its configuration is being changed';
-  return isBusy(error) ? 'another process writes to its database' : null;
 }
 
 interface Run {
@@ -261,11 +237,12 @@ function refuseOtherApproval(run: Run): void {
 
 /** Writes the approval of a person; a run by itself needs the one that is there. */
 function settleApproval(run: Run, at: string): void {
-  const { site, by, automaticKeepDays: days } = run.request;
+  const { site, by, automaticKeepDays: days, submission } = run.request;
   if (days !== undefined) return refuseOtherApproval(run);
   refuseOtherDecision(run);
   makeCleaningTables(run.db);
   writeApproval(run.db, site.id, { keepDays: ruleOf(run.request), by, at });
+  if (submission !== undefined) noteDecision(run.db, site.id, { ...submission, by, at });
 }
 
 /** A yes is never written into a database that has operations of another site. A run by itself writes none. */

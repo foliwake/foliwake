@@ -1,15 +1,25 @@
 // What the owner sees of the old operations of a site under History › Activity. It is cheap: it reads the approval, the
 // journal and the notes of the server's last look, not the operations. So each fact has its time: what the last look
 // counted or met is told as of then, and only what is read here is told as of now.
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 
 import { rollBack } from '../../shared/sqlite-transaction.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
-import { doesExist, readStateFolder, unreadable } from './folder.js';
+import { readStateFolder, unreadable } from './folder.js';
 import { type DueCount, type LastLook, readLook } from './looks.js';
-import { type Approval, type Cleaning, automaticKeepDays, isApproved, lastCleaning, readApproval } from './records.js';
+import {
+  type Approval,
+  type Cleaning,
+  type StoredDecision,
+  automaticKeepDays,
+  isApproved,
+  lastCleaning,
+  readApproval,
+  readDecision,
+} from './records.js';
 import { type KeepDays, keepDaysInForce } from './retention.js';
+import { basisOf, readFrom } from './site-basis.js';
 import { type Blocker, DAY_MS, isUncertain } from './rule.js';
 
 /** Work and other processes end by themselves; after this time somebody should know that they did not. */
@@ -39,6 +49,8 @@ export interface DueSince extends DueCount {
 }
 
 export interface DetailsView {
+  /** The site, the setting and the approval in one (site-basis.ts); null: the database cannot be read. */
+  basis: string | null;
   keepDays: InForce<KeepDays>;
   approval: Approval | null;
   lastCleaning: Cleaning | null;
@@ -75,24 +87,26 @@ function finishableOf(db: DatabaseSync, id: string | null, now: Date): Finishabl
   return commit === undefined ? null : { kind: 'commit', id, of: commit.kind === 'preview' ? 'preview' : 'live' };
 }
 
-function readStored({ dbPath, id }: Site, now: Date): Stored {
-  if (!doesExist(dbPath)) return EMPTY;
-  const db = new DatabaseSync(dbPath, { readOnly: true });
+const hasPublications = (db: DatabaseSync): boolean =>
+  hasTable(db, 'operations') && db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
+
+function storedIn(db: DatabaseSync, id: string, now: Date): Stored {
+  db.exec('BEGIN');
   try {
-    db.exec('PRAGMA busy_timeout = 1000; BEGIN');
     const look = readLook(db, id);
     return {
       approval: readApproval(db, id),
       lastCleaning: lastCleaning(db, id),
       look,
-      hasPublications: hasTable(db, 'operations') && db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined,
+      hasPublications: hasPublications(db),
       finish: finishableOf(db, look?.problem?.blocker?.operation ?? null, now),
     };
   } finally {
     rollBack(db);
-    db.close();
   }
 }
+
+const readStored = (site: Site, now: Date): Stored => readFrom(site, (db) => storedIn(db, site.id, now)) ?? EMPTY;
 
 type Seen = Pick<DetailsProblem, 'since' | 'seenAt'>;
 const NOW_SEEN: Seen = { since: null, seenAt: null };
@@ -132,6 +146,10 @@ function dueOf({ approval, look }: Stored, setting: KeepDays): DetailsView['due'
   return { ...due, obstacle };
 }
 
+/** The decision of the dashboard that was approved under this ID; null: none was. Throws when it cannot be read. */
+export const storedDecision = (site: Site, id: string): StoredDecision | null =>
+  readFrom(site, (db) => readDecision(db, site.id, id));
+
 /** While everything is kept, nothing can stand in the way of a removal. */
 export async function detailsView(site: Site, now = new Date()): Promise<DetailsView> {
   const keepDays = keepDaysInForce(site.operationDetails);
@@ -146,7 +164,9 @@ export async function detailsView(site: Site, now = new Date()): Promise<Details
   blocker ??= folder.blockersWith(stored.hasPublications).find(isUncertain);
   const found = blocker === undefined ? problemOfLook(stored, now) : unclear(blocker, NOW_SEEN);
   const problem = isKept(stored.approval, keepDays.value) ? null : found;
+  const isRead = blocker?.reason !== 'unreadable';
   return {
+    basis: isRead ? basisOf(site, { keepDays: keepDays.value, approval: stored.approval }) : null,
     keepDays,
     approval: stored.approval,
     lastCleaning: stored.lastCleaning,

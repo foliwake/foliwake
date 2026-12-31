@@ -1,5 +1,6 @@
 // What a site's state database remembers of its cleaning: the approval (`operation_retention`), and a journal with a
-// row per run (`operation_cleanings`). The tables are made with the first approval; both stay through a storage reset.
+// row per run (`operation_cleanings`), and the decisions of the dashboard by their IDs (`operation_decisions`). The
+// tables are made with the first approval; all stay through a storage reset.
 // (What the server saw when it last looked at the site is beside them: looks.ts.)
 //
 // An approval names the time that was shown to whoever gave it, and it authorises that time as the least: a longer
@@ -14,7 +15,8 @@ import type { Group } from './rule.js';
 
 const APPROVALS_TABLE = 'operation_retention';
 const CLEANINGS_TABLE = 'operation_cleanings';
-export const CLEANING_TABLES = [APPROVALS_TABLE, CLEANINGS_TABLE] as const;
+const DECISIONS_TABLE = 'operation_decisions';
+export const CLEANING_TABLES = [APPROVALS_TABLE, CLEANINGS_TABLE, DECISIONS_TABLE] as const;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS ${APPROVALS_TABLE} (
@@ -22,6 +24,13 @@ CREATE TABLE IF NOT EXISTS ${APPROVALS_TABLE} (
   keep_days TEXT NOT NULL,
   approved_by TEXT NOT NULL,
   approved_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ${DECISIONS_TABLE} (
+  id TEXT PRIMARY KEY,
+  site TEXT NOT NULL,
+  choice TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  decided_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ${CLEANINGS_TABLE} (
   id TEXT PRIMARY KEY,
@@ -70,6 +79,33 @@ export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at
   const columns = 'site, keep_days, approved_by, approved_at';
   const sql = `INSERT OR REPLACE INTO ${APPROVALS_TABLE} (${columns}) VALUES (?, ?, ?, ?)`;
   db.prepare(sql).run(site, String(keepDays), by, at);
+}
+
+/** `remove`: what was shown goes, and the server goes on by itself. `keep`: nothing is ever removed. */
+export type Choice = 'remove' | 'keep';
+
+/** One submission of the dashboard: the page names it, so that the same one, sent again, is not done again. */
+export interface Submission {
+  id: string;
+  choice: Choice;
+}
+
+export type StoredDecision = Submission & { by: string; at: string };
+
+/** Notes a decision in the transaction of its approval; throws when the ID was used before. */
+export function noteDecision(db: DatabaseSync, site: string, { id, choice, by, at }: StoredDecision): void {
+  const columns = 'id, site, choice, decided_by, decided_at';
+  db.prepare(`INSERT INTO ${DECISIONS_TABLE} (${columns}) VALUES (?, ?, ?, ?, ?)`).run(id, site, choice, by, at);
+}
+
+/** The decision that was approved under this ID; null: none was. */
+export function readDecision(db: DatabaseSync, site: string, id: string): StoredDecision | null {
+  if (!hasTable(db, DECISIONS_TABLE)) return null;
+  const sql = `SELECT choice, decided_by, decided_at FROM ${DECISIONS_TABLE} WHERE site = ? AND id = ?`;
+  const row = db.prepare(sql).get(site, id);
+  if (row === undefined) return null;
+  const choice = row.choice === 'keep' ? 'keep' : 'remove'; // only this module writes it
+  return { id, choice, by: String(row.decided_by), at: String(row.decided_at) };
 }
 
 /** Whether what was approved covers the setting `keepDays`: lists then go when they are as old as the setting says. */

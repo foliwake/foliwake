@@ -79,9 +79,10 @@ function staysOf({ stored }: StateScan, removable: Record<Group, Amount>): State
 const keptAmounts = ({ kept }: Decision): Record<KeptReason, Amount> =>
   Object.fromEntries(KEPT_REASONS.map((reason) => [reason, amountOf(kept[reason])])) as Record<KeptReason, Amount>;
 
+/** The oldest first; of the same time in a fixed order, for a confirmation holds it. */
 const candidatesOf = (removable: readonly OperationFact[]): Candidate[] =>
   [...removable]
-    .sort((a, b) => a.at - b.at)
+    .sort((a, b) => a.at - b.at || (`${a.table} ${a.id}` < `${b.table} ${b.id}` ? -1 : 1))
     .flatMap(({ table, id }) => (table === 'branch_operations' ? [] : [{ table, id }]));
 
 type Numbers = Pick<SiteDetailReport, 'byAge' | 'removable' | 'kept' | 'withoutLists' | 'stays'>;
