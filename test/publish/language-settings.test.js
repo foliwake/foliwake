@@ -1,5 +1,5 @@
-// `languages` in site.yaml: the folders and their tags are read and checked, and code that has the lines is refused
-// until pages are sent with what they ask for.
+// `languages` in site.yaml: the folders or endings and their tags are read and checked, by the site code reader, the
+// publisher and a delivery.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -68,13 +68,13 @@ test('anything else is refused with its position and what to write', () => {
       'languages: { folders: { /: en, /de: de }, endings: { /en: en, /ru: ru } }',
       /has `folders` and `endings`; a site has its languages in one of the two places/,
     ],
-    ['languages: { endings: { /en: en, ru: ru } }', /languages\.endings: "ru" is not a path of the site/],
+    ['languages: { endings: { /en: en, ru: ru } }', /languages\.endings: "ru" is no path: the path comes first/],
     [
       'languages: { folder: 1, folders: { /: en, /de: de } }',
       /languages: unknown key "folder"; allowed: default, folders, endings/,
     ],
-    [folders('{ /: en }'), /languages\.folders names 1 paths; give 2 to 100/],
-    [folders('{ /: en, de: de }'), /"de" is not a path of the site/],
+    [folders('{ /: en }'), /languages\.folders must name 2 to 100 paths, and names 1/],
+    [folders('{ /: en, de: de }'), /"de" is no path: the path comes first and its tag second, as in `\/de: de`/],
     [folders('{ /: en, /DE: de }'), /"\/DE" is not a path of the site/],
     [folders('{ /: en, /de/: de }'), /"\/de\/" is not a path of the site/],
     [folders('{ /: en, 5: de }'), /5 must be a path such as \/ or \/de/],
@@ -102,7 +102,7 @@ test('a folder named twice is refused, and so are more folders than a group may 
   assert.deepEqual(twice.problems, ['line 6, column 5: Duplicate key "/de".']);
   const many = (count) => Array.from({ length: count }, (_, n) => `    /f${n}: en\n`).join('');
   const { problems } = parse(`languages:\n  folders:\n${many(LANGUAGE_FOLDERS_LIMIT + 1)}`);
-  assert.match(problems[0], /names 101 paths; give 2 to 100/);
+  assert.match(problems[0], /must name 2 to 100 paths, and names 101/);
 });
 
 test('a tag is a language with an optional script and country from the lists; a page speaks for it by language', () => {
@@ -129,24 +129,15 @@ async function siteWorkspace(text) {
   return ws;
 }
 
-test('code with the lines is refused as not available yet, the first release of a site too', async (t) => {
+test('code with the lines is read and prepared, as the first release of a site too', async (t) => {
   const ws = await siteWorkspace(`version: 1\n${THREE}`);
-  const { issues } = await readSiteCode(ws);
-  assert.deepEqual(
-    issues.map(({ code, file }) => [code, file]),
-    [['SITE_CONFIG_INVALID', SITE_FILE]],
-  );
-  assert.match(issues[0].message, /^languages: not available yet, .*remove the lines/);
+  assert.deepEqual((await readSiteCode(ws)).issues, []);
   const store = createMemoryStore();
-  const publisher = await open(ws, store);
+  const publisher = await open(ws, store, { liveUrl: 'https://www.example.com' });
   t.after(() => publisher.close());
-  const first = await publisher.init({ requestedBy: 'test' });
+  assert.equal((await publisher.init({ requestedBy: 'test' })).state, 'committed');
   const prepared = await publisher.prepareCode({ requestedBy: 'test' });
-  for (const refused of [first, prepared]) {
-    assert.equal(refused.code, 'CODE_RELEASE_INVALID');
-    assert.match(refused.message, /SITE_CONFIG_INVALID site\.yaml: languages: not available yet/);
-  }
-  assert.deepEqual(store.keys(), []);
+  assert.deepEqual([prepared.state, prepared.warnings], ['done', undefined]);
 });
 
 test('a stored code release that has the lines is read, by the publisher and by a delivery', async (t) => {

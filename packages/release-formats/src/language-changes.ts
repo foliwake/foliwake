@@ -7,6 +7,7 @@ import {
   type LeftOutReason,
   groupAt,
   headLinks,
+  leftOutReason,
   placeOf,
   readerFacts,
 } from './language-groups.js';
@@ -35,7 +36,8 @@ function groupsOf(settings: LanguageSettings, paths: Iterable<string>): Set<stri
 /**
  * The pages that are sent with other links or other facts after a change than before it, in path order: exactly the
  * ones a cache has to give up. `changed`: every path whose page came, went or is another one. Each of their groups is
- * worked out once before and once after. Both sides have the same settings: other code refreshes every page anyway.
+ * worked out once before and once after. Both sides have the same settings and the same header and footer pages: other
+ * code, and a page that becomes or stops being a header or footer, refresh every page anyway, before this is asked.
  */
 export function pagesWithOtherLinks(
   settings: LanguageSettings,
@@ -49,6 +51,14 @@ export function pagesWithOtherLinks(
     for (const path of differing) paths.add(path);
   }
   return [...paths].sort();
+}
+
+/** The page at `path`, when it is in a folder and left out there: one lookup, as its own address is its place's. */
+function leftOutAt(settings: LanguageSettings, reads: GroupReads, path: string) {
+  const place = placeOf(settings, path);
+  const page = place === null ? null : reads.page(path);
+  const why = place === null || page === null ? null : leftOutReason(page, place.folder);
+  return place === null || why === null ? null : { folder: place.folder, why };
 }
 
 /** The pages of one folder that are left out for one reason. */
@@ -69,10 +79,8 @@ const EXAMPLES = 3;
 export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, paths: Iterable<string>): LeftOutPages[] {
   const found = new Map<string, LeftOutPages>();
   for (const path of paths) {
-    const place = placeOf(settings, path);
-    const group = place === null ? null : groupAt(settings, place.rest, reads);
-    const mine = group?.leftOut.find((page) => page.path === path);
-    if (mine === undefined) continue;
+    const mine = leftOutAt(settings, reads, path);
+    if (mine === null) continue;
     const key = `${mine.folder.folder} ${mine.why}`;
     const known = found.get(key) ?? { folder: mine.folder, why: mine.why, pages: 0, examples: [] };
     known.pages += 1;
@@ -85,9 +93,9 @@ export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, path
 /** The line that tells a person of them, and what to write. */
 export function leftOutMessage({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
   const { tag } = folder.audience;
-  const where = at === 'end' ? `that end in ${folder.folder}` : `below ${folder.folder}`;
+  const where = at === 'end' ? `that end in ${folder.folder}` : `in ${folder.folder}`;
   const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${where} (${examples.join(', ')})`;
   const fix = `Write \`lang: ${tag}\` in the front matter, or in a path mapping rule of the source.`;
-  if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links here. ${fix}`;
-  return `${which}: \`lang\` is another language than ${tag}, so no page in another language links here. ${fix}`;
+  if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links it. ${fix}`;
+  return `${which}: its \`lang\` does not fit ${tag}, so no page in another language links it. ${fix}`;
 }

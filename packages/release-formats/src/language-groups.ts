@@ -114,7 +114,8 @@ function ownAddress(settings: LanguageSettings, folder: LanguageFolder, rest: st
   return place !== null && place.folder === folder && place.rest === rest ? address : null;
 }
 
-function leftOutReason(page: GroupPage, folder: LanguageFolder): LeftOutReason | null {
+/** Why a page at its own address in `folder` is no member; null: it is one. */
+export function leftOutReason(page: GroupPage, folder: LanguageFolder): LeftOutReason | null {
   if (page.lang === null) return 'no-lang';
   return speaksFor(page.lang, folder.audience) ? null : 'other-lang';
 }

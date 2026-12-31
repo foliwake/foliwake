@@ -139,10 +139,10 @@ test('a page whose own lang is missing or another language is left out, and the 
   assert.deepEqual([told.pages, told.examples], [7, ['/de/p0', '/de/p1', '/de/p2']]);
   assert.equal(
     leftOutMessage(THREE, told),
-    '7 pages below /de (/de/p0, /de/p1, /de/p2): no `lang`, so no page in another language links here. ' +
+    '7 pages in /de (/de/p0, /de/p1, /de/p2): no `lang`, so no page in another language links it. ' +
       'Write `lang: de` in the front matter, or in a path mapping rule of the source.',
   );
-  assert.match(leftOutMessage(THREE, left[1]), /^1 page below \/de \(\/de\/b\): `lang` is another language than de,/);
+  assert.match(leftOutMessage(THREE, left[1]), /^1 page in \/de \(\/de\/b\): its `lang` does not fit de,/);
 });
 
 test('search engines are sent no page that says noindex; the site code is told of it for its readers', () => {
@@ -163,7 +163,7 @@ function numbers(seed) {
   let state = seed;
   return (below) => {
     state = (state * 1103515245 + 12345) % 2 ** 31;
-    return state % below;
+    return Math.floor(state / 2 ** 16) % below; // the high bits: the low ones repeat
   };
 }
 

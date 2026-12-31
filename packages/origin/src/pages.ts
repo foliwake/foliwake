@@ -3,7 +3,12 @@ import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-rep
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
-import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/release-formats/release-page';
+import {
+  type Alternate,
+  COMPOSE_VERSION,
+  composeReleasePage,
+  headValidator,
+} from '@foliwake/release-formats/release-page';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
@@ -12,6 +17,7 @@ import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { answerRedirect } from './redirect-route.js';
 import { isRobotsRoute, serveRobots } from './robots-route.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
+import { pageAlternates } from './language-links.js';
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
 import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
@@ -66,6 +72,8 @@ export interface PageParts {
   templates: unknown;
   /** Absent: ROOT_DELIVERY. */
   delivery?: PageDelivery;
+  /** The `hreflang` set of a live page that is one of several languages (language-links.ts); absent: none. */
+  alternates?: Alternate[];
 }
 
 export function entryAt(entries: PageEntries, path: string): ContentEntry | null {
@@ -88,7 +96,7 @@ function pageEtag(
   state: HandlerState,
   { entry, codeReleaseId, htmlContract, delivery, shell }: PageParts,
   chrome: PageChrome,
-  added: Record<string, string>,
+  added: Record<string, unknown>,
 ): string {
   const entryDigest = digestRecord({
     page_id: entry.page_id,
@@ -138,8 +146,9 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const body = deliveredBody(delivery, await readPageBody(state, entry));
   const chrome = await readChrome(state, parts, delivery);
   const codeBase = codeBaseOf(delivery, codeReleaseId);
-  const added = pageRobotsHeaders(entry);
-  const etag = pageEtag(state, parts, chrome, added);
+  const robots = pageRobotsHeaders(entry);
+  const alternates = parts.alternates ?? [];
+  const etag = pageEtag(state, parts, chrome, { ...robots, ...(alternates.length > 0 ? { alternates } : {}) });
   const headers = {
     ...HTML_HEADERS,
     ETag: etag,
@@ -148,7 +157,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     'X-Site-Generation': String(siteRef.generation),
     // The entry digest of the ETag covers page_id and metadata.lang, so a 304 carries the same identity.
     ...pageIdentityHeaders(entry),
-    ...added,
+    ...robots,
     ...extraHeaders,
   };
   if (ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
@@ -157,7 +166,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const { env } = state.layout;
   const { canonicalUrl, assetPrefix } = delivery;
   const page = { entry, codeBase, shell, htmlContract, body, env, descriptor, templates, canonicalUrl, assetPrefix };
-  const html = composeReleasePage({ ...page, chrome: chrome.html });
+  const html = composeReleasePage({ ...page, chrome: chrome.html, alternates });
   send(state, exchange, 200, { ...headers, 'Content-Length': Buffer.byteLength(html) }, html);
 }
 
@@ -313,9 +322,10 @@ async function serveEntry(
   const extraHeaders: Record<string, string> = state.channel === 'preview'
     ? { 'X-Preview-Release': siteRef.site_release, 'X-Code-Release': codeReleaseId }
     : {};
-  const delivery = state.channel === 'live'
-    ? livePageDelivery(state, await siteSettingsOf(state, codeReleaseId, codeRelease), pathname)
-    : ROOT_DELIVERY;
+  const settings = state.channel === 'live' ? await siteSettingsOf(state, codeReleaseId, codeRelease) : null;
+  const delivery = settings === null ? ROOT_DELIVERY : livePageDelivery(state, settings, pathname);
+  const linked = { path: pathname, entries: contentRelease.entries, codeReleaseId, chrome: shell.chrome };
+  const alternates = settings === null ? [] : await pageAlternates(state, settings, linked);
   return respondPage(state, exchange, {
     path: pathname,
     entry,
@@ -328,5 +338,6 @@ async function serveEntry(
     descriptor,
     templates,
     delivery,
+    alternates,
   });
 }

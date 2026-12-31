@@ -83,7 +83,8 @@ function resultSteps(core: PublisherCore) {
     if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
-    const notes = [message, COMMITTED_STATES.has(out.state) ? sitemapNote(intent) : null].filter(Boolean);
+    const told = COMMITTED_STATES.has(out.state) ? [sitemapNote(intent), ...(intent.language_notes ?? [])] : [];
+    const notes = [message, ...told].filter(Boolean);
     if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;

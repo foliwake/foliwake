@@ -79,6 +79,7 @@ export const INTENT_FIELDS = {
   live_origin: 'fact',
   sitemap_manifest: 'fact',
   sitemap_report: 'fact',
+  language_notes: 'fact',
   precommit: 'fact',
 } as const satisfies Record<keyof PublishIntent, 'fact' | 'list'>;
 

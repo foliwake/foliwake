@@ -12,6 +12,7 @@ import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
 import { firstById, required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
+import type { LinkedChange } from './language-links.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -206,6 +207,12 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
   return { checkTargetCode };
 }
 
+/** The change of a target as the links between languages see it (language-links.ts). */
+function linkedChange(live: LiveState, { codeRelease, crRecord, urls, allHtml }: TargetBasis): LinkedChange {
+  const before = { code: live.sr.code_release, entries: live.cr.entries };
+  return { before, after: { code: codeRelease, entries: crRecord.entries }, urls, allHtml };
+}
+
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
@@ -269,7 +276,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'releaseSitemap'> &
+  Pick<PublisherSteps, 'releaseSitemap' | 'refreshLinkedPages'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
@@ -323,6 +330,7 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     const basis = await basisOf(intent, live);
     if (!basis.allHtml) basis.allHtml = await touchesChrome(live, basis);
     const cd = await checkTargetCode(intent, live, basis);
+    await steps.refreshLinkedPages(intent, linkedChange(live, basis));
     // Query indexes of the final pair (a full rollback copies the target's, verified below),
     // and their purge scope against the base, saved with the target before commit_pending.
     const isRollback = intent.kind === 'rollback_full';

@@ -3,6 +3,7 @@
 // compilation policy and inline reference tables. Moved out of src/publish/index.ts, with the
 // reference tables added (content-components.md §3.7).
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
+import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
@@ -34,6 +35,8 @@ export interface CompilationCode {
   externalLinksOf(codeRelease: CodeReleaseId): Promise<string[]>;
   /** The `chrome` of its site.yaml: the site's header and footer pages; null without. */
   chromeOf(codeRelease: CodeReleaseId): Promise<SiteChrome | null>;
+  /** The `languages` of the code's site.yaml; null: it has none. */
+  languagesOf(codeRelease: CodeReleaseId): Promise<LanguageSettings | null>;
   /** The `sitemap` of its site.yaml; null without. */
   sitemapOf(codeRelease: CodeReleaseId): Promise<SitemapSetting | null>;
   /** Remembers the settings of code that was just verified, so that `sitemapOf` does not read them again. */
@@ -172,6 +175,7 @@ export function compilationCodeReader(
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
     redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,
+    languagesOf: async (codeRelease) => (await siteConfigOf(codeRelease)).languages ?? null,
     sitemapOf: async (codeRelease) => {
       const setting = verified.get(codeRelease);
       return setting === undefined ? ((await siteConfigOf(codeRelease)).sitemap ?? null) : setting;

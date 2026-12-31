@@ -147,7 +147,7 @@ export function promotionOrder(core: PublisherCore, steps: Pick<PublisherSteps, 
 }
 
 export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'liveRedirects'> &
-  Pick<PublisherSteps, 'releaseSitemap'> &
+  Pick<PublisherSteps, 'releaseSitemap' | 'noteLeftOutPages'> &
   CodeRules;
 
 /** The prepared site release of a code operation. */
@@ -207,6 +207,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     await uploadIndexes(builtIndexes, '');
     await steps.liveRedirects(intent, srRecord, live, live.cr.entries);
     await steps.releaseSitemap(intent, srRecord, live, live.cr.entries);
+    await steps.noteLeftOutPages(intent, { code: srRecord.code_release, entries: live.cr.entries });
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

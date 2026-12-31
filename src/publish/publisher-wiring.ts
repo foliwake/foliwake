@@ -33,6 +33,7 @@ import type { PublishResult } from './publisher-types.js';
 import { boundedUploads, writeReceipts } from './receipts.js';
 import { type TrustedRecords, createRecordReader, trustRecord } from './records.js';
 import { redirectSteps } from './redirect-steps.js';
+import { languageLinkSteps } from './language-links.js';
 import { sitemapSteps } from './sitemap-steps.js';
 import { createUploadSession } from './upload-session.js';
 
@@ -81,6 +82,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
+    ...languageLinkSteps(core, { ...compilation, closedWithoutRules }),
     ...codeDeclarations(store),
     commitLoop,
   };
