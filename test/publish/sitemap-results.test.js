@@ -86,6 +86,23 @@ test('a preview with new code is told by that code: a sitemap that comes, one th
   assert.deepEqual([closing.urls, closing.changes], [1, { added: 0, removed: 1 }]);
 });
 
+test('while new code waits, a preview counts against what is live now, not what the code met', async (t) => {
+  const { store, publisher, write, publish, release } = await sitemapSite(t);
+  const { codeRelease: liveCode } = committed(await release());
+  const waiting = await storeCode(store, liveCode, asking(`${OPEN}deny: ["/d"]\n`));
+  committed(await publisher.prepareMigration({ codeRelease: waiting, requestedBy: 'test' }));
+  await write('c');
+  await write('d');
+  committed(await publisher.preview({ pages: ['c', 'd'], requestedBy: 'test' }));
+  assert.equal(told(await publish('c', 'd')).sitemap.urls, 4, 'live lists a, b, c and d by its own code');
+  await write('e');
+  const preview = committed(await publisher.preview({ pages: ['e'], requestedBy: 'test' }));
+  assert.match(preview.message, /still waiting in preview/);
+  // With the waiting code live: e comes, and d, which came to live since and which that code closes, goes.
+  const { urls, changes } = told(preview).sitemap;
+  assert.deepEqual([urls, changes], [4, { added: 1, removed: 1 }]);
+});
+
 test('a preview says why there would be no sitemap beside what else there is to know', async (t) => {
   const { ws, publisher, release } = await sitemapSite(t);
   committed(await release(asking(`${OPEN}deny: ["/sitemap.xml"]\n`)));

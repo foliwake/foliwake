@@ -116,14 +116,15 @@ function liveMediaOf(entries: readonly ContentEntry[]) {
 }
 
 export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'previewTable'> &
-  Pick<PublisherSteps, 'sitemapOf' | 'reportPreviewSitemap'>;
+  Pick<PublisherSteps, 'sitemapOf' | 'reportPreviewSitemap' | 'requireLive'>;
 
 /** The preview site release of an intent's content and code pair. */
 export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSteps) {
   const { prepareIndexes, uploadIndexes, upload, previewTable } = steps;
   const { store, db, site, ts, readRecord } = core;
 
-  // What the sitemap would be with this preview live, against the live release the preview was made on.
+  // What the sitemap would be with this preview live, against the release that is live now. Never `live_base`: while
+  // new code waits, that is the release the code was prepared on, and pages have gone live since.
   async function reportSitemap(
     intent: PublishIntent,
     code: CodeReleaseId,
@@ -132,10 +133,8 @@ export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSte
     delete intent.sitemap_report;
     const setting = await steps.sitemapOf(code);
     if (setting === null) return;
-    const srId = required(intent.live_base, 'live_base', intent).site_release;
-    const sr = await readRecord('site-release', siteReleaseKey(srId));
-    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
-    await steps.reportPreviewSitemap(intent, { code, entries: await entries(), setting }, { sr, cr });
+    const live = await steps.requireLive();
+    await steps.reportPreviewSitemap(intent, { code, entries: await entries(), setting }, live);
   }
 
   // Preview site release for the intent's content release, parented on the

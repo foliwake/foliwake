@@ -13,7 +13,7 @@ import { canonicalBytes } from '../../dist/shared/canonical.js';
 import { loadProjectConfig, selectSite } from '../../dist/sites/config.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, commitCode, git, live, makeWorkspace, open } from './helpers.js';
-import { sitemapSite } from './sitemap-site.js';
+import { sitemapSite, storeCode } from './sitemap-site.js';
 
 after(cleanupAll);
 
@@ -44,6 +44,26 @@ test('live code that still has it goes on: its indexes are built, and there is n
   assert.equal((await publish('c')).state, 'committed');
   const { sr } = await live(store);
   assert.deepEqual([sr.indexes['/all.json'].rows, sr.sitemap, sr.sitemap_files], [3, undefined, undefined]);
+});
+
+test('before a way back: a code rollback and the live code prepared again leave no code with the line', async (t) => {
+  const { store, publisher, release } = await sitemapSite(t);
+  const committed = (result) => assert.ok(['committed', 'done'].includes(result.state), JSON.stringify(result));
+  const before = await release({ 'query.yaml': RETIRED });
+  const asking = await release();
+  const moved = await storeCode(store, asking.codeRelease, {
+    'site.yaml': 'version: 1\nsitemap: { target: /map.xml }\n',
+  });
+  committed(await publisher.prepareMigration({ codeRelease: moved, requestedBy: 'test' }));
+
+  committed(await publisher.rollbackCode({ to: before.codeRelease, requestedBy: 'test' }));
+  const { sr } = await live(store);
+  assert.deepEqual([sr.code_release, sr.sitemap_files], [before.codeRelease, undefined], 'the code with the old line');
+  assert.equal((await publisher.previewVersion()).code_release, moved, 'the new line still waits in preview');
+
+  committed(await publisher.prepareMigration({ codeRelease: before.codeRelease, requestedBy: 'test' }));
+  const preview = await publisher.previewVersion();
+  assert.deepEqual([preview.code_release, preview.live_code_release], [before.codeRelease, before.codeRelease]);
 });
 
 test('a release of an older engine keeps its record, and no address of it answers', async (t) => {

@@ -1,5 +1,5 @@
-// The rule for sitemaps in the Varnish configurations, as text (src/cdn/varnish-sitemaps.ts): which addresses it passes,
-// and where it stands. What a real Varnish does with it is in test/integration/varnish-sitemaps.test.js.
+// The rule for sitemaps in the Varnish configurations, as text (src/cdn/varnish-sitemaps.ts): which addresses it
+// passes, and where it stands. What a real Varnish does with it is in test/integration/varnish-sitemaps.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

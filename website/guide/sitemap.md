@@ -104,8 +104,8 @@ So have the new code ready before you update:
    see that the code has an `access.yaml`: without one the Worker shows no sitemap.
 3. Prepare the change of the site code, and do not release it yet. Remove `sitemap` from `query.yaml`. Remove the index
    too if only the sitemap used it; if it was the only index, delete `query.yaml`. Write `sitemap: true` in `site.yaml`,
-   or `sitemap: { target: /news/sitemap.xml }` with the target you had. An older server refuses that line, so it cannot
-   go first.
+   or `sitemap: { target: /news/sitemap.xml }` with the target you had. A server from before 31 December 2026 refuses
+   that line and, with such code live, answers `503` for the whole site: the code cannot go first.
 4. With the Cloudflare Worker, deploy the broker and then the delivery Worker. An older one can answer `503` for the
    whole site when the code has the new line.
 5. Update the server, and release the code right after it. Between the two the site has no sitemap. Search engines ask
@@ -117,6 +117,18 @@ So have the new code ready before you update:
    address is the same.
 8. Remove `sitemap` from the site's entry of `foliwake.config.json`.
 
-**If you go back to the older server**, put its delivery back too, and `sitemap.origin` if you removed it. Then restore
-the old line in `query.yaml` and publish the code again with the older engine. A rollback on the newer one does not
-bring the old sitemap back.
+### Go back to an older server {#go-back}
+
+The line in `site.yaml` is known from the engine of 31 December 2026 on. An engine from before it refuses a `site.yaml`
+with `sitemap`. When such code is live, the older server answers `503` for every page of the site; when such code only
+waits in preview, every preview is refused (`CODE_RELEASE_INVALID`). So take the line away first, on the newer server:
+
+1. Make code without the new line live. `foliwake code rollback <cd_…> --latest-live` to the code from before the
+   change does it, also when that code has the old line in `query.yaml`; or release code without the line.
+2. See that no code with the new line waits in preview: the page Code of the dashboard shows waiting code. If it does,
+   prepare the code that is live now once more, `foliwake migration prepare <cd_…>`. It takes the place of the waiting
+   code.
+3. Now put the older server back, and its delivery too, and `sitemap.origin` if you removed it.
+4. The old sitemap comes back with the next publication that changes something: publish a page whose text changed, or
+   release changed code. The older engine does nothing for a page or code that is the same as live
+   (`Live already has these page versions`). A rollback on the newer server does not bring the old sitemap back either.
