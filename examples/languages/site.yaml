@@ -1,0 +1,6 @@
+version: 1
+chrome:
+  header: /nav
+languages:
+  default: en
+  folders: { /: en, /de: de }

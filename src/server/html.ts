@@ -10,6 +10,7 @@ import { importMapScript } from '@foliwake/release-formats/import-map';
 import { pageFieldMetaTags } from '@foliwake/release-formats/release-page';
 import { siteHeadTags, socialTags } from '@foliwake/release-formats/head-tags';
 import type { SiteHead } from '@foliwake/release-formats/site-head';
+import { type CounterpartFact, translationsScript } from '@foliwake/release-formats/translations';
 import { type ChromeHtml, chromeAfterMain, chromeBeforeMain } from '@foliwake/release-formats/site-chrome';
 
 
@@ -31,6 +32,7 @@ export type ShellPage = Pick<PageResult, 'title' | 'description' | 'body'> &
 // <head> after the description, as composeReleasePage names them. `chrome`: the site's header and footer
 // fragments (site.yaml `chrome`), around <main> as composeReleasePage places them. `head`: site.yaml head
 // settings, written as composeReleasePage writes them for a page without a public address (no og:url, og:image).
+// `translations`: the other languages of the page for the site's own code, as composeReleasePage writes them.
 export interface PageShellOptions {
   page: ShellPage;
   lang?: string;
@@ -41,6 +43,7 @@ export interface PageShellOptions {
   headFields?: readonly string[];
   chrome?: ChromeHtml | null;
   head?: SiteHead | null;
+  translations?: readonly CounterpartFact[];
 }
 
 // The icons, theme colour and social preview of a local page: its code base is `/`, it has no public address.
@@ -64,7 +67,7 @@ export function renderPageShell(options: PageShellOptions): string {
       ? ''
       : `\n  <meta name="description" content="${escapeHtml(page.description)}">`;
   const pageFields = pageFieldMetaTags(page.fields, headFields).map((tag) => `\n  ${tag}`).join('');
-  const headTags = localHeadTags(page, head);
+  const headTags = localHeadTags(page, head) + translationsScript(options.translations ?? [], '  ');
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}" data-env="local" data-html-contract="${htmlContract}"${templateAttribute}>
 <head>

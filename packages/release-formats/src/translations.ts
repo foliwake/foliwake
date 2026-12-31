@@ -19,6 +19,21 @@ export function translationsText(facts: readonly CounterpartFact[]): string {
   return JSON.stringify(plain).replaceAll('<', '\\u003c');
 }
 
+const isFact = (value: unknown): value is CounterpartFact => {
+  const { lang, path } = (value ?? {}) as Record<string, unknown>;
+  return typeof lang === 'string' && typeof path === 'string';
+};
+
+/** The facts in the text of such an element of another page; none when it is not a list of them. */
+export function parseTranslations(text: string): CounterpartFact[] {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) && parsed.every(isFact) ? parsed.map(({ lang, path }) => ({ lang, path })) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The element on a line of its own, as <head> takes it; '' for a page without counterparts. */
 export function translationsScript(facts: readonly CounterpartFact[], indent = ''): string {
   if (facts.length === 0) return '';

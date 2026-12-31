@@ -16,6 +16,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { BlocksEntry } from '@foliwake/release-formats/blocks-entry';
+import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { SiteHead } from '@foliwake/release-formats/site-head';
@@ -87,6 +88,8 @@ export interface SiteCode {
   head: SiteHead | null;
   /** the valid inline reference tables by kind (`references/<kind>.json`, references.ts); null when there are none */
   references: ReferenceTables | null;
+  /** the `languages` of site.yaml: which pages are one page in several languages; absent with none */
+  languages?: LanguageSettings;
 }
 
 /** Read access to a code root: the working directory or a release's captured files. */
@@ -258,6 +261,7 @@ export async function siteCodeOf(tree: CodeTree, htmlContract: number): Promise<
     chrome: settings.chrome,
     head: settings.head,
     references: references.tables,
+    ...(settings.languages ? { languages: settings.languages } : {}),
   };
 }
 

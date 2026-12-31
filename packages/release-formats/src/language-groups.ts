@@ -199,10 +199,7 @@ export function releaseGroupReads(
   release: AdvertisedRelease,
   isDenied: (path: string) => boolean = () => false,
 ): GroupReads {
-  return readsOf(
-    entries,
-    (path) => !release.fragments.has(path) && isOpenToAnybody(path, release) && !isDenied(path),
-  );
+  return readsOf(entries, (path) => !release.fragments.has(path) && isOpenToAnybody(path, release) && !isDenied(path));
 }
 
 /**

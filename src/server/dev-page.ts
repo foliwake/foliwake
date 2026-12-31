@@ -3,11 +3,14 @@ import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
 import { shellStylesheets } from '@foliwake/release-formats/descriptor';
 import {
   type ChromeHtml,
+  fragmentPaths,
   isFragmentPage,
   pageChromePaths,
   readPageChrome,
 } from '@foliwake/release-formats/site-chrome';
+import { groupOf, previewGroupReads, readerFacts } from '@foliwake/release-formats/language-groups';
 import { pageTemplate } from '@foliwake/release-formats/templates';
+import type { CounterpartFact } from '@foliwake/release-formats/translations';
 
 import type { SiteResult } from '../content/index.js';
 import type { PageResult } from '../content/page.js';
@@ -30,6 +33,23 @@ async function localChrome(page: PageResult, siteCode: SiteCode | null, pages: r
 }
 
 /**
+ * The other languages of a working page for the site's own code, as a preview tells them (site.yaml `languages`):
+ * among all working pages that are no header or footer. None without the lines, and none for a page that is alone.
+ */
+function localTranslations(
+  page: PageResult,
+  siteCode: SiteCode | null,
+  pages: readonly PageResult[],
+): CounterpartFact[] {
+  const languages = siteCode?.languages;
+  if (languages === undefined || page.path === null) return [];
+  const entryOf = ({ path, lang, fields }: PageResult) => [path ?? '', { metadata: { lang, fields } }];
+  const entries = Object.fromEntries(pages.map(entryOf));
+  const reads = previewGroupReads(entries, fragmentPaths(siteCode?.chrome, entries));
+  return readerFacts(groupOf(languages, page.path, reads), page.path);
+}
+
+/**
  * The local shell of a compiled page, with what the site code gives it: the stylesheets of its blocks, its
  * template, the page fields site.yaml names in <head>, its head settings and the site's header and footer from
  * `pages`.
@@ -47,8 +67,9 @@ export async function localPageHtml(
   const headFields = siteCode?.headFields;
   const chrome: ChromeHtml | null = await localChrome(page, siteCode, pages);
   const head = siteCode?.head ?? null;
+  const translations = localTranslations(page, siteCode, pages);
   const shell = { page, lang: page.lang ?? lang, htmlContract, componentCss, template, headFields, chrome, head };
-  return renderPageShell(shell);
+  return renderPageShell({ ...shell, translations });
 }
 
 /** The list of all problems of the working site. */

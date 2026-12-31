@@ -7,6 +7,7 @@ import { HTML_CONTRACT } from '../content/index.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { CHROME_SLOTS, type ChromeHtml } from '@foliwake/release-formats/site-chrome';
+import { type CounterpartFact, TRANSLATIONS_DATA, parseTranslations } from '@foliwake/release-formats/translations';
 import { toProblem } from './dev-checks.js';
 import type { DevProblem } from './dev-reload.js';
 import { escapeHtml } from './html.js';
@@ -34,6 +35,8 @@ export interface RemotePage {
   chrome: ChromeHtml;
   /** data-component values used in <main> and the chrome, in document order, without duplicates. */
   components: string[];
+  /** The other languages of the page, as its <head> tells them to the site's code; absent with none. */
+  translations?: CounterpartFact[];
 }
 
 function isElement(node: Node): node is Element {
@@ -88,6 +91,13 @@ function fragmentHtml(landmark: Element): string {
   return serialize(landmark).replace(/^\n/, '').replace(/\n$/, '');
 }
 
+/** The facts of the element that tells the site's code of the page's other languages; none without it. */
+function translationsOf(head: Element | undefined): CounterpartFact[] {
+  const isTold = (e: Element) => e.tagName === 'script' && attr(e, 'data-foliwake') === TRANSLATIONS_DATA;
+  const element = head ? find(head, isTold) : null;
+  return element ? parseTranslations(textOf(element)) : [];
+}
+
 /** Extracts the content of a deployed page; null when the document has no <main>. */
 export function extractRemotePage(html: string): RemotePage | null {
   const document = parse(html);
@@ -119,6 +129,7 @@ export function extractRemotePage(html: string): RemotePage | null {
     body: serialize(main),
     chrome: Object.fromEntries([...landmarks].map(([slot, landmark]) => [slot, fragmentHtml(landmark)])),
     components,
+    translations: translationsOf(head),
   };
 }
 

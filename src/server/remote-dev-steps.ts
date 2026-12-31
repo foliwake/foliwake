@@ -309,6 +309,7 @@ export function renderSteps(core: RemoteCore) {
       componentCss: shellStylesheets(page.components, descriptor),
       template,
       chrome: page.chrome,
+      translations: page.translations,
     });
   }
   return { descriptorState, renderRemote };
