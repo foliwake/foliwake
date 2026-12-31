@@ -299,6 +299,8 @@ export interface PublisherStatus {
     preview_mode: 'selected' | 'full' | 'migration' | null;
     /** A write of live whose outcome is open brings other redirects (`true` only). */
     redirects?: true;
+    /** When the lists of this old operation were removed; its facts are here all the same. */
+    details_removed_at?: string;
   }>;
   pendingInvalidations: number;
   /** The cache this publisher purges (`configured: false`: none; refreshes are then not required). */

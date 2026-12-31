@@ -6,14 +6,15 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
 
 import { betterAuth } from 'better-auth';
-import { getMigrations } from 'better-auth/db/migration';
 import { magicLink } from 'better-auth/plugins';
 
 import { pageFontResponse } from '../shared/page-assets.js';
 import { PLAIN_PAGE_CSP, plainPage } from '../shared/plain-page.js';
 import { RateLimit } from '../shared/rate-limit.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { AuthenticationAdapter, Identity } from './adapter.js';
 import type { MailSender } from './mail.js';
+import { prepareSignInTables } from './sign-in-tables.js';
 
 export const BUILTIN_BASE_PATH = '/auth/api';
 const SIGN_IN_PAGE = '/auth/sign-in';
@@ -70,7 +71,7 @@ async function betterAuthRoute(handler: (request: Request) => Promise<Response>,
  */
 function openAuthDatabase(file: string): DatabaseSync {
   const database = new DatabaseSync(file);
-  database.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+  useWal(database);
   return database;
 }
 
@@ -87,6 +88,44 @@ function hostOnlyCookies(publicOrigin: string) {
   };
 }
 
+const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const signInMail = (url: string): string =>
+  `Sign in to Foliwake: ${url}\n\n` +
+  `The link works once, for ${LINK_TTL_S / 60} minutes. If you did not ask for it, ignore this mail.`;
+
+type SendLink = (link: { email: string; url: string }) => void;
+
+/** What the library is told, for its tables and for the adapter alike; the database aside. */
+function signInOptions({ publicOrigin, secret, log }: BuiltinOptions, sendMagicLink: SendLink) {
+  return {
+    baseURL: publicOrigin,
+    basePath: BUILTIN_BASE_PATH,
+    secret,
+    trustedOrigins: [publicOrigin],
+    telemetry: { enabled: false },
+    // No spans of its own (and no load of @opentelemetry/api): the engine's traces come from src/observability only.
+    experimental: { instrumentation: { enabled: false } },
+    logger: { level: 'warn' as const, log: (level: string, message: string) => log?.(level, message) },
+    // Its own limits on its routes (verify, sign-out), also outside production mode.
+    rateLimit: { enabled: true, storage: 'memory' as const },
+    // The caller's address as our listener saw it; a client's own header of that name is replaced.
+    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_HEADER] }, ...hostOnlyCookies(publicOrigin) },
+    plugins: [magicLink({ expiresIn: LINK_TTL_S, storeToken: 'hashed', sendMagicLink })],
+  };
+}
+
+/** The library over its database, whose tables are ready. */
+function openLibrary(file: string, settings: ReturnType<typeof signInOptions>) {
+  const database = openAuthDatabase(file);
+  try {
+    return { database, auth: betterAuth({ ...settings, database }) };
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+}
+
 export async function createBuiltinAdapter(options: BuiltinOptions): Promise<BuiltinAdapter> {
   if (options.secret.length < 32) throw new TypeError('The authentication secret must be at least 32 characters long.');
   // A link a server command asked for goes to that call instead of the mail; per call, so a browser's
@@ -96,40 +135,20 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
   const perClient = new RateLimit(limits.perClient, limits.windowMs);
   const perEmail = new RateLimit(limits.perEmail, limits.windowMs);
   const pendingMail = new Set<Promise<void>>();
-  const database = openAuthDatabase(options.file);
-  const auth = betterAuth({
-    baseURL: options.publicOrigin,
-    basePath: BUILTIN_BASE_PATH,
-    secret: options.secret,
-    database,
-    trustedOrigins: [options.publicOrigin],
-    telemetry: { enabled: false },
-    // No spans of its own (and no load of @opentelemetry/api): the engine's traces come from src/observability only.
-    experimental: { instrumentation: { enabled: false } },
-    logger: { level: 'warn', log: (level, message) => options.log?.(level, message) },
-    // Its own limits on its routes (verify, sign-out), also outside production mode.
-    rateLimit: { enabled: true, storage: 'memory' },
-    // The caller's address as our listener saw it; a client's own header of that name is replaced.
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_HEADER] }, ...hostOnlyCookies(options.publicOrigin) },
-    plugins: [
-      magicLink({
-        expiresIn: LINK_TTL_S,
-        storeToken: 'hashed',
-        sendMagicLink: async ({ email, url }) => {
-          const toCommand = capture.getStore();
-          if (toCommand) return toCommand(url);
-          if (!options.mayReceiveLink(email)) return; // no mail to strangers; the page says the same either way
-          // Not awaited: neither the mail service's latency nor its failure may tell a known address from an unknown one.
-          const sending: Promise<void> = options.mail
-            .send({ to: email, subject: 'Sign in to Foliwake', text: `Sign in to Foliwake: ${url}\n\nThe link works once, for ${LINK_TTL_S / 60} minutes. If you did not ask for it, ignore this mail.` })
-            .catch((error: unknown) => options.log?.('error', `sign-in mail failed: ${error instanceof Error ? error.message : String(error)}`))
-            .finally(() => pendingMail.delete(sending));
-          pendingMail.add(sending);
-        },
-      }),
-    ],
+  const settings = signInOptions(options, ({ email, url }) => {
+    const toCommand = capture.getStore();
+    if (toCommand) return toCommand(url);
+    if (!options.mayReceiveLink(email)) return; // no mail to strangers; the page says the same either way
+    // Not awaited: neither the mail service's latency nor its failure may tell a known address from an unknown one.
+    const sending: Promise<void> = options.mail
+      .send({ to: email, subject: 'Sign in to Foliwake', text: signInMail(url) })
+      .catch((error: unknown) => options.log?.('error', `sign-in mail failed: ${wordsOf(error)}`))
+      .finally(() => pendingMail.delete(sending));
+    pendingMail.add(sending);
   });
-  await (await getMigrations(auth.options)).runMigrations();
+  // Before the adapter: it looks at the tables once, when it is made, and keeps what it saw.
+  await prepareSignInTables(options.file, settings);
+  const { database, auth } = openLibrary(options.file, settings);
 
   const requestLink = (email: string, returnTo: string, headers: Headers) => auth.api.signInMagicLink({ body: { email, callbackURL: safeReturn(returnTo) }, headers });
 

@@ -79,7 +79,8 @@ describe('snapshot retention and GC (F5)', () => {
     const named = (await snapshots())[0];
     const db = new DatabaseSync(site.dbPath);
     db.exec('CREATE TABLE IF NOT EXISTS operations (operation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, intent TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, message TEXT)');
-    const insert = "INSERT INTO operations VALUES ('op_1', 'preview', 'committed', ?, ?, ?, NULL)";
+    const columns = 'operation_id, kind, state, intent, created_at, updated_at, message';
+    const insert = `INSERT INTO operations (${columns}) VALUES ('op_1', 'preview', 'committed', ?, ?, ?, NULL)`;
     const at = '2026-11-01T10:00:00.000Z';
     const intent = { target: { generation: 1 }, inputs: { lessons: { snapshot: named } } };
     db.prepare(insert).run(JSON.stringify(intent), at, at);

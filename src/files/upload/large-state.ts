@@ -1,5 +1,6 @@
 // What an upload request is told of a large file (context.ts isLarge). An upload that finds it stored without a receipt
 // starts its check (startCheck); a question never does (stateOf).
+import type { Unaccepted } from './batch-answers.js';
 import { withWayOut } from './catalog-files.js';
 import { type UploadContext, isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
@@ -8,14 +9,6 @@ import { type KnownBytes, type StoredState, inCheckTime, readingStored, revision
 
 /** How long a caller waits before it asks again about a check that runs, in seconds. */
 export const CHECK_POLL_S = 5;
-
-/**
- * A large file that is stored and not accepted. `verifying`: its check runs here. `unverified`: nothing is claimed;
- * with a code, why: FILE_CHECK_BUSY (another file is being checked, ask the upload batch again after `retryAfter`) or
- * CHECK_UNFINISHED (the check here ended without a verdict).
- */
-export type Unaccepted =
-  { status: 'verifying'; retryAfter: number } | ({ status: 'unverified'; retryAfter?: number } & Partial<Refusal>);
 
 /** A stored file whose check refused it a while ago. */
 export type RefusedNow = { status: 'refused' } & Refusal;

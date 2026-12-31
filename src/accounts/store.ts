@@ -8,6 +8,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { Role } from '../core/permissions.js';
+import { rollBack, rollBackTo } from '../shared/sqlite-transaction.js';
+import { useWal } from '../shared/sqlite-wal.js';
 
 /** Also applied by the site store (src/sites/store/sqlite.ts): sites live in this file, `sites.org` references `organizations`. */
 export const ACCOUNTS_SCHEMA = `
@@ -115,8 +117,7 @@ export class AccountStore {
   constructor(file: string, private readonly now: () => number = Date.now) {
     if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     this.#db = new DatabaseSync(file);
-    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.#db.exec(ACCOUNTS_SCHEMA);
+    useWal(this.#db, () => this.#db.exec(`PRAGMA foreign_keys = ON; ${ACCOUNTS_SCHEMA}`));
   }
 
   close(): void {
@@ -140,7 +141,8 @@ export class AccountStore {
       this.#db.exec(outer ? 'COMMIT' : `RELEASE ${savepoint}`);
       return result;
     } catch (error) {
-      this.#db.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+      if (outer) rollBack(this.#db);
+      else rollBackTo(this.#db, savepoint);
       throw error;
     } finally {
       this.#depth -= 1;

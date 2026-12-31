@@ -45,6 +45,8 @@ const operation = z.object({
   preview_mode: z.enum(['selected', 'full', 'migration']).nullable().default(null),
   /** A write of live whose outcome is open brings other redirects: recovery may bring them live. */
   redirects: z.literal(true).optional(),
+  /** When the lists of this old operation were removed (a time); what is listed here stays. */
+  details_removed_at: z.string().optional(),
 });
 
 const live = z.object({

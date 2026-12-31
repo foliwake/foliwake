@@ -6,6 +6,7 @@
 // (PUBLISH_PREVIEW_RECONCILE), never guessed.
 import type { codeDeclarations } from './content-target.js';
 import type { PublishIntent, RetainedEntry, SnapshotEntry } from './db.js';
+import type { IntentFacts } from './intent-facts.js';
 import { PublishError } from './errors.js';
 import type { reviewedPreviews } from './expected-version.js';
 import { required } from './facts.js';
@@ -82,7 +83,7 @@ interface KeepContext {
   selectedIds: ReadonlySet<string>;
   sources: ReadonlySet<string>;
   knownAtPin: KnownAtPin;
-  baseIntent: PublishIntent | null;
+  baseIntent: IntentFacts | null;
 }
 
 // Each entry of the base preview: replaced, removed, a copy of live, dropped, or kept (checked).

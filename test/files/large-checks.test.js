@@ -124,7 +124,7 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     assert.deepEqual((await completed(t, href)).body, { status: 'unverified', created: false });
   });
 
-  /** Counts the reads of an object that are not of one byte: those of a check, whether it runs in the pool or before. */
+  /** Counts the reads of an object that are not of one byte: those of a check, in the pool or before. */
   function countingReads(bytes) {
     const reads = { count: 0 };
     const counting = large.withMethod(store, 'getStream', (getStream, [key, options]) => {

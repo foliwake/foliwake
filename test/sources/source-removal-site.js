@@ -29,7 +29,7 @@ import {
 } from './helpers.js';
 
 const TOKEN = 'removal-test-token';
-const SITE = 'a';
+export const SITE = 'a';
 const DAY = 24 * 60 * 60 * 1000;
 export const NAMES = { git: ['one', 'two', 'three'], drive: ['d1', 'd2', 'd3'], docs: ['x1', 'x2'] };
 

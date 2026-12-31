@@ -14,6 +14,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { Row } from '../../../operations/storage-move/move-ledger-rows.js';
+import { rollBack } from '../../../shared/sqlite-transaction.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { type CoreFailure } from '../../errors.js';
 import { requireGrant } from '../../grants.js';
@@ -90,7 +91,7 @@ function decideAtomically(db: DatabaseSync, table: OperationTable, decision: Dec
     db.exec('COMMIT');
     return decided;
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

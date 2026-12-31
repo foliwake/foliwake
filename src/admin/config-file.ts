@@ -273,6 +273,9 @@ async function syncDirectory(dir: string): Promise<void> {
   }
 }
 
+/** The lock that every writer of a configuration file takes, also in other processes. */
+export const configLockOf = (file: string): string => path.join(path.dirname(file), `.${path.basename(file)}.lock`);
+
 /**
  * Replaces `file` with `bytes` atomically (§4): a temp file in the same
  * directory (`.<name>.<pid>.<random>.tmp`), fsync, the original's mode, then
@@ -309,8 +312,7 @@ export async function writeConfigAtomic(file: string, bytes: Uint8Array, { expec
     if (mode !== null) await chmod(temp, mode);
     // The revision check and the rename under one lock shared by every writer of this file (also in
     // other processes): a check passed is still true at the rename, so no writer loses another's change.
-    const lock = path.join(dir, `.${path.basename(file)}.lock`);
-    await withFileLock(lock, async () => {
+    await withFileLock(configLockOf(file), async () => {
       const now = await readConfigFile(file);
       if (now.revision !== expectedRevision) throw conflict(now.revision);
       if (expectedRevision === null) {

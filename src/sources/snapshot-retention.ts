@@ -35,6 +35,10 @@ export interface SnapshotRetention {
 const isWithin = (value: unknown, min: number, max: number): boolean =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
+/** Days within the bounds, or `forever`: also for the other setting with such days (operation details). */
+export const isKeepDays = (value: unknown): value is number | typeof FOREVER =>
+  value === FOREVER || isWithin(value, MIN_KEEP_DAYS, MAX_KEEP_DAYS);
+
 /** The problems of a site entry's `snapshots` (none when absent). */
 export function snapshotSettingProblems(value: unknown): string[] {
   if (value === undefined) return [];
@@ -43,7 +47,7 @@ export function snapshotSettingProblems(value: unknown): string[] {
   }
   const { keepDays, keepLast, ...unknown } = value as Record<string, unknown>;
   const problems = Object.keys(unknown).map((key) => `unknown key "snapshots.${key}"`);
-  if (keepDays !== undefined && keepDays !== FOREVER && !isWithin(keepDays, MIN_KEEP_DAYS, MAX_KEEP_DAYS)) {
+  if (keepDays !== undefined && !isKeepDays(keepDays)) {
     problems.push(
       `"snapshots.keepDays" must be a whole number from ${MIN_KEEP_DAYS} to ${MAX_KEEP_DAYS}, or "${FOREVER}"`,
     );

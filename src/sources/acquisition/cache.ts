@@ -39,8 +39,9 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { AcquisitionError, fail } from './errors.js';
-import { openDatabase, retryBusy } from './sqlite.js';
+import { openDatabase, shortWrite } from './sqlite.js';
 import type { TreeRow } from './githash.js';
 import { BUSY_TIMEOUT_MS, type Binding, CACHE_SCHEMA, CACHE_TABLES, type CacheOptions, type CacheResult, type Lease, type TempObject } from './cache-schema.js';
 import { type CacheCore, HELD, HOST_NAME, num, pidAlive } from './cache-leases.js';
@@ -101,16 +102,12 @@ export class AcquisitionCache {
       db = AcquisitionCache.#connect(dir);
     }
     const conn = db;
-    retryBusy(() => {
-      conn.exec('BEGIN IMMEDIATE');
-      try {
-        conn.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('binding', ?)").run(meta);
-        conn.exec('COMMIT');
-      } catch (error) {
-        conn.exec('ROLLBACK');
-        throw error;
-      }
-    });
+    try {
+      shortWrite(conn, () => conn.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('binding', ?)").run(meta));
+    } catch (error) {
+      conn.close();
+      throw error;
+    }
     return new AcquisitionCache(dir, db, options);
   }
 
@@ -136,7 +133,7 @@ export class AcquisitionCache {
       return out;
     } catch (error) {
       try {
-        this.#db.exec('ROLLBACK');
+        rollBack(this.#db);
       } catch {
         // rolled back already
       }

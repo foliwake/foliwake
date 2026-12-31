@@ -3,6 +3,8 @@
 // per page; a missing or unreadable database leaves the times approximate.
 import { existsSync } from 'node:fs';
 
+import { type StoredFacts, storedFacts } from '../publish/intent-facts.js';
+
 /** Recorded operation facts by operation ID (from the publisher's state database). */
 export interface OperationFacts {
   committedAt: string | null;
@@ -31,10 +33,9 @@ export function stateDatabaseLookup(dbPath: string | null | undefined): Operatio
         "AND state IN ('committed', 'invalidation_pending', 'done')";
       const rows = db.prepare(sql).all(...ids);
       for (const row of rows as Array<{ operation_id: unknown; intent: unknown }>) {
-        let intent: Record<string, unknown> | null = null;
+        let intent: StoredFacts | null = null;
         try {
-          const parsed: unknown = JSON.parse(String(row.intent));
-          intent = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+          intent = storedFacts(row.intent);
         } catch {
           intent = null;
         }

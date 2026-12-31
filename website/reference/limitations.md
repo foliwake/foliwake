@@ -79,7 +79,13 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - After a command was killed, a backup may say that it still runs. Make sure that its process is gone. Then remove the
   lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
 - The record of every operation is kept for good. After months the state database can reach hundreds of megabytes.
-  `foliwake operation gc` shows how much of that the long lists of old operations hold; removing them is not there yet.
+  `foliwake operation gc --site <id> --apply` [removes the long lists](/guide/configuration-storage#operation-details) of
+  old operations. It does so only when somebody runs it; the server does not do it by itself yet, and the dashboard does
+  not show it. The rest of the record stays, and the file does not shrink: the space is used again.
+- While `foliwake operation gc --apply` runs, do not run an older engine on the same state folder: it does not know that
+  an operation can be without its lists. The command needs to write in the folder of the configuration file.
+- The command line up to 0.31 does not know such a removal: when a retried `foliwake source sync` gets an old sync
+  without its lists, it prints "0 page(s)". `--json` has the counts, in `removedCounts`.
 
 ## People and sign-in {#people-and-sign-in}
 
@@ -281,17 +287,19 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   release waits for a person. `code release` alone keeps the pages as they are.
 - A page cannot name a version of a picture, or the library of another site. No focus point is used.
 - There are no rights by folder, and no credit or licence for a file.
-- Several files cannot be changed or put in the trash at once. The Media screen uploads at most 100 pictures at a time
-  and needs https or localhost.
+- Several files cannot be changed or put in the trash at once. The Media screen uploads at most 100 files at a time and
+  needs https or localhost.
 - A picture has at most 20 MB unless the site or installation says otherwise, never more than 64 MB, and at most 40
   million pixels. Animated GIF, WebP, AVIF and PNG files are refused: upload one frame.
-- <a id="media-downloads"></a>Files that are no pictures are added with `foliwake asset add <file> --as <name>` or the
-  API only. Update the command line first: `asset add` takes downloads since `@foliwake/cli` 0.27.0,
-  `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a video since 0.29.0. An older
-  one adds it as a download. At most 16 are sent to signed-in people at once (8 of them to players); one more is asked
-  to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media screen downloads up to 200 MB; use
-  `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that size was never tried on a real storage
-  service.
+- The Media screen adds files of every kind, and new versions of pictures only: use `foliwake asset add … --update` for
+  any other file. It does not warn, as `asset add` does, of a video that some browsers do not play. To go on with a
+  large file after the page was closed, choose the file again.
+- <a id="media-downloads"></a>To add files with the command line, update it first: `asset add` takes downloads since
+  `@foliwake/cli` 0.27.0, `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a
+  video since 0.29.0. An older one adds it as a download. At most 16 are sent to signed-in people at once (8 of them
+  to players); one more is asked to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media
+  screen downloads up to 200 MB; use `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that
+  size was never tried on a real storage service.
 - Whether the host can deliver a large file is checked only for a site whose `cache` names Cloudflare.
 - <a id="media-models"></a>3D models are shown as `.glb` files up to 50 MB, at rest and without their own lights. Draco
   and KTX2 compression, very large models and parts in other files are refused with the reason. Foliwake has no block

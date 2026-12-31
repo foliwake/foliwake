@@ -11,6 +11,7 @@
 // 3. Each taken row gets the verdict of its links (verdict.ts).
 // 4. A pending cache refresh of a finished row is updated from the intent.
 import { openDatabase } from '../../publish/db.js';
+import { PublishError } from '../../publish/errors.js';
 import { refuseUnconfirmed } from '../../publish/live-writes.js';
 import { withStateLease } from '../../sources/snapshots.js';
 import { isResetUnbound } from '../../operations/storage-reset.js';
@@ -128,6 +129,13 @@ async function recoverUnderOneLock(runtime: CoreRuntime, site: CoreSite, options
   }
 }
 
+/** Null, with the error among `refused`, when an intent has lost what recovery needs; any other error is thrown. */
+function notRecoverable(error: unknown, refused: PublishError[]): null {
+  if (!(error instanceof PublishError) || error.code !== 'OPERATION_DETAILS_REMOVED') throw error;
+  refused.push(error);
+  return null;
+}
+
 /** The claims and the engine's recovery, then each taken row's verdict and the refreshes that ended since. */
 async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settling): Promise<RecoveryAnswer> {
   const { settings, table, claims, now } = options;
@@ -152,6 +160,7 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
   // 3 and 4. Verdicts, then deliveries.
   const engineDb = openDatabase(settings.dbPath);
   const changed = new Set<string>();
+  const refused: PublishError[] = [];
   try {
     for (const { row, generation } of claims.taken) {
       // A deploy links no engine record (its steps are the engine's own operations): it stopped before it answered.
@@ -161,7 +170,8 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
       const steps = row.operation.steps;
       const { kind } = row.operation;
       const input = { kind, links, db: engineDb.raw, loadIntent, settings, scrub, steps, resolveBranch };
-      const outcome = decided ?? (await verdict(input));
+      const outcome = decided ?? (await verdict(input).catch((error) => notRecoverable(error, refused)));
+      if (outcome === null) continue; // its claim is given back; the others are settled all the same
       if (table.finish(row.operation.id, generation, outcome, now())) changed.add(row.operation.id);
     }
     // Storage moves whose operation has ended: the ones just settled, and any an earlier recovery left.
@@ -171,7 +181,7 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
         .links(row.operation.id)
         .filter((link) => link.kind === 'intent')
         .at(-1);
-      const intent = intentLink && engineDb.loadIntent(intentLink.ref);
+      const intent = intentLink && engineDb.loadIntentFacts(intentLink.ref);
       const delivery = intent ? intentDelivery(intent) : undefined;
       if (delivery && delivery.state !== 'pending' && table.settleDelivery(row.operation.id, delivery))
         changed.add(row.operation.id);
@@ -179,6 +189,7 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
   } finally {
     engineDb.close();
   }
+  if (refused.length > 0) throw refused[0];
   const operations = [...changed]
     .map((id) => table.get(site.id, id)?.operation)
     .filter((operation): operation is Operation => operation !== undefined);

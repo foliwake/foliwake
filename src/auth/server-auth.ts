@@ -1,13 +1,14 @@
 // A server's authentication and accounts, as its configuration names them:
 // which adapter, where its files are, its secret. Files sit next to the project
 // configuration, as the admin's drafts do.
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { setting } from '@foliwake/release-formats/brand';
 
 import { Accounts } from '../accounts/accounts.js';
 import { AccountStore } from '../accounts/store.js';
+import { makePrivateDatabase } from '../shared/private-database.js';
 import { ADAPTERS, type AdapterName } from './adapter.js';
 import { type BuiltinAdapter, type BuiltinOptions, createBuiltinAdapter } from './builtin.js';
 import { type MailSender, mailFromEnv } from './mail.js';
@@ -45,14 +46,9 @@ export function authDir(configFile: string): string {
   return dir;
 }
 
-/**
- * A database file made 0600 before SQLite opens it; SQLite gives new -wal and -shm files the same
- * mode. Existing ones, from an older start or another umask, are repaired too.
- */
 function privateDatabase(dir: string, name: string): string {
   const file = path.join(dir, name);
-  closeSync(openSync(file, 'a', 0o600));
-  for (const each of [file, `${file}-wal`, `${file}-shm`, `${file}-journal`]) if (existsSync(each)) chmodSync(each, 0o600);
+  makePrivateDatabase(file);
   return file;
 }
 

@@ -2,6 +2,7 @@
 // preview is still the current one, built from the same source snapshots; the content and code pair
 // that was reviewed is the pair publication makes live; every selected page renders as reviewed.
 import type { ExpectedVersion, IntentTarget, PublishIntent, SourceInput } from './db.js';
+import type { IntentFacts } from './intent-facts.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
@@ -201,7 +202,7 @@ export function comparePrepared(
 /** The preview operations this state database recorded, and a publication compared with its preview. */
 export function reviewedPreviews({ db }: PublisherCore) {
   // The preview operation (recorded in this state database) that committed `siteRelease`.
-  const previewIntentOf = (siteRelease: string): PublishIntent | null => db.committedPreview(siteRelease);
+  const previewIntentOf = (siteRelease: string): IntentFacts | null => db.committedPreview(siteRelease);
   // Whether there is one, without reading its body (the page snapshot it holds).
   const previewRecorded = (siteRelease: string): boolean => db.hasCommittedPreview(siteRelease);
 

@@ -4,9 +4,10 @@
 // invitations, CLI keys, audit and sites; `sites.org` references `organizations.id`). The folder is
 // private (0700, files 0600). One connection per database and process, kept
 // open for the process's life.
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
+import { makePrivateDatabase } from '../../shared/private-database.js';
 import { SqliteSiteStore } from './sqlite.js';
 import type { SiteStore } from './types.js';
 
@@ -44,8 +45,7 @@ export function openSiteStore(setting: SiteStoreSetting): SiteStore {
   const dir = path.dirname(setting.file);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  closeSync(openSync(setting.file, 'a', 0o600));
-  for (const each of [setting.file, `${setting.file}-wal`, `${setting.file}-shm`]) if (existsSync(each)) chmodSync(each, 0o600);
+  makePrivateDatabase(setting.file);
   const store = new SqliteSiteStore(setting.file);
   opened.set(setting.file, store);
   return store;

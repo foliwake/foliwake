@@ -39,6 +39,7 @@ import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { DEFAULT_RATE_LIMIT_BACKOFF_MS, MAX_REPORTED_RETRY_AFTER_MS } from '../plugin-api.js';
 import { AcquisitionError, cancelled, deadlinePassed, fail } from './errors.js';
 import { openDatabase } from './sqlite.js';
@@ -138,11 +139,7 @@ export class HostLedger {
       db.exec('COMMIT');
       return out;
     } catch (error) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // already rolled back
-      }
+      rollBack(db);
       throw error;
     }
   }

@@ -1,16 +1,18 @@
-// The state of the upload dialog: reads and hashes the files, asks the server about their paths, and sends them one
-// after another, each as a change of its own (change-run.ts).
+// The state of the upload dialog: the files are read (use-reading.ts), the server is asked about their paths, and they
+// are sent one after another, each as a change of its own (change-run.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { cancelUpload, sendFile } from '../../api/catalog-upload';
 import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { sendOriginal } from '../../api/media-files';
 import type { PlannedFile } from '../../api/media-types';
 import { ChangeRun } from './change-run';
-import { storedFileOf } from './hash-file';
 import { newRequestId } from './request-id';
-import { FILES_MAX, type UploadRow, isSendable, pathOf, rowsFor, unplanned } from './upload-rows';
+import { type UploadRow, isAddedAsVideo, isPartlySent, isSendable, pathOf, unplanned } from './upload-rows';
 import { callsOf } from './use-change';
+import { useReading, wholePercent } from './use-reading';
+import { type Rows, useRows } from './use-rows';
 
 export interface UploadTarget {
   api: AdminApi;
@@ -23,24 +25,6 @@ const PLAN_MAX = 20;
 const PLAN_DELAY_MS = 250;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** The rows, always the latest ones, for work that runs across renders. */
-function useRows() {
-  const [rows, setRows] = useState<UploadRow[]>([]);
-  const latest = useRef(rows);
-  const update = useCallback((change: (rows: UploadRow[]) => UploadRow[]) => {
-    latest.current = change(latest.current);
-    setRows(latest.current);
-  }, []);
-  const patch = useCallback(
-    (key: number, change: Partial<UploadRow>) =>
-      update((all) => all.map((row) => (row.key === key ? { ...row, ...change } : row))),
-    [update],
-  );
-  return { rows, latest, update, patch };
-}
-
-type Rows = ReturnType<typeof useRows>;
 
 /** Asks the server about every row whose path it has not judged yet, a moment after the last change. */
 function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: string, isRunning: boolean) {
@@ -71,37 +55,17 @@ function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: 
   return { problem, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** Files read one after another for as long as the dialog is open, whatever is sent or stopped meanwhile. */
-function useReading({ latest, update, patch }: Rows) {
-  const nextKey = useRef(1);
-  const isClosed = useRef(false);
-  const [leftOut, setLeftOut] = useState(0);
-  useEffect(() => {
-    isClosed.current = false;
-    return () => void (isClosed.current = true);
-  }, []);
-
-  async function add(files: readonly File[]) {
-    const room = FILES_MAX - latest.current.length;
-    setLeftOut(Math.max(0, files.length - room));
-    const added = rowsFor(files.slice(0, room), latest.current, nextKey.current);
-    nextKey.current += added.length;
-    update((all) => [...all, ...added]);
-    for (const { key, file, unusable } of added) {
-      if (unusable !== null) continue;
-      if (isClosed.current) return;
-      const read = storedFileOf(file).then(
-        (stored): Partial<UploadRow> => ({ stored }),
-        (): Partial<UploadRow> => ({ unusable: 'The file could not be read.' }),
-      );
-      patch(key, await read);
-    }
-  }
-  return { add, leftOut };
+/** How the bytes of a row get into the storage: a picture whole, as ever; any other file as the server asks for it. */
+function storing({ api, site }: UploadTarget, { patch }: Rows, { key, file, form, stored }: UploadRow) {
+  if (form === null) return (signal: AbortSignal) => sendOriginal(api, site, stored!, file, signal);
+  const onShare = (share: number) => patch(key, { share: wholePercent(share) });
+  const onSession = (session: string) => patch(key, { session });
+  return (signal: AbortSignal) => sendFile(api, site, stored!, file, { signal, onShare, onSession });
 }
 
 /** The changes of the rows, one at a time. */
-function useSending(target: UploadTarget, { latest, patch }: Rows, folder: string, onSaved: () => void) {
+function useSending(target: UploadTarget, state: Rows, folder: string, onSaved: () => void) {
+  const { latest, patch } = state;
   const runs = useRef(new Map<number, ChangeRun>());
   const running = useRef<ChangeRun | null>(null);
   const isStopping = useRef(false);
@@ -116,7 +80,7 @@ function useSending(target: UploadTarget, { latest, patch }: Rows, folder: strin
   function runOf(row: UploadRow): ChangeRun {
     const standing = runs.current.get(row.key);
     if (standing && row.state.kind === 'unknown') return standing;
-    const { api, core, site } = target;
+    const { core, site } = target;
     const file = row.stored!;
     const payload = {
       path: pathOf(row, folder),
@@ -124,11 +88,16 @@ function useSending(target: UploadTarget, { latest, patch }: Rows, folder: strin
       title: row.title,
       ...(row.isKept ? { allowDuplicate: true } : {}),
     };
-    const store = (signal: AbortSignal) => sendOriginal(api, site, file, row.file, signal);
+    const store = storing(target, state, row);
     const made = { site, request: newRequestId(), procedure: 'create' as const, payload };
-    const run = new ChangeRun(made, { ...callsOf(core, site), store }, (state) =>
+    const run = new ChangeRun(made, { ...callsOf(core, site), store }, (now) =>
       // After a refusal the server is asked about the path again: somebody may have taken it.
-      patch(row.key, { state, sentPath: payload.path, ...(state.kind === 'refused' ? { plan: null } : {}) }),
+      patch(row.key, {
+        state: now,
+        leaving: null,
+        sentPath: payload.path,
+        ...(now.kind === 'refused' ? { plan: null } : {}),
+      }),
     );
     runs.current.set(row.key, run);
     return run;
@@ -138,7 +107,11 @@ function useSending(target: UploadTarget, { latest, patch }: Rows, folder: strin
     isStopping.current = false;
     setIsRunning(true);
     const tried = new Set<number>();
-    const next = () => latest.current.find((row) => !tried.has(row.key) && isSendable(row, latest.current, folder));
+    // A video that is added meanwhile waits for the next time: use-first-video.ts may have something to say before.
+    const videos = new Set(latest.current.filter(isAddedAsVideo).map(({ key }) => key));
+    const isNext = (row: UploadRow) =>
+      !tried.has(row.key) && (!isAddedAsVideo(row) || videos.has(row.key)) && isSendable(row, latest.current, folder);
+    const next = () => latest.current.find(isNext);
     for (let row = next(); row && !isStopping.current; row = next()) {
       tried.add(row.key);
       running.current = runOf(row);
@@ -154,7 +127,7 @@ function useSending(target: UploadTarget, { latest, patch }: Rows, folder: strin
 export function useUpload(target: UploadTarget, folder: string, dropped: File[], onSaved: () => void) {
   const state = useRows();
   const { rows, update, patch } = state;
-  const { add, leftOut } = useReading(state);
+  const { add, asDownload, stopReading, leftOut, ...reading } = useReading(target.core, target.site, state);
   const { start, stop, isRunning } = useSending(target, state, folder, onSaved);
   const plans = usePlans(target, state, folder, isRunning);
 
@@ -166,11 +139,26 @@ export function useUpload(target: UploadTarget, folder: string, dropped: File[],
     void add(dropped);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const drop = (key: number) => update((all) => all.filter((row) => row.key !== key));
+
+  /** Leaves a file out, once the server gave up what it has of it. When it did not, the row says so and stays. */
+  async function remove(row: UploadRow) {
+    const { key, session } = row;
+    stopReading(key);
+    if (session === null || !isPartlySent(row)) return drop(key);
+    patch(key, { leaving: 'asked' });
+    await cancelUpload(target.api, session).then(
+      () => drop(key),
+      (error: unknown) => patch(key, { leaving: { failed: messageOf(error) } }),
+    );
+  }
+
   const again = { state: { kind: 'ready' } } as const;
   return {
     rows,
-    planProblem: plans.problem,
-    retryPlan: plans.retry,
+    /** Why the server could not be asked about the files or their paths. */
+    planProblem: reading.problem ?? plans.problem,
+    retryPlan: reading.problem === null ? plans.retry : reading.retry,
     /** Files of the last choice over the most an upload takes. */
     leftOut,
     isRunning,
@@ -179,7 +167,10 @@ export function useUpload(target: UploadTarget, folder: string, dropped: File[],
     stop,
     rename: (key: number, name: string) => patch(key, { name, ...again }),
     keep: (key: number, isKept: boolean) => patch(key, { isKept, ...again }),
-    remove: (key: number) => update((all) => all.filter((row) => row.key !== key)),
+    asDownload,
+    remove,
+    /** Takes back that a file is left out, which the server could not be told. */
+    keepAfterAll: (key: number) => patch(key, { leaving: null }),
   };
 }
 

@@ -2,6 +2,7 @@
 // first part, and the small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never
 // named in an <img>.
 // Only an <audio> or a <video> names an address: the server takes it from a player of this page without the header.
+import { busyPauseOf, sleep, waitOf } from '../../../src/files/upload/busy';
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
@@ -17,7 +18,8 @@ export interface PictureOf {
 
 const enc = encodeURIComponent;
 
-async function send(api: AdminApi, path: string, init: RequestInit): Promise<Response> {
+/** One request about bytes, with the CSRF header; a refusal throws ApiError. */
+export async function send(api: AdminApi, path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
   if (api.csrfToken) headers.set(CSRF_HEADER, api.csrfToken);
   const response = await fetch(path, { ...init, credentials: 'same-origin', headers }).catch((error: unknown) => {
@@ -28,6 +30,23 @@ async function send(api: AdminApi, path: string, init: RequestInit): Promise<Res
   if (response.status === 401) api.onUnauthorized?.();
   const body = (await shortJson(response)) as ApiErrorBody | null;
   throw new ApiError(response.status, body?.error);
+}
+
+/**
+ * Does the work again for as long as the server is busy with other files, or the account made too many requests within
+ * a minute: as long as an upload of any other file waits, and no longer than the signal lets it.
+ */
+async function whenFree<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  const until = Date.now() + waitOf({});
+  for (;;) {
+    try {
+      return await work();
+    } catch (error) {
+      const pause = error instanceof ApiError ? busyPauseOf(error.code) : null;
+      if (pause === null || Date.now() + pause * 1000 >= until) throw error;
+      await sleep(pause * 1000, signal);
+    }
+  }
 }
 
 /**
@@ -42,7 +61,7 @@ export async function sendOriginal(
   signal: AbortSignal,
 ): Promise<boolean | null> {
   const path = `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`;
-  const response = await send(api, path, { method: 'PUT', body, signal });
+  const response = await whenFree(signal, () => send(api, path, { method: 'PUT', body, signal }));
   const answer = (await shortJson(response)) as { created?: unknown } | null;
   return typeof answer?.created === 'boolean' ? answer.created : null;
 }

@@ -2,6 +2,8 @@
 // §11) and their forward-only migrations. Only db.ts opens the database.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { addMissingColumn } from '../shared/sqlite-columns.js';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS operations (
   operation_id TEXT PRIMARY KEY,
@@ -65,17 +67,16 @@ export function createSchema(db: DatabaseSync): void {
   db.exec(SCHEMA);
   // Repository identity of a prepared revision (JSON {mode, identity});
   // NULL for provenance recorded before repository binding existed.
-  const columns = db.prepare('PRAGMA table_info(code_provenance)').all().map((c) => c.name);
-  if (!columns.includes('source_repository')) db.exec('ALTER TABLE code_provenance ADD COLUMN source_repository TEXT');
+  addMissingColumn(db, 'code_provenance', 'source_repository', 'TEXT');
   // Cache refresh targets and purge audit fields: NULL for rows written before them.
-  const columnsOf = (table: string): unknown[] => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-  if (!columnsOf('invalidations').includes('target')) db.exec('ALTER TABLE invalidations ADD COLUMN target TEXT');
-  const audit = columnsOf('purge_log');
+  addMissingColumn(db, 'invalidations', 'target', 'TEXT');
   for (const [name, type] of [['operation_id', 'TEXT'], ['invalidation_id', 'INTEGER'], ['purger', 'TEXT'], ['target', 'TEXT'], ['all_mutable', 'INTEGER']]) {
-    if (!audit.includes(name)) db.exec(`ALTER TABLE purge_log ADD COLUMN ${name} ${type}`);
+    addMissingColumn(db, 'purge_log', name!, type!);
   }
   // Query index all-mutable scope (query-index.md §5), forward-only: existing rows get 0 (not all-mutable).
-  if (!columnsOf('invalidations').includes('all_mutable')) db.exec('ALTER TABLE invalidations ADD COLUMN all_mutable INTEGER NOT NULL DEFAULT 0');
+  addMissingColumn(db, 'invalidations', 'all_mutable', 'INTEGER NOT NULL DEFAULT 0');
+  // When the lists of an old intent were removed (intent-facts.ts): NULL while it is whole.
+  addMissingColumn(db, 'operations', 'details_removed_at', 'TEXT');
   createPreviewIndex(db);
   createMigrationIndex(db);
 }

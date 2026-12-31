@@ -2,8 +2,8 @@
 // reconciles the store with this state database (§6.5, §6.6, §11); status() reports live, preview,
 // the operations and the invalidations still pending per cache.
 import type { OperationRow, PublishIntent } from './db.js';
-import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
+import { type IntentFacts, parseIntentFacts } from './intent-facts.js';
 import { refreshStands } from './purge-scope.js';
 import { type CacheDecision, decideCaches } from './commit-record.js';
 import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
@@ -37,7 +37,7 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
     const explained = new Set<SiteReleaseId>();
     for (const row of db.allOperations()) {
       if (!COMMITTED_STATES.has(row.state)) continue;
-      const intent = parseIntentBody(row.intent);
+      const intent = parseIntentFacts(row.intent);
       if (intent.target?.site_release) explained.add(intent.target.site_release);
       // An older purge of pages alone does not explain the indexes and cached 404s of those releases.
       const { reconciled_through: through, invalidation } = intent;
@@ -144,14 +144,14 @@ export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
   };
 
 /** An open write of live that brings other redirects: recovery may bring them live, so whoever confirms it is told. */
-const bringsRedirects = (intent: PublishIntent, state: OperationRow['state']): boolean =>
+const bringsRedirects = (intent: IntentFacts, state: OperationRow['state']): boolean =>
   (state === 'commit_pending' || state === 'commit_unknown') &&
   intent.channel !== 'preview' &&
   intent.changes_redirects === true;
 
 /** One operation as `status` lists it. */
 function statusOperation(row: OperationRow): PublisherStatus['operations'][number] {
-  const intent = parseIntentBody(row.intent);
+  const intent = parseIntentFacts(row.intent);
   // The target itself when committed (so `committed.x` is `intent.target.x`).
   const committed = COMMITTED_STATES.has(row.state) && intent.target;
   return {
@@ -170,6 +170,7 @@ function statusOperation(row: OperationRow): PublisherStatus['operations'][numbe
     block_warnings: toldWarnings(intent, row.state),
     preview_mode: intent.preview_mode ?? null,
     ...(bringsRedirects(intent, row.state) ? { redirects: true as const } : {}),
+    ...(row.details_removed_at === null ? {} : { details_removed_at: row.details_removed_at }),
   };
 }
 
