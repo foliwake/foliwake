@@ -7,17 +7,10 @@ import { test } from 'node:test';
 import { sharedParts } from '../../dist/admin/release-chrome.js';
 import { sharedSlot } from '../../dist/operations/rollback-shared.js';
 import { findEntry, liveEntryDigest, pagesById } from '../../dist/publish/records.js';
-import { largeSite } from '../../tools/large-site/site.mjs';
-import { entryOf } from '../../tools/large-site/releases.mjs';
 import { workCounter } from '../../tools/large-site/work.mjs';
+import { releaseOf } from './counts.js';
 
 const { measure } = workCounter({});
-
-function releaseOf(pages) {
-  const site = largeSite({ pages });
-  const entries = Object.fromEntries(site.pages.map((page) => [page.path, entryOf(site, page).entry]));
-  return { schema: 'content-release/1', html_contract: 2, entries };
-}
 
 const visitsOf = async (run) => (await measure(run)).work.visited;
 
@@ -50,8 +43,13 @@ test('the pages of a release are walked once for any number of lookups, and agai
   const askForAll = () => {
     for (const id of ids) findEntry(release, id);
   };
-  assert.equal(await visitsOf(askForAll), 100);
-  assert.equal(await visitsOf(askForAll), 0);
+  const askingAlone = 100; // the loop over the IDs
+  assert.equal(
+    await visitsOf(askForAll),
+    askingAlone + 2 * 100 + 2 * 100,
+    'the list made, walked, each pair taken apart',
+  );
+  assert.equal(await visitsOf(askForAll), askingAlone);
   assert.equal(pagesById({ entries: release.entries }), pagesById(release), 'one map per list of entries');
   assert.notEqual(pagesById({ entries: { ...release.entries } }), pagesById(release));
 });

@@ -217,8 +217,10 @@ node tools/large-site/measure.mjs --pages 5000 --count    # what they looked at:
 node tools/large-site/measure.mjs --pages 18800 --files 2 # the work on the releases alone, without the folder
 ```
 
-The tests in `test/large-site` compare the counts at two small sizes, so a search through all pages for each page
-fails in CI. `FOLIWAKE_LARGE_SITE_PAGES=6000` runs the same tests at a real size. To find a page of a release by its
+The tests in `test/large-site` compare the counts of the operations and lookups they name at two small sizes, and fail
+in CI when one grows faster than the site. They see walks through arrays, Maps, Sets and `Object.entries`, not a loop by
+index, and only the operations they run: a new operation or lookup over all pages needs a test of its own there.
+`FOLIWAKE_LARGE_SITE_PAGES=6000` runs the same tests at a real size. To find a page of a release by its
 ID use `findEntry` or `pagesById`: they walk the release once.
 
 ## Repository layout

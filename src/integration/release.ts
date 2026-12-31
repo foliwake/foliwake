@@ -110,8 +110,15 @@ export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewR
 }
 
 /** The page entry of `pageId` in the release, or null. */
-export function pageOf(release: Pick<PreviewRelease, 'cr'>, pageId: string): PlacedEntry | null {
+export function pageOf(release: PreviewRelease, pageId: string): PlacedEntry | null {
   return findEntry(release.cr, pageId);
+}
+
+/** The entry a review target pinned: the one at `path`, when it is the page's. */
+export function pinnedEntry(release: PreviewRelease, path: string, pageId: string | undefined): ContentEntry | null {
+  const { entries } = release.cr;
+  const entry = Object.hasOwn(entries, path) ? entries[path] : undefined;
+  return entry !== undefined && entry.page_id === pageId ? entry : null;
 }
 
 export interface ChannelRelease {
@@ -138,6 +145,15 @@ export async function readChannel(
     await readJson(reader.readContentReleaseRecord(channel, sr.content_release)),
   );
   return { siteRelease: record.site_release, generation: record.generation, sr, cr };
+}
+
+/** Where a page is in a channel's release, as the state of a page tells it; null: the channel has no release. */
+export function pageInChannel(channel: ChannelRelease | null, pageId: string | null) {
+  if (channel === null) return null;
+  const { siteRelease, generation, cr } = channel;
+  const found = pageId === null ? null : findEntry(cr, pageId);
+  const bodySha256 = found?.entry.body.slice('sha256:'.length) ?? null;
+  return { siteRelease, generation, contains: found !== null, path: found?.path ?? null, bodySha256 };
 }
 
 /** A preview entry with its media keys as live keys (for comparing a preview page with live). */

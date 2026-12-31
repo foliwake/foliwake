@@ -1,5 +1,8 @@
 // The comparisons a person looks at before a release, at two sizes: the release view of the dashboard, what a
 // rollback changes, and what a publication of the preview changes (the difference of two releases).
+//
+// The dashboard and the rollback open the store by the settings of the site, past the store that counts requests. So
+// their requests and bytes are not told here; the objects they read are rows of the folder store, and counted there.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
@@ -11,7 +14,7 @@ import { outcomesOf } from '../../dist/operations/release-diff/outcomes.js';
 import { rollbackChanges } from '../../dist/operations/rollback-changes.js';
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { cleanupAll } from '../publish/helpers.js';
-import { LARGE, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
+import { LARGE, LOCAL_WORK, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
 
 const CODE = { chrome: { header: '/en/part-0/text-0' }, hasIcon: false, query: null, access: null };
 
@@ -72,20 +75,20 @@ test('the release view of the dashboard: every page once, and the work grows no 
   assert.equal(view.result.pages.length, LARGE);
   assert.equal(changedIn(view.result.pages), edited - 1, 'the edited pages that are not live yet');
   assert.equal(view.result.pages.filter(({ previewed }) => previewed).length, edited);
-  assertLinear('release view', small.view.work, view.work);
-  assertVisitsPerPage('release view', small.view.work, view.work, 17);
+  assertLinear('release view', small.view.work, view.work, LOCAL_WORK);
+  assertVisitsPerPage('release view', small.view.work, view.work, 30);
 });
 
 test('the difference of two releases: the changed pages, and the work grows no faster than the site', () => {
   const { rows, edited } = large;
   assert.equal(rows.result.length, edited - 1);
-  assertLinear('difference', small.rows.work, rows.work);
-  assertVisitsPerPage('difference', small.rows.work, rows.work, 146);
+  assertLinear('difference', small.rows.work, rows.work, [...LOCAL_WORK, 'requests', 'bytesDown']);
+  assertVisitsPerPage('difference', small.rows.work, rows.work, 239);
 });
 
 test('what a rollback changes: the changed pages, and the work grows no faster than the site', () => {
   const { rollback, edited } = large;
   assert.equal(rollback.result.pages.length, edited - 1);
-  assertLinear('rollback', small.rollback.work, rollback.work);
-  assertVisitsPerPage('rollback', small.rollback.work, rollback.work, 69);
+  assertLinear('rollback', small.rollback.work, rollback.work, LOCAL_WORK);
+  assertVisitsPerPage('rollback', small.rollback.work, rollback.work, 110);
 });

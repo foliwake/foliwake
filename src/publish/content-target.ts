@@ -10,7 +10,7 @@ import { chromeChanged } from './chrome-purge.js';
 import { codeChangeWarnings } from './compilation-code.js';
 import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
-import { required, snapshotsById } from './facts.js';
+import { firstById, required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
@@ -136,7 +136,7 @@ export type Classification =
 export function classifySelected(intent: PublishIntent, live: LiveState): Classification {
   const selectedTable = intent.redirect_selection;
   let allSatisfied = !selectedTable || selectedTable.manifest?.digest === live.sr.redirects?.digest;
-  const snapshotOf = snapshotsById(intent.snapshot ?? []);
+  const snapshotOf = firstById(intent.snapshot ?? []);
   for (const selected of intent.selected) {
     const found = findEntry(live.cr, selected.page_id);
     const current = found ? entryDigest(found.entry, live.cr.html_contract) : 'absent';

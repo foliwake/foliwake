@@ -9,7 +9,7 @@ import type { PublishIntent, RetainedEntry } from './db.js';
 import type { IntentFacts } from './intent-facts.js';
 import { entryDialectChanged } from './dialects.js';
 import { PublishError } from './errors.js';
-import { required } from './facts.js';
+import { firstById, required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -56,8 +56,9 @@ export function preparedByOf(
   if (!baseIntent) return () => null;
   const { operation_id: operation, pages, retained = [] } = baseIntent;
   const prepared = new Set(pages);
-  const earlier = new Map(retained.map((kept) => [kept.page_id, kept.prepared_by]));
-  return (pageId) => (prepared.has(pageId) ? { operation, site_release: baseId } : (earlier.get(pageId) ?? null));
+  const earlier = firstById(retained);
+  return (pageId) =>
+    prepared.has(pageId) ? { operation, site_release: baseId } : (earlier.get(pageId)?.prepared_by ?? null);
 }
 
 // Entries this preview keeps without compiling them must have the dialect this code gives their

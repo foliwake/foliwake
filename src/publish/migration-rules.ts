@@ -2,13 +2,7 @@
 // the publisher's state: its page set, what its code must be, and how its result reads.
 import { assertComponentsDeclared, assertTemplateRules, type CodeArtifact } from './code.js';
 import { PublishError } from './errors.js';
-import {
-  type ContentEntry,
-  type ContentReleaseRecord,
-  type SiteReleaseRecord,
-  HTML_CONTRACT,
-  pagesById,
-} from './records.js';
+import { type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, HTML_CONTRACT } from './records.js';
 import { isPageIdList } from './request-checks.js';
 
 export function checkPageList(value: unknown, name: string): string[] {
@@ -23,27 +17,29 @@ export function migrationPageSet(
   add: readonly string[],
   remove: readonly string[],
 ): string[] {
-  const livePages = pagesById(live.cr);
+  const livePages = Object.values(live.cr.entries).map((entry) => entry.page_id);
+  const onLive = new Set(livePages);
   const removed = new Set(remove);
   for (const pageId of remove) {
-    if (!livePages.has(pageId))
+    if (!onLive.has(pageId))
       throw new PublishError('PUBLISH_NOT_LIVE', `Page "${pageId}" is not live, so a migration cannot remove it.`);
   }
   for (const pageId of add) {
-    if (livePages.has(pageId))
+    if (onLive.has(pageId))
       throw new PublishError(
         'PUBLISH_BAD_REQUEST',
         `Page "${pageId}" is live: a migration rebuilds it anyway, so it cannot be added.`,
       );
   }
-  return [...[...livePages.keys()].filter((pageId) => !removed.has(pageId)), ...add].sort();
+  return [...livePages.filter((pageId) => !removed.has(pageId)), ...add].sort();
 }
 
 export function refuseOtherContractCode(artifact: CodeArtifact): void {
   if (artifact.record.html_contract === HTML_CONTRACT) return;
   throw new PublishError(
     'INCOMPATIBLE_HTML_CONTRACT',
-    `Code release ${artifact.id} supports html_contract ${artifact.record.html_contract}; this engine compiles pages for ${HTML_CONTRACT}.`,
+    `Code release ${artifact.id} supports html_contract ${artifact.record.html_contract}; ` +
+      `this engine compiles pages for ${HTML_CONTRACT}.`,
   );
 }
 

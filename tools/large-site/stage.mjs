@@ -90,6 +90,7 @@ function operations(context, folder) {
   return {
     edit: (page, revision) => writePage(folder, page, revision),
     changeCode: () => changeCode(dir),
+    openContent: () => withContent(context, () => null),
     preview: (pages) => run((publisher) => publisher.preview({ pages, requestedBy })),
     publish: (pages, more = {}) => run((publisher) => publisher.publish({ pages, requestedBy, ...more })),
     unpublish: (pages) => run((publisher) => publisher.unpublish({ pages, requestedBy })),
