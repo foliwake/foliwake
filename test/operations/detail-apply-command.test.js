@@ -65,6 +65,20 @@ describe('without somebody to ask', T, () => {
     assert.deepEqual(removedIds(site), []);
   });
 
+  test('an empty --config names none, although the environment and the folder have one', async () => {
+    const { dir, file, site } = await filledSite(tmp);
+    const options = { cwd: dir, encoding: 'utf8', timeout: 60_000, env: { ...env, FOLIWAKE_CONFIG: file } };
+    for (const empty of [['--config='], ['--config', ''], ['--config', ' ']]) {
+      const args = [CLI, 'operation', 'gc', ...empty, '--site', 'docs', '--apply', '--yes'];
+      const { status, stdout, stderr } = spawnSync(process.execPath, args, options);
+      assert.equal(status, 1, stdout + stderr);
+      assert.match(stderr, /--config is empty/);
+      assert.equal(stdout, '');
+    }
+    assert.deepEqual(records(site), { approvals: [], runs: [] });
+    assert.deepEqual(removedIds(site), []);
+  });
+
   test('--yes: the numbers, the cut-off and the backup first, then what was removed; and again', async () => {
     const { file, site } = await filledSite(tmp);
     const { status, stdout, stderr } = gc(file, '--site', 'docs', '--apply', '--yes');
@@ -142,8 +156,8 @@ import os, pty, sys
 status = pty.spawn(sys.argv[1:])
 sys.exit(os.waitstatus_to_exitcode(status))`;
 
-/** Runs the command in a terminal, and types `keys` when it asks. `report`: a file for what goes to stdout. */
-async function answered(file, keys, report = null) {
+/** Runs the command in a terminal, and types `keys` when it asks `question`. `report`: a file for what goes to stdout. */
+async function answered(file, keys, report = null, question = 'as the shortest time?') {
   const target = report === null ? '' : ` > '${report}'`;
   const inWindow = ['/bin/sh', '-c', `stty cols 200 rows 50 && exec "$@"${target}`, 'sh', process.execPath];
   const args = ['-c', TERMINAL, ...inWindow, ...commandOf(file, ['--site', 'docs', '--apply'])];
@@ -153,7 +167,7 @@ async function answered(file, keys, report = null) {
   let isAnswered = false;
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     output += chunk;
-    if (isAnswered || !output.includes('as the shortest time?')) return;
+    if (isAnswered || !output.includes(question)) return;
     isAnswered = true;
     child.stdin.write(keys);
   });
@@ -205,5 +219,33 @@ describe('at a terminal', T, () => {
       assert.doesNotMatch(readFileSync(report, 'utf8'), part);
     }
     assert.match(readFileSync(report, 'utf8'), /With 90 days: /);
+  });
+
+  test('the approval that a yes replaces stands there too, when the report goes into a file', async () => {
+    const { file, site } = await filledSite(tmp);
+    const question = async (name) => {
+      const report = path.join(tmp, `${name}.txt`);
+      return (await answered(file, 'n', report)).output;
+    };
+    assert.match(await question('none'), /Nothing is approved for site docs yet\./);
+    const approve = () => assert.equal(gc(file, '--site', 'docs', '--apply', '--yes').status, 0);
+    setKeepDays(file, 'forever');
+    approve();
+    setKeepDays(file, 90);
+    const ofForever = await question('forever');
+    assert.match(ofForever, /Approved for site docs now: "forever", by operator:cli on 2/);
+    assert.match(
+      ofForever,
+      /A YES REPLACES THAT, which allowed no removal at all\. From then on 90 days is approved\./,
+    );
+    assert.deepEqual(records(site).approvals, [['docs', 'forever']]);
+    approve();
+    assert.match(
+      await question('same'),
+      /Approved for site docs now: 90 days, by .*\s+A yes approves the same again\./,
+    );
+    setKeepDays(file, 'forever');
+    const toForever = await answered(file, 'n', null, 'Approve "forever"');
+    assert.match(toForever.output, /now: 90 days, by [^]*A YES REPLACES THAT\. From then on "forever" is approved/);
   });
 });

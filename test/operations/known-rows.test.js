@@ -106,7 +106,10 @@ function longHistory(db) {
   db.exec('COMMIT');
 }
 
-/** How long each write transaction of a batch took (ms), while `work` is done; `before`: called before each. */
+/**
+ * How long each write transaction of a batch took (ms), while `work` is done. `before`: called before each write
+ * transaction, that of the lease included; only the last one before a commit of the cleaning is timed.
+ */
 async function batchTimes(work, before) {
   const { exec } = DatabaseSync.prototype;
   const times = [];

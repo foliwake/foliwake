@@ -87,7 +87,13 @@ export function intentWrites(
     },
     saveIntentBody(intent) {
       transaction(() => {
-        savableState(q, intent.operation_id);
+        const stored = savableState(q, intent.operation_id);
+        // Which release it made is evidence for others (what may be cleaned): only a transition may write it again.
+        if (typeof stored === 'string' && COMMITTED.has(stored)) {
+          throw new Error(
+            `operation ${intent.operation_id} is ${stored}; its record is not rewritten without a transition`,
+          );
+        }
         q('UPDATE operations SET intent = ? WHERE operation_id = ?').run(JSON.stringify(intent), intent.operation_id);
       });
     },

@@ -5,7 +5,6 @@
 // are read.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 
-import { rollBack } from '../../shared/sqlite-transaction.js';
 import { deliverySchema } from '../../core/operations/schemas.js';
 import type { LinkKind } from '../../core/operations/table.js';
 import type { InvalidationRowState } from '../../publish/db.js';
@@ -342,13 +341,8 @@ export function readFacts(db: DatabaseSync, site: ScannedSite, known: KnownRows 
   return scan;
 }
 
-/** The facts and the sizes of the site, in one transaction. */
+/** The facts and the sizes of the site, inside a transaction of the caller. */
 export function scanState(db: DatabaseSync, site: ScannedSite): StateScan {
-  db.exec('BEGIN');
-  try {
-    const stored = storedBytes(db, readStateTables(db));
-    return { ...readFacts(db, site), stored, database: databaseBytes(db) };
-  } finally {
-    rollBack(db);
-  }
+  const stored = storedBytes(db, readStateTables(db));
+  return { ...readFacts(db, site), stored, database: databaseBytes(db) };
 }

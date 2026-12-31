@@ -23,11 +23,17 @@ pnpm foliwake --help
 pnpm test         # all tests; store and real-store tests need `pnpm store:up`
 pnpm test:acceptance  # the owner demos, automated (real CLI, store and browser)
 pnpm test:ci      # the fast set that CI runs: no store, Docker, browser or network
-pnpm test:old-engine   # an engine from before reads and works on today's data: FOLIWAKE_OLD_ENGINE names its built checkout
+pnpm test:old-engine   # the engine of the last release on today's data; needed before a release (see below)
 # R2 portability tests read a git-ignored .env (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET) and skip with a visible gap without it
 ```
 
 Pull requests in the public repository are checked by GitHub Actions ([tests.yml](../.github/workflows/tests.yml)): build, typecheck, the open-source hygiene scan (`pnpm oss:scan`) and the fast test set, `pnpm test:ci` (in four parallel shards). That set needs no store, Docker, browser or network (store tests skip with `FOLIWAKE_SKIP_STORE=1`); [tools/ci-tests.mjs](../tools/ci-tests.mjs) lists what it leaves out and why. Run `pnpm test:ci` before opening a pull request to see what CI will see. It does not replace the full suite: `pnpm test` with the store, Google Chrome and Docker runs locally before every merge.
+
+**Before every release run `pnpm test:old-engine`.** An engine of the release before has to read, recover and work on
+the state and the records that this one writes, also on a database whose old operations lost their lists: that is what going
+back to it needs. Build a checkout of the last released commit and name it:
+`FOLIWAKE_OLD_ENGINE=<checkout> pnpm test:old-engine`. Without one the command fails. The other test commands only
+report the test as skipped, and so does CI on pull requests: a green pull request says nothing about it.
 
 A change to the content generator, block definitions or the block kit also runs the acceptance harness, which
 compiles the same sites with two engine builds and fails on any difference; its allowlist names only changed tests:

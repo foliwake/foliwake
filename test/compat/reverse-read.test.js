@@ -44,8 +44,9 @@ function get(port, pathname) {
 }
 
 // A skipped run must show up in the counts as a skipped TEST (a skipped suite counts nothing).
-if (skip && process.env.FOLIWAKE_OLD_ENGINE_REQUIRED === '1') test('an older engine is there to read with', () => assert.fail(skip));
-else if (skip) test('R3 P0: an older engine reads what the current engine wrote', { skip }, () => {});
+if (skip && process.env.FOLIWAKE_OLD_ENGINE_REQUIRED === '1') {
+  test('an older engine is there to read with', () => assert.fail(skip));
+} else if (skip) test('R3 P0: an older engine reads what the current engine wrote', { skip }, () => {});
 else describe('R3 P0: an older engine reads what the current engine wrote', () => {
   const old = (relative) => import(pathToFileURL(path.join(OLD, 'dist', relative)).href);
   let run;

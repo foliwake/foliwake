@@ -3,6 +3,7 @@
 // `-shm` beside a database, as for every reader; the database and an existing `-wal` stay as they are.
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
 import type { Candidate } from './batch.js';
@@ -112,13 +113,15 @@ interface FileScan {
   lastCleaning: Cleaning | null;
 }
 
+/** All in one transaction: the operations, the approval and the journal are of the same moment. */
 function scanFile(dbPath: string, site: ScannedSite): FileScan {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('PRAGMA busy_timeout = 5000; BEGIN');
     const scan = scanState(db, site);
     return { scan, approval: readApproval(db, site.id), lastCleaning: lastCleaning(db, site.id) };
   } finally {
+    rollBack(db);
     db.close();
   }
 }
@@ -131,6 +134,8 @@ function scanOrProblem(dbPath: string, site: ScannedSite): { read: FileScan | nu
     return { read: null, blockers: [unreadable(`the state database cannot be read (${(error as Error).message})`)] };
   }
 }
+
+const hasPublications = (facts: readonly OperationFact[]): boolean => facts.some(({ table }) => table === 'operations');
 
 /** The blockers as a report has them; null: none. */
 export const blockedBy = (blockers: readonly Blocker[]): SiteDetailReport['blocked'] =>
@@ -156,7 +161,12 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
   const folder = await readStateFolder(site);
   const { read, blockers } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames });
   const found = read?.scan ?? EMPTY_SCAN;
-  const all = [...blockers, ...folder.blockersWith(found.facts), ...found.blockers, ...blockersOf(found.facts)];
+  const all = [
+    ...blockers,
+    ...folder.blockersWith(hasPublications(found.facts)),
+    ...found.blockers,
+    ...blockersOf(found.facts),
+  ];
   const { numbers, candidates } = numbersOf(found, scannedAt.getTime(), keepDays.value);
   const report = {
     site: site.id,

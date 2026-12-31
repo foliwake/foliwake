@@ -84,12 +84,22 @@ function firstOf({ known, candidates, limits }: BatchWork, mayGo: (fact: Operati
 const isSame = (a: OperationFact['release'], b: OperationFact['release']): boolean =>
   a?.channel === b?.channel && a?.generation === b?.generation;
 
-function removeLists({ db, at }: BatchWork, { candidate: { table, id }, fact }: Pick): void {
+/** Whether a body just read is the one that was decided about: of this site, and of the same release. */
+function isAsDecided({ site }: BatchWork, { candidate, fact }: Pick, body: unknown): boolean {
+  if (candidate.table !== 'operations') return true;
+  if (!isRecord(body) || !isSame(releaseOf(body), fact.release)) return false;
+  return site.mayHaveOtherNames || body.site === undefined || body.site === site.id;
+}
+
+function removeLists(work: BatchWork, pick: Pick): void {
+  const { db, at } = work;
+  const { table, id } = pick.candidate;
   const { read, write, reduce } = BODIES[table];
   const body: unknown = JSON.parse(String(db.prepare(read).get(id)?.body ?? null));
   const reduced = reduce(body);
-  const isAsDecided = table !== 'operations' || (isRecord(body) && isSame(releaseOf(body), fact.release));
-  if (reduced === null || !isAsDecided) throw new Error(`the record of operation ${id} is not what was read before`);
+  if (reduced === null || !isAsDecided(work, pick, body)) {
+    throw new Error(`the record of operation ${id} is not what was read before`);
+  }
   const { changes } = db.prepare(write).run(JSON.stringify(reduced), at, id);
   if (Number(changes) !== 1) throw new Error(`operation ${id} was not changed as expected`);
 }
@@ -98,7 +108,11 @@ function removeLists({ db, at }: BatchWork, { candidate: { table, id }, fact }: 
 export function removeBatch(work: BatchWork): BatchOutcome {
   const { db, site, folder, rule, known, run, at } = work;
   const { facts, waiting, blockers } = known.factsNow(site);
-  const all = [...folder.blockersWith(facts), ...blockers, ...blockersOf(facts)];
+  const all = [
+    ...folder.blockersWith(facts.some(({ table }) => table === 'operations')),
+    ...blockers,
+    ...blockersOf(facts),
+  ];
   if (all.length > 0) return { blockers: all };
   const keptReason = keptReasonOf({ facts, waiting, now: rule.now }, rule.keepDays);
   const picked = firstOf(work, (fact) => hasLists(fact) && keptReason(fact) === null);

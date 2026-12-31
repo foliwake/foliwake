@@ -6,6 +6,7 @@
 //
 // It may stop at any point, also when its process is killed: what was committed is in the journal, and a new run goes
 // on with the rest.
+import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { openOperationTable } from '../../core/operations/table.js';
@@ -84,11 +85,16 @@ class Stop extends Error {
   }
 }
 
+/** A restored backup can have the lock of a process of the old computer, which nobody here can ask after. */
+const OTHER_HOST =
+  'that is another host name: when its process is surely gone, `foliwake operation recover --break-lock` frees the site';
+
 /** Who keeps the site busy, when that is what `error` says; else null. */
 function holderOf(error: unknown): string | null {
   if (error instanceof StateLockedError) {
     const { command, pid, host, acquired_at: since } = error.holder;
-    return `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
+    const holder = `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
+    return host === os.hostname() ? holder : `${holder}; ${OTHER_HOST}`;
   }
   if (error instanceof FileLockBusy) return 'its configuration is being changed';
   return isBusy(error) ? 'another process writes to its database' : null;
@@ -161,6 +167,9 @@ const blockedNow = (blockers: readonly Blocker[]): Stop =>
 
 const nowText = (): string => new Date().toISOString();
 
+const hasPublications = (db: DatabaseSync): boolean =>
+  db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
+
 const isSameDecision = (a: Approval | null, b: Approval | null): boolean =>
   a?.keepDays === b?.keepDays && a?.by === b?.by && a?.at === b?.at;
 
@@ -177,7 +186,7 @@ function approve(run: Run): Promise<string | null> {
   const { value: keepDays } = shown.keepDays;
   return patiently(run.request, () =>
     holding(run, 'approval', (folder) => {
-      const blockers = folder.blockersWith([]); // an approval must not reach the database of another site
+      const blockers = folder.blockersWith(hasPublications(run.db)); // nor an approval in another site's database
       if (blockers.length > 0) throw blockedNow(blockers);
       refuseOtherDecision(run);
       const at = nowText();

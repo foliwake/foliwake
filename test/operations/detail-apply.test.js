@@ -12,13 +12,15 @@ import { appliedLines } from '../../dist/cli/render/operation-gc.js';
 import { configLockOf } from '../../dist/admin/config-file.js';
 import { makeCleaningTables } from '../../dist/operations/detail-removal/records.js';
 import { clearStateTables } from '../../dist/operations/storage-reset.js';
+import { createPublisher } from '../../dist/publish/index.js';
 import { backupDataDir, restoreDataDir } from '../../dist/server/data-backup.js';
 import { withFileLock } from '../../dist/shared/file-lock.js';
 import { sleep } from '../../dist/shared/sleep.js';
-import { createStateLock } from '../../dist/shared/state-lock.js';
+import { breakStateLock, createStateLock } from '../../dist/shared/state-lock.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { serverDatabaseFile } from '../../dist/sites/store/open.js';
 import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
 import { bind, NOW, addCore, addIntent, addRefresh, intentOf, makeState } from './detail-removal-site.js';
 import {
   DUE,
@@ -610,6 +612,86 @@ describe('a state folder that is not as it was', T, () => {
     assert.equal((await apply(restored)).ended, 'done');
     assert.deepEqual(removedIds(restored), DUE);
     assertWholeBatches(restored);
+  });
+
+  test('a backup with the lock of a running cleaning, restored on another computer: freed, and finished', async () => {
+    const { dir, file, site } = await filled();
+    const archive = path.join(tmp, `${path.basename(dir)}-locked.tar.gz`);
+    const holderIn = (one) => withDatabase(one, (db) => db.prepare('SELECT host, command FROM state_lock').get());
+    const running = applyInProcess({ file, seen: await seenOf(site), hold: { commit: 3, ms: 3_000 } });
+    while (records(site).runs[0]?.batches !== 2 || holderIn(site) === undefined) await sleep(10);
+    await backupDataDir(dir, archive);
+    assert.equal((await running).result.ended, 'done');
+    const target = mkdtempSync(path.join(tmp, 'locked-'));
+    await restoreDataDir(target, archive);
+    const { sites } = await loadProjectConfig({ file: path.join(target, path.basename(file)), env: {} });
+    const restored = sites.get('docs');
+    assert.equal(holderIn(restored).command, 'operation gc');
+    assert.equal(removedIds(restored).length, 2);
+    withDatabase(restored, (db) => db.exec("UPDATE state_lock SET host = 'the-old-computer'"));
+
+    const refused = await apply(restored, { patienceMs: 100 });
+    assert.deepEqual([refused.ended, refused.approved], ['busy', null]);
+    assert.match(refused.reason, /on the-old-computer; that is another host name: .*operation recover --break-lock/);
+    withDatabase(restored, breakStateLock);
+    const publisher = await createPublisher({ store: createMemoryStore(), dbPath: restored.dbPath, cwd: target });
+    try {
+      assert.deepEqual((await publisher.recover()).operations, [], 'work under the lock goes on');
+    } finally {
+      publisher.close();
+    }
+    assert.equal((await apply(restored)).ended, 'done');
+    assert.deepEqual(removedIds(restored), DUE);
+    assertWholeBatches(restored);
+  });
+
+  test('its record goes away between the look and the yes: no approval is written', async () => {
+    const { site } = await filled();
+    const seen = await seenOf(site);
+    rmSync(path.join(site.stateDir, 'site-binding.json'));
+    const { ended, approved, blocked } = await apply(site, { seen });
+    assert.deepEqual([ended, approved, blocked.first[0].reason], ['blocked', null, 'missing-evidence']);
+    assert.deepEqual(records(site), { approvals: [], runs: [] });
+  });
+
+  test('a record that became one of another site, in the same length: each body is looked at once more', async () => {
+    const { site } = await filled((db) => {
+      for (const generation of [1, 2, 3]) {
+        const intent = intentOf({ generation, site: 'docs' });
+        addIntent(db, { id: `op_${generation}`, days: 200 - generation, intent });
+      }
+    });
+    const sql = `UPDATE operations SET intent = replace(intent, '"site":"docs"', '"site":"othr"')
+      WHERE operation_id = 'op_2'`;
+    const rename = () => withDatabase(site, (db) => db.exec(sql));
+    const { ended, reason } = await apply(site, { onCommit: afterCommit(1, rename) });
+    assert.equal(ended, 'failed');
+    assert.match(reason, /op_2 is not what was read before/);
+    assert.deepEqual(removedIds(site), ['op_1']);
+  });
+
+  test('the report is of one moment: a cleaning that ends while it is made is in all of it, or in none', async () => {
+    const { site } = await filled();
+    const { prepare } = DatabaseSync.prototype;
+    let changed = false;
+    DatabaseSync.prototype.prepare = function (sql) {
+      if (!changed && sql.includes('FROM operation_retention')) {
+        changed = true;
+        withDatabase(site, (db) => {
+          makeCleaningTables(db);
+          db.exec("INSERT INTO operation_retention VALUES ('docs', '30', 'operator:other', '2026-06-30')");
+        });
+      }
+      return prepare.call(this, sql);
+    };
+    withDatabase(site, makeCleaningTables);
+    try {
+      assert.equal((await shownOf(site)).approval, null, 'not the approval that came after the operations were read');
+    } finally {
+      DatabaseSync.prototype.prepare = prepare;
+    }
+    assert.ok(changed);
+    assert.equal((await shownOf(site)).approval.keepDays, 30);
   });
 
   test('a database from before the columns and tables: they are added, and the lists go', async () => {

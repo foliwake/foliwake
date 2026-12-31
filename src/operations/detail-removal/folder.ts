@@ -4,7 +4,7 @@ import { statSync } from 'node:fs';
 import { type StateBindingRecord, readStateBinding } from '../../sites/binding-records.js';
 import type { Site } from '../../sites/config.js';
 import { resetMarkerPath } from '../../sites/unfinished-reset.js';
-import { type Blocker, type OperationFact, shown } from './rule.js';
+import { type Blocker, shown } from './rule.js';
 import { missingEvidence } from './state-tables.js';
 
 export const unreadable = (detail: string): Blocker => ({ reason: 'unreadable', operation: null, detail });
@@ -35,9 +35,9 @@ async function readBinding({ id, stateDir, storageTarget }: Site): Promise<Bindi
 }
 
 /** Without a record the state folder is the site's until something was published from it: then nothing says whose. */
-function unboundBlockers(binding: Binding, facts: readonly OperationFact[]): Blocker[] {
+function unboundBlockers(binding: Binding, hasPublications: boolean): Blocker[] {
   const isExplained = binding.record !== null || binding.blockers.length > 0;
-  if (isExplained || !facts.some(({ table }) => table === 'operations')) return [];
+  if (isExplained || !hasPublications) return [];
   return [missingEvidence('the state folder has publications, but no record of the site it belongs to')];
 }
 
@@ -58,8 +58,8 @@ function resetBlockers({ stateDir }: Site): Blocker[] {
 export interface StateFolder {
   /** Only when the record says that the site was adopted: its older publications carry the name it had before. */
   mayHaveOtherNames: boolean;
-  /** Why nothing may be removed, given what the database has. */
-  blockersWith(facts: readonly OperationFact[]): Blocker[];
+  /** Why nothing may be removed. `hasPublications`: whether the database has operations of the publisher. */
+  blockersWith(hasPublications: boolean): Blocker[];
 }
 
 export async function readStateFolder(site: Site): Promise<StateFolder> {
@@ -67,6 +67,6 @@ export async function readStateFolder(site: Site): Promise<StateFolder> {
   const ofReset = resetBlockers(site);
   return {
     mayHaveOtherNames: binding.record?.adopted === true,
-    blockersWith: (facts) => [...binding.blockers, ...unboundBlockers(binding, facts), ...ofReset],
+    blockersWith: (hasPublications) => [...binding.blockers, ...unboundBlockers(binding, hasPublications), ...ofReset],
   };
 }

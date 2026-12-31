@@ -309,6 +309,20 @@ describe('a reduced intent is refused where a whole one is needed', () => {
     });
   });
 
+  test('a finished one, also when it is whole, is only written with a transition: its release is evidence', T, () => {
+    const file = dbIn(history.ws, 'finished.sqlite');
+    copyDatabase(whole, file);
+    const db = openDatabase(file);
+    try {
+      const intent = db.loadIntent(history.full.operationId);
+      const changed = { ...intent, target: { ...intent.target, generation: 1 } };
+      assert.throws(() => db.saveIntentBody(changed), /is done; its record is not rewritten without a transition/);
+      assert.deepEqual(db.loadIntent(history.full.operationId), intent);
+    } finally {
+      db.close();
+    }
+  });
+
   test('to save it with other work: that work is undone too', T, () => {
     reducedMeanwhile(({ db, intent, row }) => {
       const before = row();

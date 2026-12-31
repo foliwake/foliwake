@@ -1237,6 +1237,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   lock that the engine's own writers take; somebody who edits the file by hand does not take it, and then the next batch
   sees the change. Measured on a generated database of 200 MB, on a laptop, with another process that wrote all the
   time: 29 batches in 6 s, and a write of the other process waited 0.12 s at most.
+- A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
+  computer with another host name, the site stays locked, as after any command: `foliwake operation recover
+  --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.
 - Each batch knows the operations that were read before. When nobody else has written since, that is all it needs;
   otherwise SQLite compares every row with what is known of it, and only rows that differ are read. That takes longer
   the longer the history is. Measured with 100,000 finished operations and 50,000 links between them, on a laptop: a

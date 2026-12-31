@@ -191,6 +191,7 @@ then, and never when they are younger than this.
 - Setting `"forever"` stops the removal while it is set. **Approving** `"forever"` stops it until somebody approves
   another time, whatever the setting says.
 - The approval stays after a storage reset. A restored backup brings back the approval that it has, or none.
+- The command shows beside its question what is approved now, and that a yes replaces it.
 - When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get

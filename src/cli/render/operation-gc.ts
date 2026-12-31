@@ -144,11 +144,21 @@ const HOLDS = [
   'back the approval that it has.',
 ];
 
+/** The approval that a yes meets, and what becomes of it. */
+function standingApproval({ site, approval, keepDays }: SiteDetailReport): string[] {
+  if (approval === null) return [`Nothing is approved for site ${site} yet.`];
+  const now = `Approved for site ${site} now: ${daysText(approval.keepDays)}, by ${approval.by} on ${approval.at}.`;
+  if (approval.keepDays === keepDays.value) return [now, 'A yes approves the same again.'];
+  const until = approval.keepDays === 'forever' ? ', which allowed no removal at all' : '';
+  return [now, `A YES REPLACES THAT${until}. From then on ${daysText(keepDays.value)} is approved.`];
+}
+
 /** All that somebody has to know before the question; it stands beside it. */
 export function beforeApplyLines(report: SiteDetailReport): string[] {
   const { site, keepDays, scannedAt, cutOff } = report;
   if (cutOff === null) {
     return [
+      ...standingApproval(report),
       `A yes approves "forever" for site ${site}: nothing is removed now, and the server will not remove lists of this`,
       'site by itself later, whatever its setting says then.',
       ...HOLDS,
@@ -161,6 +171,7 @@ export function beforeApplyLines(report: SiteDetailReport): string[] {
     'enough later waits for the next run.',
     'THIS CANNOT BE UNDONE. Make a backup first: `foliwake docker backup` for a server in Docker, or',
     '`foliwake data backup --data <data folder> --out <file>` where the engine itself runs.',
+    ...standingApproval(report),
     `A yes also approves ${keepDays.value} days as the shortest time for this site: later the server may remove such`,
     'lists by itself, once it can do that, when they are as old as the setting says then, and never younger than this.',
     ...HOLDS,
