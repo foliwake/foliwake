@@ -21,6 +21,7 @@ import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntry
 import { confirmed } from './redirect-review.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 import { type SkippedRecheck, putUpload, referencedObjects } from './upload-session.js';
 import * as timings from '../observability/timings.js';
@@ -122,7 +123,7 @@ export function unpublishOp(steps: UnpublishSteps) {
 }
 
 export type RollbackSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'setBase'> &
-  Pick<PublisherSteps, 'walkChain' | 'commitLoop' | 'isSitemapStale'> &
+  Pick<PublisherSteps, 'walkChain' | 'commitLoop'> &
   BuildTarget;
 
 /** `rollback`: live goes back to the (content, code) pair of a committed site release. */
@@ -142,11 +143,11 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
       if (!found) {
         throw new PublishError('PUBLISH_ROLLBACK_TARGET_UNKNOWN', `${to} is not on the committed chain of ${site}.`);
       }
-      const isLive =
+      if (
         found.record.content_release === live.sr.content_release &&
         found.record.code_release === live.sr.code_release &&
-        found.record.redirects?.digest === live.sr.redirects?.digest;
-      if (isLive && !(await steps.isSitemapStale(intent, live))) {
+        found.record.redirects?.digest === live.sr.redirects?.digest
+      ) {
         return terminal(intent, 'noop', null, `Live already serves the (content, code) pair of ${to}.`);
       }
       await buildTarget(intent, live);
@@ -246,7 +247,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop' | 'checkDataLimit'> &
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
-  Pick<PublisherSteps, 'selectRedirects' | 'isSitemapStale'> &
+  Pick<PublisherSteps, 'selectRedirects'> &
   ReturnType<typeof expectedPreview> &
   ReturnType<typeof reviewedBindings> &
   ReturnType<typeof pinPrepare> &
@@ -293,7 +294,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       db.saveIntent(intent, ts());
 
       refuseTakenPaths(intent, live);
-      if (classifySelected(intent, live).allSatisfied && !(await steps.isSitemapStale(intent, live))) {
+      if (classifySelected(intent, live).allSatisfied && !isSitemapDue(intent, live.sr)) {
         confirmed(intent, []);
         return terminal(intent, 'noop', null, 'Live already has these page versions; nothing to commit.');
       }

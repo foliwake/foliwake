@@ -27,6 +27,7 @@ import {
 } from './records.js';
 import { refuseOtherLive } from './request-checks.js';
 import { collectionConfigWarnings } from './collection-warnings.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 
 type CodeRules = ReturnType<typeof codeRules>;
@@ -80,10 +81,7 @@ export function provenanceResolution({ store, db }: PublisherCore) {
 }
 
 /** The base a code operation starts from, and the deployment ordering of promotions. */
-export function promotionOrder(
-  core: PublisherCore,
-  steps: Pick<PublisherSteps, 'setBase' | 'terminal' | 'isSitemapStale'>,
-) {
+export function promotionOrder(core: PublisherCore, steps: Pick<PublisherSteps, 'setBase' | 'terminal'>) {
   const { db, ts, readRecord } = core;
   const { setBase, terminal } = steps;
 
@@ -121,7 +119,7 @@ export function promotionOrder(
     // A rerun of the newest deployment has work only when the sitemap of live is not the one it would have now. A
     // migration would bring its pages along, so it stays a rerun.
     const isPromotion = intent.kind === 'code_release';
-    const isNeeded = isRerun && isPromotion && (await steps.isSitemapStale(intent, live));
+    const isNeeded = isRerun && isPromotion && isSitemapDue(intent, live.sr);
     if (requested !== undefined && mark !== null && requested <= mark && !isNeeded) {
       if (isRerun) {
         return terminal(
@@ -218,7 +216,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
 }
 
 export type PromoteSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'terminal' | 'requireLive'> &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'isSitemapStale'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
   Pick<ReturnType<typeof provenanceResolution>, 'resolveProvenance'> &
   Pick<ReturnType<typeof codeProvenance>, 'provenanceRepository'> &
   Pick<Order, 'setCodeBase' | 'orderPromotion'> &
@@ -266,7 +264,7 @@ export function promoteOp({ db, ts }: PublisherCore, steps: PromoteSteps) {
       const ordered = await orderPromotion(intent, live);
       if (ordered) return ordered;
       const isLive = live.sr.code_release === codeRelease && intent.deploy_sequence === undefined;
-      if (isLive && !(await steps.isSitemapStale(intent, live))) {
+      if (isLive && !isSitemapDue(intent, live.sr)) {
         return terminal(intent, 'noop', null, `Live already uses ${codeRelease}; nothing to commit.`);
       }
       await buildCodeTarget(intent, live, artifact);
@@ -278,7 +276,6 @@ export function promoteOp({ db, ts }: PublisherCore, steps: PromoteSteps) {
 }
 
 export type RebaseCodeSteps = Pick<PublisherSteps, 'terminal' | 'loadLive' | 'walkChain' | 'liveCode' | 'commitLoop'> &
-  Pick<PublisherSteps, 'isSitemapStale'> &
   Pick<Order, 'setCodeBase' | 'orderPromotion'> &
   Target;
 
@@ -324,7 +321,7 @@ export function rebaseCodeOp({ db, ts }: PublisherCore, steps: RebaseCodeSteps) 
     const ordered = await orderPromotion(intent, live);
     if (ordered) return ordered;
     const isLive = current === intent.code_release && intent.deploy_sequence === undefined;
-    if (isLive && !(await steps.isSitemapStale(intent, live))) {
+    if (isLive && !isSitemapDue(intent, live.sr)) {
       return terminal(
         intent,
         'noop',

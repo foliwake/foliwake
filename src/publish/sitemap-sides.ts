@@ -1,6 +1,7 @@
 // What the sitemap of a pair of content and code depends on, read from the store.
 import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import { type AccessRules, accessRulesOf } from '@foliwake/release-formats/advertised';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 
 import type { Digest } from '../shared/canonical.js';
 import type { CompilationCode } from './compilation-code.js';
@@ -20,7 +21,7 @@ export interface StoredRules {
 }
 
 export function sitemapSides({ store, readRecord }: PublisherCore, steps: SideSteps) {
-  const { chromeOf, sitemapOf, closedWithoutRules } = steps;
+  const { chromeOf, closedWithoutRules } = steps;
   // By operation: another one looks at the store again, also with the same publisher.
   const known = new WeakMap<PublishIntent, Map<CodeReleaseId, StoredRules>>();
 
@@ -39,14 +40,13 @@ export function sitemapSides({ store, readRecord }: PublisherCore, steps: SideSt
     return found;
   }
 
-  /** The side of a pair; null: its code asks for no sitemap. */
+  /** The side of a pair whose code asks for the sitemap `setting`. */
   async function sideOf(
     intent: PublishIntent,
+    setting: SitemapSetting,
     code: CodeReleaseId,
     entries: ContentReleaseRecord['entries'],
-  ): Promise<SitemapSide | null> {
-    const setting = await sitemapOf(code);
-    if (setting === null) return null;
+  ): Promise<SitemapSide> {
     const rules = await rulesOf(intent, code);
     return { setting, entries, ...rules, chrome: await chromeOf(code), closedWithoutRules };
   }

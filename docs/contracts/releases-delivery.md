@@ -340,8 +340,8 @@ The table is checked on page misses. It is independent of the page record and qu
 - `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
-- Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?, none?}`). No
-  release of a site has it while preparing code with that line is refused; no route serves its files.
+- Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?,
+  none?}`). No release of a site has it while preparing code with that line is refused; no route serves its files.
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
 
 ### 3.4 Live and preview references
@@ -563,27 +563,33 @@ Additive: no migration of stored records.
     with their release, like every object of one. The files go up first, then the manifest, then the site release.
   - The site release names it in `sitemap_files: {origin, target, parts, urls, manifest}`, never the list. Every live
     release of code that asks has the field, with the live origin it was made for (null: none). Without files it counts
-    nothing and says why in `none` instead of a `manifest`: `no-address`, `no-pages`, `closed` (by `access.yaml`, or by a
-    delivery that closes pages without it) or `off` (a rollback went on without, below). No field: the code does not
-    ask, or an engine made the release that knows no sitemap. The code decides, never the missing field.
-  - An operation that changes neither content nor code still makes a release when the files of live would be others now:
-    `publish` of pages that are live as they are, `code release` of the live code, or a rollback to what is live; also
-    after a lost race and for the same deployment sequence. That is how a new live address gets into them, and how a
-    release of an older engine gets its files. A migration with the sequence of the newest deployment stays a rerun: it
-    would bring its pages along. A release whose `sitemap_files.origin` differs from live's refreshes all HTML; pages
-    that come or go do not.
+    nothing and says why in `none` instead of a `manifest`: `no-address`, `no-pages`, `closed` (by `access.yaml`, or by
+    a delivery that closes pages without it) or `off` (a rollback went on without, below). No field: the code does not
+    ask, or an engine made the release that knows no sitemap. Such a release gets its files with the next operation that
+    makes a release: the code decides what is built, never the missing field.
+  - `publish` of pages that are live as they are and `code release` of the live code still make a release when the
+    record of live says `off`, or has another origin than the live address has now; also after a lost race and for the
+    same deployment sequence. That is how a new live address gets into the files. Nothing else is looked at for it. A
+    rollback to what is live is always `noop`, and a migration with the sequence of the newest deployment stays a rerun:
+    it would bring its pages along.
+  - A release refreshes all HTML when `sitemap_files.origin` differs from live's, and when live's release does not say
+    for which address it was made. Pages that come or go do not.
   - At most 50,000 parts, 2,047 characters an address, and 12 MiB each for the index and the manifest, which a Worker
     reads whole. More refuses the operation (`PUBLISH_SITEMAP_LIMIT`); nothing is truncated. An `access.yaml` that is
     listed and cannot be used refuses it too (`PUBLISH_INDEX_INVALID`).
   - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement, the
     listed `access.yaml`, the manifest and each file must be in the store and match their digests
-    (`PUBLISH_INDEX_INVALID`).
+    (`PUBLISH_INDEX_INVALID`; a rollback goes on, below).
   - **Rollbacks.** Both kinds build the sitemap from their final content and code like every other operation, and ask
     nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a stranger
-    cannot open by the rules of the same release. When it cannot be built, the rollback goes live without one
-    (`none: off`) and its message says why; the next publication tries again. A rollback of the code alone is refused,
-    as before, while the `site.yaml` of the live code is damaged, because it has to compare how the pages were compiled;
-    a full rollback does not look at it.
+    cannot open by the rules of the same release. No failure of the sitemap alone stops a rollback: when
+    it cannot be planned or stored, or is not whole before the write, the rollback goes live without one (`none: off`,
+    with the origin) and its message says why; the next publication tries again. A prepared release that names lost
+    files is replaced by another one with the same content and code. Recovery does that only after its fence (§6.6) has
+    settled the write it may have sent. The checks of content and code are not relaxed by this.
+  - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
+    right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
+    is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the

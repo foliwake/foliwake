@@ -60,6 +60,6 @@ export interface SitemapIntent {
    * Absent: its code asks for no sitemap, or the rollback goes without.
    */
   sitemap_manifest?: Digest | null;
-  /** A rollback whose sitemap could not be built: why its release has none. */
+  /** A rollback that went on without its sitemap: why. */
   sitemap_off?: string;
 }

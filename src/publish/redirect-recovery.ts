@@ -7,18 +7,25 @@ import { writePreviewEvidence } from './preview-evidence.js';
 import type { PublisherCore } from './publisher-core.js';
 import { contentReleaseKey, newSiteReleaseId, siteReleaseKey } from './records.js';
 import { onlyRedirects, reportFallback } from './redirect-activation.js';
+import type { sitemapReplacement } from './sitemap-replacement.js';
+import { SitemapLeftOut } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 
 type Steps = Pick<
   PublisherSteps,
   'requireLive' | 'liveRedirects' | 'previewTable' | 'recheckLinkedFiles' | 'prefixOf' | 'terminal' | 'commitLoop'
->;
+> &
+  ReturnType<typeof sitemapReplacement>;
 
 /** Only after the fence has proved that the first write cannot land. Keep the prepared content and code,
  * give the replacement its own immutable release and run all commit checks again. Never read today's table. */
 export function redirectRecovery(core: PublisherCore, steps: Steps) {
   const { store, db, ts, readRecord } = core;
   async function afterFence(intent: PublishIntent, token: StoreToken, refusal: PublishError) {
+    if (refusal instanceof SitemapLeftOut) {
+      intent.base = { ...required(intent.base, 'base', intent), ref_token: token };
+      return steps.commitWithoutSitemap(intent, refusal);
+    }
     const refused = refusal.code === 'PUBLISH_REDIRECTS_UNSUPPORTED' || refusal.code === 'PUBLISH_REDIRECTS_INVALID';
     if (!refused || onlyRedirects(intent)) return steps.terminal(intent, 'failed', refusal.code, refusal.message);
     const base = required(intent.base, 'base', intent);

@@ -25,10 +25,7 @@ export interface SitemapStoreSteps {
 const digestsOf = ({ index, parts }: SitemapManifest): Digest[] => [index, ...parts.map(([, digest]) => digest)];
 
 const lost = (what: string): PublishError =>
-  new PublishError(
-    'PUBLISH_INDEX_INVALID',
-    `The prepared release lost ${what} of its sitemap. Run the operation again.`,
-  );
+  new PublishError('PUBLISH_INDEX_INVALID', `The prepared release lost ${what} of its sitemap.`);
 
 export function sitemapStore({ store }: PublisherCore, { uploadSession, forEachBounded }: SitemapStoreSteps) {
   /** A stored manifest whose bytes match its digest; null: there is none. */

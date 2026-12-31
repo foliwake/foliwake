@@ -1,5 +1,6 @@
 // The sitemap of site.yaml in the operations on live: built again from the final pair of content and code by each of
-// them, named by the site release, stored and served by nobody. A rollback that would show more than live asks first.
+// them, named by the site release, stored and served by nobody. What fails or changes meanwhile:
+// sitemap-changes.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -215,7 +216,7 @@ test('a publication that lost the race is built again with the pages of the othe
   assert.deepEqual((await liveSitemap(store)).urls, urls('/a', '/b', '/c', '/d'));
 });
 
-test('a rollback of content builds the list again and stores nothing twice', async (t) => {
+test('a rollback of content builds the list again, sends what live has not, and stores no other object', async (t) => {
   const { store, publisher, write, publish, release } = await sitemapSite(t);
   committed(await release());
   const two = (await live(store)).ref.site_release;
@@ -223,14 +224,14 @@ test('a rollback of content builds the list again and stores nothing twice', asy
   await write('c');
   committed(await publish('c'));
   const from = store.log.length;
-  const before = new Set(store.log.map(([, key]) => key));
+  const before = new Set(store.keys());
   committed(await publisher.rollback({ to: two, requestedBy: 'test' }));
   assert.deepEqual((await liveSitemap(store)).entry, first.entry);
-  assert.deepEqual(
-    sitemapWrites(store, from).filter((key) => !before.has(key)),
-    [],
-    'no other files',
-  );
+  const { entry, manifest } = first;
+  const sent = [sitemapKey(manifest.parts[0][1]), sitemapManifestKey(entry.manifest)];
+  assert.deepEqual(sitemapWrites(store, from), sent, 'live has the same index, and another part');
+  const added = store.keys().filter((key) => !before.has(key) && key.startsWith('sitemap'));
+  assert.deepEqual(added, []);
 });
 
 test('a migration builds the sitemap of the pages it brings', async (t) => {
