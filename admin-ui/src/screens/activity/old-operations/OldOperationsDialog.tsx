@@ -1,5 +1,5 @@
-// The owner's decision about the long lists of old operations: the numbers, what a yes means, and two choices. Both
-// approve something, so both stand in the dialog, and closing it decides nothing.
+// Asks the owner of the installation about the long lists of old operations: the numbers, what a yes means, and two
+// choices. Both approve something, so both stand in the dialog, and closing it decides nothing.
 import type { DetailsNumbers } from '../../../api/operation-details';
 import { type DecisionState, useDecision } from './use-decision';
 import { amountText, byText, daysText, kindsText, removableTotal } from './words';

@@ -1,4 +1,4 @@
-// The owner's decision in the dashboard (src/operations/detail-removal/decide.ts): it approves what was shown, or
+// What the owner chooses in the dashboard (src/operations/detail-removal/decide.ts): it approves what was shown, or
 // nothing at all.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';

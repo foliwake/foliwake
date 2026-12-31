@@ -1,5 +1,5 @@
 // The process of one task at a site (look-in-child.ts starts it): a look of the server, the numbers for the owner, or
-// the owner's decision. It reads the configuration itself, sends the answer to the server and ends. When the server
+// what the owner chose. It reads the configuration itself, sends the answer to the server and ends. When the server
 // asks it to, or is gone, it ends after the batch that is being done.
 import type { Site } from '../../sites/config.js';
 import { readProjectReadOnly } from '../../sites/read-only-project.js';

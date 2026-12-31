@@ -1,4 +1,4 @@
-// The owner's decision about a site in the dashboard. It is the same approval as the yes to
+// What the owner of the installation chooses for a site in the dashboard. It is the same approval as the yes to
 // `foliwake operation gc --apply` (cleaning.ts), and bound to what the dialog showed: the site is read again as of the
 // moment that was shown, and when anything differs, nothing is approved and the dialog shows the new numbers.
 import { createHash } from 'node:crypto';
