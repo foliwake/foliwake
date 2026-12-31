@@ -10,7 +10,7 @@
 //
 // Images: a publish media provider over the copy generates every
 // variant; only variant bytes are uploaded, never the original file.
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -36,6 +36,7 @@ import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
 import { UnreadableTree, copyTree, isOutOfHandles, linkTree } from '../shared/copy-tree.js';
+import { type PinFolder, createPin } from '../shared/pins.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import type { PinnedAssets } from './pinned-assets.js';
@@ -209,11 +210,8 @@ export function pageCacheStateDirOf(dbPath: string | undefined): string | undefi
 }
 
 /** The pin's private directory: beside an immutable content root (links), else in the system temp folder. */
-async function pinDirectory(pinWithLinks: string | null): Promise<string> {
-  if (pinWithLinks === null) return mkdtemp(path.join(os.tmpdir(), 'content-snapshot-'));
-  await mkdir(pinWithLinks, { recursive: true });
-  return mkdtemp(path.join(pinWithLinks, 'content-snapshot-'));
-}
+const pinDirectory = (pinWithLinks: string | null): Promise<PinFolder> =>
+  createPin(pinWithLinks ?? os.tmpdir(), 'content-snapshot-');
 
 const CONTENT_MISSING =
   'The content folder, or a part of it, is gone or cannot be read, so its pages could not be taken. Put it back or ' +
@@ -283,7 +281,11 @@ function pinnedData(snapshotRoot: string, options: PinSnapshotOptions): PublishD
 }
 
 // The snapshot's site and the helpers bound to it.
-async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnapshotOptions): Promise<PinnedSnapshot> {
+async function snapshotOver(
+  { dir, remove }: PinFolder,
+  snapshotRoot: string,
+  options: PinSnapshotOptions,
+): Promise<PinnedSnapshot> {
   const mediaRead: string[] = []; // content-root-relative sources whose bytes were read
   const media = pinnedMedia(snapshotRoot, options, mediaRead);
   const data = pinnedData(snapshotRoot, options);
@@ -304,7 +306,7 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
     site,
     mediaRead,
     prepareEntry: (page) => prepareEntry(context, page),
-    dispose: () => rm(dir, { recursive: true, force: true }),
+    dispose: remove,
   };
 }
 
@@ -317,13 +319,13 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
  * copy is complete and before anything is rendered (tests).
  */
 export async function pinSnapshot(options: PinSnapshotOptions): Promise<PinnedSnapshot> {
-  const dir = await pinDirectory(options.pinWithLinks ?? null);
+  const pin = await pinDirectory(options.pinWithLinks ?? null);
   try {
-    const snapshotRoot = await pinContentRoot(dir, options);
+    const snapshotRoot = await pinContentRoot(pin.dir, options);
     if (typeof options.afterPin === 'function') await options.afterPin();
-    return await snapshotOver(dir, snapshotRoot, options);
+    return await snapshotOver(pin, snapshotRoot, options);
   } catch (error) {
-    await rm(dir, { recursive: true, force: true });
+    await pin.remove();
     throw error;
   }
 }

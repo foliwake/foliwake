@@ -74,23 +74,6 @@ export async function internFile(stateDir: string, absolute: string, digest: Dig
   }
 }
 
-/** How old a leftover of `tmp/` may get before the next user removes it (a crashed operation's pin). */
-const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
-
-/**
- * `<stateDir>/tmp`: private directories of content pins on the file system of the snapshots, so a pin can
- * link instead of copy. Leftovers older than a day (a crashed process) are removed here.
- */
-export async function stateTemp(stateDir: string, now = Date.now()): Promise<string> {
-  const dir = path.join(stateDir, 'tmp');
-  await mkdir(dir, { recursive: true });
-  for (const name of await readdir(dir)) {
-    const at = await stat(path.join(dir, name)).then((s) => s.mtimeMs, () => now);
-    if (now - at > STALE_TEMP_MS) await rm(path.join(dir, name), { recursive: true, force: true });
-  }
-  return dir;
-}
-
 /** Interns every file of a snapshot's `files/` tree (`files`: snapshot path → digest, from its manifest). */
 export async function internTree(stateDir: string, filesDir: string, files: Readonly<Record<string, Digest>>): Promise<void> {
   const entries = Object.entries(files);

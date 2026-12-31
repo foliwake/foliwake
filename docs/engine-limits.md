@@ -1202,6 +1202,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   documents, two items with one name in a folder, a document and a Markdown file that claim one page file, or a
   renamed folder above a kept page. Naming a Markdown file still lists the whole folder. Drive's `changes.list` feed
   (listing only what changed since the last sync) is not used yet: every sync without a scope lists the folder.
+- The private folders of operations (`<state>/tmp`, and `content-snapshot-…` in the system's folder for temporary files)
+  are removed by their operation. After a crash the next operation that makes one there removes them, once the lock of
+  the process that made them is gone, never by age. Folders that an earlier version left have no such lock: they stay
+  until somebody removes them. The lock is a file lock: processes on different computers that share the state folder
+  over a network rely on its file locks, as the state database does.
+- A project folder that changes while it is copied: a file or folder in it that became a symbolic link meanwhile stops
+  the operation (`SOURCE_FOLDER_MISSING`); one that is saved meanwhile is copied as it is then.
 - Source snapshots are hard links to read-only, content-addressed objects in the site's state
   folder (`objects/sha256/…`): a sync keeps unchanged files as links, and a preview or publication pins the
   snapshots with links, in `<state>/tmp`, instead of copying them. This needs one file system: across file systems

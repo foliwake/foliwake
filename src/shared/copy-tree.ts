@@ -4,9 +4,11 @@
 // otherwise; up to BATCH entries of one folder at once (bounded: no EMFILE on a folder of thousands of images).
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
-import { type Dirent, constants } from 'node:fs';
-import { type FileHandle, copyFile, link, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { type FileHandle, copyFile, link, mkdir, open, rm } from 'node:fs/promises';
 import path from 'node:path';
+
+import { type EnteredFolder, type OpenedFile, enterFolder, listFolder, openFileOf, pathOfOpened } from './source-tree.js';
 
 const BATCH = 16;
 /** Errors after which a link is replaced by a copy (another file system, links refused). */
@@ -47,19 +49,6 @@ function unreadable(error: unknown): never {
 const NO_HANDLES = new Set(['EMFILE', 'ENFILE']);
 const CHUNK_BYTES = 1024 * 1024;
 
-class NoLongerAFile extends Error {
-  constructor(readonly code: string) {
-    super('it was a file when its folder was listed');
-  }
-}
-
-/** Opens a source file. Asked what it is first: a folder has no bytes, and a pipe would wait for a writer. */
-async function openSource(from: string): Promise<FileHandle> {
-  const info = await stat(from);
-  if (!info.isFile()) throw new NoLongerAFile(info.isDirectory() ? 'EISDIR' : 'EINVAL');
-  return open(from, 'r');
-}
-
 /** The process or the system has no file handles left: no file and no folder is at fault, wherever it shows. */
 export const isOutOfHandles = (error: unknown): boolean => NO_HANDLES.has(codeOf(error));
 
@@ -80,80 +69,85 @@ async function copyBytes(source: FileHandle, target: FileHandle): Promise<void> 
   }
 }
 
-/**
- * The second try at a file whose copy failed: the error of the first named both files and not which was at fault. Read
- * and written as two steps, each failure has its side; when both work, the file is copied after all.
- */
-async function copyInSteps(from: string, to: string): Promise<void> {
-  const source = await openSource(from).catch(sourceFailure);
+/** Whether the system copied (or cloned) the open file by itself. */
+async function copiedBySystem(opened: OpenedFile, to: string): Promise<boolean> {
+  const from = pathOfOpened(opened);
+  if (from === null) return false;
   try {
-    await rm(to, { force: true }); // what the first try may have left
-    const target = await open(to, 'wx');
-    try {
-      await copyBytes(source, target);
-    } finally {
-      await target.close();
-    }
-  } finally {
-    await source.close();
-  }
-}
-
-type Place = (from: string, to: string) => Promise<unknown>;
-const cloneFile: Place = (from, to) => copyFile(from, to, constants.COPYFILE_FICLONE);
-
-/** Places one file. A failure is the source's (UnreadableTree) or, as it is, the one of the copy. */
-async function placeFile(from: string, to: string, place: Place): Promise<void> {
-  try {
-    await place(from, to);
+    await copyFile(from, to, constants.COPYFILE_FICLONE);
+    return true;
   } catch (error) {
-    const isTaken = codeOf(error) === 'EEXIST'; // a place that is never overwritten
-    if (isTaken || isOutOfHandles(error)) throw error;
-    await copyInSteps(from, to);
+    if (isOutOfHandles(error)) throw error;
+    return false;
   }
 }
 
-async function copyEntry(from: string, to: string, entry: Dirent, place: Place): Promise<void> {
-  const source = path.join(from, entry.name);
-  const target = path.join(to, entry.name);
-  if (entry.isDirectory()) await walkTree(source, target, place);
-  else if (entry.isFile()) await placeFile(source, target, place);
+/** Read and written as two steps, each failure has its side: the error of a copy names both files and not which. */
+async function copyInSteps(source: FileHandle, to: string): Promise<void> {
+  await rm(to, { force: true }); // what the first try may have left
+  const target = await open(to, 'wx');
+  try {
+    await copyBytes(source, target);
+  } finally {
+    await target.close();
+  }
 }
+
+/** Places one file of a folder that was entered. */
+type Place = (folder: EnteredFolder, name: string, to: string) => Promise<void>;
+
+/** Copies the file that was opened, whatever takes its name meanwhile. */
+const copyOne: Place = async (folder, name, to) => {
+  const opened = await openFileOf(folder, name).catch(sourceFailure);
+  try {
+    if (!(await copiedBySystem(opened, to))) await copyInSteps(opened.handle, to);
+  } finally {
+    await opened.handle.close();
+  }
+};
 
 async function walkTree(from: string, to: string, place: Place): Promise<void> {
   await mkdir(to, { recursive: true });
-  const entries = (await readdir(from, { withFileTypes: true }).catch(sourceFailure)).filter(
-    (entry) => !entry.name.startsWith('.'),
-  );
-  const files = entries.filter((entry) => !entry.isDirectory());
+  const folder = await enterFolder(from).catch(sourceFailure);
+  const { files, folders } = await listFolder(folder).catch(sourceFailure);
   for (let i = 0; i < files.length; i += BATCH) {
-    await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+    await Promise.all(files.slice(i, i + BATCH).map((name) => place(folder, name, path.join(to, name))));
   }
   // Folders one after another: the bound holds however deep the tree is.
-  for (const entry of entries.filter((e) => e.isDirectory())) await copyEntry(from, to, entry, place);
+  for (const name of folders) await walkTree(path.join(from, name), path.join(to, name), place);
 }
 
+/** Copies a tree that others may change meanwhile (source-tree.ts); `from` itself is no link. */
 export function copyTree(from: string, to: string): Promise<void> {
-  return walkTree(from, to, cloneFile);
+  return walkTree(from, to, copyOne);
 }
 
 /**
- * A place for one tree: a reflink where the file system has them (APFS, btrfs, XFS: as fast as a link, and an
- * independent file), else a hard link (ext4: no bytes copied), else a copy. After the first refused reflink the
- * rest of the tree goes straight to links.
+ * A place for one tree: a reflink where the file system has them (btrfs, XFS: as fast as a link, and an independent
+ * file), else a hard link (ext4: no bytes copied), else a copy. After the first refused reflink the rest of the tree
+ * goes straight to links.
  */
 function cloneOrLink(): Place {
   let reflinks = true;
-  return async (from, to) => {
+  const place = async (from: string, to: string): Promise<unknown> => {
     if (reflinks) {
       try {
         return await copyFile(from, to, constants.COPYFILE_FICLONE_FORCE);
       } catch (error) {
-        if ((error as { code?: string }).code === 'ENOENT') throw error;
+        if (codeOf(error) === 'ENOENT') throw error;
         reflinks = false;
       }
     }
     return linkOrCopy(from, to);
+  };
+  return async (folder, name, to) => {
+    try {
+      await place(path.join(folder.path, name), to);
+    } catch (error) {
+      const isTaken = codeOf(error) === 'EEXIST'; // a place that is never overwritten
+      if (isTaken || isOutOfHandles(error)) throw error;
+      await copyOne(folder, name, to);
+    }
   };
 }
 

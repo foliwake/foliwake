@@ -79,7 +79,6 @@ export const noDispose = async (): Promise<void> => {};
 
 // Copies a folder like the publication pin (src/shared/copy-tree.ts); links a selected snapshot's (F2).
 export { copyTree, linkTree } from '../shared/copy-tree.js';
-export { stateTemp } from './objects.js';
 
 /** Every `.md` file below `root` (relative, `/`-separated, sorted), skipping names that start with `.`. */
 export async function markdownFiles(root: string, relative: string[] = []): Promise<string[]> {
