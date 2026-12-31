@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
-import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
+import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBoundBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
 import { withSiteCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
@@ -143,8 +143,9 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
   let linked = false;
   const fail = async (failure: CoreFailure) => {
     work.steps(stepsOf(step, 'failed', skipped));
-    if (!linked) await undoCreation(site, { bucketCreated, checkoutMade });
-    await writeCreation(site.stateDir, { entry, state: 'failed', operation: work.operation.id });
+    // What the undo removed is no longer noted: a later attempt removes only a bucket made since.
+    if (!linked) bucketCreated = await undoCreation(site, { bucketCreated, checkoutMade });
+    await writeCreation(site.stateDir, { entry, state: 'failed', operation: work.operation.id, bucketCreated });
     return failure;
   };
   const addresses = { live: site.liveUrl, preview: site.previewUrl, branchPattern: site.addresses.branchUrlPattern ?? null };
@@ -152,7 +153,7 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
     work.stage('storage');
     work.steps(stepsOf(step, 'running', skipped));
     // An earlier attempt that created the bucket and stopped: this one owns it as well.
-    bucketCreated = (await prepareBucket(site, { create: (await registry?.createsBuckets()) ?? false })) || (await readCreation(site.stateDir))?.bucketCreated === true;
+    bucketCreated = (await prepareBoundBucket(site, { create: (await registry?.createsBuckets()) ?? false })) || (await readCreation(site.stateDir))?.bucketCreated === true;
     await writeCreation(site.stateDir, { entry, state: 'running', operation: work.operation.id, bucketCreated });
     step = 1;
     if (!input.code) {

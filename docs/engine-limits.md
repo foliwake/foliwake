@@ -1101,14 +1101,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `foliwake preview` and `operation get` now give the reason (`The pushed code could not be prepared: …`).
 - A creation of a site that stopped (site code that release 1 refuses, a refused bundle, a refused store, a
   killed server) is asked for again with the same request: same ID, organisation and repository. It goes on from
-  what is there. A failed attempt removes the bucket it made and its checkout; the site stays registered, with
-  its state folder, and is listed with `binding unreadable: STORE_MISSING` until the creation succeeds or the
-  site is deleted. A request for that ID with another repository or organisation is refused (`SITE_EXISTS`):
-  delete the site first. A creation whose server process is gone is settled by the next request itself;
-  one that still runs answers `SITE_CREATION_BUSY`. A site whose release 1 is live is never undone or made again
-  (`SITE_EXISTS`), also when the answer of its creation was lost: link the folder to the site.
-  - A server killed between making a bucket and noting it leaves that bucket. The next attempt uses it, and a
-    later failed attempt does not remove it.
+  what is there. The site stays registered, with its state folder, and is listed with
+  `binding unreadable: STORE_MISSING` until the creation succeeds or the site is deleted. A request for that ID
+  with another repository or organisation is refused (`SITE_EXISTS`): delete the site first. A creation whose
+  server process is gone is settled by the next request itself; one that still runs answers
+  `SITE_CREATION_BUSY`. A site whose release 1 is live is never undone or made again (`SITE_EXISTS`), also when
+  the answer of its creation was lost: link the folder to the site.
+  - A site whose creation failed on an older engine (up to commit `a2aebc55`) cannot go on: its state has no binding
+    and cannot be told from another installation's (`SITE_STATE_CONFLICT`). Run `foliwake site delete`, then
+    create it again.
+  - A failed attempt removes a bucket only when these attempts made it and its binding (`site.json`) is still
+    the one this site's state wrote; in a bucket of the operator it removes only that binding, and in a storage
+    folder not even that. Anything else stays: a bucket bound by another installation, and a bucket that an
+    attempt made and a killed server did not bind. The next attempt uses what it finds.
+  - The bucket is bound when the creation takes it, before the checkout, also for a site created without code.
+  - Two installations that name the same storage and bucket for a site never remove each other's bucket, but
+    both may write a first release into it. Give each installation its own storage or bucket names.
 - A site created without code (`site create --no-code`) gets release 1 from its first `foliwake preview` in the linked
   folder, or from the first `code prepare`; the help of `--no-code` names only the second.
   - When the server stops after release 1 and before the preview, the code is live and the preview is not built:

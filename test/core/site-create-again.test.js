@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -35,17 +35,21 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
     return { bundle: (await readFile(bundleFile)).toString('base64'), commit };
   }
 
+  /** An installation of its own (folders and state beside `configFile`) on the one storage folder of these tests. */
+  async function writeConfig(configFile, createBucket = true) {
+    const endpoint = pathToFileURL(path.join(dir, 'storage')).href;
+    const addresses = { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' };
+    const storage = { endpoint, bucket: 'fw-{site}', createBucket };
+    const provisioning = { sitesDir: 'sites', stateDir: 'state', storage };
+    await mkdir(path.dirname(configFile), { recursive: true });
+    await writeFile(configFile, JSON.stringify({ version: 1, addresses, sites: [], provisioning }, null, 2) + '\n');
+    return configFile;
+  }
+
   before(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-create-again-'));
     file = path.join(dir, 'foliwake.config.json');
-    const storage = {
-      endpoint: pathToFileURL(path.join(dir, 'storage')).href,
-      bucket: 'fw-{site}',
-      createBucket: true,
-    };
-    const addresses = { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' };
-    const provisioning = { sitesDir: 'sites', stateDir: 'state', storage };
-    await writeFile(file, JSON.stringify({ version: 1, addresses, sites: [], provisioning }, null, 2) + '\n');
+    await writeConfig(file);
     workspace = await createWorkspace();
     good = await bundleOf(await workspace.git('rev-parse', 'HEAD'));
     await writeFile(workspace.file('site.yaml'), 'version: 1\nnonsense: true\n');
@@ -58,8 +62,8 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
   });
 
   /** A server process of its own: what it holds open ends with it. */
-  async function server(work) {
-    const runtime = createCliRuntime({ configFile: file, contentFolder: null, debug: false });
+  async function server(work, configFile = file) {
+    const runtime = createCliRuntime({ configFile, contentFolder: null, debug: false });
     try {
       return await work(createCaller(runtime, { grant: admin }));
     } finally {
@@ -86,7 +90,7 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
   const bucket = (site) => path.join(dir, 'storage', 'fw-' + site);
   const state = (site, name) => path.join(dir, 'state', site, name);
 
-  test('site code that release 1 refuses: nothing is left outside the state, and the same request goes on', async () => {
+  test('site code that release 1 refuses: nothing is left outside the state, the same request goes on', async () => {
     await server(async (core) => {
       const failed = await create(core, 'refused', bad);
       assert.equal(failed.state, 'failed');
@@ -113,7 +117,7 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
   });
 
   for (const where of ['storage', 'open', 'init']) {
-    test(`a server killed during the creation (${where}): the same request goes on without a recovery by hand`, async () => {
+    test(`a server killed during the creation (${where}): the same request goes on by itself`, async () => {
       const site = 'k-' + where;
       const stopped = run(process.execPath, [STOPPED, file, JSON.stringify(request(site, good)), where]);
       await assert.rejects(stopped, (error) => error.signal === 'SIGKILL');
@@ -149,6 +153,80 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
     try {
       assert.equal((await kept.get('pages/keep.txt')).body.toString(), 'kept');
       assert.equal(JSON.parse((await kept.get('site.json')).body.toString()).site, 'other');
+    } finally {
+      kept.close();
+    }
+  });
+
+  const json = async (file) => JSON.parse(await readFile(file, 'utf8'));
+
+  /** The binding in the bucket of `site`, read through a store of its own. */
+  async function bindingIn(site) {
+    closeLocalStores();
+    const store = createFilesystemStore({ root: bucket(site) });
+    try {
+      return JSON.parse((await store.get('site.json')).body.toString());
+    } finally {
+      store.close();
+    }
+  }
+
+  test('a second installation on the same storage: a repeated failure never removes its bucket', async () => {
+    const second = await writeConfig(path.join(dir, 'second', 'foliwake.config.json'));
+    const mark = () => json(state('shared', 'creation.json'));
+    await server(async (core) => {
+      assert.equal((await create(core, 'shared', bad)).state, 'failed');
+      assert.equal(existsSync(bucket('shared')), false, 'the bucket this attempt made is gone');
+      assert.equal((await mark()).bucketCreated, false, 'and is no longer noted');
+    });
+    await server(async (core) => {
+      const done = await create(core, 'shared', null);
+      assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+    }, second);
+    const theirs = await bindingIn('shared');
+    assert.equal(theirs.created_at, (await json(path.join(dir, 'second/state/shared/site-binding.json'))).created_at);
+    await server(async (core) => {
+      assert.equal((await create(core, 'shared', bad)).state, 'failed');
+      assert.equal((await mark()).bucketCreated, false);
+    });
+    assert.deepEqual(await bindingIn('shared'), theirs, "the bucket and its binding are the second installation's");
+  });
+
+  test('a bucket still noted as made, but replaced by another installation since, is not removed', async () => {
+    const second = await writeConfig(path.join(dir, 'replaced', 'foliwake.config.json'));
+    const stopped = run(process.execPath, [STOPPED, file, JSON.stringify(request('swapped', bad)), 'open']);
+    await assert.rejects(stopped, (error) => error.signal === 'SIGKILL');
+    assert.equal((await json(state('swapped', 'creation.json'))).bucketCreated, true);
+    await rm(bucket('swapped'), { recursive: true });
+    await server(async (core) => {
+      assert.equal((await create(core, 'swapped', null)).state, 'succeeded');
+    }, second);
+    const theirs = await bindingIn('swapped');
+    await server(async (core) => {
+      assert.equal((await create(core, 'swapped', bad)).state, 'failed');
+      assert.equal((await json(state('swapped', 'creation.json'))).bucketCreated, false);
+    });
+    assert.deepEqual(await bindingIn('swapped'), theirs);
+  });
+
+  test('a bucket the operator made is never removed, and the same request goes on in it', async () => {
+    const own = await writeConfig(path.join(dir, 'operator', 'foliwake.config.json'), false);
+    const operator = createFilesystemStore({ root: bucket('given') });
+    try {
+      await operator.putCreateOnly('operator/keep.txt', Buffer.from('kept'), 'text/plain');
+    } finally {
+      operator.close();
+    }
+    await server(async (core) => {
+      assert.equal((await create(core, 'given', bad)).state, 'failed');
+      assert.equal((await json(path.join(dir, 'operator/state/given/creation.json'))).bucketCreated, false);
+      const done = await created(core, 'given');
+      assert.equal(done.result.bucketCreated, false);
+    }, own);
+    closeLocalStores();
+    const kept = createFilesystemStore({ root: bucket('given') });
+    try {
+      assert.equal((await kept.get('operator/keep.txt')).body.toString(), 'kept');
     } finally {
       kept.close();
     }
