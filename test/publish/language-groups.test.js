@@ -10,8 +10,8 @@ import { leftOutAmong, leftOutMessage, pagesWithOtherLinks } from '@foliwake/rel
 import { groupOf, headLinks, placeOf, readerFacts, releaseGroupReads } from '@foliwake/release-formats/language-groups';
 import { parseSiteConfig } from '@foliwake/release-formats/site-config';
 
-const settingsOf = (folders, more = '') =>
-  parseSiteConfig(Buffer.from(`version: 1\nlanguages:\n${more}  folders: ${folders}\n`)).config.languages;
+const settingsOf = (folders, more = '', list = 'folders') =>
+  parseSiteConfig(Buffer.from(`version: 1\nlanguages:\n${more}  ${list}: ${folders}\n`)).config.languages;
 const THREE = settingsOf('{ /: en, /de: de, /uk: en-GB }', '  default: en\n');
 
 /** Pages as a group reads them: path → `lang`, or `[lang, 'noindex']`. `asked`: every path that was looked up. */
@@ -74,6 +74,39 @@ test('every member links every member, itself too, in the order of the tags, the
   assert.deepEqual(linksOf(THREE, { '/de/a': 'de', '/uk/a': 'en-GB' }, '/de/a'), ['de /de/a', 'en-GB /uk/a']);
 });
 
+test('a site whose addresses end with the language names endings, and is read the same way from the end', () => {
+  const ENDINGS = settingsOf('{ /ru: ru, /en: en, /ka: ka }', '  default: ru\n', 'endings');
+  const place = (settings, path) => {
+    const found = placeOf(settings, path);
+    return found && [found.folder.folder, found.rest];
+  };
+  assert.deepEqual(place(ENDINGS, '/lessons/signs/ru'), ['/ru', '/lessons/signs']);
+  assert.deepEqual(place(ENDINGS, '/ru'), ['/ru', '/']);
+  assert.equal(place(ENDINGS, '/lessons/signs'), null);
+  assert.equal(place(ENDINGS, '/lessons/guru'), null, 'whole segments');
+  assert.equal(place(ENDINGS, '/ru/lessons'), null, 'the end, not the start');
+  const pages = { '/lessons/signs/ru': 'ru', '/lessons/signs/en': 'en', '/ru': 'ru', '/ka': 'ka', '/lessons/ka': 'ka' };
+  const set = ['en /lessons/signs/en', 'ru /lessons/signs/ru', 'x-default /lessons/signs/ru'];
+  assert.deepEqual(linksOf(ENDINGS, pages, '/lessons/signs/ru'), set);
+  assert.deepEqual(linksOf(ENDINGS, pages, '/lessons/signs/en'), set);
+  assert.deepEqual(linksOf(ENDINGS, pages, '/ka'), ['ka /ka', 'ru /ru', 'x-default /ru']);
+  assert.deepEqual(linksOf(ENDINGS, pages, '/lessons/ka'), []);
+  assert.deepEqual(refreshed({ '/a/ru': 'ru' }, { '/a/ru': 'ru', '/a/en': 'en' }, ENDINGS), ['/a/en', '/a/ru']);
+  const [left] = leftOutAmong(ENDINGS, pagesOf({ '/a/en': null }), ['/a/en']);
+  assert.match(leftOutMessage(ENDINGS, left), /^1 page that end in \/en \(\/a\/en\): no `lang`/);
+
+  const plain = settingsOf('{ /: en, /de: de, /de/at: de-AT }', '', 'endings');
+  assert.deepEqual(place(plain, '/prices'), ['/', '/prices']);
+  assert.deepEqual(place(plain, '/prices/de/at'), ['/de/at', '/prices']);
+  const mixed = { '/prices': 'en', '/prices/de': 'de', '/prices/de/at': 'de', '/': 'en', '/de': 'de' };
+  assert.deepEqual(linksOf(plain, mixed, '/prices'), ['de /prices/de', 'de-AT /prices/de/at', 'en /prices']);
+  assert.deepEqual(linksOf(plain, mixed, '/de'), ['de /de', 'en /']);
+  assert.deepEqual(linksOf(plain, { '/de/x': 'en', '/de/x/de': 'de', '/x': 'en' }, '/de/x'), [
+    'de /de/x/de',
+    'en /de/x',
+  ]);
+});
+
 test('a page in a folder is no page of another folder, so no link is one-sided', () => {
   const nested = settingsOf('{ /: en, /de: de, /fr: fr }');
   const pages = { '/de/x': 'de', '/fr/de/x': 'fr', '/x': 'en', '/fr/x': 'fr', '/de/de/x': 'de' };
@@ -105,11 +138,11 @@ test('a page whose own lang is missing or another language is left out, and the 
   const [told] = leftOutAmong(THREE, pagesOf(many), Object.keys(many));
   assert.deepEqual([told.pages, told.examples], [7, ['/de/p0', '/de/p1', '/de/p2']]);
   assert.equal(
-    leftOutMessage(told),
+    leftOutMessage(THREE, told),
     '7 pages below /de (/de/p0, /de/p1, /de/p2): no `lang`, so no page in another language links here. ' +
       'Write `lang: de` in the front matter, or in a path mapping rule of the source.',
   );
-  assert.match(leftOutMessage(left[1]), /^1 page below \/de \(\/de\/b\): `lang` is another language than de,/);
+  assert.match(leftOutMessage(THREE, left[1]), /^1 page below \/de \(\/de\/b\): `lang` is another language than de,/);
 });
 
 test('search engines are sent no page that says noindex; the site code is told of it for its readers', () => {
@@ -134,32 +167,37 @@ function numbers(seed) {
   };
 }
 
-test('links are mutual on any site: what a page links, links it back with the same set', () => {
-  const settings = settingsOf('{ /: en, /de: de, /de/at: de-AT, /fr: fr, /fr/de: fr-BE }', '  default: de\n');
-  const folders = ['', '/de', '/de/at', '/fr', '/fr/de'];
-  const rests = ['', '/a', '/de', '/de/a', '/at', '/at/a', '/fr/a', '/fr/de'];
-  const langs = ['en', 'de', 'fr', 'de-AT', null, ['de', 'noindex'], ['fr', 'noindex']];
-  for (let seed = 1; seed <= 200; seed++) {
-    const next = numbers(seed);
-    const pages = {};
-    for (const folder of folders) {
-      for (const rest of rests) if (next(3) > 0) pages[`${folder}${rest}` || '/'] = langs[next(langs.length)];
-    }
-    for (const path of Object.keys(pages)) {
-      const links = linksOf(settings, pages, path);
-      const facts = factsOf(settings, pages, path);
-      assert.notEqual(links.length, 1, `seed ${seed}: ${path}`);
-      for (const link of links) {
-        const [, to] = link.split(' ');
-        assert.deepEqual(linksOf(settings, pages, to), links, `seed ${seed}: ${path} → ${to}`);
+const MIXED = '{ /: en, /de: de, /de/at: de-AT, /fr: fr, /fr/de: fr-BE }';
+
+for (const list of ['folders', 'endings']) {
+  test(`links are mutual on any site with ${list}: what a page links, links it back with the same set`, () => {
+    const settings = settingsOf(MIXED, '  default: de\n', list);
+    const places = ['', '/de', '/de/at', '/fr', '/fr/de'];
+    const rests = ['', '/a', '/de', '/de/a', '/at', '/at/a', '/fr/a', '/fr/de'];
+    const langs = ['en', 'de', 'fr', 'de-AT', null, ['de', 'noindex'], ['fr', 'noindex']];
+    const pathOf = (place, rest) => (list === 'folders' ? `${place}${rest}` : `${rest}${place}`) || '/';
+    for (let seed = 1; seed <= 200; seed++) {
+      const next = numbers(seed);
+      const pages = {};
+      for (const place of places) {
+        for (const rest of rests) if (next(3) > 0) pages[pathOf(place, rest)] = langs[next(langs.length)];
       }
-      for (const fact of facts) {
-        const [, to] = fact.split(' ');
-        assert.deepEqual(factsOf(settings, pages, to), facts, `seed ${seed}: ${path} ⇢ ${to}`);
+      for (const path of Object.keys(pages)) {
+        const links = linksOf(settings, pages, path);
+        const facts = factsOf(settings, pages, path);
+        assert.notEqual(links.length, 1, `seed ${seed}: ${path}`);
+        for (const link of links) {
+          const [, to] = link.split(' ');
+          assert.deepEqual(linksOf(settings, pages, to), links, `seed ${seed}: ${path} → ${to}`);
+        }
+        for (const fact of facts) {
+          const [, to] = fact.split(' ');
+          assert.deepEqual(factsOf(settings, pages, to), facts, `seed ${seed}: ${path} ⇢ ${to}`);
+        }
       }
     }
-  }
-});
+  });
+}
 
 const entry = (lang, fields = {}) => ({ metadata: { ...(lang ? { lang } : {}), fields } });
 const rulesOf = (text) => ({ state: 'rules', config: parseAccessConfig(Buffer.from(`version: 1\n${text}`)).config });

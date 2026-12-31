@@ -69,6 +69,9 @@ languages:
 A folder is `/` or a page path. Its tag is a language (ISO 639-1), with an optional script (ISO 15924) and an optional
 country (ISO 3166-1): `de`, `zh-Hant`, `en-GB`. No folder and no tag is named twice, and `default` is one of the tags.
 
+A site whose addresses end with the language, such as `/lessons/signs/ru` and `/lessons/signs/en`, writes `endings`
+in place of `folders`, in the same form: `endings: { /ru: ru, /en: en }`. A site has one of the two.
+
 ### `pageImage` {#page-image}
 
 The page image is the picture that stands for a page: in its [link preview](/guide/head-and-social-previews), and in a

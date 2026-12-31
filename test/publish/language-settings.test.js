@@ -37,6 +37,19 @@ test('folders and their tags are read in the order of the file, each tag in its 
     ['/sr/latn', 'sr-Latn-RS'],
   ]);
   assert.equal(scripts.default, null);
+  assert.equal(scripts.at, 'start');
+  const endings = parse('languages:\n  default: ru\n  endings: { /ru: ru, /en: en }\n').config.languages;
+  assert.deepEqual(
+    [endings.at, endings.default, tagsOf(endings)],
+    [
+      'end',
+      'ru',
+      [
+        ['/ru', 'ru'],
+        ['/en', 'en'],
+      ],
+    ],
+  );
   assert.deepEqual(parse('').config, DEFAULT_SITE_CONFIG);
   assert.equal(Object.hasOwn(parse('').config, 'languages'), false);
 });
@@ -44,26 +57,35 @@ test('folders and their tags are read in the order of the file, each tag in its 
 test('anything else is refused with its position and what to write', () => {
   const folders = (text) => `languages:\n  folders: ${text}`;
   for (const [text, expected] of [
-    ['languages: true', /line 2, column 12: languages must be a mapping with `folders`/],
-    ['languages: { default: en }', /line 2, column 12: languages names no `folders`: a mapping such as/],
-    ['languages: { folders: [/de] }', /languages\.folders must be a mapping of folders to tags/],
+    ['languages: true', /line 2, column 12: languages must be a mapping with `folders` or `endings`/],
+    [
+      'languages: { default: en }',
+      /line 2, column 12: languages names no `folders` and no `endings`: a mapping such as/,
+    ],
+    ['languages: { folders: [/de] }', /languages\.folders must be a mapping of paths to tags/],
+    ['languages: { endings: /ru }', /languages\.endings must be a mapping of paths to tags/],
+    [
+      'languages: { folders: { /: en, /de: de }, endings: { /en: en, /ru: ru } }',
+      /has `folders` and `endings`; a site has its languages in one of the two places/,
+    ],
+    ['languages: { endings: { /en: en, ru: ru } }', /languages\.endings: "ru" is not a path of the site/],
     [
       'languages: { folder: 1, folders: { /: en, /de: de } }',
-      /languages: unknown key "folder"; allowed: default, folders/,
+      /languages: unknown key "folder"; allowed: default, folders, endings/,
     ],
-    [folders('{ /: en }'), /names 1 folders; give 2 to 100/],
-    [folders('{ /: en, de: de }'), /"de" is not a folder of the site/],
-    [folders('{ /: en, /DE: de }'), /"\/DE" is not a folder of the site/],
-    [folders('{ /: en, /de/: de }'), /"\/de\/" is not a folder of the site/],
-    [folders('{ /: en, 5: de }'), /5 must be a folder such as \/ or \/de/],
-    [folders('{ /: en, /en: EN }'), /\/ and \/en are both for en; a tag has one folder/],
+    [folders('{ /: en }'), /languages\.folders names 1 paths; give 2 to 100/],
+    [folders('{ /: en, de: de }'), /"de" is not a path of the site/],
+    [folders('{ /: en, /DE: de }'), /"\/DE" is not a path of the site/],
+    [folders('{ /: en, /de/: de }'), /"\/de\/" is not a path of the site/],
+    [folders('{ /: en, 5: de }'), /5 must be a path such as \/ or \/de/],
+    [folders('{ /: en, /en: EN }'), /\/ and \/en are both for en; a tag is named once/],
     [folders('{ /: en, /de: german }'), /the tag of \/de must be a language with an optional script and country/],
     [folders('{ /: en, /de: }'), /the tag of \/de must be a language/],
     [folders('{ /: en, /xx: xx }'), /the tag of \/xx names no language: xx is not an ISO 639-1 code/],
     [folders('{ /: en, /es: es-419 }'), /the tag of \/es must be a language/],
     [folders('{ /: en, /sr: sr-Xxxx }'), /names no script: Xxxx is not an ISO 15924 code/],
     [folders('{ /: en, /uk: en-UK }'), /names no country: UK is not an ISO 3166-1 code/],
-    [`${THREE.replace('default: en', 'default: fr')}`, /languages\.default fr is the tag of no folder/],
+    [`${THREE.replace('default: en', 'default: fr')}`, /languages\.default fr is none of the tags that the lines name/],
     [`${THREE.replace('default: en', 'default: english')}`, /languages\.default "english" must be a language/],
     [`${THREE.replace('default: en', 'default: [en]')}`, /languages\.default null must be a language/],
   ]) {
@@ -80,7 +102,7 @@ test('a folder named twice is refused, and so are more folders than a group may 
   assert.deepEqual(twice.problems, ['line 6, column 5: Duplicate key "/de".']);
   const many = (count) => Array.from({ length: count }, (_, n) => `    /f${n}: en\n`).join('');
   const { problems } = parse(`languages:\n  folders:\n${many(LANGUAGE_FOLDERS_LIMIT + 1)}`);
-  assert.match(problems[0], /names 101 folders; give 2 to 100/);
+  assert.match(problems[0], /names 101 paths; give 2 to 100/);
 });
 
 test('a tag is a language with an optional script and country from the lists; a page speaks for it by language', () => {

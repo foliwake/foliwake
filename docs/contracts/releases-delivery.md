@@ -735,13 +735,17 @@ for it yet. A stored code release that has the lines is read by the publisher an
 rules below are the ones pages will be sent by (`language-groups`, `language-changes`); they are pure functions of a
 release, and nothing is stored for them.
 
-- **Setting.** `folders`: 2 to 100 folders (`/` or a page path), each with a tag: a language of ISO 639-1, an optional
+- **Setting.** `folders` (or `endings`, below): 2 to 100 folders (`/` or a page path), each with a tag: a language of ISO 639-1, an optional
   script of ISO 15924 and an optional country of ISO 3166-1, in one spelling (`en-GB`, `zh-Hant`). No folder and no
   tag twice. `default`, optional, is the tag of one folder.
 - **Groups by address.** A path is in the longest folder that has it, by whole segments; `/` has what no other folder
   has, and a path in no folder is in no group. The rest of the path names the group, `/` for the folder itself:
   `/prices`, `/de/prices` and `/uk/prices` are one, `/` and `/de` another. An address counts for a folder only when
   that folder is its own place: `/de/x` is never the page `/de/x` of the folder `/`.
+- **Or by the end of the address.** `endings` in place of `folders`, one of the two, in the same form:
+  `endings: { /ru: ru, /en: en }` makes `/lessons/signs/ru` and `/lessons/signs/en` one page, and `/ru` and `/en`
+  another. Every rule here holds for it read from the other end: the longest ending, whole segments, what is left
+  names the group, `/` has what no other ending has.
 - **Members.** A page of the release at such an address that is no header or footer, that anybody may read (§3.7,
   "What may be advertised", without the `noindex` rule), that the delivery does not close by an emergency
   restriction, and whose authored `lang` has the language of the folder's tag, and its script when the tag has one.

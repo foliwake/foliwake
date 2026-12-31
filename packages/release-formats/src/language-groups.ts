@@ -2,7 +2,8 @@
 // (language-settings.ts).
 //
 // By address: the longest folder that a path is in takes it, and what is left of the path names the group. With
-// `folders: { /: en, /de: de }`, the pages /prices and /de/prices are one group, and so are / and /de. Nothing is
+// `folders: { /: en, /de: de }`, the pages /prices and /de/prices are one group, and so are / and /de. A site whose
+// addresses end with the language (`endings`) is read the same way from the other end. Nothing is
 // stored: a group is worked out from the release that answers, with one lookup for each folder and never a walk
 // through its pages. So every member works out the same group, and the links between them are mutual by construction.
 //
@@ -70,27 +71,36 @@ function inTagOrder(settings: LanguageSettings): LanguageFolder[] {
   return sorted;
 }
 
-const isBelow = (path: string, folder: string): boolean =>
-  folder === '/' || path === folder || path.startsWith(`${folder}/`);
+/** Whether the path is in the folder, or has the ending: by whole segments, as both begin with a slash. */
+function hasPlace({ at }: LanguageSettings, path: string, folder: string): boolean {
+  if (folder === '/') return true;
+  return at === 'end' ? path.endsWith(folder) : path === folder || path.startsWith(`${folder}/`);
+}
 
-/** Where a path is: its folder, and the rest of it, which names its group. The folder itself has the rest `/`. */
+/** The path without its folder or ending. */
+function withoutPlace({ at }: LanguageSettings, path: string, folder: string): string {
+  if (folder === '/') return path;
+  return at === 'end' ? path.slice(0, -folder.length) : path.slice(folder.length);
+}
+
+/** Where a path is: its folder or ending, and the rest of it, which names its group; `/` when nothing is left. */
 export interface Place {
   folder: LanguageFolder;
   rest: string;
 }
 
-/** The place of `path`: in the longest folder that has it, by whole segments. Null: it is in none. */
+/** The place of `path`: the longest folder or ending that it has, by whole segments. Null: it has none. */
 export function placeOf(settings: LanguageSettings, path: string): Place | null {
-  const folder = longestFirst(settings).find((candidate) => isBelow(path, candidate.folder));
+  const folder = longestFirst(settings).find((candidate) => hasPlace(settings, path, candidate.folder));
   if (folder === undefined) return null;
-  const rest = folder.folder === '/' ? path : path.slice(folder.folder.length);
-  return { folder, rest: rest === '' ? '/' : rest };
+  return { folder, rest: withoutPlace(settings, path, folder.folder) || '/' };
 }
 
-/** The address that the group `rest` has in `folder`. */
-function addressIn({ folder }: LanguageFolder, rest: string): string {
+/** The address that the group `rest` has in `folder`, or with it as its ending. */
+function addressIn({ at }: LanguageSettings, { folder }: LanguageFolder, rest: string): string {
   if (rest === '/') return folder;
-  return folder === '/' ? rest : `${folder}${rest}`;
+  if (folder === '/') return rest;
+  return at === 'end' ? `${rest}${folder}` : `${folder}${rest}`;
 }
 
 /**
@@ -98,7 +108,7 @@ function addressIn({ folder }: LanguageFolder, rest: string): string {
  * is no address of the folder `/` when `/de` is a folder too: it is the page `/prices` of that one.
  */
 function ownAddress(settings: LanguageSettings, folder: LanguageFolder, rest: string): string | null {
-  const address = addressIn(folder, rest);
+  const address = addressIn(settings, folder, rest);
   if (address.length > PATH_MAX_LENGTH) return null;
   const place = placeOf(settings, address);
   return place !== null && place.folder === folder && place.rest === rest ? address : null;

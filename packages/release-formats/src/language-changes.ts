@@ -83,9 +83,10 @@ export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, path
 }
 
 /** The line that tells a person of them, and what to write. */
-export function leftOutMessage({ folder, why, pages, examples }: LeftOutPages): string {
+export function leftOutMessage({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
   const { tag } = folder.audience;
-  const which = `${pages} ${pages === 1 ? 'page' : 'pages'} below ${folder.folder} (${examples.join(', ')})`;
+  const where = at === 'end' ? `that end in ${folder.folder}` : `below ${folder.folder}`;
+  const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${where} (${examples.join(', ')})`;
   const fix = `Write \`lang: ${tag}\` in the front matter, or in a path mapping rule of the source.`;
   if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links here. ${fix}`;
   return `${which}: \`lang\` is another language than ${tag}, so no page in another language links here. ${fix}`;
