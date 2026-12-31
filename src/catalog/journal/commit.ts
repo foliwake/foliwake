@@ -18,6 +18,7 @@ import { createWithin, swapWithin } from './io.js';
 import { EPOCH_KEY, MAX_GENERATION, MAX_SEQ, entryKey } from './keys.js';
 import { type CommitContext, Ordinary, Reconcile, RetryRound } from './ordinary.js';
 import {
+  type RootSeen,
   judgeRoot,
   observeRoot,
   readRoot,
@@ -174,15 +175,17 @@ export class Invocation extends Ordinary {
   }
 
   /**
-   * Brings the state to the tip of a root this call read. A root with the very bytes of one this call proposed proves
-   * that its candidate is committed, whoever wrote it and whatever its own write was answered: the entry is in hand and
-   * is applied as after an answered write, with no other store call that could fail and lose the answer. Any other root
-   * is caught up with from the store.
+   * Reads the root. One with the very bytes of a root this call proposed proves that its candidate is committed,
+   * whoever wrote it and whatever its own write was answered (also when the deadline kept that write from being sent):
+   * the entry is in hand and is applied here, in one step with the read, before a look at the deadline or another
+   * store call could lose the answer. Any other root is caught up with from the store.
    */
-  async syncTo(seen: ObservedRoot, deadline: number): Promise<Replay> {
-    const own = this.#proposed.find(({ bytes }) => bytes.equals(seen.bytes));
+  async observe(deadline: number): Promise<RootSeen> {
+    const seen = await observeRoot(this.context, deadline);
+    if (seen.kind === 'missing') return seen;
+    const own = this.#proposed.find(({ bytes }) => bytes.equals(seen.root.bytes));
     if (own !== undefined) this.#applyOwn(own.candidate);
-    return syncTo(this.context, seen, deadline);
+    return seen;
   }
 
   /** Applies a candidate of this call that is now committed, when the state is right before it. */
@@ -198,12 +201,12 @@ export class Invocation extends Ordinary {
 
   /** One round of the steps of contract §3.1; null when the round starts again at once (after a bootstrap). */
   async #round(): Promise<CommitAnswer | null> {
-    const seen = await this.readOp(() => observeRoot(this.context, this.deadline));
+    const seen = await this.readOp(() => this.observe(this.deadline));
     if (seen.kind === 'missing') {
       await bootstrap(this, this.admitted, (afterOpening) => this.#preflightFirst(afterOpening));
       return null;
     }
-    const replay = await this.readOp(() => this.syncTo(seen.root, this.deadline));
+    const replay = await this.readOp(() => syncTo(this.context, seen.root, this.deadline));
     const answer = this.knownAnswer();
     if (answer !== null) return answer;
     const { root } = seen.root;
