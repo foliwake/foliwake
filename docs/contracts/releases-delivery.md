@@ -461,6 +461,10 @@ Moved to [plain-html-urls.md](plain-html-urls.md) §1 (2026-11-10), with the pla
 
 Query index amendment (§3.7): `invalidation.urls` also lists the changed index targets and `/sitemap.xml` (logical paths, saved with the target before `commit_pending`); `invalidation.all_mutable: true` marks the §11 recovery scope (absent = false); `sitemap_origin` is the canonical sitemap origin read once when the operation was created (null: none; absent in older intents: none).
 
+`live_origin` (2026-12-31): the origin of the site's live address (`liveUrl`, http or https), read once when the
+operation was created, by the rule of the canonical link. Absent: no address is configured, or the intent is older.
+Nothing reads it yet; it is not written to any stored record.
+
 `base_entry` is the live entry digest for that page when the request was accepted (`"absent"` for a new page). `snapshot_entry` is the entry generated from the pinned source snapshot. For `code_release` the intent instead carries `target.code_release` and `base.code_release`; for rollbacks, `rollback_to`.
 
 State transitions:
@@ -530,6 +534,17 @@ Additive: no migration of stored records.
   with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
 - **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
+- **`sitemap` in `site.yaml` (2026-12-31, not active).** `sitemap: true` (the target is `/sitemap.xml`) or
+  `sitemap: { target: /<…>.xml }`. The target follows the rules above, and its longest part name,
+  `<target without .xml>-50000.xml`, must be a served path too (at most 200 characters). A target below `code/` or
+  `media/` under an asset prefix, such as `/news/_fw/media/map.xml`, is refused: delivery answers there with files.
+  Readers of a stored code release accept the line and do nothing with it; preparing a code release that has it is
+  refused (`SITE_CONFIG_INVALID`), the first release of a site too. The `sitemap` above is not affected.
+- **What may be advertised (2026-12-31, not active; `@foliwake/release-formats/advertised`).** A page of the release
+  that is no header or footer, has no `robots: noindex` page field, and that anybody may read: by `access.yaml` when
+  the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
+  `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
+  no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
@@ -754,6 +769,10 @@ Variant: an operation that never committed and whose base predates the rollback 
 ### 6.9 Full rollback
 
 `op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
+
+Full rollback also restores the verified [redirect table](redirects.md) and invalidates changed old addresses.
+A different table digest alone warrants a new release. [Rollback comparison](release-diff.md#redirects) shows
+which rules return and which disappear.
 
 ### 6.10 Code-only rollback
 
@@ -1624,6 +1643,7 @@ Recommendation: back up SQLite and the store's bucket; treat a SQLite restore as
 3. **Settle delay and origin timeout values** (10 s / 15 s) are placeholders. Recommend measuring and keeping the two-purge rule regardless.
 4. **HTML header values** (300 s CDN TTL, 24 h stale-if-error, 60 s 404). Recommend keeping them as configurable defaults and verifying CDN-Cache-Control/stale-if-error behavior in the Varnish setup.
 5. **Compressed variants and strong ETags.** If the origin compresses, each encoding needs a distinct ETag (for example, a suffix). Recommend leaving compression to the CDN/proxy initially and deciding this later.
-6. **Path changes for an existing `page_id`.** Publishing a page whose path changed removes the old path and adds the new one; redirects are not covered. Recommend a validation warning for now and a redirect contract later.
+6. **Path changes for an existing `page_id`.** Moving a page removes the old path. To keep that address
+   working, publish an explicit [redirect](redirects.md) with the move.
 7. **Preview access mechanism.** Recommend loopback-only with no auth by default and a required shared secret over TLS for any non-loopback bind.
 8. **Reserved prefixes** (I8): **resolved by the coordinator.** `/code/` is confirmed, and the shared reserved list is `/media`, `/components`, `/scripts`, `/styles`, `/_dev`, `/code`, `/_preview`, `/references`, `/editor`.

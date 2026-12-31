@@ -8,10 +8,12 @@ import { publisherWork } from './publisher-work.js';
 import { rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
 
 export const unpublishHandler: Handler = async (work) => {
-  const { pages, expect, includeRedirects, acceptRedirectOmissions } = unpublishInput.parse(work.input);
+  const input = unpublishInput.parse(work.input);
+  const { pages, expect, includeRedirects, acceptRedirectOmissions, redirectReview } = input;
   const changes = includeRedirects && expect.preview
     ? {
         includeRedirects,
+        ...(redirectReview ? { redirectReview } : {}),
         expect: { preview: expect.preview },
         inputs: await readSourceInputs(await credentialedSite(work.runtime, work.site.id)),
         ...(acceptRedirectOmissions ? { acceptRedirectOmissions } : {}),

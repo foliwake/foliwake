@@ -86,14 +86,82 @@ paths, or a spelling unsafe for a literal BAN, cause a purge of all mutable entr
 including query variants. A token can retry an anonymous negative cache entry on a site with a redirect table.
 Cache probes accept 301, 302, 308 and 410 with a current generation and never follow the response.
 
-## Core
+## Inspecting redirects through core
 
-- `redirects.check({ site, channel })` checks selected source inputs against the requested release's pages and code.
-  It reports the release, whether tables are configured, acceptance, totals and up to 20 examples per category.
-- `redirects.test({ site, channel, address })` reads stored rules only. It gives the release, status, reason,
-  matching source and effective destination. It checks explicit access rules without tokens. Runtime emergency
-  restrictions and deployment settings require a separate request to the listener. Both queries require preview
-  permission. The channel is `preview` or `live`.
+The `redirects` procedures require the site's preview permission. They read stored releases and selected source
+inputs without starting an operation, syncing a source, writing a release or changing a reference. The two POST
+reads use the mutation wire format so long inputs stay out of URLs. Send each alone. Neither starts a mutation
+trace. A stored release test applies its explicit access rules without a service token. The listener can also
+have deployment restrictions and emergency rules that core cannot see.
+
+### Testing one or more paths
+
+- `redirects.test({ site, channel, address })` remains a query. The channel is `live` or `preview`.
+- POST `redirects.testBatch({ site, channel, addresses })` takes 1 to 1,000 paths starting with `/`, each at most
+  8,192 characters. The entire serialized request must fit in 1,000,000 bytes. The server reads one release
+  and loads its table at most once, on demand. It neither saves nor logs the list. The result has `release`
+  and `answers`, one per input in order, including duplicates.
+- Each answer gives `release`, `status`, `reason` (page, redirect, gone or absent), `source` and `destination`.
+  The last two are null when inapplicable. A matching rule adds `match` with the explicit source and its `at`
+  location. The effective destination includes any inherited query. A chain points to its final page while
+  `match` identifies its first row. An unavailable table gives affected batch entries 503 and `unavailable`.
+  A page hit costs no table read.
+- The requested spelling, normalized path, slash alias without its final slash, actual source and destination
+  page must all be open. A closed path answers like an absent rule, with no match or destination.
+
+### Paging
+
+Give an optional `limit` from 1 to 100 (default 100). Repeat the request with the returned `cursor` until it
+is null. `total` counts the whole list. A cursor holds a fingerprint and position. A changed release, input
+or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
+
+- `redirects.check({ site, channel, limit?, cursor? })` checks the selected inputs against that release's code
+  and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. The paged
+  `problems` cover every diagnostic produced, ordered by kind (error, omitted, note), table identity, physical
+  row and code. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes `related`. No cell text is returned.
+  The `fingerprint` covers snapshot selections, bytes read from working folders and diagnostics. Continuations
+  recheck those inputs and the release. `skipped` names each unrun stage and its reason. The stages are input,
+  duplicates and occupied sources, chains, targets and object validation. Independent cycles are reported
+  together. A read or syntax error can prevent later checks. Fix it and check again.
+- `redirects.list({ site, channel, find?, limit?, cursor? })` returns both release IDs (`live`, `preview`,
+  null for a missing head) and `rows` in normalized source order. Both IDs pin all three views. The channel
+  selects `live`, `preview` or `changes` from live to preview. An optional case-sensitive substring matches
+  a visible source or destination on either side. A missing head contributes no rows.
+- A stored row has `source`, `destination`, `status`, `exactOnly` and `at`. A location gives source ID, path,
+  tab (null for CSV) and physical row. The optional `pattern` field is reserved and absent for exact rules.
+  A change gives `change` (added, replaced or removed) and the applicable `before` and `after` rows.
+  Destination, status and slash policy decide replacements. A line number alone does not.
+- Lists exclude restricted rows before search and paging. Comparisons check both releases. Publication and
+  rollback retain a `withheld: true` marker for a restricted change and omit both halves of the row.
+
+## Publication and rollback
+
+POST `redirects.review({ site, expect: { live, preview }, pages, unpublish?, limit?, cursor? })` reads the
+accepted preview on the current live code. Give explicit page IDs, or an empty list for the table alone.
+With `unpublish: true`, name at least one live page to remove. The answer names both releases and gives
+`redirectReview`, `omitted`, `total`, `rows` and `cursor`. It lists omissions first (`change: "omitted"`, code
+and location), then changes from live in source order. Even a header-only table shows all removals.
+For a combined publication, `removedIfPagesOnly: true` marks a live rule that the pages alone would remove
+if the requested table were refused. This includes a replacement whose old destination would disappear.
+The same access checks apply to these rows.
+
+The state database keeps omitted row numbers by table and reason, without cell text. Preview operations
+reference this evidence by its digest. Unchanged omissions share one record, even across page-only previews.
+Older previews lacking complete evidence need a fresh preview. The server rechecks the stored final rules
+against the resulting pages and shared parts. It never substitutes a new source read for the preview.
+A changed head refuses the read with `REDIRECT_REVIEW_STALE`.
+
+Pass the same `expect`, page IDs and `redirectReview` to `channels.publish` or `channels.unpublish`, with
+`includeRedirects: true`. Confirm omissions explicitly with `acceptRedirectOmissions: true`. The server checks
+the fingerprint against the site, releases, table, action, page set and both sets of omissions before taking
+the table. A changed live release prevents rebasing. An unmatched confirmation refuses the table. A combined
+request can still apply its pages. Earlier callers can confirm omissions already in their preview, but new
+omissions from the selected pages need a matching confirmation.
+
+When redirects were requested, the operation result's `accepted.pages` and `accepted.redirects` report each
+part separately. A requested part already satisfied counts as accepted. An empty page selection counts as false.
+A rejected table can leave a successful page operation. Check the operation state and both flags.
+
 - A full `channels.preview` refreshes rules. A selected preview preserves the previous table unless
   `includeRedirects` is true. `channels.publish` accepts the same flag and requires the reviewed preview.
   An empty page list with the flag selects only redirects. `channels.unpublish` with the flag needs both

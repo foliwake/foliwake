@@ -58,6 +58,9 @@ export const INTENT_FIELDS = {
   redirect_activation: 'fact',
   redirect_urls: 'list',
   redirect_base: 'fact',
+  redirect_requested: 'fact',
+  redirect_omissions: 'fact',
+  redirect_omissions_digest: 'fact',
   redirect_report: 'fact',
   redirect_selection: 'fact',
   preview_mode: 'fact',
@@ -73,6 +76,7 @@ export const INTENT_FIELDS = {
   dropped: 'fact',
   unpreview: 'fact',
   sitemap_origin: 'fact',
+  live_origin: 'fact',
   precommit: 'fact',
 } as const satisfies Record<keyof PublishIntent, 'fact' | 'list'>;
 

@@ -7,6 +7,7 @@ import { toldFailure } from './told-failure.js';
 import type { LiveState } from './live-state.js';
 import type { ProgressStage, PublishProgress } from './progress-events.js';
 import type { PublisherCore } from './publisher-core.js';
+import type { PinnedOrigins } from './publisher-settings.js';
 import type { IntentHookName, PublishResult, PublisherHooks, SnapshotObservation } from './publisher-types.js';
 import { type Channel, newOperationId } from './records.js';
 import { StoreError } from '../store/errors.js';
@@ -17,6 +18,15 @@ export const COMMITTED_STATES: ReadonlySet<OperationState> = new Set<OperationSt
   'invalidation_pending',
   'done',
 ]);
+/** Acceptance describes what landed, independently of whether the table parsed successfully. */
+export function acceptance(intent: PublishIntent, state = intent.state) {
+  if (!intent.redirect_requested) return {};
+  const success = COMMITTED_STATES.has(state) || state === 'noop';
+  const pages = success && intent.pages.length > 0;
+  const redirects = success && !!intent.redirect_selection && intent.redirect_report?.accepted === true;
+  return { accepted: { pages, redirects } };
+}
+
 export const PRE_CAS_STATES: ReadonlySet<OperationState> = new Set<OperationState>([
   'requested',
   'prepared',
@@ -52,6 +62,7 @@ function resultSteps(core: PublisherCore) {
     } = {},
   ): PublishResult {
     const out: PublishResult = {
+      ...acceptance(intent, extra.state),
       operationId: intent.operation_id,
       kind: intent.kind,
       state: extra.state ?? intent.state,
@@ -197,7 +208,7 @@ export function intentEvents({ hooks, onProgress }: IntentEventOptions) {
   return { progress, hook, observeSnapshot };
 }
 
-export function intentCreation(core: PublisherCore, sitemapOrigin: string | null) {
+export function intentCreation(core: PublisherCore, { sitemapOrigin, liveOrigin }: PinnedOrigins) {
   const { site, ts } = core;
   // Annotated: db.insertIntent is an assertion function (TS2775).
   const db: PublisherDatabase = core.db;
@@ -234,6 +245,7 @@ export function intentCreation(core: PublisherCore, sitemapOrigin: string | null
       init,
       // Read once, here: a restart or rebuild of this operation uses the same origin (query-index.md §3).
       sitemap_origin: sitemapOrigin,
+      ...(liveOrigin === null ? {} : { live_origin: liveOrigin }),
     };
     db.insertIntent(intent, 'requested', ts());
     return intent;

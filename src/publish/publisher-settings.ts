@@ -1,13 +1,35 @@
 // The options of one publisher, checked and with their defaults, moved from index.ts createPublisher:
 // the store, the state database, the working directory and its content root are required or derived;
-// the sitemap origin is checked and normalised once.
+// the origins that every operation pins are checked and normalised once.
 import path from 'node:path';
+
+import { publicOrigin } from '@foliwake/release-formats/discovery';
 
 import { normalizeSitemapOrigin, sitemapOriginProblem } from './indexes.js';
 import type { PublisherOptions } from './publisher-types.js';
 import { DEFAULT_MAX_RECORD_BYTES } from './size-gate.js';
 import { verifyExistingOf } from './upload-session.js';
 import type { Store } from '../store/types.js';
+
+/** The origins every new operation pins; null: not configured. */
+export interface PinnedOrigins {
+  /** The site's `sitemap.origin`, for the sitemap of query.yaml. */
+  sitemapOrigin: string | null;
+  /** The origin of the site's `liveUrl`, as canonical links use it. */
+  liveOrigin: string | null;
+}
+
+type OriginOptions = Pick<PublisherOptions, 'sitemapOrigin' | 'liveUrl'>;
+
+function pinnedOrigins({ sitemapOrigin = null, liveUrl }: OriginOptions): PinnedOrigins {
+  if (sitemapOrigin !== null && sitemapOriginProblem(sitemapOrigin) !== null) {
+    throw new TypeError(`createPublisher: \`sitemapOrigin\` ${sitemapOriginProblem(sitemapOrigin)}`);
+  }
+  return {
+    sitemapOrigin: sitemapOrigin === null ? null : normalizeSitemapOrigin(sitemapOrigin),
+    liveOrigin: publicOrigin(liveUrl),
+  };
+}
 
 export function publisherSettings({
   store: storeOption,
@@ -27,7 +49,8 @@ export function publisherSettings({
   repository = null,
   lockWaitMs = 60000,
   records = null,
-  sitemapOrigin: sitemapOriginOption = null,
+  sitemapOrigin,
+  liveUrl,
   imageResize,
   imageLoading,
   data = null,
@@ -51,10 +74,7 @@ export function publisherSettings({
   if (!Number.isSafeInteger(maxRecordBytes) || maxRecordBytes <= 0) {
     throw new TypeError('createPublisher: `maxRecordBytes` must be a positive whole number of bytes');
   }
-  if (sitemapOriginOption !== null && sitemapOriginProblem(sitemapOriginOption) !== null) {
-    throw new TypeError(`createPublisher: \`sitemapOrigin\` ${sitemapOriginProblem(sitemapOriginOption)}`);
-  }
-  const sitemapOrigin = sitemapOriginOption === null ? null : normalizeSitemapOrigin(sitemapOriginOption);
+  const origins = pinnedOrigins({ sitemapOrigin, liveUrl });
   const root = contentRoot ?? path.join(cwd, 'content');
   return {
     store,
@@ -74,7 +94,7 @@ export function publisherSettings({
     repository,
     lockWaitMs,
     records,
-    sitemapOrigin,
+    origins,
     imageResize,
     imageLoading,
     data,

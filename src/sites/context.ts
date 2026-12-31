@@ -103,6 +103,7 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     ...(site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {}),
     // Query index sitemap origin (query-index.md §3), pinned per operation by the publisher.
     ...(site.sitemapOrigin ? { sitemapOrigin: site.sitemapOrigin } : {}),
+    ...(site.liveUrl ? { liveUrl: site.liveUrl } : {}),
     // Who resizes images (site setting `media`, src/media/resize.ts).
     imageResize: site.imageResize,
     // How browsers load content images (site setting `media.loading`).
