@@ -1218,8 +1218,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   a source is removed until its next sync that brings something new; `source gc` names it.
 - A `foliwake dev` that reads a synced source keeps reading the snapshot of its start. When that snapshot was replaced
   longer ago than `keepDays` and is removed, restart `dev`.
-- The state database keeps the whole record of every operation, however old, with its full result, and there is no
-  command to shorten it yet. On a site with months of history it can reach hundreds of megabytes.
+- The state database keeps the whole record of every operation, however old, with its full result, until
+  somebody runs `foliwake operation gc --site <id> --apply`. On a site with months of history it can reach hundreds of megabytes.
   `foliwake operation gc` shows, without changing anything, how much the lists of old syncs, previews and
   publications hold, by age, and what blocks a site: work or a storage reset that is not finished, a record that is
   missing or cannot be read, or a state folder of another site. It reads each database in one transaction, during which the server's `-wal` file can grow.
@@ -1227,8 +1227,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   process. SQLite may make an empty `-wal` and a `-shm` file beside a database that nobody has open.
 - An operation can say `detailsRemovedAt` (`details_removed_at` in the rows of `sites.status`): since then its long
   lists are gone, and everything else is as it was. A sync then has empty lists, with how many entries each had in
-  `removedCounts`. Nothing in the engine removes them yet; it only reads both forms. The command line up to 0.31 does
-  not know `removedCounts`: when a retry gets such an old sync, it prints "0 page(s)".
+  `removedCounts`. The command line up to 0.31 does not know `removedCounts`: when a retry gets such an old sync, it
+  prints "0 page(s)".
+- `foliwake operation gc --apply` removes the lists in batches of at most 20 operations and 8 MB of stored records; a
+  larger record goes alone. Each batch is one transaction with its entry in the journal (`operation_cleanings`). It
+  takes the state lease without waiting, holds the configuration still, and checks the setting, the approval
+  (`operation_retention`) and every operation again. A site that stays busy for 30 s ends the run. A process that is
+  killed leaves its row in the journal without an end; the counts in it are true. The setting in a file is held by the
+  lock that the engine's own writers take; somebody who edits the file by hand does not take it, and then the next batch
+  sees the change. Measured on a generated database of 200 MB, on a laptop, with another process that wrote all the
+  time: 29 batches in 6 s, and a write of the other process waited 0.11 s at most.
 
 ### Author view (`/_foliwake/view/<document>`)
 

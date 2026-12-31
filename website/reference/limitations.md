@@ -64,7 +64,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - After a command was killed, a backup may say that it still runs. Make sure that its process is gone. Then remove the
   lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
 - The record of every operation is kept for good. After months the state database can reach hundreds of megabytes.
-  `foliwake operation gc` shows how much of that the long lists of old operations hold; removing them is not there yet.
+  `foliwake operation gc --site <id> --apply` [removes the long lists](/guide/configuration-storage#operation-details) of
+  old operations. It does so only when somebody runs it; the server does not do it by itself yet, and the dashboard does
+  not show it. The rest of the record stays, and the file does not shrink: the space is used again.
+- While `foliwake operation gc --apply` runs, do not run an older engine on the same state folder: it does not know that
+  an operation can be without its lists. The command needs to write in the folder of the configuration file.
 - The command line up to 0.31 does not know such a removal: when a retried `foliwake source sync` gets an old sync
   without its lists, it prints "0 page(s)". `--json` has the counts, in `removedCounts`.
 

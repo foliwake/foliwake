@@ -2038,9 +2038,9 @@ foliwake operation cancel co_…
 
 ### `foliwake operation gc`
 
-Show how much the long lists of old operations hold, and what of them could go
+Show how much the long lists of old operations hold, and remove them with --apply
 
-Only reads: removing them is not there yet. An old sync keeps a list of its items. An old preview or publication keeps the details of the pages it prepared; those could go, the IDs of its pages stay. Shows how much of that is older than 7, 14, 30 and 90 days, what stays and why, and what blocks a site. Reads the state databases on this computer, never the store. SQLite may make its files `-wal` and `-shm` beside them.
+An old sync keeps a list of its items. An old preview or publication keeps the details of the pages it prepared; those can go, the IDs of its pages stay, and so do the operations. The site setting `operationDetails.keepDays` says after how many days (90; 7 to 3650, or "forever"). Without --apply it only reads: how much is how old, what stays and why, and what blocks a site. With --apply it shows the same, asks, and removes the lists for good; it can be stopped, and run again. It works on the state databases of this computer, never on the store.
 
 ```text
 foliwake operation gc [flags]
@@ -2048,14 +2048,17 @@ foliwake operation gc [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--apply` | remove the lists, after a question |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--site <value>` | only this site (default: every site of the configuration) |
+| `--yes` | with --apply: do not ask; needed without a terminal |
 
 ```bash
 foliwake operation gc
 foliwake operation gc --site my-site --json
+foliwake operation gc --site my-site --apply
 ```
 
 ### `foliwake operation get`

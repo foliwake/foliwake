@@ -9,14 +9,17 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { REMOVED_AT, reduceRows } from '../operations/reduced-rows.js';
+import { cleanDatabase, removalTimes } from '../operations/real-cleaning.js';
+import { reduceRows } from '../operations/reduced-rows.js';
 import { coreErrorOf } from './helpers.js';
 import { lessonFiles, pagesSite } from './pages-site.js';
 
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
 const COUNT = 3;
 
-describe('operations whose lists were removed', { timeout: 240_000 }, () => {
+/** The answers after `removeLists` took lists out of the database of a site: those of `least` publisher's rows or more. */
+function answersAfter(removeLists, least) {
+  let removedAt; // by the ID of the operation, core's and the publisher's
   let storage;
   let s;
   let requests;
@@ -67,8 +70,9 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     ({ requests, first } = await makeHistory());
     const preview = await s.preview();
     earlier = { list: await list(), status: await status(), preview, changes: await changes(preview) };
-    const reduced = reduceRows(s.dbPath);
-    assert.ok(reduced.operations >= 3 && reduced.core_operations >= 3, JSON.stringify(reduced));
+    const reduced = await removeLists(s);
+    removedAt = removalTimes(s.dbPath);
+    assert.ok(reduced.operations >= least && reduced.core_operations >= 3, JSON.stringify(reduced));
   });
   after(async () => {
     await s?.close();
@@ -96,9 +100,13 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
         removedCounts: { items: items.length, scope: counts },
       };
     });
-    return { ...operation, result: { results }, detailsRemovedAt: REMOVED_AT };
+    return { ...operation, result: { results }, detailsRemovedAt: removedAt.get(operation.id) };
   }
-  const expectedNow = (operation) => (operation.kind === 'sync' ? withoutLists(operation) : operation);
+  const expectedNow = (operation) => (removedAt.has(operation.id) ? withoutLists(operation) : operation);
+  const statusRowNow = (row) => {
+    const at = removedAt.get(row.operation_id);
+    return at === undefined ? row : { ...row, details_removed_at: at };
+  };
 
   test('get, wait and list: outcome, selection, diagnostics and counts of a sync stay', async () => {
     assert.deepEqual(await list(), earlier.list.map(expectedNow));
@@ -137,10 +145,7 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     const { operations, ...rest } = await status();
     const { operations: rows, ...before } = earlier.status;
     assert.deepEqual(rest, before);
-    assert.deepEqual(
-      operations,
-      rows.map((row) => ({ ...row, details_removed_at: REMOVED_AT })),
-    );
+    assert.deepEqual(operations, rows.map(statusRowNow));
   });
 
   test('the difference between preview and live is told as before', async () => {
@@ -175,7 +180,8 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     // Known, and told in docs/engine-limits.md: a command line that does not know `removedCounts` prints this.
     assert.match(again, /Source content: .*\(0 page\(s\)\)/);
     const rows = JSON.parse(run('site', 'status', '--site', s.site, '--json')).operations;
-    assert.ok(rows.every((row) => row.details_removed_at === REMOVED_AT));
+    assert.ok(rows.some((row) => row.details_removed_at !== undefined));
+    assert.ok(rows.every((row) => row.details_removed_at === removedAt.get(row.operation_id)));
   });
 
   test('work goes on: a new sync, a preview over the reduced one, and its publication', async () => {
@@ -206,4 +212,12 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     const { idempotencyKey: _key, ...withoutKey } = whole;
     assert.equal((await coreErrorOf(s.core.sources.sync(withoutKey))).coreError.code, 'SYNC_SCOPE_UNKNOWN_PAGE');
   });
-});
+}
+
+const TIMES = { timeout: 240_000 };
+describe('operations whose lists were removed, every one', TIMES, () =>
+  answersAfter(({ dbPath }) => reduceRows(dbPath), 3),
+);
+describe('operations after a cleaning by the engine', TIMES, () =>
+  answersAfter(({ dbPath, site }) => cleanDatabase(dbPath, site), 1),
+);

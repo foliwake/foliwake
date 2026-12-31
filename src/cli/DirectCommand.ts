@@ -7,6 +7,9 @@ import { Command, Errors, Flags } from '@oclif/core';
 import { UsageError, describeError } from './describe-error.js';
 import { type StopListeners, flushTraces, stopOnSignals } from './signal-stop.js';
 
+/** Not `logToStderr`: with --json that says nothing, and a refused script would not learn why. */
+const printError = (text: string): void => void process.stderr.write(`${text}\n`);
+
 export abstract class DirectCommand extends Command {
   static baseFlags = {
     debug: Flags.boolean({ description: 'print the underlying error, paths included, on stderr', helpGroup: 'GLOBAL' }),
@@ -44,11 +47,11 @@ export abstract class DirectCommand extends Command {
   protected async catch(error: Error & { exitCode?: number }): Promise<unknown> {
     if (error instanceof Errors.CLIError || error instanceof Errors.ExitError) return super.catch(error);
     if (error instanceof UsageError) {
-      this.logToStderr(error.message);
+      printError(error.message);
       return this.exit(2);
     }
-    this.logToStderr(`Error: ${describeError(error)}`);
-    this.logToStderr(process.argv.includes('--debug') ? String(error.stack ?? error) : 'Run again with --debug for details.');
+    printError(`Error: ${describeError(error)}`);
+    printError(process.argv.includes('--debug') ? String(error.stack ?? error) : 'Run again with --debug for details.');
     return this.exit(1);
   }
 }

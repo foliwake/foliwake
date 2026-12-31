@@ -3,7 +3,8 @@
 // server are changed under the write lock of its database, a configuration file under a lock beside it; both are taken
 // here without waiting. (Somebody who edits the file in an editor takes no lock: then the last look before the work
 // decides.) Nothing of the configuration is written.
-import { existsSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { configLockOf } from '../../admin/config-file.js';
@@ -55,11 +56,21 @@ function listedEntry(raw: JsonObject, id: string): unknown {
   return Array.isArray(sites) ? sites.find((site: { id?: unknown } | null) => site?.id === id) : undefined;
 }
 
+function needsWritableFolder(file: string): void {
+  const folder = path.dirname(file);
+  try {
+    accessSync(folder, constants.W_OK);
+  } catch {
+    throw new Error(`the folder ${folder} cannot be written: the lock of the configuration file belongs there`);
+  }
+}
+
 /** Does `work`, which must not wait for anything, by the setting as it is now. Throws when it cannot be read. */
 export async function withPolicy<T>({ id, configFile }: PolicySite, work: (keepDays: KeepDays) => T): Promise<T> {
   const { raw } = readServerFile(configFile);
   if (raw.siteStore !== undefined) return withStoredPolicy(serverDatabaseFile(configFile), id, work);
   const file = realpathSync(configFile); // the lock is beside the file itself, not beside a link to it
+  needsWritableFolder(file);
   const read = async () => work(keepDaysOf(listedEntry(readServerFile(file).raw, id), id));
   return withFileLock(configLockOf(file), read, { waitMs: 0 });
 }

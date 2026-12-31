@@ -263,8 +263,10 @@ This shows what would go, and what each reason keeps; `--apply` removes it:
 foliwake docker exec -- source gc --site mysite
 ```
 
-A server with months of history also has a large state database. This shows what the lists of old operations hold; it
-changes nothing, and [removing them is not there yet](/reference/limitations#backups):
+A server with months of history also has a large state database. This shows what the lists of old operations hold, and
+changes nothing. With `--site <id> --apply` it [removes the old ones](/guide/configuration-storage#operation-details) of a
+site, after a question. Make a backup before that: only a backup from before brings the lists back. Later backups can
+be smaller, for they do not copy the free space inside a database:
 
 ```sh
 foliwake docker exec -- operation gc

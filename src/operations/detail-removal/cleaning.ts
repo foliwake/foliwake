@@ -31,7 +31,7 @@ import {
 } from './records.js';
 import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
-import type { KnownRows } from './scan.js';
+import { type KnownRows, readFacts } from './scan.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
@@ -51,7 +51,6 @@ export interface CleaningRequest {
   by: string;
   /** Ends the run after the batch that is being done. */
   signal?: AbortSignal;
-  onBatch?: (removed: Removed) => void;
   limits?: BatchLimits;
   /** The time for others between two batches. */
   pauseMs?: number;
@@ -62,7 +61,8 @@ export interface CleaningRequest {
 }
 
 export interface CleaningResult {
-  approved: KeepDays;
+  /** What this run approved; null: it ended before that. */
+  approved: KeepDays | null;
   ended: Ending;
   /** Why it ended, when that was not that everything is done. */
   reason: string | null;
@@ -89,6 +89,7 @@ interface Run {
   db: DatabaseSync;
   lock: StateLock;
   known: KnownRows;
+  close(): void;
 }
 
 function inCommit<T>({ db, request }: Run, name: CommitName, work: () => T): T {
@@ -127,7 +128,7 @@ async function holding<T>(run: Run, name: CommitName, work: (folder: StateFolder
 }
 
 /** The same, tried again while the site is busy. */
-async function patiently<T>({ request }: Run, attempt: () => Promise<T>): Promise<T> {
+async function patiently<T>(request: CleaningRequest, attempt: () => Promise<T>): Promise<T> {
   const { signal, patienceMs = 30_000 } = request;
   const end = performance.now() + patienceMs;
   for (;;) {
@@ -142,14 +143,19 @@ async function patiently<T>({ request }: Run, attempt: () => Promise<T>): Promis
   }
 }
 
+const blockedNow = (blockers: readonly Blocker[]): Stop =>
+  new Stop('blocked', 'something blocks the site now', blockers);
+
 const nowText = (): string => new Date().toISOString();
 
 /** Writes the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
 function approve(run: Run): Promise<string | null> {
   const { site, shown, by } = run.request;
   const { value: keepDays } = shown.keepDays;
-  return patiently(run, () =>
-    holding(run, 'approval', () => {
+  return patiently(run.request, () =>
+    holding(run, 'approval', (folder) => {
+      const blockers = folder.blockersWith([]); // an approval must not reach the database of another site
+      if (blockers.length > 0) throw blockedNow(blockers);
       const at = nowText();
       makeCleaningTables(run.db);
       writeApproval(run.db, site.id, { keepDays, by, at });
@@ -175,7 +181,7 @@ function oneBatch(run: Run, id: string, keepDays: number): Promise<(Counts & { b
     const at = nowText();
     const scanned = { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames };
     const outcome = removeBatch({ db, site: scanned, folder, rule, known, limits, run: id, at });
-    if ('blockers' in outcome) throw new Stop('blocked', 'something blocks the site now', outcome.blockers);
+    if ('blockers' in outcome) throw blockedNow(outcome.blockers);
     const { removed } = outcome;
     if (removed.previews + removed.publications + removed.syncs > 0) return removed;
     endCleaning(db, id, 'done', at);
@@ -191,55 +197,76 @@ function add(total: Removed, removed: Counts & { bytes: number }): void {
   total.batches += 1;
 }
 
+/**
+ * Reads every row once in a transaction that keeps nobody from writing. The first batch would otherwise do it while it
+ * holds the database, for seconds when that is large; a batch now reads only what has changed.
+ */
+async function readAhead({ db, known, request: { site } }: Run): Promise<void> {
+  const { mayHaveOtherNames } = await readStateFolder(site);
+  db.exec('BEGIN');
+  try {
+    readFacts(db, { id: site.id, mayHaveOtherNames }, known);
+  } finally {
+    rollBack(db);
+  }
+}
+
 async function removeAll(run: Run, id: string, total: Removed): Promise<void> {
-  const { onBatch, pauseMs = 100, signal, shown } = run.request;
+  const { pauseMs = 100, signal, shown } = run.request;
   const keepDays = shown.keepDays.value;
   if (keepDays === FOREVER) return;
+  await patiently(run.request, () => readAhead(run));
   for (;;) {
-    const removed = await patiently(run, () => oneBatch(run, id, keepDays));
+    const removed = await patiently(run.request, () => oneBatch(run, id, keepDays));
     if (removed === null) return;
     add(total, removed);
-    onBatch?.(total);
     await sleep(pauseMs, signal);
   }
 }
 
-/** Notes why the run ended, where that can still be written: the journal is true without it. */
-function noteEnding({ db }: Run, id: string | null, ended: Ending): void {
-  if (id === null) return;
-  try {
-    endCleaning(db, id, ended, nowText());
-  } catch {
-    // A full disk, or a database that somebody holds: the run stays without an end.
-  }
-}
-
-async function cleaned(run: Run): Promise<CleaningResult> {
-  const removed: Removed = { previews: 0, publications: 0, syncs: 0, bytes: 0, batches: 0 };
-  const result = { approved: run.request.shown.keepDays.value, removed, blocked: null, reason: null };
-  let id: string | null = null;
-  try {
-    id = await approve(run);
-    if (id !== null) await removeAll(run, id, removed);
-    return { ...result, ended: 'done' };
-  } catch (error) {
-    const stop = error instanceof Stop ? error : new Stop('failed', (error as Error).message);
-    noteEnding(run, id, stop.ended);
-    return { ...result, ended: stop.ended, reason: stop.message, blocked: blockedBy(stop.blockers) };
-  }
-}
-
-/** Throws only when the database cannot be opened. Everything else, a full disk too, is in the result. */
-export async function cleanSite(request: CleaningRequest): Promise<CleaningResult> {
+/** The connection of the run. Opening adds the columns and tables that an older version does not have. */
+async function openRun(request: CleaningRequest): Promise<Run> {
   const { dbPath } = request.site;
-  const database = openDatabase(dbPath); // adds what an older version does not have
+  const database = openDatabase(dbPath);
   try {
     (await openOperationTable(dbPath)).close();
     const db = database.raw;
     const lock = createStateLock(db, { waitMs: 0, label: 'operation gc' });
     db.exec(`PRAGMA busy_timeout = ${STATEMENT_WAIT_MS}`);
-    return await cleaned({ request, db, lock, known: new Map() });
-  } finally {
+    return { request, db, lock, known: new Map(), close: () => database.close() };
+  } catch (error) {
     database.close();
+    throw error;
+  }
+}
+
+/** Notes why the run ended, where that can still be written: the journal is true without it. */
+function noteEnding(run: Run | null, id: string | null, ended: Ending): void {
+  if (run === null || id === null) return;
+  try {
+    endCleaning(run.db, id, ended, nowText());
+  } catch {
+    // A full disk, or a database that somebody holds: the run stays without an end.
+  }
+}
+
+/** Does not throw: whatever ends the run early, a busy or damaged database or a full disk, is in the result. */
+export async function cleanSite(request: CleaningRequest): Promise<CleaningResult> {
+  const removed: Removed = { previews: 0, publications: 0, syncs: 0, bytes: 0, batches: 0 };
+  let run: Run | null = null;
+  let id: string | null = null;
+  let approved: KeepDays | null = null;
+  try {
+    run = await patiently(request, () => openRun(request));
+    id = await approve(run);
+    approved = request.shown.keepDays.value;
+    if (id !== null) await removeAll(run, id, removed);
+    return { approved, ended: 'done', reason: null, blocked: null, removed };
+  } catch (error) {
+    const stop = error instanceof Stop ? error : new Stop('failed', (error as Error).message);
+    noteEnding(run, id, stop.ended);
+    return { approved, ended: stop.ended, reason: stop.message, blocked: blockedBy(stop.blockers), removed };
+  } finally {
+    run?.close();
   }
 }
