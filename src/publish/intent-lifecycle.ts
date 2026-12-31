@@ -18,6 +18,15 @@ export const COMMITTED_STATES: ReadonlySet<OperationState> = new Set<OperationSt
   'invalidation_pending',
   'done',
 ]);
+/** Acceptance describes what landed, independently of whether the table parsed successfully. */
+export function acceptance(intent: PublishIntent, state = intent.state) {
+  if (!intent.redirect_requested) return {};
+  const success = COMMITTED_STATES.has(state) || state === 'noop';
+  const pages = success && intent.pages.length > 0;
+  const redirects = success && !!intent.redirect_selection && intent.redirect_report?.accepted === true;
+  return { accepted: { pages, redirects } };
+}
+
 export const PRE_CAS_STATES: ReadonlySet<OperationState> = new Set<OperationState>([
   'requested',
   'prepared',
@@ -53,6 +62,7 @@ function resultSteps(core: PublisherCore) {
     } = {},
   ): PublishResult {
     const out: PublishResult = {
+      ...acceptance(intent, extra.state),
       operationId: intent.operation_id,
       kind: intent.kind,
       state: extra.state ?? intent.state,

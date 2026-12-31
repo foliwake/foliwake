@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import {
   parseRedirectObject,
   redirectKey,
@@ -5,6 +6,7 @@ import {
   REDIRECT_SCHEMA,
   type StoredRule,
   validRedirectManifest,
+  validateRedirectObject,
 } from '@foliwake/release-formats/redirect-object';
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
@@ -84,7 +86,13 @@ export async function readReleaseRedirects(store: Store, prefix: KeyPrefix, rele
   if (!validRedirectManifest(manifest)) throw invalid();
   const object = await readBounded(store, redirectKey(manifest.digest, prefix), manifest.bytes);
   if (object.status !== 'ok') throw invalid();
-  const rules = parseRedirectObject(object.body, manifest);
+  const validation = validateRedirectObject(object.body, manifest);
+  let step = validation.next();
+  while (!step.done) {
+    await setImmediate();
+    step = validation.next();
+  }
+  const rules = step.value;
   if (!rules) throw invalid();
   return { manifest, bytes: object.body, rules };
 }

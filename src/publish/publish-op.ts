@@ -18,6 +18,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest, RollbackRequest } from './publisher-requests.js';
 import { type ObjectWarning, type PublishResult, isSiteReleaseId } from './publisher-types.js';
 import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntryDigest } from './records.js';
+import { confirmed } from './redirect-review.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
@@ -87,6 +88,7 @@ export function unpublishOp(steps: UnpublishSteps) {
   async function unpublish(request: PagesRequest = {}): Promise<PublishResult> {
     const { pages, requestedBy, expectLive } = request;
     const intent = newIntent('unpublish', { requestedBy, pages: Array.isArray(pages) ? [...new Set(pages)] : [] });
+    if (request.includeRedirects) intent.redirect_requested = true;
     progress(intent, 'validating');
     return guarded(intent, async () => {
       intent.pages = checkPages(pages);
@@ -99,7 +101,7 @@ export function unpublishOp(steps: UnpublishSteps) {
           intent.expect = expect;
           await steps.checkExpectedPreview(expect, checkInputs(request.inputs), live);
         }
-        await steps.selectRedirects(intent, live, request.acceptRedirectOmissions === true);
+        await steps.selectRedirects(intent, live, request);
       }
       for (const pageId of intent.pages) {
         if (!findEntry(live.cr, pageId))
@@ -263,35 +265,29 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { commitLoop, precommits, registerPrecommit, comparePreviewed, checkExpectedPreview } = steps;
   const { pinAndPrepare, pinReviewed, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
 
-  async function publish({
-    pages,
-    requestedBy,
-    expect: expectRequest,
-    includeRedirects,
-    acceptRedirectOmissions,
-    inputs: inputsRequest,
-    precommit,
-    precommitTimeoutMs,
-  }: PagesRequest = {}): Promise<PublishResult> {
+  async function publish(request: PagesRequest = {}): Promise<PublishResult> {
+    const { pages, requestedBy, includeRedirects } = request;
     const intent = newIntent('content_publish', {
       requestedBy,
       pages: Array.isArray(pages) ? [...new Set(pages)] : [],
     });
+    if (includeRedirects) intent.redirect_requested = true;
     progress(intent, 'validating');
     return guarded(intent, async () => {
-      registerPrecommit(intent, precommit, precommitTimeoutMs);
+      registerPrecommit(intent, request.precommit, request.precommitTimeoutMs);
       const onlyTable = includeRedirects === true && Array.isArray(pages) && pages.length === 0;
       intent.pages = onlyTable ? [] : checkPages(pages);
-      const expect = checkExpect(expectRequest);
-      const inputs = checkInputs(inputsRequest);
+      const expect = checkExpect(request.expect);
+      const inputs = checkInputs(request.inputs);
       if (expect) intent.expect = expect;
       if (inputs) intent.inputs = inputs;
       const live = await timings.phase('live.read', () => requireLive());
+      refuseOtherLive(intent, request.expectLive, live);
       setBase(intent, live);
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
-      if (includeRedirects === true) await steps.selectRedirects(intent, live, acceptRedirectOmissions === true);
+      if (includeRedirects === true) await steps.selectRedirects(intent, live, request);
       const compilation = live.sr.code_release;
       // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
       const pins = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : null;
@@ -304,6 +300,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
 
       refuseTakenPaths(intent, live);
       if (classifySelected(intent, live).allSatisfied && !(await steps.isSitemapStale(intent, live))) {
+        confirmed(intent, []);
         return terminal(intent, 'noop', null, 'Live already has these page versions; nothing to commit.');
       }
       const changing = changingEntries(prepared, live);

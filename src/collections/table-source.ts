@@ -65,11 +65,13 @@ async function folderTable(
   collection: TableSource,
   columns: ColumnRequest[],
   physicalLines: boolean,
+  observe?: (digest: string) => void,
 ) {
   const { path: file } = collection.from;
   const request = { scanId: 'read', path: file, maxBytes: TABLE_LIMITS.maxBytes };
   const result = await readLocalTableFile(sourceId, root, request, [file]);
   if (result.kind !== 'ready') throw new CollectionProblem(result.diagnostic.code, result.diagnostic.message);
+  observe?.(bytesDigest(result.bytes));
   return readTable(result.bytes, tableFormatOf(file)!, columns, TABLE_LIMITS, { physicalLines });
 }
 
@@ -130,7 +132,11 @@ async function safely<T>(collection: TableSource, read: () => Promise<T>): Promi
  * with), a snapshot-mode source's table is read from exactly that snapshot, never from a later selection; without
  * it, from the selection found at the first read, which this reader keeps. Make one reader per operation.
  */
-export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): CollectionTables {
+export function siteTables(
+  site: Site,
+  pinned: PinnedSnapshots | null = null,
+  observe?: (digest: string) => void,
+): CollectionTables {
   const selections = new Map<string, Promise<SnapshotId | null>>();
   const selected = (source: SourceConfig): Promise<SnapshotId | null> => {
     if (pinned !== null) return Promise.resolve((pinned[source.id]?.snapshot as SnapshotId | undefined) ?? null);
@@ -146,7 +152,8 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
     const source = sourceOf(site, collection);
     if (isWorkingFolder(source)) {
       checkTableFile(collection);
-      return folderTable(await openWorkingFolder(source), source.id, collection, columns(), physical);
+      const root = await openWorkingFolder(source);
+      return folderTable(root, source.id, collection, columns(), physical, observe);
     }
     checkSnapshotTable(collection);
     const snapshot = await selected(source);
