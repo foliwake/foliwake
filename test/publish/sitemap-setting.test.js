@@ -36,7 +36,7 @@ async function siteWorkspace(text) {
   return ws;
 }
 
-test('`sitemap: true` means /sitemap.xml, a target names another path, no line leaves the settings as they were', () => {
+test('`sitemap: true` means /sitemap.xml, a target names another path, no line changes nothing', () => {
   assert.deepEqual(parse('sitemap: true\n').config.sitemap, { target: '/sitemap.xml' });
   assert.deepEqual(parse('sitemap: { target: /news/sitemap.xml }\n').config.sitemap, { target: '/news/sitemap.xml' });
   assert.deepEqual(parse('').config, DEFAULT_SITE_CONFIG);

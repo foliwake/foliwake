@@ -20,7 +20,7 @@ export const SITEMAP_UNAVAILABLE =
   'sitemap: not available yet, no sitemap would be built; remove the line. ' +
   'The `sitemap` of query.yaml works as before.';
 
-/** The address of part `number` (from 1) of the sitemap at `target`: `/news/sitemap.xml` gives `/news/sitemap-1.xml`. */
+/** The address of part `number`, from 1: `/news/sitemap.xml` has the first part `/news/sitemap-1.xml`. */
 export function sitemapPartPath(target: string, number: number): string {
   if (!Number.isInteger(number) || number < 1 || number > SITEMAP_PARTS_LIMIT) {
     throw new RangeError(`A sitemap has parts 1 to ${SITEMAP_PARTS_LIMIT}, not ${number}`);
