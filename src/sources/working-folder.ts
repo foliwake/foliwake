@@ -1,7 +1,7 @@
 // The content folder of a local Markdown source, read where it is. A folder that is not there stops the
 // command: read as an empty one, its pages would be missing from `dev`, from the checks and from the
 // preview without a word.
-import { readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { UnreadableTree, copyTree, isOutOfHandles } from '../shared/copy-tree.js';
@@ -30,6 +30,19 @@ function folderError(source: SourceConfig, folder: string, error: unknown): Sour
   const message = `source "${source.id}": the content folder ${folder} ${problem}. ${fix}`;
   const shown = `The content folder of source "${source.id}" ${problem}. ${fix}`;
   return new SourceError('SOURCE_FOLDER_MISSING', message, shown);
+}
+
+/**
+ * What tells one state of a file of a working folder from another without reading it: its file number, size and
+ * times. Null for a path that is not plain names, and for one that leads to nothing.
+ */
+export async function workingFileStamp(source: SourceConfig, relative: string): Promise<number[] | null> {
+  const folder = localRoot(source);
+  const names = relative.split('/');
+  const plain = !relative.includes('\\') && names.every((name) => name !== '' && !name.startsWith('.'));
+  if (!folder || !plain) return null;
+  const info = await lstat(path.join(folder, ...names)).catch(() => null);
+  return info && [info.ino, info.size, info.mtimeMs, info.ctimeMs];
 }
 
 /** The absolute folder of a working-folder source, or the error that names the source and the folder. */

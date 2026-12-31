@@ -54,7 +54,7 @@ export const list = procedure
       const inspect = coverageFor(access, site.privateValues);
       if (channel !== 'changes') {
         const release = channel === 'live' ? live : preview;
-        if (!release) return { ...entry, summary: ids };
+        if (!release) return { ...entry, summary: null };
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
         const inspected = await inspect(table?.rules, release.cr.entries, facts[0], release.sr.content_release);
@@ -64,7 +64,7 @@ export const list = procedure
           const row = rowOf(rule, scrub);
           if (matches(row)) add(row);
         }
-        return { ...entry, summary: ids };
+        return { ...entry, summary: null };
       }
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
@@ -80,8 +80,8 @@ export const list = procedure
         const row = await showChange(change, access, scrub);
         if (matches(row.before) || matches(row.after)) add(row);
       }
-      return { ...entry, summary: ids };
+      return { ...entry, summary: null };
     });
-    const { page, ...counts } = windowOf(items.rows, input, pin);
+    const { page, ...counts } = windowOf(items, input, pin);
     return { ...ids, ...counts, rows: page };
   });

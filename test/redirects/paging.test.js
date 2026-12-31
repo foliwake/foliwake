@@ -8,6 +8,7 @@ import { coreHandler, RPC_BASE } from '../../dist/http/rpc.js';
 import { withTimings } from '../../dist/observability/timings.js';
 import { asRole, coreErrorOf } from '../core/helpers.js';
 import { cleanupAll, readJson } from '../publish/helpers.js';
+import { writePage } from '../sources/helpers.js';
 import { configured, publishFirst } from './site.js';
 
 after(cleanupAll);
@@ -34,7 +35,8 @@ async function serverFor(t, runtime) {
     const options = { method: 'POST', headers: { 'content-type': 'application/json' }, body };
     const procedure = name === 'rollback' ? 'channels.rollbackChanges' : 'redirects.' + name;
     const url = base + procedure;
-    const response = name === 'review' ? await fetch(url, options) : await fetch(url + '?input=' + encodeURIComponent(body));
+    const response =
+      name === 'review' ? await fetch(url, options) : await fetch(url + '?input=' + encodeURIComponent(body));
     const answer = await response.json();
     assert.equal(response.status, 200, JSON.stringify(answer.error));
     const { data } = answer.result;
@@ -65,22 +67,23 @@ async function serverFor(t, runtime) {
 }
 
 test('100,000 rows over HTTP require one computation per inspection across all pages', async (t) => {
-  const { author, runtime, wait, table, store } = await configured(t);
+  const { author, runtime, wait, table, store, config } = await configured(t);
+  await writePage(config.contentRoot, 'other.md', { id: 'other', title: 'Other', pagePath: '/other' });
   const all = await serverFor(t, runtime);
   const initial = (await readJson(store, 'refs/live.json')).site_release;
-  const moves = Array.from({ length: 100000 }, (_, i) => '/old-' + i + ',/new,');
+  const moves = Array.from({ length: 100000 }, (_, i) => '/old-' + i + ',/' + (i % 2 ? 'new' : 'other') + ',');
   await table(moves.join('\n'));
   const first = await wait(await author.channels.preview({ site, pages: null, expect: { preview: null } }));
   const expect = { live: initial, preview: first.siteRelease };
-  const publish = { site, expect, pages: ['new'] };
+  const publish = { site, expect, pages: ['new', 'other'] };
   await all('review', publish, 100000, 'import');
   await all('list', preview, 100000);
   const next = await wait(await author.channels.publish({ ...publish, includeRedirects: true }));
   const live = next.siteRelease;
   await all('rollback', { site, before: live }, 100000);
-  const remove = { ...publish, expect: { ...expect, live }, unpublish: true };
-  await all('review', remove, 200000, 'remove target');
-  await table(moves.join('\n').replaceAll('/new,', '/missing,'));
+  const remove = { site, expect: { ...expect, live }, pages: ['other'], unpublish: true };
+  await all('review', remove, 100000, 'remove the target of half the rows');
+  await table(moves.join('\n').replaceAll(/,\/(new|other),/g, ',/missing,'));
   await all('check', preview, 100000);
   await table(moves.join('302\n') + '302');
   const refresh = { site, pages: [], expect: { preview: first.siteRelease }, includeRedirects: true };
@@ -104,7 +107,7 @@ async function stale(request) {
 }
 
 test('continuations recheck access, inputs, selections and both releases', async (t) => {
-  const { author, caller, config, table, live, preview: id, wait } = await publishFirst(t, '/a,/new,\n/b,/new,');
+  const { author, caller, config, live, preview: id, wait } = await publishFirst(t, '/a,/new,\n/b,/new,');
   const list = { ...preview, limit: 1 };
   const first = await author.redirects.list(list);
   const next = { ...list, cursor: first.cursor };
@@ -122,7 +125,9 @@ test('continuations recheck access, inputs, selections and both releases', async
   const earlier = { ...rollback, cursor: plan.redirects.cursor };
   await computations('rollback', 0, () => author.channels.rollbackChanges(earlier));
   await stale(caller('ci').channels.rollbackChanges(earlier));
-  await computations('rollback', 1, () => stale(author.channels.rollbackChanges({ site, to: live, cursor: earlier.cursor })));
+  await computations('rollback', 1, () =>
+    stale(author.channels.rollbackChanges({ site, to: live, cursor: earlier.cursor })),
+  );
 
   const review = { site, pages: ['new'], unpublish: true, expect: { live, preview: id }, limit: 1 };
   const { cursor } = await author.redirects.review(review);
@@ -132,21 +137,47 @@ test('continuations recheck access, inputs, selections and both releases', async
     stale(author.redirects.review({ ...review, cursor, unpublish: false, pages: [] })),
   );
 
-  await table('/x,/absent,\n/y,/absent,');
-  const check = await author.redirects.check(list);
-  const more = { ...list, cursor: check.cursor };
-  await computations('check', 0, () => author.redirects.check(more));
-  await table('/z,/absent,\n/y,/absent,');
-  await computations('check', 1, () => stale(author.redirects.check(more)));
-  const latest = await author.redirects.check(list);
-  config.previewToken = 'absent';
-  await computations('check', 1, () => stale(author.redirects.check({ ...list, cursor: latest.cursor })));
-  delete config.previewToken;
   await wait(await author.channels.unpublish({ site, pages: ['new'], expect: { live } }));
   await computations('rollback', 1, () => stale(author.channels.rollbackChanges(earlier)));
   await computations('list', 1, () => stale(author.redirects.list(next)));
   const changed = await coreErrorOf(author.redirects.review({ ...review, cursor }));
   assert.equal(changed.coreError.code, 'REDIRECT_REVIEW_STALE');
+});
+
+test('a following page of a check notices an edited working file without reading unchanged ones again', async (t) => {
+  const { author, table } = await publishFirst(t);
+  const list = { ...preview, limit: 1 };
+  await table('/x,/absent,\n/y,/absent,');
+  const first = await author.redirects.check(list);
+  assert.equal(first.total, 2);
+  const more = { ...list, cursor: first.cursor };
+  const second = await computations('check', 0, () => author.redirects.check(more));
+  assert.equal(second.fingerprint, first.fingerprint);
+  assert.equal(second.cursor, null);
+  await table('/z,/absent,\n/y,/absent,');
+  await computations('check', 1, () => stale(author.redirects.check(more)));
+  const again = await computations('check', 1, () => author.redirects.check(list));
+  assert.notEqual(again.fingerprint, first.fingerprint);
+  await computations('check', 1, () =>
+    stale(author.redirects.check({ ...list, cursor: again.cursor, channel: 'live' })),
+  );
+});
+
+test('two sites with the same name and table never share a result', async (t) => {
+  const rows = '/a,/new,\n/b,/new,';
+  const one = await publishFirst(t, rows);
+  const two = await publishFirst(t, rows);
+  const list = { ...preview, limit: 1 };
+  const first = await one.author.redirects.list(list);
+  const next = { ...list, cursor: first.cursor };
+  await computations('list', 0, () => one.author.redirects.list(next));
+  await computations('list', 1, () => two.author.redirects.list(next).catch(() => null));
+  two.config.privateValues.words.push('/b');
+  const own = await two.author.redirects.list(list);
+  const hidden = await computations('list', 0, () => two.author.redirects.list({ ...list, cursor: own.cursor }));
+  assert.equal(hidden.rows[0].source, '<hidden>');
+  const open = await computations('list', 0, () => one.author.redirects.list(next));
+  assert.equal(open.rows[0].source, '/b');
 });
 
 test('preview evidence changes invalidate a continuation even with the same heads', async (t) => {
@@ -156,8 +187,10 @@ test('preview evidence changes invalidate a continuation even with the same head
   assert.ok(cursor);
   const db = new DatabaseSync(config.dbPath);
   try {
-    db.exec("UPDATE operations SET intent = json_set(intent, '$.redirect_omissions_digest', 'missing') " +
-      "WHERE kind = 'preview'");
+    db.exec(
+      "UPDATE operations SET intent = json_set(intent, '$.redirect_omissions_digest', 'missing') " +
+        "WHERE kind = 'preview'",
+    );
   } finally {
     db.close();
   }

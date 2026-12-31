@@ -43,11 +43,10 @@ export async function readRollbackChanges(
   const key = [scope(ctx, site, config), allowed, pin];
   const result = await paged('rollback', input, key, async () => {
     const plan = await comparePages(store, pair);
-    const { rows, bytes, complete, changes } = await compareRollback(store, plan, site.privateValues, allowed);
-    const summary = rollbackChangesSchema.parse(plan);
-    return { summary, rows, bytes, complete, changes };
+    const { rows, bytes, ...outcome } = await compareRollback(store, plan, site.privateValues, allowed);
+    return { rows, bytes, summary: { ...rollbackChangesSchema.parse(plan), ...outcome } };
   });
-  const { changes, complete, summary } = result;
-  const { page, ...counts } = windowOf(result.rows, input, ['rollback', pin, complete]);
+  const { changes, complete, ...summary } = result.summary;
+  const { page, ...counts } = windowOf(result, input, ['rollback', pin, complete]);
   return { ...summary, redirects: { changes, complete, rows: page, ...counts } };
 }

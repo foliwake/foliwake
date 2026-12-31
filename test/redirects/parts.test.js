@@ -203,7 +203,11 @@ test('empty slots spread cold reads across the directory and reuse warm parts', 
   const paths = Array.from({ length: 128 }, (_, i) => '/missing-' + i);
   const first = redirectKey(parts[0].digest);
   const second = redirectKey(parts[1].digest);
-  for (const [index, expected] of [[1, [root, second]], [0, [first]], [1, []]]) {
+  for (const [index, expected] of [
+    [1, [root, second]],
+    [0, [first]],
+    [1, []],
+  ]) {
     const path = paths.find((path) => {
       const slot = redirectSlot(path);
       return slot % parts.length === index && parts.every((part) => part.slot !== slot);

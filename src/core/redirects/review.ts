@@ -16,6 +16,7 @@ import { CoreFailure, refusal, toCoreFailure } from '../errors.js';
 import { pageIdSchema } from '../pages/schemas.js';
 import { position, safePosition } from '../redirect-report.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
+import type { SitePrivateValues } from '../runtime.js';
 import { fieldScrubberFor, type Scrub } from '../scrub.js';
 import { procedure } from '../trpc.js';
 import { paged, scope, version, visibleRows } from './list-cache.js';
@@ -145,50 +146,53 @@ function composed(live: ChannelRelease, preview: ChannelRelease, input: z.output
   return entries;
 }
 
-async function compare(
-  store: Store,
-  input: Request,
-  live: ChannelRelease,
-  preview: ChannelRelease,
-  scrub: Scrub,
-  { key, prior, waiting }: ReturnType<typeof reviewed>,
-) {
-    const entries = composed(live, preview, input);
-    const facts = await readCodeFacts(store, live.sr.code_release);
-    const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(facts.chrome, entries) };
-    const current = await reviewTable(store, 'live', live);
-    const table = await reviewTable(store, 'preview', preview);
-    const rules = table?.rules.values() ?? [];
-    const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths, table?.rules.suppressed);
-    if (restored && !restored.build) {
-      const fix = restored.review.errors[0].fix;
-      throw refusal('PUBLISH_BAD_REQUEST', 'refused', 'The table cannot replace these pages. ' + fix);
-    }
-    const checked = restored?.review ?? recheckRedirects(rules, paths, table?.rules.suppressed);
-    const next = new Map(checked.rules.map((rule) => [rule.source, rule]));
-    const access = visibility([facts]);
-    const selected = Object.assign(next, { suppressed: checked.suppressed });
-    const inspect = coverageFor(access, site.privateValues);
-    const content = fingerprint([live.sr.content_release, preview.sr.content_release, key]);
-    const before = await inspect(current?.rules, live.cr.entries, facts, live.sr.content_release);
-    const after = await inspect(selected, entries, facts, content);
-    const changes = differences(before, after);
-    const retained = input.pages.length ? retainedSources(current?.rules, paths) : null;
-    const redirectReview = confirmation(key, checked.omitted, restored?.build?.manifest.digest);
-    const remaining = restored ? prior.filter(restored.remains) : prior;
-    const omissions = [...remaining, ...checked.omitted];
-    const { entry, add } = visibleRows<z.output<typeof result>['rows'][number]>();
-    for (const { at, code } of omissions) {
-      await access.pause();
-      add({ change: 'omitted', at: safePosition(at, scrub), code });
-    }
-    for (const row of changes) {
-      await access.pause();
-      const change = await showChange(row, access, scrub);
-      const removed = retained && row.before && !retained.has(row.before.source);
-      add(removed ? { ...change, removedIfPagesOnly: true } : change);
-    }
-    return { ...entry, summary: { redirectReview, omitted: omissions.length } };
+interface Compared {
+  store: Store;
+  input: Request;
+  live: ChannelRelease;
+  preview: ChannelRelease;
+  privateValues: SitePrivateValues;
+  scrub: Scrub;
+}
+
+async function compare(sides: Compared, { key, prior, waiting }: ReturnType<typeof reviewed>) {
+  const { store, input, live, preview, privateValues, scrub } = sides;
+  const entries = composed(live, preview, input);
+  const facts = await readCodeFacts(store, live.sr.code_release);
+  const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(facts.chrome, entries) };
+  const current = await reviewTable(store, 'live', live);
+  const table = await reviewTable(store, 'preview', preview);
+  const rules = table?.rules.values() ?? [];
+  const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths, table?.rules.suppressed);
+  if (restored && !restored.build) {
+    const fix = restored.review.errors[0].fix;
+    throw refusal('PUBLISH_BAD_REQUEST', 'refused', 'The table cannot replace these pages. ' + fix);
+  }
+  const checked = restored?.review ?? recheckRedirects(rules, paths, table?.rules.suppressed);
+  const next = new Map(checked.rules.map((rule) => [rule.source, rule]));
+  const access = visibility([facts]);
+  const selected = Object.assign(next, { suppressed: checked.suppressed });
+  const inspect = coverageFor(access, privateValues);
+  const content = fingerprint([live.sr.content_release, preview.sr.content_release, key]);
+  const before = await inspect(current?.rules, live.cr.entries, facts, live.sr.content_release);
+  const after = await inspect(selected, entries, facts, content);
+  const changes = differences(before, after);
+  const retained = input.pages.length ? retainedSources(current?.rules, paths) : null;
+  const redirectReview = confirmation(key, checked.omitted, restored?.build?.manifest.digest);
+  const remaining = restored ? prior.filter(restored.remains) : prior;
+  const omissions = [...remaining, ...checked.omitted];
+  const { entry, add } = visibleRows<z.output<typeof result>['rows'][number]>();
+  for (const { at, code } of omissions) {
+    await access.pause();
+    add({ change: 'omitted', at: safePosition(at, scrub), code });
+  }
+  for (const row of changes) {
+    await access.pause();
+    const change = await showChange(row, access, scrub);
+    const removed = retained && row.before && !retained.has(row.before.source);
+    add(removed ? { ...change, removedIfPagesOnly: true } : change);
+  }
+  return { ...entry, summary: { redirectReview, omitted: omissions.length } };
 }
 
 export const review = procedure
@@ -209,10 +213,12 @@ export const review = procedure
       const key = [scope(ctx, site, config), pin, evidenceVersion(saved.recorded)];
       const items = await paged('review', input, key, async () => {
         const proof = reviewed(saved, input, live, preview, scrub);
-        return compare(store, input, await live.load(), await preview.load(), scrub, proof);
+        const sides = { live: await live.load(), preview: await preview.load() };
+        return compare({ ...sides, store, input, privateValues: site.privateValues, scrub }, proof);
       });
-      const { page, ...counts } = windowOf(items.rows, input, ['review', pin, items.summary.redirectReview]);
-      return { ...input.expect, ...items.summary, rows: page, ...counts };
+      const { summary } = items;
+      const { page, ...counts } = windowOf(items, input, ['review', pin, summary.redirectReview]);
+      return { ...input.expect, ...summary, rows: page, ...counts };
     } finally {
       saved.close();
     }

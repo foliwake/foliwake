@@ -1379,10 +1379,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Assets and engine routes are reserved. Regular expressions and automatic moves are unsupported.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
-- List, check, publication review and rollback share up to four completed results per process.
-  The 96 MiB budget charges each row and the summary at their serialized UTF-8 size plus 128 bytes each.
-  The least recently used result goes first. Each page of an oversized result needs a new computation.
-  A first page reads afresh. Check hashes working files on every page, even when the result is in memory.
+- List, check, publication review and rollback share up to four kept results per process, 96 MiB together.
+  Each visible row and the summary are charged at their JSON size in UTF-8 plus 128 bytes. A result of
+  100,000 rows with short addresses took 26 to 30 MiB. The least recently used result goes first.
+  A result over the budget is kept in parts and computes once for each part. A first page always computes.
+  Another process or a restart computes again. A check reads working files and credential values only
+  when it computes. A following page notices an edited file by its file number, size and times alone.
   Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
