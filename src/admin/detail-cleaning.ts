@@ -49,7 +49,9 @@ function removedLine({ site, removed }: Look): string | null {
 }
 
 /** What is wrong with a site, when that is no matter of waiting. */
-function problemOf({ result, reason, blocker }: Look): string | null {
+function problemOf({ result, reason, blocker, isLockForeign }: Look): string | null {
+  if (isLockForeign)
+    return `${reason}. If that process is surely gone, \`foliwake operation recover --break-lock\` helps`;
   const isWaiting = result === 'blocked' && blocker?.reason === 'unfinished';
   if (isWaiting || (result !== 'blocked' && result !== 'failed')) return null;
   const operation = blocker?.operation ? `operation ${blocker.operation}: ` : '';
@@ -103,7 +105,7 @@ class Cleaning implements DetailCleaning {
     clearTimeout(this.#retries.get(site));
     try {
       const look = await this.options.look(site, signal);
-      if (look !== null && !signal.aborted) this.#note(look, retries);
+      if (look !== null) this.#note(look, retries);
     } catch (error) {
       this.#sayOnce(site, reasonOf(error));
     }
@@ -112,6 +114,7 @@ class Cleaning implements DetailCleaning {
   #note(look: Look, retries: number): void {
     const line = removedLine(look);
     if (line !== null) this.#log(line);
+    if (this.#stopping.signal.aborted) return;
     this.#sayOnce(look.site, problemOf(look));
     if (isWorthRetry(look)) this.#retryLater(look.site, retries);
   }

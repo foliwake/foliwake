@@ -6,6 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync } from 
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { forgetLooks } from '../../operations/detail-removal/looks.js';
 import { readArchive } from './archive-reader.js';
 import type { BackupSummary } from './archive.js';
 import { withBackupLock, withoutStarts } from './data-locks.js';
@@ -52,6 +53,7 @@ function placeDatabases(fresh: string, databases: readonly string[]): void {
     // Archives of earlier versions hold databases that everyone may read.
     chmodSync(copy, PRIVATE_FILE);
     mkdirSync(path.dirname(target), { recursive: true, mode: PRIVATE_FOLDER });
+    forgetLooks(copy);
     renameSync(copy, target);
   }
 }

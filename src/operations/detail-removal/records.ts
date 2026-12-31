@@ -12,18 +12,18 @@ import { FOREVER, isKeepDays } from '../../sources/snapshot-retention.js';
 import { type KeepDays, daysOf } from './retention.js';
 import type { Group } from './rule.js';
 
-const APPROVALS = 'operation_retention';
-const CLEANINGS = 'operation_cleanings';
-export const CLEANING_TABLES = [APPROVALS, CLEANINGS] as const;
+export const APPROVALS_TABLE = 'operation_retention';
+export const CLEANINGS_TABLE = 'operation_cleanings';
+export const CLEANING_TABLES = [APPROVALS_TABLE, CLEANINGS_TABLE] as const;
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS ${APPROVALS} (
+CREATE TABLE IF NOT EXISTS ${APPROVALS_TABLE} (
   site TEXT PRIMARY KEY,
   keep_days TEXT NOT NULL,
   approved_by TEXT NOT NULL,
   approved_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS ${CLEANINGS} (
+CREATE TABLE IF NOT EXISTS ${CLEANINGS_TABLE} (
   id TEXT PRIMARY KEY,
   site TEXT NOT NULL,
   keep_days TEXT NOT NULL,
@@ -59,14 +59,15 @@ function storedKeepDays(text: unknown): KeepDays {
 
 /** What was approved for the site; null: nothing yet. Throws when it cannot be read. */
 export function readApproval(db: DatabaseSync, site: string): Approval | null {
-  if (!hasTable(db, APPROVALS)) return null;
-  const row = db.prepare(`SELECT keep_days, approved_by, approved_at FROM ${APPROVALS} WHERE site = ?`).get(site);
+  if (!hasTable(db, APPROVALS_TABLE)) return null;
+  const row = db.prepare(`SELECT keep_days, approved_by, approved_at FROM ${APPROVALS_TABLE} WHERE site = ?`).get(site);
   if (row === undefined) return null;
   return { keepDays: storedKeepDays(row.keep_days), by: String(row.approved_by), at: String(row.approved_at) };
 }
 
 export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at }: Approval): void {
-  const sql = `INSERT OR REPLACE INTO ${APPROVALS} (site, keep_days, approved_by, approved_at) VALUES (?, ?, ?, ?)`;
+  const columns = 'site, keep_days, approved_by, approved_at';
+  const sql = `INSERT OR REPLACE INTO ${APPROVALS_TABLE} (${columns}) VALUES (?, ?, ?, ?)`;
   db.prepare(sql).run(site, String(keepDays), by, at);
 }
 
@@ -87,7 +88,8 @@ export function automaticKeepDays(approval: Approval | null, setting: KeepDays):
 export type Counts = Record<Group, number>;
 
 /** Why a run ended; null: it has not, or its process stopped. What it removed until then is in its row all the same. */
-export type Ending = 'done' | 'stopped' | 'busy' | 'blocked' | 'setting-changed' | 'approval-changed' | 'failed';
+export type Ending =
+  'done' | 'stopped' | 'busy' | 'blocked' | 'setting-changed' | 'approval-changed' | 'clock-changed' | 'failed';
 
 export interface Cleaning extends Counts {
   id: string;
@@ -113,7 +115,7 @@ export interface NewCleaning {
 export function beginCleaning(db: DatabaseSync, { site, keepDays, cutOff, by, at }: NewCleaning): string {
   const id = `oc_${randomBytes(16).toString('hex')}`;
   const columns = 'id, site, keep_days, cut_off, started_by, started_at';
-  db.prepare(`INSERT INTO ${CLEANINGS} (${columns}) VALUES (?, ?, ?, ?, ?, ?)`).run(
+  db.prepare(`INSERT INTO ${CLEANINGS_TABLE} (${columns}) VALUES (?, ?, ?, ?, ?, ?)`).run(
     id,
     site,
     String(keepDays),
@@ -124,7 +126,7 @@ export function beginCleaning(db: DatabaseSync, { site, keepDays, cutOff, by, at
   return id;
 }
 
-const ADD_BATCH = `UPDATE ${CLEANINGS} SET last_batch_at = ?, batches = batches + 1, previews = previews + ?,
+const ADD_BATCH = `UPDATE ${CLEANINGS_TABLE} SET last_batch_at = ?, batches = batches + 1, previews = previews + ?,
   publications = publications + ?, syncs = syncs + ?, bytes = bytes + ? WHERE id = ? AND ended IS NULL`;
 
 /** The journal must have the run: what cannot be noted is not done, for its transaction is undone. */
@@ -143,13 +145,16 @@ export function noteBatch(
 }
 
 export function endCleaning(db: DatabaseSync, id: string, ended: Ending, at: string): void {
-  updateRun(db, `UPDATE ${CLEANINGS} SET ended_at = ?, ended = ? WHERE id = ? AND ended IS NULL`, id, [at, ended]);
+  updateRun(db, `UPDATE ${CLEANINGS_TABLE} SET ended_at = ?, ended = ? WHERE id = ? AND ended IS NULL`, id, [
+    at,
+    ended,
+  ]);
 }
 
 /** The run of the site that began last; null: none. */
 export function lastCleaning(db: DatabaseSync, site: string): Cleaning | null {
-  if (!hasTable(db, CLEANINGS)) return null;
-  const sql = `SELECT * FROM ${CLEANINGS} WHERE site = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`;
+  if (!hasTable(db, CLEANINGS_TABLE)) return null;
+  const sql = `SELECT * FROM ${CLEANINGS_TABLE} WHERE site = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`;
   const row = db.prepare(sql).get(site);
   if (row === undefined) return null;
   const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);

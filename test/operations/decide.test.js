@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 
 import { decideAbout, showSite } from '../../dist/operations/detail-removal/decide.js';
@@ -108,6 +109,20 @@ describe('nothing is approved', T, () => {
     withDatabase(site, (db) => addCore(db, { id: 'co_now', state: 'running' }));
     const { state, blocker } = await decide(site, 'remove');
     assert.deepEqual([state, blocker.operation], ['blocked', 'co_now']);
+    assertUntouched(site);
+  });
+
+  test('while somebody uses a restored database: neither the numbers nor a decision wait for it', async () => {
+    const { site } = await filledSite(root);
+    const { report, seen } = await showSite(site, now);
+    withDatabase(site, (db) => db.exec('PRAGMA journal_mode = DELETE'));
+    const reader = new DatabaseSync(site.dbPath, { readOnly: true });
+    reader.exec('BEGIN');
+    reader.prepare('SELECT count(*) FROM operations').get();
+    assert.match((await showSite(site, now)).obstacle.detail, /somebody uses the database/);
+    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    assert.equal((await decideAbout({ site, decision, now })).state, 'blocked');
+    reader.close();
     assertUntouched(site);
   });
 

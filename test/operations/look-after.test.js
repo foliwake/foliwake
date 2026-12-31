@@ -265,7 +265,8 @@ describe('a decision while it works', T, () => {
       if (when === 'after' && commits++ === number) work();
     };
     const limits = { rows: 1, bytes: 1e9 };
-    const run = { site, shown, candidates: automatic.candidates, automaticKeepDays: automatic.keepDays };
+    const { candidates, keepDays: automaticKeepDays } = automatic;
+    const run = { site, shown, candidates, automaticKeepDays, clock: () => NOW };
     return cleanSite({ ...run, by: 'server', limits, pauseMs: 0, patienceMs: 0, onCommit });
   }
 
@@ -297,7 +298,7 @@ describe('a decision while it works', T, () => {
     const { report: shown, automatic } = await inspectSite(site, () => NOW);
     withDatabase(site, (db) => db.exec('DELETE FROM operation_retention'));
     const { candidates, keepDays: automaticKeepDays } = automatic;
-    const { ended } = await cleanSite({ site, shown, candidates, automaticKeepDays, by: 'server' });
+    const { ended } = await cleanSite({ site, shown, candidates, automaticKeepDays, clock: () => NOW, by: 'server' });
     assert.deepEqual([ended, removedIds(site)], ['approval-changed', []]);
     assert.deepEqual(records(site), { approvals: [], runs: [] });
   });

@@ -8,7 +8,7 @@ import { startDetailCleaning } from '../../dist/admin/detail-cleaning.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const GOOD = { result: 'good', reason: null, blocker: null, removed: null };
+const GOOD = { result: 'good', reason: null, blocker: null, removed: null, isLockForeign: false };
 const BUSY = { ...GOOD, result: 'busy', reason: 'the site is busy' };
 const blockedBy = (reason, operation = 'co_1') => {
   const blocker = { reason, operation, detail: 'its record cannot be read' };
@@ -124,6 +124,24 @@ test('what was removed is in the log', async () => {
   start(() => ({ ...GOOD, removed: { previews: 3, publications: 1, syncs: 2, bytes: 1_500_000, batches: 1 } }));
   await pass(10 * MINUTE);
   assert.deepEqual(lines, ['[operations] site one: the long lists of 6 old operation(s) were removed, 1.5 MB']);
+});
+
+test('a look that ends with the server still says what it removed', async () => {
+  const removed = { previews: 0, publications: 0, syncs: 20, bytes: 1e6, batches: 1 };
+  start(async (_site, signal) => {
+    await new Promise((resolve) => signal.addEventListener('abort', resolve));
+    return { ...GOOD, result: 'stopped', removed };
+  });
+  await pass(10 * MINUTE);
+  await cleaning.stop();
+  assert.match(lines[0], /of 20 old operation\(s\) were removed/);
+});
+
+test('a lock that only a person can remove is in the log once, with the way out', async () => {
+  start(() => ({ ...BUSY, isLockForeign: true }));
+  await pass(60 * MINUTE);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /the site is busy\. If that process is surely gone, .*operation recover --break-lock/);
 });
 
 test('a look that fails does not keep the next site from its turn', async () => {

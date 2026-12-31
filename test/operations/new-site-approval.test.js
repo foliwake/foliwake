@@ -2,7 +2,7 @@
 // (src/operations/detail-removal/new-site.ts).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -10,13 +10,14 @@ import { pathToFileURL } from 'node:url';
 
 import { initializeSite } from '../../dist/admin/initialize.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
+import { openOperationTable } from '../../dist/core/operations/table.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
 import { approveForNewSite } from '../../dist/operations/detail-removal/new-site.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { makeProject } from '../publish/sites-helpers.js';
 import { records, withDatabase } from './detail-apply-site.js';
-import { addBranchOperation, addCore, addIntent, makeState, NOW, project } from './detail-removal-site.js';
+import { addBranchOperation, addCore, addIntent, addLink, makeState, NOW, project } from './detail-removal-site.js';
 import { approve, look, noted } from './look-after-site.js';
 
 const T = { timeout: 180_000 };
@@ -80,6 +81,34 @@ describe('which site is new', T, () => {
     }
   });
 
+  test('signs of an earlier installation in the folder: an archive, a storage reset', async () => {
+    const signs = {
+      archive: (stateDir) => mkdirSync(path.join(stateDir, 'archive', 'reset-1'), { recursive: true }),
+      reset: (stateDir) => writeFileSync(path.join(stateDir, 'reset-storage.json'), '{}'),
+    };
+    for (const [name, make] of Object.entries(signs)) {
+      const site = await siteWith((db) => addCore(db, { id: 'co_1', days: 0.01 }));
+      make(site.stateDir);
+      approveForNewSite(site, BOUND, NOW);
+      assert.deepEqual(approvalsOf(site), [], name);
+    }
+  });
+
+  test('signs of it in the database, also of today: a reset, a publication, another site', async () => {
+    const add = (db, more) => addCore(db, { id: 'co_1', days: 0.01, ...more });
+    const signs = {
+      reset: (db) => add(db, { kind: 'site.reset-storage', state: 'failed' }),
+      publication: (db) => add(db, { kind: 'publish' }),
+      'another site': (db) => add(db, { site: 'other' }),
+      'a link to a publication': (db) => addLink(db, 'co_1', 'op_gone'),
+    };
+    for (const [name, fill] of Object.entries(signs)) {
+      const site = await siteWith(fill);
+      approveForNewSite(site, BOUND, NOW);
+      assert.deepEqual(approvalsOf(site), [], name);
+    }
+  });
+
   test('a decision that is there stays', async () => {
     const site = await siteWith(() => {});
     approve(site, 'forever');
@@ -103,6 +132,18 @@ describe('with a real site', T, () => {
     assert.deepEqual(records(site).approvals, [['p', '90']]);
     withDatabase(site, (db) => db.exec('DELETE FROM operation_retention'));
     assert.equal((await initializeSite(site)).state, 'already-initialized');
+    assert.deepEqual(records(site).approvals, []);
+  });
+
+  test('a storage reset that stopped after it emptied the storage, then "Prepare storage": it is asked', async () => {
+    const made = await makeProject({ ids: ['r'], endpoint: pathToFileURL(path.join(root, 'stopped')).href });
+    after(() => made.cleanup());
+    const site = (await loadProjectConfig({ file: made.file })).sites.get('r');
+    (await openOperationTable(site.dbPath)).close();
+    const marker = { schema: 'site-reset-storage/1', done: ['archive-state', 'clear-state', 'clear-storage'] };
+    writeFileSync(path.join(site.stateDir, 'reset-storage.json'), JSON.stringify(marker));
+    await ensureBucket(openStore(site.store), { create: true });
+    assert.equal((await initializeSite(site)).state, 'initialized');
     assert.deepEqual(records(site).approvals, []);
   });
 

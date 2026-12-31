@@ -8,6 +8,7 @@ import { FOREVER } from '../../sources/snapshot-retention.js';
 import { type CleaningRequest, type CleaningResult, type CommitName, cleanSite } from './cleaning.js';
 import type { Blocker } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
+import { readyToRead } from './write-ahead.js';
 
 /** A dialog that was open for longer shows the numbers again: they are not what goes now. */
 const SHOWN_FOR_AT_MOST_MS = 60 * 60 * 1000;
@@ -38,7 +39,17 @@ function seenOf({ report, candidates }: InspectedSite): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-export async function showSite(site: Site, now?: () => Date): Promise<ShownSite> {
+/** Why the operations cannot be read now without keeping out others; null: they can. */
+async function obstacleTo(site: Site): Promise<Blocker | null> {
+  const ready = await readyToRead(site);
+  if (ready.state === 'ready') return null;
+  if (ready.state === 'blocked') return ready.blocker;
+  return { reason: 'unfinished', operation: null, detail: 'somebody uses the database of the site; try again soon' };
+}
+
+export async function showSite(site: Site, now?: () => Date): Promise<ShownSite | { obstacle: Blocker }> {
+  const obstacle = await obstacleTo(site);
+  if (obstacle !== null) return { obstacle };
   const found = await inspectSite(site, now);
   return { report: found.report, seen: seenOf(found) };
 }
@@ -61,6 +72,8 @@ export async function decideAbout(request: DecisionRequest): Promise<DecisionRes
   const { site, decision, signal, onApproved, now = () => new Date() } = request;
   const { choice, seen, scannedAt, by } = decision;
   if (!isRecent(scannedAt, now())) return { state: 'changed' };
+  const obstacle = await obstacleTo(site);
+  if (obstacle !== null) return { state: 'blocked', blocker: obstacle };
   const found = await inspectSite(site, () => new Date(scannedAt));
   const { report: shown, candidates } = found;
   if (seenOf(found) !== seen) return { state: 'changed' };

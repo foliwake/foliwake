@@ -22,6 +22,7 @@ import { FOREVER } from '../../sources/snapshot-retention.js';
 import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';
 import { type StateFolder, readStateFolder } from './folder.js';
 import { KnownRows } from './known-rows.js';
+import { isClockSteady } from './looks.js';
 import { withPolicy } from './policy.js';
 import {
   type Approval,
@@ -63,6 +64,8 @@ export interface CleaningRequest {
    * (automaticKeepDays). It approves nothing, and ends when either of the two is not as it was.
    */
   automaticKeepDays?: number;
+  /** The time of a run by itself: each batch checks that the clock has gone on steadily until then (looks.ts). */
+  clock?: () => Date;
   /** Set when the person keeps everything whatever the setting says: that is approved, and nothing goes. */
   approves?: typeof FOREVER;
   /** Ends the run after the batch that is being done. */
@@ -209,9 +212,16 @@ function isStillApproved({ db, request }: Run): boolean {
   return automaticKeepDays(approval, shown.keepDays.value) === days;
 }
 
+/** A person was shown the time and said yes to it; without one, the clock has to prove itself in every batch. */
+function refuseUnsteadyClock({ db, request }: Run): void {
+  const { site, automaticKeepDays: days, clock = () => new Date() } = request;
+  if (days === undefined || isClockSteady(db, site.id, clock())) return;
+  throw new Stop('clock-changed', 'the clock of the server was changed, or its steady time began again');
+}
+
 function refuseOtherApproval(run: Run): void {
-  if (isStillApproved(run)) return;
-  throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
+  if (!isStillApproved(run)) throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
+  refuseUnsteadyClock(run);
 }
 
 /** Writes the approval of a person; a run by itself needs the one that is there. */

@@ -10,6 +10,7 @@
 import type { Site } from '../sites/config.js';
 import type { Decision, DecisionResult } from '../operations/detail-removal/decide.js';
 import { type Task, doInChild } from '../operations/detail-removal/look-in-child.js';
+import type { Blocker } from '../operations/detail-removal/rule.js';
 import { detailsView } from '../operations/detail-removal/owner-view.js';
 import { ApiError } from './errors.js';
 
@@ -25,6 +26,12 @@ export interface DetailsRequest {
 const changed = (): ApiError =>
   new ApiError(409, 'OPERATION_DETAILS_CHANGED', 'Something changed since these numbers were shown. Nothing was done.');
 
+function blockedBy(blocker: Blocker | null): ApiError {
+  const { operation, detail } = blocker ?? { operation: null, detail: 'something is unfinished' };
+  const what = operation === null ? detail : `operation ${operation}: ${detail}`;
+  return new ApiError(409, 'OPERATION_DETAILS_BLOCKED', `Nothing can be done now: ${what}.`);
+}
+
 function decisionIn(body: unknown, by: string): Decision {
   const { choice, seen, scannedAt } = (body ?? {}) as Record<string, unknown>;
   const isChoice = choice === 'remove' || choice === 'keep';
@@ -38,11 +45,7 @@ function decisionIn(body: unknown, by: string): Decision {
 function refusalOf(result: DecisionResult | null): ApiError | null {
   if (result === null) return new ApiError(409, 'OPERATION_DETAILS_STOPPED', 'The server stops. Nothing was done.');
   if (result.state === 'changed') return changed();
-  if (result.state === 'blocked') {
-    const { operation, detail } = result.blocker ?? { operation: null, detail: 'something is unfinished' };
-    const what = operation === null ? detail : `operation ${operation}: ${detail}`;
-    return new ApiError(409, 'OPERATION_DETAILS_BLOCKED', `Nothing can be removed now: ${what}.`);
-  }
+  if (result.state === 'blocked') return blockedBy(result.blocker);
   const { approved, ended, reason } = result.cleaning;
   if (approved !== null) return null;
   if (ended === 'setting-changed' || ended === 'approval-changed') return changed();
@@ -85,6 +88,7 @@ export class OperationDetails {
   async #numbers(site: string) {
     const shown = await this.#do(site, { kind: 'show' });
     if (shown === null) throw new ApiError(404, 'SITE_NOT_FOUND', 'This site is not configured any more.');
+    if ('obstacle' in shown) throw blockedBy(shown.obstacle);
     return shown;
   }
 

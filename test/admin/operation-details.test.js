@@ -28,6 +28,9 @@ const codeOf = (code) => (error) => error.code === code;
 test('the numbers come from the process; a decision takes what was shown and the account of the session', async () => {
   answer = () => ({ seen: 'abc' });
   assert.deepEqual(await api('GET', '/numbers'), [200, { seen: 'abc' }]);
+  answer = () => ({ obstacle: { operation: null, detail: 'somebody uses the database' } });
+  await assert.rejects(api('GET', '/numbers'), codeOf('OPERATION_DETAILS_BLOCKED'));
+  asked.pop();
   answer = () => ended();
   assert.deepEqual(await post({ ...BODY, by: 'somebody else' }), [200, { approved: true }]);
   assert.deepEqual(asked[1].task, { kind: 'decide', decision: { ...BODY, by: 'user:owner' } });

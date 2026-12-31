@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { Decision, DecisionResult, ShownSite } from './decide.js';
 import type { Look } from './look-after.js';
+import type { Blocker } from './rule.js';
 
 const CHILD = fileURLToPath(new URL('./look-child.js', import.meta.url));
 /** A batch takes a part of a second; a process that is still there after this hangs. */
@@ -16,7 +17,7 @@ export type Task = { kind: 'look' } | { kind: 'show' } | { kind: 'decide'; decis
 
 export interface Answers {
   look: Look;
-  show: ShownSite;
+  show: ShownSite | { obstacle: Blocker };
   decide: DecisionResult;
 }
 
@@ -46,14 +47,27 @@ function askToEnd(child: ChildProcess): NodeJS.Timeout {
   return setTimeout(() => child.kill('SIGKILL'), STOP_WITHIN_MS);
 }
 
-/** The answer; null: there is no such site any more, or `signal` ended the task. Throws when the process fails. */
+/** It reads the configuration and local databases: none of the server's secrets, and none of its options for Node. */
+function childEnvironment(): NodeJS.ProcessEnv {
+  const { PATH, TMPDIR } = process.env;
+  return { ...(PATH === undefined ? {} : { PATH }), ...(TMPDIR === undefined ? {} : { TMPDIR }) };
+}
+
+/**
+ * The answer, also of a task that `signal` ended after some batches. Null: there is no such site any more, or `signal`
+ * ended it before it could say anything. Throws when the process fails.
+ */
 export async function doInChild<T extends Task>(
   request: ChildRequest<T>,
   signal: AbortSignal,
   onApproved: () => void = () => {},
 ): Promise<Answers[T['kind']] | null> {
   if (signal.aborted) return null;
-  const child = fork(CHILD, [], { execArgv: ['--no-warnings'], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const child = fork(CHILD, [], {
+    env: childEnvironment(),
+    execArgv: ['--no-warnings'],
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
   let killing: NodeJS.Timeout | undefined;
   const onStop = (): void => {
     killing = askToEnd(child);
@@ -63,10 +77,10 @@ export async function doInChild<T extends Task>(
     const ending = lastMessageOf(child, onApproved);
     child.send(request, () => {}); // a process that is gone by now says so with its end
     const last = await ending;
+    // The child answers the task that it was given.
+    if (last !== null && 'answer' in last) return last.answer as Answers[T['kind']] | null;
     if (signal.aborted) return null;
-    if (last !== null && 'problem' in last) throw new Error(last.problem);
-    if (last === null || !('answer' in last)) throw new Error('its process ended without an answer');
-    return last.answer as Answers[T['kind']] | null; // the child answers the task that it was given
+    throw new Error(last !== null && 'problem' in last ? last.problem : 'its process ended without an answer');
   } finally {
     signal.removeEventListener('abort', onStop);
     clearTimeout(killing);

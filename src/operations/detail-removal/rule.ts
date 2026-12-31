@@ -44,10 +44,10 @@ export interface Blocker {
   detail: string;
 }
 
-/** The first reason that holds, in this order. `unclear`: unfinished, or in a state this version does not know. */
 /** Whether time does not help: something is damaged, missing or unknown, not only unfinished. */
 export const isUncertain = ({ reason }: Blocker): boolean => reason !== 'unfinished';
 
+/** The first reason that holds, in this order. `unclear`: unfinished, or in a state this version does not know. */
 export const KEPT_REASONS = ['unclear', 'young', 'refresh', 'newest'] as const;
 export type KeptReason = (typeof KEPT_REASONS)[number];
 
