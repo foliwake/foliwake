@@ -104,8 +104,9 @@ So have the new code ready before you update:
    see that the code has an `access.yaml`: without one the Worker shows no sitemap.
 3. Prepare the change of the site code, and do not release it yet. Remove `sitemap` from `query.yaml`. Remove the index
    too if only the sitemap used it; if it was the only index, delete `query.yaml`. Write `sitemap: true` in `site.yaml`,
-   or `sitemap: { target: /news/sitemap.xml }` with the target you had. A server from before 31 December 2026 refuses
-   that line and, with such code live, answers `503` for the whole site: the code cannot go first.
+   or `sitemap: { target: /news/sitemap.xml }` with the target you had. A server from before this version refuses
+   that line, so the code cannot go first. One from before 31 December 2026 also answers `503` for the whole site when
+   such code is live.
 4. With the Cloudflare Worker, deploy the broker and then the delivery Worker. An older one can answer `503` for the
    whole site when the code has the new line.
 5. Update the server, and release the code right after it. Between the two the site has no sitemap. Search engines ask
@@ -119,9 +120,11 @@ So have the new code ready before you update:
 
 ### Go back to an older server {#go-back}
 
-The line in `site.yaml` is known from the engine of 31 December 2026 on. An engine from before it refuses a `site.yaml`
-with `sitemap`. When such code is live, the older server answers `503` for every page of the site; when such code only
-waits in preview, every preview is refused (`CODE_RELEASE_INVALID`). So take the line away first, on the newer server:
+An engine from before 31 December 2026 refuses a `site.yaml` with `sitemap`. When such code is live, it answers `503`
+for every page of the site; when such code only waits in preview, every preview is refused (`CODE_RELEASE_INVALID`).
+The engine of 31 December 2026 knows the line and serves the pages, but shows no sitemap for it and refuses new code
+that has it. For both, the old sitemap needs code with the old line. So take the new line away first, on the newer
+server:
 
 1. Make code without the new line live. `foliwake code rollback <cd_…> --latest-live` to the code from before the
    change does it, also when that code has the old line in `query.yaml`; or release code without the line.

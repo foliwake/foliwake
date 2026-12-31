@@ -48,7 +48,7 @@ Most updates need nothing from you. These do, when your site uses what they chan
 
 | Since | Who | What to do |
 | --- | --- | --- |
-| 31 December 2026 | Sites with `sitemap` in `query.yaml` and in the site's entry of `foliwake.config.json` | The site has **no sitemap** after the update until its code asks for the new one, and code with the old line is refused. Prepare the code first, and release it right after the update: [the steps](/guide/sitemap#move). **Before you go back to an older server**, make code without `sitemap` in `site.yaml` live on the newer one, and let none wait in preview: an older engine answers `503` for every page with such code ([the way back](/guide/sitemap#go-back)). |
+| 1 January 2027 | Sites with `sitemap` in `query.yaml` and in the site's entry of `foliwake.config.json` | The site has **no sitemap** after the update until its code asks for the new one, and code with the old line is refused. Prepare the code first, and release it right after the update: [the steps](/guide/sitemap#move). **Before you go back to an older server**, make code without `sitemap` in `site.yaml` live on the newer one, and let none wait in preview: an engine from before 31 December 2026 answers `503` for every page with such code ([the way back](/guide/sitemap#go-back)). |
 
 ## The request {#request}
 
