@@ -1,6 +1,8 @@
 // Parts of a stored publisher intent (db.ts PublishIntent) that other modules name on their own: the
-// source snapshots an operation was pinned with, the version a publication was reviewed against, and the
-// pages a preview left out. Re-exported from db.ts.
+// source snapshots an operation was pinned with, the version a publication was reviewed against, the
+// pages a preview left out, and what an operation records of redirects.
+import type { OmissionGroup } from './redirect-review.js';
+import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
 
 /** The selected snapshot a snapshot-mode source's pages were read from. */
 export interface SourceInput {
@@ -34,4 +36,22 @@ export interface SkippedPage {
   lang: string | null;
   path: string | null;
   diagnostics: Array<{ code: string; severity: 'error' | 'warning'; line: number; message: string; fix: string | null }>;
+}
+
+/** What an operation records of the redirects it prepares; PublishIntent has these fields. */
+export interface RedirectIntent {
+  /** Preview: the request asked to read the tables of redirects again. */
+  refresh_redirects?: boolean;
+  /** Live operation: the prepared release has other redirects than the live one it replaces (`true` only). */
+  changes_redirects?: true;
+  previous_redirects?: string;
+  redirect_activation?: true;
+  redirect_urls?: string[];
+  redirect_base?: string | null;
+  redirect_requested?: true;
+  redirect_omissions_digest?: string;
+  redirect_occupied_digest?: string;
+  redirect_omissions?: OmissionGroup[];
+  redirect_report?: RedirectReport;
+  redirect_selection?: RedirectSelection;
 }
