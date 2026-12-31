@@ -1,7 +1,13 @@
 // A CAS whose outcome is unknown (§6.6), moved from index.ts: resolved by reading the reference back,
 // never by a CAS with a fresh token before it is proven that ours did not commit. A first CAS still in
 // transit is fenced off when its review no longer holds.
-import { type RefWriteOutcome, prepareRefWrite, writeRefOnce } from '@foliwake/versioned-repository/foliwake-records';
+import {
+  type OperationId,
+  type RefWriteOutcome,
+  type SiteRefRecord,
+  prepareRefWrite,
+  writeRefOnce,
+} from '@foliwake/versioned-repository/foliwake-records';
 
 import { createsRef, refPrecondition, restoredRefWrite } from './commit-ref.js';
 import type { PublishIntent } from './db.js';
@@ -22,12 +28,21 @@ import type { Store } from '../store/types.js';
 
 const MAX_RESOLVE_ATTEMPTS = 4;
 
+/**
+ * The reference with one fence more. No two fences of one reference have the same bytes, whoever makes them: an earlier
+ * token never comes back, and with it a write that was sent under it.
+ */
+export function fencedRef(ref: SiteRefRecord, operation: OperationId): SiteRefRecord {
+  const before = ref.fences ?? (ref.fenced_by === undefined ? 0 : 1);
+  return { ...ref, fenced_by: operation, ...(before === 0 ? {} : { fences: before + 1 }) };
+}
+
 // A first CAS that timed out can still reach the store later, and no deadline tells when it no
 // longer can. Its If-Match names the token it was sent with, so a conditional write that changes
 // that token makes it fail whenever it arrives. S3 and R2 tokens are ETags of the bytes, so the
 // body must differ: the release, generation, operation and time stay, and one field is added.
 function fenceFirstCas(store: Store, intent: PublishIntent, current: FoundRef): Promise<RefWriteOutcome> {
-  const body = canonicalJson({ ...current.ref, fenced_by: intent.operation_id });
+  const body = canonicalJson(fencedRef(current.ref, intent.operation_id));
   return writeRefOnce(store, prepareRefWrite({ channel: intent.channel, body, expected: refPrecondition(intent) }));
 }
 
@@ -44,7 +59,7 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 export function casReview(
   { db, ts }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
-    Pick<PublisherSteps, 'recheckLinkedFiles'> &
+    Pick<PublisherSteps, 'recheckLinkedFiles' | 'requireSitemap'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
     Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
@@ -70,6 +85,7 @@ export function casReview(
       const target = required(intent.target, 'target', intent);
       await recheckReviewed(intent, target);
       await recheckLinkedFiles(intent); // the settings of this process: they may be others than when it was prepared
+      await steps.requireSitemap(intent, target.code_release);
     } catch (error) {
       if (error instanceof PublishError) return error;
       throw error;

@@ -4,6 +4,7 @@
 // reference tables added (content-components.md §3.7).
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockPack } from '../content/pack.js';
 import type { PageReferences } from '../content/reference-resolve.js';
@@ -33,6 +34,10 @@ export interface CompilationCode {
   externalLinksOf(codeRelease: CodeReleaseId): Promise<string[]>;
   /** The `chrome` of its site.yaml: the site's header and footer pages; null without. */
   chromeOf(codeRelease: CodeReleaseId): Promise<SiteChrome | null>;
+  /** The `sitemap` of its site.yaml; null without. */
+  sitemapOf(codeRelease: CodeReleaseId): Promise<SitemapSetting | null>;
+  /** Remembers the settings of code that was just verified, so that `sitemapOf` does not read them again. */
+  rememberSettings(artifact: Pick<CodeArtifact, 'id' | 'sitemap'>): void;
   referencesOf(codeRelease: CodeReleaseId): Promise<CompiledReferences>;
 }
 
@@ -158,6 +163,7 @@ export function compilationCodeReader(
       return known.get(codeRelease) as T;
     };
   };
+  const verified = new Map<CodeReleaseId, SitemapSetting | null>();
   const siteConfigOf = cached((codeRelease, record) => readCodeSiteConfig(store, codeRelease, record));
   return {
     blocksOf: cached((codeRelease, record) => readCodeBlocks(store, codeRelease, record)),
@@ -166,6 +172,11 @@ export function compilationCodeReader(
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
     redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,
+    sitemapOf: async (codeRelease) => {
+      const setting = verified.get(codeRelease);
+      return setting === undefined ? ((await siteConfigOf(codeRelease)).sitemap ?? null) : setting;
+    },
+    rememberSettings: ({ id, sitemap = null }) => void verified.set(id, sitemap),
     referencesOf: cached((codeRelease, record) => readCodeReferences(store, codeRelease, record)),
   };
 }

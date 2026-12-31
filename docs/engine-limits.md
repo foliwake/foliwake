@@ -1073,6 +1073,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Publishing
 
+- A second fence of a reference counts up in `fences`, so that its token is a new one also where tokens come from the
+  content. An older engine that fences the same reference keeps the count as it is. So this holds only while every
+  engine that writes to the site has it.
 - `channels.changes` with `detail` tells how the preview differs from live, page by page: pictures and files a page
   would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` (`@foliwake/cli` 0.27.0
   or newer) shows it; no screen does yet.
@@ -1291,6 +1294,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   before it; on a busy computer it was 0.24 s once. The engine's other writers wait 5 s for their turn.
   With small records a batch has 20 operations, so such a history takes some ten minutes; the
   command can be stopped and run again.
+
+- The files of the sitemap that `sitemap` in `site.yaml` asks for are built whole for every live release; no site can
+  ask for them yet. Measured on an M-series Mac, without storage: 30 ms for 20,000 pages (5 parts, 1.2 MiB), 0.13 s for
+  100,000 (25 parts, 5.9 MiB, some 76 MiB of memory for the time of the build), 0.2 s with addresses of 200 characters
+  (23.5 MiB, 120 MiB of memory). Rules cost more than pages: with 100,000 pages, 20 `deny` rules that match nothing
+  take 0.5 s and 200 take 3.7 s. A build that starts from the last manifest was left out: it would save this time only.
+- What live has of these files is not sent again. Each file is still looked at in the store twice for every release, one
+  request each: once so that one that is gone is stored again, and once right before the reference of live is written.
+- A preview and `release diff` do not say yet why a site that asks for a sitemap has none, and a result says it only of
+  a rollback that left it out. The storage graph does not draw its files.
 
 ### Author view (`/_foliwake/view/<document>`)
 

@@ -521,9 +521,13 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
-- `sitemap` in `site.yaml` is checked and then refused: nothing builds a sitemap from it yet. Use the `sitemap` of
+- `sitemap` in `site.yaml` is checked and then refused. The server can build and deliver that sitemap, but no
+  site gets one yet, and neither a preview nor a comparison of releases shows it. Use the `sitemap` of
   [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
   `access.yaml`: leave closed pages out of that index yourself.
+- A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
+  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
+  it.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
