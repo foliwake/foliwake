@@ -69,7 +69,10 @@ function ruleOf(row: unknown, tables: RedirectSource[]): StoredRule | null {
 }
 
 /** A damaged object cannot be treated as a shorter table. No lookup occurs until all rows have been checked. */
-export function parseRedirectObject(bytes: Uint8Array, manifest: RedirectManifest): Map<string, StoredRule> | null {
+export function* validateRedirectObject(
+  bytes: Uint8Array,
+  manifest: RedirectManifest,
+): Generator<void, Map<string, StoredRule> | null> {
   if (!validRedirectManifest(manifest) || bytes.byteLength !== manifest.bytes) return null;
   if (digestBytes(bytes) !== manifest.digest) return null;
   let object: unknown;
@@ -82,6 +85,7 @@ export function parseRedirectObject(bytes: Uint8Array, manifest: RedirectManifes
   const { tables, rows } = object;
   if (!Array.isArray(tables) || tables.length > 32 || !tables.every(tableSource)) return null;
   if (!Array.isArray(rows) || rows.length !== manifest.rows) return null;
+  if (rows.length >= 128) yield;
   const rules = new Map<string, StoredRule>();
   let previous = '';
   for (const row of rows) {
@@ -89,10 +93,21 @@ export function parseRedirectObject(bytes: Uint8Array, manifest: RedirectManifes
     if (!rule || rule.source <= previous) return null;
     rules.set(rule.source, rule);
     previous = rule.source;
+    if (rules.size % 128 === 0) yield;
   }
   // An active source cannot be another active row's final page.
+  let checked = 0;
   for (const { destination } of rules.values()) {
+    if (++checked % 128 === 0) yield;
     if (destination && rules.has(parts(destination).path)) return null;
   }
   return rules;
+}
+
+// Delivery uses the same validation in one turn. A server inspecting large tables can pause between groups.
+export function parseRedirectObject(bytes: Uint8Array, manifest: RedirectManifest) {
+  const validation = validateRedirectObject(bytes, manifest);
+  let step = validation.next();
+  while (!step.done) step = validation.next();
+  return step.value;
 }

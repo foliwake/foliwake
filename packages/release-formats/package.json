@@ -109,6 +109,14 @@
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
     },
+    "./advertised": {
+      "types": "./dist/advertised.d.ts",
+      "default": "./dist/advertised.js"
+    },
+    "./sitemap-setting": {
+      "types": "./dist/sitemap-setting.d.ts",
+      "default": "./dist/sitemap-setting.js"
+    },
     "./site-config": {
       "types": "./dist/site-config.d.ts",
       "default": "./dist/site-config.js"

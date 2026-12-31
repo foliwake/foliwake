@@ -3,6 +3,8 @@
 // links, after the publisher's own recovery settled its intents.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { acceptance } from '../../publish/intent-lifecycle.js';
+import { safeReport } from '../redirect-report.js';
 import type { PublishIntent } from '../../publish/db.js';
 import type { IntentFacts } from '../../publish/intent-facts.js';
 import { attemptSelected } from '../../sources/selection-evidence.js';
@@ -83,6 +85,8 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
   const delivery = intentDelivery(intent);
   // The operation result as far as the intent proves it (messages and diagnostics of the run are gone).
   const result: OperationResult = {
+    ...acceptance(intent),
+    ...(intent.redirect_report ? { redirects: safeReport(intent.redirect_report, scrub) } : {}),
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,

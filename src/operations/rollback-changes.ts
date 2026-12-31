@@ -20,7 +20,7 @@ import type {
   SiteReleaseRecord,
 } from '../publish/records.js';
 import type { CredentialedSite } from '../sites/config.js';
-import { openStore } from '../store/index.js';
+import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
 import { type ChromeSide, ordinaryPages, sharedSlot } from './rollback-shared.js';
 import { readChrome } from './shell-chrome.js';
@@ -41,6 +41,8 @@ export interface RollbackPage {
 }
 
 export interface RollbackChanges {
+  current: SiteReleaseRecord;
+  target: SiteReleaseRecord;
   live: string;
   to: string;
   code: { changes: boolean; live: string; to: string };
@@ -117,7 +119,7 @@ export async function rollbackChanges(
   site: CredentialedSite,
   target: RollbackTarget,
 ): Promise<RollbackChanges | RollbackChangesProblem> {
-  const store = openStore(site.store);
+  const store = openStoreToRead(site.store);
   const ref = await jsonAt<SiteRefRecord>(store, refKey('live'));
   if (!ref) return 'not-live';
   const to = await targetId(store, target);
@@ -132,7 +134,15 @@ export async function rollbackChanges(
   };
   const sides = [live.chrome, chosen.chrome];
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
-  return { live: ref.site_release, to, code, pages, pagesAfter: ordinaryPages(chosen.chrome) };
+  return {
+    current: live.sr,
+    target: chosen.sr,
+    live: ref.site_release,
+    to,
+    code,
+    pages,
+    pagesAfter: ordinaryPages(chosen.chrome),
+  };
 }
 
 /** Every address a page has in the comparison: after the rollback and on live now. */

@@ -3,8 +3,12 @@
 import type { z } from 'zod';
 
 import { rollbackChanges } from '../../operations/rollback-changes.js';
+import { openStoreToRead } from '../../store/index.js';
+import { compareRollback } from '../redirects/rollback.js';
+import { fieldScrubberFor } from '../scrub.js';
+import { mayDo } from './detail-rights.js';
 import { refusal } from '../errors.js';
-import { type Grant, requireSiteAccess } from '../grants.js';
+import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type rollbackChangesInput, rollbackChangesSchema } from './schemas.js';
@@ -26,7 +30,15 @@ export async function readRollbackChanges(
 ): Promise<z.output<typeof rollbackChangesSchema>> {
   const site = await requireSiteAccess(ctx, input.site, 'read');
   const target = 'to' in input ? { to: input.to } : { before: input.before };
-  const changes = await rollbackChanges(await credentialedSite(ctx.runtime, site.id), target);
+  const config = await credentialedSite(ctx.runtime, site.id);
+  const changes = await rollbackChanges(config, target);
   if (typeof changes === 'string') throw PROBLEMS[changes]();
-  return rollbackChangesSchema.parse(changes);
+  const details = await compareRollback(
+    openStoreToRead(config.store),
+    changes,
+    input,
+    fieldScrubberFor(site.privateValues),
+    mayDo(requireGrant(ctx.grant), site, 'preview'),
+  );
+  return rollbackChangesSchema.parse({ ...changes, ...details });
 }

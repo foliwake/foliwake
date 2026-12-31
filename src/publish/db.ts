@@ -231,6 +231,9 @@ export interface PublishIntent {
   redirect_activation?: true;
   redirect_urls?: string[];
   redirect_base?: string | null;
+  redirect_requested?: true;
+  redirect_omissions_digest?: string;
+  redirect_omissions?: import('./redirect-review.js').OmissionGroup[];
   redirect_report?: import('./redirect-steps.js').RedirectReport;
   redirect_selection?: import('./redirect-steps.js').RedirectSelection;
   preview_mode?: 'selected' | 'full' | 'migration';
@@ -268,6 +271,11 @@ export interface PublishIntent {
    * operation's site release uses it. Absent: an intent from before it (no sitemap).
    */
   sitemap_origin?: string | null;
+  /**
+   * The origin of the site's live address (`liveUrl`), read once when the operation was created, for the sitemap that
+   * site.yaml asks for. Nothing reads it yet. Absent: none was configured, or an intent from before it.
+   */
+  live_origin?: string;
   /**
    * The request carried a precommit check. Every CAS of this intent needs it:
    * a commit attempt without the check (recovery rebuilding the target after

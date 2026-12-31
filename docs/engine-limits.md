@@ -1349,6 +1349,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   rules, regular expressions, external targets or automatic moves. Assets and engine routes are reserved.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
+- Core keeps up to four visible redirect lists per process, charging the UTF-8 size of each serialized row
+  plus 128 bytes against a shared 16 MiB budget. It drops the least recently used lists first. A larger list
+  still works, but each page rebuilds it. A new release, filter or set of private values gets its own list.
+  Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
 - A 4 MiB table of 20,000 rows uses about 15.7 MiB of the Worker broker's 32 MiB record cache. At around

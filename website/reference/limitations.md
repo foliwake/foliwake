@@ -520,13 +520,22 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
+- `sitemap` in `site.yaml` is checked and then refused: nothing builds a sitemap from it yet. Use the `sitemap` of
+  [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
+  `access.yaml`: leave closed pages out of that index yourself.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
 
 - [Redirects](/guide/redirects) are exact paths, at most 20,000 rows and 4 MiB in 32 tables. There are no patterns, no
   targets on other sites, and none is made by itself when a page moves.
-- The command line and the dashboard have no control for checking or publishing them: use the server's API.
+- The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
+  a table and to compare redirects before rolling back.
+- Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
+  listener restrictions. Verify the result on the site as well.
+- Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the
+  table in preview before confirming publication. A preview on different code needs a code release first.
+- The server keeps the line numbers of omitted rows for good, each different set once.
 - The server checks only its own listeners. List Workers and reserves in `FOLIWAKE_REDIRECT_ORIGINS`, and test the real
   address.
 
