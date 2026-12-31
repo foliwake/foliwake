@@ -8,8 +8,8 @@ import { accessConfigOf } from './access.js';
 import type { HandlerState } from './handler-state.js';
 import { readSitemap } from './index-reads.js';
 import { type SitemapReads, publicSitemapFile, sitemapAtRoute } from './public-sitemap.js';
-import { readCodeRelease, readObject, readSiteRelease } from './release-reads.js';
-import { type Exchange, NO_STORE_TEXT_HEADERS, ifNoneMatchHits, send } from './responses.js';
+import { readChannelRef, readCodeRelease, readObject, readSiteRelease } from './release-reads.js';
+import { type Exchange, NO_STORE_TEXT_HEADERS, answerNotPublished, ifNoneMatchHits, send } from './responses.js';
 
 const XML_HEADERS = {
   'Content-Type': 'application/xml; charset=utf-8',
@@ -41,32 +41,38 @@ function answerNone(state: HandlerState, exchange: Exchange): void {
   send(state, exchange, 404, NO_STORE_TEXT_HEADERS, 'Not found\n');
 }
 
-/** Answers the index or a part of the sitemap of the release `siteRef` names; false: `route` is none of them. */
-export async function answeredSitemapFile(
+async function serveFile(
   state: HandlerState,
   exchange: Exchange,
-  route: string,
-  siteRef: SiteRefRecord,
-): Promise<boolean> {
+  digest: string,
+  { generation }: SiteRefRecord,
+): Promise<void> {
+  const bytes = await readSitemap(state, digest);
+  const etag = `"s2-${hexOf(digest)}"`;
+  const headers = { ...XML_HEADERS, ETag: etag, 'X-Site-Generation': String(generation) };
+  if (ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) return send(state, exchange, 304, headers, '');
+  send(state, exchange, 200, { ...headers, 'Content-Length': bytes.length }, bytes);
+}
+
+/**
+ * GET/HEAD of any address that a sitemap could have (`isSitemapShaped`): the index or a part of the sitemap of the
+ * release that is live, else 404. Preview and branch hosts have none, and nothing is read for them: a preview may run
+ * without a password.
+ */
+export async function serveSitemap(state: HandlerState, exchange: Exchange, route: string): Promise<void> {
+  if (state.channel !== 'live') return answerNone(state, exchange);
+  const siteRef = await readChannelRef(state);
+  if (!siteRef) return answerNotPublished(state, exchange);
   const release = await readSiteRelease(state, siteRef.site_release);
   const entry = sitemapAtRoute(release, route);
-  if (entry === null) return false;
+  if (entry === null) return answerNone(state, exchange);
   if (entry.origin !== state.liveUrl) {
     const now = state.liveUrl ?? 'not configured';
     logRefusal(state, siteRef, `it was made for ${entry.origin}, and the live address is ${now}; publish again`);
-    answerNone(state, exchange);
-    return true;
+    return answerNone(state, exchange);
   }
   const decision = await publicSitemapFile(release, route, readsOf(state));
-  if (decision.status !== 'file') {
-    if (decision.status === 'closed') logRefusal(state, siteRef, decision.problem);
-    answerNone(state, exchange);
-    return true;
-  }
-  const bytes = await readSitemap(state, decision.digest);
-  const etag = `"s2-${hexOf(decision.digest)}"`;
-  const headers = { ...XML_HEADERS, ETag: etag, 'X-Site-Generation': String(siteRef.generation) };
-  if (ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) send(state, exchange, 304, headers, '');
-  else send(state, exchange, 200, { ...headers, 'Content-Length': bytes.length }, bytes);
-  return true;
+  if (decision.status === 'file') return serveFile(state, exchange, decision.digest, siteRef);
+  if (decision.status === 'closed') logRefusal(state, siteRef, decision.problem);
+  answerNone(state, exchange);
 }

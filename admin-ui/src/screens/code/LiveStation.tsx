@@ -2,6 +2,8 @@
 // how it got there, Open live, and Make previous code live… (one step back, confirmed in a dialog).
 import type { CodeRolloutReady, SiteView } from '../../api/types';
 import { siteHash } from '../../routes';
+import { noSitemapText } from '../live-change/sitemap-texts';
+import { plural } from '../shared';
 import { ICON } from '@/components/icons';
 import { linkClass } from '@/lib/classes';
 
@@ -55,6 +57,22 @@ function LiveFacts({ site, ready, live }: { site: SiteView; ready: CodeRolloutRe
   );
 }
 
+/** What the site code asked for with `sitemap`, and why there is none. */
+function SitemapLine({ sitemap }: { sitemap: NonNullable<Live['sitemap']> }) {
+  const { target, urls, none } = sitemap;
+  return (
+    <p className="text-muted-foreground text-xs" data-testid="live-sitemap" data-none={none ?? undefined}>
+      {none === null ? (
+        <>
+          Sitemap: {plural(urls, 'page')} at <span className="font-mono">{target}</span>.
+        </>
+      ) : (
+        <>No sitemap: {noSitemapText(none)}</>
+      )}
+    </p>
+  );
+}
+
 function OtherCodeNote({ site }: { site: SiteView }) {
   return (
     <p className="text-muted-foreground text-xs" data-testid="preview-other-code">
@@ -91,6 +109,12 @@ export function LiveStation({
       ) : null}
       {ready && !live ? <p className="text-muted-foreground">Nothing is live yet.</p> : null}
       {ready && live ? <LiveFacts site={site} ready={ready} live={live} /> : null}
+      {live?.sitemap ? <SitemapLine sitemap={live.sitemap} /> : null}
+      {ready?.notes?.map((note) => (
+        <p key={note} className="text-muted-foreground text-xs" data-testid="site-note">
+          {note}
+        </p>
+      ))}
       {ready?.previewOnOtherCode ? <OtherCodeNote site={site} /> : null}
       <p className="flex flex-wrap items-center gap-x-5 gap-y-1">
         {live ? <OpenLive site={site} /> : null}

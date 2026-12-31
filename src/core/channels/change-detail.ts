@@ -1,6 +1,7 @@
 // `channels.changes` with `detail`: how the preview differs from live, and above all what pages would lose
 // (docs/contracts/release-diff.md). Both releases are read once and pinned; the cursor of a long list names both, and
 // a ref that moved while an answer was made is told in it. Reads only.
+import { publicOrigin } from '@foliwake/release-formats/discovery';
 import type { z } from 'zod';
 
 import {
@@ -88,7 +89,7 @@ function codeFacts({ runtime, site, store }: DetailReads, code: string): Promise
   return keptOr(runtime, site.id, JSON.stringify(['code-facts', code]), () => readCodeFacts(store, code));
 }
 
-const NO_CODE: CodeFacts = { chrome: null, hasIcon: false, query: null, access: null };
+const NO_CODE: CodeFacts = { chrome: null, hasIcon: false, query: null, access: null, sitemap: null };
 
 /** The facts of every code a result may run; null when the records of one cannot be read. */
 async function readCodes(reads: DetailReads, { preview, live }: PinnedPair): Promise<CodesRead | null> {
@@ -130,7 +131,8 @@ async function addressFacts(
   if (live === null) return { roles: new Map(), gone: [], access: [] };
   const publication = publicationCode(preview.sr, live.sr.code_release);
   const outcomes = outcomesOf({ live, preview, sent, publication, codes });
-  const from = { live, code: codes.live, outcomes, sitemapOrigin: config.sitemapOrigin ?? null };
+  const sitemap = { origin: publicOrigin(config.liveUrl), closedWithoutRules: Boolean(config.deliveryCeiling) };
+  const from = { live, code: codes.live, outcomes, sitemap };
   return {
     roles: roleChanges(live, codes.live, outcomes),
     gone: await addressesGone(from),

@@ -1,10 +1,13 @@
 // What a code release decides about the public addresses of a site: which pages are headers and footers, where its
 // indexes and its sitemap are served, whether it has an icon, and its access rules. From its record, its shell, its
-// query.yaml and its access.yaml, each read once. A code release is named by the digest of its record, and the record
-// lists the digest of each file: whatever does not match is damage, and never "the code has no such file".
+// query.yaml, its access.yaml and its site.yaml, each read once. A code release is named by the digest of
+// its record, and the record lists the digest of each file: whatever does not match is damage, and never "the code
+// has no such file".
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, type QueryConfig, parseQueryConfig } from '@foliwake/release-formats/query';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import { type SiteHead, faviconFile } from '@foliwake/release-formats/site-head';
 import { checkAccessFile } from '@foliwake/origin/route-access';
 
@@ -16,10 +19,12 @@ import { chromeIn, requireShell } from '../shell-chrome.js';
 export interface CodeFacts {
   chrome: SiteChrome | null;
   hasIcon: boolean;
-  /** Null: the code has no query.yaml, and so no index and no sitemap. */
+  /** Null: the code has no query.yaml, and so no index. */
   query: QueryConfig | null;
   /** Its access rules, with the digest of their file; null: it has none. */
   access: { digest: string; config: AccessConfig } | null;
+  /** The `sitemap` of its site.yaml; null: it asks for none. */
+  sitemap: SitemapSetting | null;
 }
 
 type Files = CodeReleaseRecord['files'];
@@ -50,6 +55,14 @@ async function readAccess(store: Pick<Store, 'get'>, code: string, files: Files)
   return { digest: file.digest, config };
 }
 
+async function readSitemap(store: Pick<Store, 'get'>, code: string, files: Files): Promise<SitemapSetting | null> {
+  const file = await readListed(store, code, files, SITE_FILE);
+  if (file === null) return null;
+  const { config } = parseSiteConfig(file.body);
+  if (config === undefined) throw damaged(SITE_FILE);
+  return config.sitemap ?? null;
+}
+
 /** The facts of a code release; rejects when one of its records cannot be read, or is damaged. */
 export async function readCodeFacts(store: Pick<Store, 'get'>, code: string): Promise<CodeFacts> {
   const { record, shell } = await requireShell(store, code);
@@ -61,5 +74,6 @@ export async function readCodeFacts(store: Pick<Store, 'get'>, code: string): Pr
     hasIcon: faviconFile((shell.value.head ?? null) as SiteHead | null) !== null,
     query: await readQuery(store, code, files),
     access: await readAccess(store, code, files),
+    sitemap: await readSitemap(store, code, files),
   };
 }

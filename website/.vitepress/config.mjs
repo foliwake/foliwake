@@ -68,6 +68,7 @@ export default defineConfig({
           { text: 'Data files', link: '/guide/data-files' },
           { text: 'References in text', link: '/guide/references-in-text' },
           { text: 'Redirects', link: '/guide/redirects' },
+          { text: 'Sitemap', link: '/guide/sitemap' },
           { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
           { text: 'Work with an AI agent', link: '/guide/ai-agents' },

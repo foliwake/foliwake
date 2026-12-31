@@ -24,7 +24,31 @@ const diagnostic = z.object({
   fix: z.string().nullable(),
 });
 
+/** The yes to a wider sitemap: the `accept` of the question. */
+export const acceptWiderSitemap = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+
+/** The pages a rollback would put into the sitemap though live does not show them there: how many, and the first. */
+export const widerSitemapSchema = z.object({
+  count: z.number(),
+  examples: z.array(z.string()),
+  accept: acceptWiderSitemap,
+});
+
+const sitemapReport = z.object({
+  target: z.string(),
+  urls: z.number(),
+  /** Why there is none, as a code and in words; null: there is one. */
+  none: z.enum(['no-address', 'closed', 'no-pages', 'off']).nullable(),
+  why: z.string().nullable(),
+  /** A preview: how many addresses would come and go if exactly this went live. */
+  changes: z.object({ added: z.number(), removed: z.number() }).optional(),
+});
+
 export const operationResultSchema = z.object({
+  /** The sitemap of what went live, or of a preview if it did; absent: the site code asks for none. */
+  sitemap: sitemapReport.optional(),
+  /** A rollback refused with `SITEMAP_WIDER`: what to agree to with `acceptWiderSitemap`. */
+  widerSitemap: widerSitemapSchema.optional(),
   accepted: z.object({ pages: z.boolean(), redirects: z.boolean() }).optional(),
   redirects: redirectReportSchema.optional(),
   operationId: z.string(),
@@ -81,6 +105,8 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
   return {
     ...(result.accepted ? { accepted: result.accepted } : {}),
     ...(result.redirects ? { redirects: safeReport(result.redirects, scrub) } : {}),
+    ...(result.sitemap ? { sitemap: result.sitemap } : {}),
+    ...(result.widerSitemap ? { widerSitemap: result.widerSitemap } : {}),
     operationId: result.operationId,
     state: result.state,
     code: result.code ?? null,

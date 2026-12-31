@@ -27,7 +27,7 @@ import { NotFound, Unavailable } from './errors.js';
 import { FAVICON_PATH, serveFavicon } from './favicon.js';
 import { type HandlerState, type SiteHandlerOptions, createHandlerState } from './handler-state.js';
 import type { BranchHost } from './hosts.js';
-import { indexCacheQuery, serveIndex, serveSitemap } from './index-routes.js';
+import { indexCacheQuery, serveIndex } from './index-routes.js';
 import { markdownPagePath, serveMarkdownRoute } from './markdown-pages.js';
 import { servePage } from './pages.js';
 import { servePlainRoute } from './plain-pages.js';
@@ -47,7 +47,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
-import { answeredSitemapFile } from './sitemap-routes.js';
+import { serveSitemap } from './sitemap-routes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -114,22 +114,20 @@ async function answerRoute(
   }
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
+  // Before any cache and any rule for pages: each answer about a sitemap is decided anew, a 404 too.
+  if (isSitemapShaped(pathname)) return serveSitemap(state, exchange, pathname);
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
     const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
-    // A sitemap of site.yaml is decided anew for each answer, before the rules for ordinary addresses.
-    const sitemapRef = isSitemapShaped(pathname) ? await readChannelRef(state) : null;
-    if (sitemapRef && (await answeredSitemapFile(state, exchange, pathname, sitemapRef))) return;
-    const pin = await pinRelease(state, exchange, pathname, escaped ?? sitemapRef ?? undefined);
+    const pin = await pinRelease(state, exchange, pathname, escaped);
     if (pin.answered) return;
     pinnedRef = pin.siteRef;
   }
 
   // Query indexes (query-index.md §4): any explicit branch host, known or not, has none.
   if (isIndexPath(pathname)) return serveIndex(state, exchange, pathname, host, pinnedRef);
-  if (isSitemapShaped(pathname)) return serveSitemap(state, exchange, pathname, host, pinnedRef);
 
   const branch = await resolveRequestBranch(state, exchange, host);
   if (!branch) return;

@@ -5,7 +5,9 @@
 import { useState } from 'react';
 
 import { useApp } from '../../app-context';
-import type { SiteView } from '../../api/types';
+import type { CodeRolloutReady, SiteView } from '../../api/types';
+import { usePlan } from '../live-change/RollbackDialog';
+import { SitemapQuestion } from '../live-change/SitemapQuestion';
 import { PhoneActionBar } from '../../shell/ActionBar';
 import { shortSha } from '@/lib/commit';
 import { Button } from '@/components/ui/button';
@@ -85,12 +87,28 @@ function ReleaseDialog({ site, rollout, onClose }: { site: SiteView; rollout: Co
   );
 }
 
+interface RollbackQuestionProps {
+  site: SiteView;
+  rollout: CodeRollout;
+  live: NonNullable<CodeRolloutReady['live']>;
+  back: NonNullable<CodeRolloutReady['rollbackTarget']>;
+  onClose: () => void;
+}
+
 function RollbackDialog({ site, rollout, onClose }: { site: SiteView; rollout: CodeRollout; onClose: () => void }) {
-  const { api } = useApp();
   const ready = rollout.view?.available ? rollout.view : null;
   const live = ready?.live;
   const back = ready?.rollbackTarget;
   if (!live || !back) return null;
+  return <RollbackQuestion site={site} rollout={rollout} live={live} back={back} onClose={onClose} />;
+}
+
+function RollbackQuestion({ site, rollout, live, back, onClose }: RollbackQuestionProps) {
+  const { api } = useApp();
+  const plan = usePlan(site.id, { to: back.siteRelease });
+  // Read against another live by now: the server refuses the rollback, whatever is agreed to here.
+  const changes = plan.state === 'done' && plan.plan.live === live.siteRelease ? plan.plan : null;
+  const accept = changes?.sitemap?.wider?.accept;
   const sha = shortSha(back.sourceRevision) ?? 'the previous code';
   return (
     <Confirm
@@ -99,12 +117,13 @@ function RollbackDialog({ site, rollout, onClose }: { site: SiteView; rollout: C
       confirmTestId="rollback-confirm"
       confirmLabel={`Make ${sha} live`}
       onClose={onClose}
-      onConfirm={() => void rollout.act(() => api.rollBack(site.id, back.siteRelease, live.siteRelease))}
+      onConfirm={() => void rollout.act(() => api.rollBack(site.id, back.siteRelease, live.siteRelease, accept))}
     >
       <p>
         Live goes back to the version before: commit <span className="font-mono">{sha}</span>
         {back.createdAt ? `, from ${when(back.createdAt)}` : ''}. Code and pages return as they were then.
       </p>
+      {changes ? <SitemapQuestion plan={changes} /> : null}
     </Confirm>
   );
 }

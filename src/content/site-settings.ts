@@ -8,7 +8,6 @@ import {
   type SiteConfig,
   parseSiteConfig,
 } from '@foliwake/release-formats/site-config';
-import { SITEMAP_UNAVAILABLE } from '@foliwake/release-formats/sitemap-setting';
 
 import type { CodeTree, SiteCodeIssue, SiteDescriptor } from './site-code.js';
 
@@ -16,16 +15,13 @@ import type { CodeTree, SiteCodeIssue, SiteDescriptor } from './site-code.js';
 export async function readSiteSettings(tree: CodeTree, issues: SiteCodeIssue[]): Promise<SiteConfig> {
   if (!(await tree.isFile(SITE_FILE))) return DEFAULT_SITE_CONFIG;
   const { config, problems } = parseSiteConfig(await tree.readBytes(SITE_FILE));
-  const refusals = config ? [...(await missingHeadFiles(tree, config)), ...unavailableSettings(config)] : problems;
+  const refusals = config ? await missingHeadFiles(tree, config) : problems;
   if (config && refusals.length === 0) return config;
   for (const message of refusals) {
     issues.push({ code: 'SITE_CONFIG_INVALID', pointer: '', message, fix: null, file: SITE_FILE });
   }
   return DEFAULT_SITE_CONFIG;
 }
-
-// A setting that this engine only checks is refused: the site would believe that it has what the line asks for.
-const unavailableSettings = ({ sitemap }: SiteConfig): string[] => (sitemap ? [SITEMAP_UNAVAILABLE] : []);
 
 // The files `head` names that the site code does not have: a page would link a file no release serves.
 async function missingHeadFiles(tree: CodeTree, config: SiteConfig): Promise<string[]> {

@@ -61,7 +61,7 @@ test('the address of a site that asks is kept without files too: a change of it 
   await site.write('b', { more: HIDDEN });
   committed(await same.publish('a', 'b'));
   assert.equal(await liveSitemap(site.store), null);
-  const none = { origin: OLD, target: '/sitemap.xml', parts: 0, urls: 0 };
+  const none = { origin: OLD, target: '/sitemap.xml', parts: 0, urls: 0, none: 'no-pages' };
   assert.deepEqual((await live(site.store)).sr.sitemap_files, none);
   assert.deepEqual(same.scopes, [false], 'the last page that leaves is no change of the address');
 

@@ -9,6 +9,7 @@ import { type CacheDecision, decideCaches } from './commit-record.js';
 import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
 import { refuseUnconfirmed } from './live-writes.js';
 import type { PublisherCore } from './publisher-core.js';
+import type { SiteReleaseRecord } from './records.js';
 import type {
   InvalidationRun,
   PublishResult,
@@ -141,6 +142,7 @@ export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
   Pick<ReturnType<typeof reconciliation>, 'pendingByCache'> & {
     activePurger: Purger | null;
     activeTarget: string | null;
+    liveOrigin: string | null;
   };
 
 /** An open write of live that brings other redirects: recovery may bring them live, so whoever confirms it is told. */
@@ -174,6 +176,16 @@ function statusOperation(row: OperationRow): PublisherStatus['operations'][numbe
   };
 }
 
+function sitemapStatus({ sitemap_files: files }: SiteReleaseRecord, liveOrigin: string | null) {
+  if (!files) return null;
+  const isMoved = files.manifest !== undefined && files.origin !== liveOrigin;
+  return {
+    target: files.target,
+    urls: files.urls,
+    none: isMoved ? ('address-changed' as const) : (files.none ?? null),
+  };
+}
+
 /** `status`: live, preview, the operations asked for (every one by default) and the pending invalidations. */
 export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) {
   const { loadLive, readRef, pendingByCache, activePurger, activeTarget } = steps;
@@ -200,6 +212,7 @@ export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) 
         source_repository: loaded.sr.source_repository ?? null,
         parent: loaded.sr.parent,
         operation_kind: loaded.sr.operation.kind,
+        sitemap: sitemapStatus(loaded.sr, steps.liveOrigin),
       };
     }
     let previewState: PublisherStatus['preview'] = null;

@@ -157,7 +157,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     keepLinkedFiles(intent, Object.values(entries));
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
-    const builtIndexes = await prepareIndexes({ channel: 'live', entries, code: artifact, intent });
+    const builtIndexes = await prepareIndexes({ channel: 'live', entries, code: artifact });
     const srId = newSiteReleaseId();
     intent.target = {
       generation: live.ref.generation + 1,

@@ -9,7 +9,7 @@
 // refuses (PUBLISH_SUPERSEDED) when live is another one, also when it changes before the commit.
 import { z } from 'zod';
 
-import { operationResultSchema } from '../operation-result.js';
+import { acceptWiderSitemap, operationResultSchema } from '../operation-result.js';
 import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
 import { codeReleaseId, sequence, siteId, siteReleaseId, sourceRevision } from '../release-ids.js';
 
@@ -42,6 +42,7 @@ export const codeRollbackInput = z.strictObject({
   /** Code that was live before (on the committed chain of live). */
   to: codeReleaseId,
   expect: expectLive,
+  acceptWiderSitemap: acceptWiderSitemap.optional(),
   idempotencyKey: idempotencyKeySchema.optional(),
 });
 

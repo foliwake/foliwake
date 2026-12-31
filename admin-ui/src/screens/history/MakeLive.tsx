@@ -60,10 +60,10 @@ export function useMakeLive(site: SiteView, page: HistoryPage | null, entries: H
   const host = liveHostOf(site);
   const next = { generation: nextGeneration(entries), host };
   const reason = blockedReason(head, roleReason(access, 'release.rollback'), live.running);
-  const confirm = (to: string, expectLive: string) => {
+  const confirm = (to: string, expectLive: string, accept?: string) => {
     const what = request?.what ?? versionName(null);
     setRequest(null);
-    void live.start('rollback', what, () => core.rollback(site.id, to, expectLive));
+    void live.start('rollback', what, () => core.rollback(site.id, to, expectLive, accept));
   };
   const ask = (entry: HistoryEntry) => head && setRequest(requestFor(entry, head, next));
   const actionFor = (entry: HistoryEntry) => (

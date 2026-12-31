@@ -6,7 +6,6 @@ import path from 'node:path';
 import { type Env, envName, setting } from '@foliwake/release-formats/brand';
 import { siteContentRoot, siteSources } from './content-config.js';
 import type { ResolvedSiteAddresses } from './addresses.js';
-import { normalizeSitemapOrigin } from '../publish/indexes.js';
 import { DEFAULT_CODE_RELEASE } from './code-release.js';
 import { dataSettingOf, sourceDataOf } from './file-settings.js';
 import { deliveryCeilingSetting } from './delivery-ceiling.js';
@@ -120,7 +119,7 @@ export function siteRuntime({
     liveUrl: site.liveUrl ?? null,
     branchHostDomain: site.branchHostDomain ?? null,
     addresses,
-    sitemapOrigin: site.sitemap ? normalizeSitemapOrigin(site.sitemap.origin) : null,
+    ...(site.sitemap === undefined ? {} : { hasRetiredSitemap: true as const }),
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
     ...dataSettingOf(site, top.fileCeilings),
     ...collectionsSettingOf(site),

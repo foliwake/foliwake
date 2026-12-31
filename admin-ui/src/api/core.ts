@@ -123,6 +123,8 @@ export interface RollbackChanges {
   pages: RollbackPageChange[];
   /** The pages of their own live serves after it (absent from older servers). */
   pagesAfter?: number;
+  /** The question about the sitemap (absent from older servers). */
+  sitemap?: { wider: { count: number; examples: string[]; accept: string } | null; isOff: boolean } | null;
 }
 
 /** One page a rollback changes; `shared`: the header or footer of every page (absent from older servers). */
@@ -299,8 +301,10 @@ export class CoreClient {
   rollbackChanges = (site: string, target: RollbackTarget) =>
     this.call<RollbackChanges>('query', 'channels.rollbackChanges', { site, ...target });
   /** Makes release `to` live again as a new release; refused when live is no longer `live`. Answers the operation. */
-  rollback = (site: string, to: string, live: string) =>
-    this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live } });
+  rollback = (site: string, to: string, live: string, acceptWiderSitemap?: string) => {
+    const accepted = acceptWiderSitemap === undefined ? {} : { acceptWiderSitemap };
+    return this.call<CoreOperation>('mutation', 'channels.rollback', { site, to, expect: { live }, ...accepted });
+  };
   /** Takes pages off live; refused when live is no longer `live`. Answers the operation. */
   unpublish = (site: string, pages: string[], live: string) =>
     this.call<CoreOperation>('mutation', 'channels.unpublish', { site, pages, expect: { live } });

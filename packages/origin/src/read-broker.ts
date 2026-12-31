@@ -41,7 +41,7 @@ import { brokerSitemap } from './broker-sitemap.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
 import { signalledGet, withReadSignal } from './broker-signals.js';
 import { type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
-import { plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
+import { plainPagePath, routeIsOpen } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
 import { type BrokerPages, brokerChrome, hashOf, isChromeBodyOf } from './broker-chrome.js';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
@@ -85,7 +85,6 @@ interface SiteRelease {
   code_release: string;
   content_release: string;
   indexes?: Record<string, { digest: string }>;
-  sitemap?: { digest: string; target?: string } | null;
   sitemap_files?: SitemapFilesEntry;
 }
 
@@ -277,10 +276,9 @@ export function createReadBroker({
       }
       case 'index':
         return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
-      case 'sitemap-manifest':
-        return false; // broker-sitemap.ts decides on it
       case 'sitemap':
-        return route === sitemapTargetOf(release.sitemap) && hashOf(release.sitemap?.digest) === object.hash;
+      case 'sitemap-manifest':
+        return false; // only what broker-sitemap.ts shows to anybody
     }
   }
 

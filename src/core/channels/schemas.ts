@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { isValidId } from '../../content/paths.js';
 import { paging } from '../redirects/page.js';
 import { rollbackRedirects } from '../redirects/rollback.js';
-import { operationResultSchema } from '../operation-result.js';
+import { acceptWiderSitemap, operationResultSchema, widerSitemapSchema } from '../operation-result.js';
 import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { cursorSchema, pageSchema, selectSchema } from '../pages/schemas.js';
@@ -53,6 +53,7 @@ export const rollbackInput = z.strictObject({
   to: siteReleaseId,
   /** The live release as the caller saw it: refused when live moved on since. */
   expect: expectLive,
+  acceptWiderSitemap: acceptWiderSitemap.optional(),
   idempotencyKey: idempotencyKeySchema.optional(),
 });
 
@@ -154,6 +155,11 @@ export const rollbackChangesSchema = z.object({
   pages: z.array(rollbackPage),
   /** The pages of their own live serves after the rollback (the header and footer are not counted). */
   pagesAfter: z.number().int().nonnegative(),
+  /**
+   * Null: no question about the sitemap. `wider`: pages it would show and live does not; the rollback needs its
+   * `accept` as `acceptWiderSitemap`. `isOff`: the code of live is damaged, and the rollback goes on without a sitemap.
+   */
+  sitemap: z.object({ wider: widerSitemapSchema.nullable(), isOff: z.boolean() }).nullable().default(null),
 });
 
 /**

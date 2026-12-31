@@ -239,7 +239,7 @@ function publisherOver(
   const runs = {
     ...invalidation,
     ...recoverOp(core, recovery),
-    ...statusOp(core, { ...recovery, activePurger, activeTarget }),
+    ...statusOp(core, { ...recovery, activePurger, activeTarget, liveOrigin: settings.liveOrigin }),
   };
   return publisherInterface({ ...ops, ...runs }, core, { lock, refreshLock });
 }

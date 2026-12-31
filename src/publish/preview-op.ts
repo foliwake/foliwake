@@ -23,6 +23,7 @@ import {
   type CodeReleaseId,
   type ContentEntry,
   type ContentReleaseId,
+  type ContentReleaseRecord,
   type SiteReleaseRecord,
   HTML_CONTRACT,
   PREVIEW_PREFIX,
@@ -113,14 +114,27 @@ function liveMediaOf(entries: readonly ContentEntry[]) {
   return shared.map((object) => ({ ...object, isOfCatalog: ofCatalog.has(object.key) }));
 }
 
-export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'previewTable'>;
+export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'previewTable'> &
+  Pick<PublisherSteps, 'sitemapOf' | 'reportPreviewSitemap'>;
 
 /** The preview site release of an intent's content and code pair. */
-export function previewSiteRelease(
-  core: PublisherCore,
-  { prepareIndexes, uploadIndexes, upload, previewTable }: PreviewReleaseSteps,
-) {
+export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSteps) {
+  const { prepareIndexes, uploadIndexes, upload, previewTable } = steps;
   const { store, db, site, ts, readRecord } = core;
+
+  // What the sitemap would be with this preview live, against the live release the preview was made on.
+  async function reportSitemap(
+    intent: PublishIntent,
+    code: CodeReleaseId,
+    entries: () => Promise<ContentReleaseRecord['entries']>,
+  ): Promise<void> {
+    const setting = await steps.sitemapOf(code);
+    if (setting === null) return;
+    const srId = required(intent.live_base, 'live_base', intent).site_release;
+    const sr = await readRecord('site-release', siteReleaseKey(srId));
+    const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
+    await steps.reportPreviewSitemap(intent, { code, entries: await entries(), setting }, { srId, sr, cr });
+  }
 
   // Preview site release for the intent's content release, parented on the
   // current preview reference (intent.base). New ID on every (re)build.
@@ -134,7 +148,7 @@ export function previewSiteRelease(
     const previewEntries = async () =>
       (await readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX))).entries;
     const code = { id: release.code_release };
-    const builtIndexes = await prepareIndexes({ channel: 'preview', entries: previewEntries, code, intent });
+    const builtIndexes = await prepareIndexes({ channel: 'preview', entries: previewEntries, code });
     intent.target = {
       generation: base.generation + 1,
       content_release: release.content_release,
@@ -166,6 +180,7 @@ export function previewSiteRelease(
     if (intent.preview_code && intent.preview_code !== release.code_release)
       srRecord.prepared_for_code = intent.preview_code;
     await previewTable(intent, srRecord, previewEntries);
+    await reportSitemap(intent, release.code_release, previewEntries);
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
     Object.assign(srRecord, indexFields(builtIndexes));
     await writePreviewEvidence({ store, readRecord }, intent, release.content_release, intent.target.site_release);

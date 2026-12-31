@@ -42,8 +42,6 @@ indices:
     include: ["/**"]
     target: /mixed.json
     properties: [title]
-sitemap:
-  source: mixed
 `;
 
 async function site(t, { access = ACCESS, control } = {}) {
@@ -56,7 +54,7 @@ async function site(t, { access = ACCESS, control } = {}) {
   }
   commitCode(ws, 'rules');
   const store = createMemoryStore();
-  const publisher = await open(ws, store, { sitemapOrigin: 'https://example.org' });
+  const publisher = await open(ws, store);
   t.after(() => publisher.close());
   await publisher.init({});
   await writeContent(ws, 'open.md', page('open', '/open'));
@@ -149,7 +147,7 @@ test('forged, foreign, expired, long-lived and wrong-site tokens are refused', a
   assert.equal((await get(port, '/lessons/a', { headers: { Authorization: 'Basic abc' } })).status, 401);
 });
 
-test('an index is open only if every listed page is; the sitemap stays closed', async (t) => {
+test('an index is open only if every listed page is; a sitemap address is no page', async (t) => {
   const { port } = await site(t);
   const open_ = await get(port, '/open.json');
   assert.equal(open_.status, 200);
@@ -160,7 +158,9 @@ test('an index is open only if every listed page is; the sitemap stays closed', 
   const withToken = await get(port, '/mixed.json?limit=1', bearer(await token({ path: '/mixed.json' })));
   assert.equal(withToken.status, 200);
   assert.equal(withToken.headers['cache-control'], 'private, no-store');
-  assert.equal((await get(port, '/sitemap.xml')).status, 401);
+  for (const headers of [{}, bearer(await token({ path: '/sitemap.xml' })).headers]) {
+    assert.equal((await get(port, '/sitemap.xml', { headers })).status, 404, 'this site has none');
+  }
 });
 
 test('a release without access.yaml is closed everywhere; assets stay available and access.yaml is not served', async (t) => {

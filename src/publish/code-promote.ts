@@ -174,7 +174,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     if (warnings.length > 0) intent.block_warnings = warnings;
     else delete intent.block_warnings;
     // current content + the new code
-    const builtIndexes = await prepareIndexes({ channel: 'live', entries: live.cr.entries, code: artifact, intent });
+    const builtIndexes = await prepareIndexes({ channel: 'live', entries: live.cr.entries, code: artifact });
     const srId = newSiteReleaseId();
     intent.target = {
       generation: live.ref.generation + 1,

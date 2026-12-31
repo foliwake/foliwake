@@ -74,7 +74,7 @@ interface TargetBasis {
   /** Entries this content publication adds or replaces. */
   changed: ContentEntry[];
   rollbackTarget: SiteReleaseId | null;
-  /** rollback_full: the target's index and sitemap manifests, as they are. */
+  /** rollback_full: the target's index manifest, as it is. */
   copiedIndexes: ReleaseIndexes;
   /** rollback_full: whether the target's code asked for a sitemap; then its settings are read. */
   asksSitemap?: boolean;
@@ -293,7 +293,6 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     const crRecord = await readRecord('content-release', contentReleaseKey(targetSr.content_release));
     const codeRelease = targetSr.code_release;
     if (targetSr.indexes) copiedIndexes.indexes = targetSr.indexes;
-    if (targetSr.sitemap) copiedIndexes.sitemap = targetSr.sitemap;
     const asksSitemap = targetSr.sitemap_files !== undefined;
     const all = new Set([...Object.keys(crRecord.entries), ...Object.keys(live.cr.entries)]);
     for (const p of all) {
@@ -332,7 +331,7 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     const isRollback = intent.kind === 'rollback_full';
     const entries = basis.crRecord.entries;
     const code = { id: basis.codeRelease, record: cd };
-    const builtIndexes = isRollback ? null : await prepareIndexes({ channel: 'live', entries, code, intent });
+    const builtIndexes = isRollback ? null : await prepareIndexes({ channel: 'live', entries, code });
     const releaseIndexes = isRollback ? basis.copiedIndexes : indexFields(builtIndexes);
     for (const target of indexScope(live.sr, releaseIndexes)) basis.urls.add(target);
     await writeTargetRecords(intent, live, basis, builtIndexes, releaseIndexes);

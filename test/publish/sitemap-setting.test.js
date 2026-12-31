@@ -1,5 +1,5 @@
-// `sitemap` in site.yaml: the line and the names of its parts are checked, a stored code release that has it is read,
-// and preparing one is refused, since nothing builds that sitemap yet. The live origin is pinned on every operation.
+// `sitemap` in site.yaml: the line and the names of its parts are checked, and preparing code says when the line will
+// show nothing. The live origin is pinned on every operation.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -93,29 +93,40 @@ test('a target that delivery takes for a file under an asset prefix is refused, 
   }
 });
 
-test('the site code reader reports the line as not available yet', async () => {
-  const ws = await makeWorkspace({ git: false, content: false });
-  await writeFile(path.join(ws, SITE_FILE), 'version: 1\nsitemap: true\n');
-  const { issues } = await readSiteCode(ws);
-  assert.deepEqual(
-    issues.map(({ code, file }) => [code, file]),
-    [['SITE_CONFIG_INVALID', SITE_FILE]],
-  );
-  assert.match(issues[0].message, /^sitemap: not available yet, .*remove the line/);
+test('code with the line is read and prepared, as the first release of a site too', async (t) => {
+  const ws = await siteWorkspace('version: 1\nsitemap: true\n');
+  assert.deepEqual((await readSiteCode(ws)).issues, []);
+  const store = createMemoryStore();
+  const publisher = await open(ws, store, { liveUrl: 'https://www.example.com' });
+  t.after(() => publisher.close());
+  assert.equal((await publisher.init({ requestedBy: 'test' })).state, 'committed');
+  const prepared = await publisher.prepareCode({ requestedBy: 'test' });
+  assert.deepEqual([prepared.state, prepared.warnings], ['done', undefined]);
 });
 
-test('a code release with the line is refused, the first one of a site too, and nothing goes live', async (t) => {
-  const ws = await siteWorkspace('version: 1\nsitemap: true\n');
-  const store = createMemoryStore();
-  const publisher = await open(ws, store);
-  t.after(() => publisher.close());
-  const first = await publisher.init({ requestedBy: 'test' });
-  const prepared = await publisher.prepareCode({ requestedBy: 'test' });
-  for (const refused of [first, prepared]) {
-    assert.equal(refused.code, 'CODE_RELEASE_INVALID');
-    assert.match(refused.message, /SITE_CONFIG_INVALID site\.yaml: sitemap: not available yet/);
+test('preparing code says when the line will show nothing, and why', async (t) => {
+  const cases = [
+    [{}, null, /no live address/],
+    [{ liveUrl: 'https://www.example.com', deliveryCeiling: { maxAssetBytes: 1 } }, null, /no access\.yaml/],
+    [{ liveUrl: 'https://www.example.com' }, 'allow: ["/**"]\ndeny: ["/*.xml"]\n', /matches \/sitemap\.xml/],
+  ];
+  for (const [options, access, expected] of cases) {
+    const ws = await siteWorkspace('version: 1\nsitemap: true\n');
+    if (access !== null) {
+      await writeFile(path.join(ws, 'access.yaml'), `version: 1\n${access}`);
+      git(ws, 'add', 'access.yaml');
+      commitCode(ws, 'rules');
+    }
+    const publisher = await open(ws, createMemoryStore(), options);
+    t.after(() => publisher.close());
+    const { state, warnings } = await publisher.prepareCode({ requestedBy: 'test' });
+    assert.equal(state, 'done');
+    assert.deepEqual(
+      warnings.map(({ code, file, severity }) => [code, file, severity]),
+      [['SITEMAP_NOT_SHOWN', SITE_FILE, 'warning']],
+    );
+    assert.match(warnings[0].message, expected);
   }
-  assert.deepEqual(store.keys(), []);
 });
 
 // The code release `cdId` with another site.yaml, as a later engine could have stored it.
@@ -164,7 +175,6 @@ async function pinnedOrigins(options) {
 test('an operation pins the live origin, http too; without an address it has no such field', async () => {
   const pinned = await pinnedOrigins({ liveUrl: 'http://Example.com:80/' });
   assert.equal(pinned.intent.live_origin, 'http://example.com');
-  assert.equal(pinned.intent.sitemap_origin, null, 'the sitemap of query.yaml keeps its own setting');
   assert.equal(JSON.stringify(pinned.sr).includes('example.com'), false, 'no stored record has it');
 
   const none = await pinnedOrigins({});

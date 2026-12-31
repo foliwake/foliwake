@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
 import { PlanChanges } from './RollbackPlan';
+import { SitemapQuestion } from './SitemapQuestion';
 import { changesNothing } from './texts';
 import { useCore } from './use-live-change';
 
@@ -67,8 +68,8 @@ export function RollbackDialog({
   request: RollbackRequest;
   liveHost: string;
   onClose: () => void;
-  /** Runs the rollback to `to`, expecting `expectLive` on live. */
-  onConfirm: (to: string, expectLive: string) => void;
+  /** Runs the rollback to `to`, expecting `expectLive` on live; `accept`: the yes to the pages in the sitemap. */
+  onConfirm: (to: string, expectLive: string, accept?: string) => void;
 }) {
   const plan = usePlan(siteId, request.target);
   const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
@@ -97,7 +98,7 @@ export function RollbackDialog({
             type="button"
             disabled={!allowed}
             data-testid="make-live-confirm"
-            onClick={() => ready && onConfirm(ready.to, request.expectLive)}
+            onClick={() => ready && onConfirm(ready.to, request.expectLive, ready.sitemap?.wider?.accept)}
           >
             {request.confirmLabel}
           </Button>
@@ -138,7 +139,12 @@ function PlanBody({ plan, liveHost, moved }: { plan: Plan; liveHost: string; mov
       <p data-testid="rollback-nothing">Live already shows exactly this version: nothing would change on {liveHost}.</p>
     );
   }
-  return <PlanChanges plan={plan.plan} liveHost={liveHost} />;
+  return (
+    <>
+      <PlanChanges plan={plan.plan} liveHost={liveHost} />
+      <SitemapQuestion plan={plan.plan} />
+    </>
+  );
 }
 
 /** What the server re-checks, for support: closed by default. */

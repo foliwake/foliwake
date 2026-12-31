@@ -306,7 +306,7 @@ Preview compiles against live code unless the operation names prepared code (`pr
 
 **Structured content amendment (2026-12-20, [structured-content.md](structured-content.md)).** `models/` and `collections/` are code roots: `models/<name>.json` and `collections/<name>.json`, one level deep, nothing else under them. They are checked together when the code release is prepared; files that do not fit refuse the release (`COLLECTION_CONFIG_INVALID`, `COLLECTION_NOT_PUBLIC`). They are listed in `files` like every code file but are **never served**: the origin answers 404 for `/code/<cd>/models/…` and `/code/<cd>/collections/…`. A release without them is unchanged. Collection versions a sync derives are written to the private store prefix `collections/v1/` (structured-content.md §5.5), which no route serves. A page that references entities records `metadata.entities: {"versions": {"<collection>": "cv_…"}, "uses": "sha256:…"}` and `compiled_with`; its uses record and the preview evidence are private objects under `bindings/v1/` (structured-content.md §6), which no route serves either. A publication of a reviewed preview builds such a page from the versions its reviewed entry names and compares its bindings digest too where it compares only the source (new code waiting); rebases, retries and the recovery of an unknown commit reuse the prepared bindings; a full rollback restores entries with their bindings (structured-content.md §6.7). A page that shows items of the media catalog records `metadata.assets` in the same way (media-catalog.md §7); a private original it was built from is named there only, never in `media`. Code that changes the rules of a collection live pages are bound to keeps their entries on promotion and code rollback and warns (`COLLECTION_CONFIG_CHANGED`, among the operation's `block_warnings`); a migration preview rebuilds each page from its own bound versions when the new rules can read them, else reads its table again and lists it (`COLLECTION_NEEDS_SYNC`) (structured-content.md §6.8).
 
-**Query index amendment (2026-11-04, §3.7).** Exactly one root file is captured besides the code roots: `query.yaml` (an exact-name exception in the dirty check and the committed-file listing, not general YAML capture). It is validated when the code release is prepared (schema `foliwake-query/1`); an invalid file refuses the release. It is stored as `code/<cd>/query.yaml` and listed in `files` like every code file. A release without it has no indexes and no sitemap; releases from before this amendment are unchanged.
+**Query index amendment (2026-11-04, §3.7).** Exactly one root file is captured besides the code roots: `query.yaml` (an exact-name exception in the dirty check and the committed-file listing, not general YAML capture). It is validated when the code release is prepared (schema `foliwake-query/1`); an invalid file refuses the release. It is stored as `code/<cd>/query.yaml` and listed in `files` like every code file. A release without it has no indexes; releases from before this amendment are unchanged.
 
 A code release supports exactly one HTML contract version. This engine prepares code for the current version only, 2; stored contract 1 code stays valid and servable.
 
@@ -339,9 +339,9 @@ The table is checked on page misses. It is independent of the page record and qu
 - `kind` is one of `content_publish`, `unpublish`, `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
 - `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
-- Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
-- Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?}`). No
-  release of a site has it while preparing code with that line is refused.
+- Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`), and in older releases `sitemap` (`{digest, origin, urls}`, retired). Absent: no index (every release before the amendment).
+- Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?, none?}`).
+  Absent: its code asks for none.
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
 
 ### 3.4 Live and preview references
@@ -462,13 +462,13 @@ Moved to [plain-html-urls.md](plain-html-urls.md) §1 (2026-11-10), with the pla
 }
 ~~~
 
-Query index amendment (§3.7): `invalidation.urls` also lists the changed index targets and `/sitemap.xml` (logical paths, saved with the target before `commit_pending`); `invalidation.all_mutable: true` marks the §11 recovery scope (absent = false); `sitemap_origin` is the canonical sitemap origin read once when the operation was created (null: none; absent in older intents: none).
+Query index amendment (§3.7): `invalidation.urls` also lists the changed index targets (logical paths, saved with the target before `commit_pending`); `invalidation.all_mutable: true` marks the §11 recovery scope (absent = false).
 
 `live_origin` (2026-12-31): the origin of the site's live address (`liveUrl`, http or https), read once when the
 operation was created, by the rule of the canonical link. Absent: no address is configured, or the intent is older.
 The sitemap of `site.yaml` is built with it (§3.7), also after a restart or a rebase. `accept_wider_sitemap` and
 `wider_sitemap`: the yes a rollback came with, and what a refused one would have shown. `sitemap_manifest`: the files the
-prepared release names. `sitemap_off`: why a rollback goes without.
+prepared release names. `sitemap_report`: what the result says of the sitemap.
 
 `base_entry` is the live entry digest for that page when the request was accepted (`"absent"` for a new page). `snapshot_entry` is the entry generated from the pinned source snapshot. For `code_release` the intent instead carries `target.code_release` and `base.code_release`; for rollbacks, `rollback_to`.
 
@@ -526,32 +526,33 @@ Additive: no migration of stored records.
   prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a
   page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or
   `authoring`; `path` is always the first column; or a computed `image.src` or `image.srcset`, amendment below),
-  optional `sitemap.source`. Limits: 10 indexes, 20 properties (10 before 2026-12-30), 20 globs per list, 200 characters
+  no `sitemap` (retired, below). Limits: 10 indexes, 20 properties (10 before 2026-12-30), 20 globs per list, 200 characters
   per glob or target, 64 characters per index name, 64 KiB per file.
 - **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, the channel, the code's
   `delivery.assetPrefix`, extractor version 1 or 2): rows by path in code-unit order, string cells, `""` for missing
   values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final
   (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish,
   `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the
-  target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and
+  target's `indexes` as they are (including their absence) after reading and
   digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and
-  never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release
-  with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
+  never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release)
+  refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
-- **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
-- **`sitemap` in `site.yaml` (2026-12-31, not active).** `sitemap: true` (the target is `/sitemap.xml`) or
+- **The sitemap of `query.yaml` is retired (2026-12-31).** It was built from an index under the site setting
+  `sitemap.origin`. Code whose `query.yaml` has `sitemap` is refused when it is prepared, with what to write in
+  `site.yaml`; in code that is live the key means nothing. The site setting is ignored, and `sites.status` says so in
+  `notes`. The `sitemap` field of older releases stays in their records, and no address serves it.
+- **`sitemap` in `site.yaml` (2026-12-31).** `sitemap: true` (the target is `/sitemap.xml`) or
   `sitemap: { target: /<…>.xml }`. The target follows the rules above, and its longest part name,
   `<target without .xml>-50000.xml`, must be a served path too (at most 200 characters). A target below `code/` or
   `media/` under an asset prefix, such as `/news/_fw/media/map.xml`, is refused: delivery answers there with files.
-  Preparing a code release that has it is refused (`SITE_CONFIG_INVALID`), the first release of a site too, so no site
-  has it live. For a stored code release that has the line, releases are built as below. The `sitemap` above is not
-  affected.
-- **What may be advertised (2026-12-31, not active; `@foliwake/release-formats/advertised`).** A page of the release
+  `code prepare` warns (`SITEMAP_NOT_SHOWN`) when the site has no live address, or the code closes the sitemap.
+- **What may be advertised (2026-12-31; `@foliwake/release-formats/advertised`).** A page of the release
   that is no header or footer, has no `robots: noindex` page field, and that anybody may read: by `access.yaml` when
   the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
   `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
   no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
-- **The files of that sitemap (2026-12-31, no site has them yet).** Every operation that makes a live site release builds them
+- **The files of the sitemap (2026-12-31).** Every operation that makes a live site release builds them
   from the final pair of content and code, a full rollback and a rebase too; nothing is copied from an earlier release.
   Listed are the pages that may be advertised, below the folder of the target (`/news/map.xml`: `/news/…`, not
   `/news`), in path order. Preview has none.
@@ -564,8 +565,11 @@ Additive: no migration of stored records.
     with their release, like every object of one. The files go up first, then the manifest, then the site release.
   - The site release names it in `sitemap_files: {origin, target, parts, urls, manifest}`, never the list. Every live
     release of code that asks has the field, with the live origin it was made for (null: none). Without files it has no
-    `manifest` and counts nothing: no live address, no page to list, or closed by `access.yaml`. No field: the code
-    does not ask.
+    `manifest`, counts nothing and says why in `none`: `no-address`, `no-pages`, `closed` (by `access.yaml`, or by a
+    delivery that closes pages without it) or `off`. No field: the code does not ask.
+  - The result of a live operation has `sitemap: {target, urls, none, why}`, that of a preview also `changes: {added,
+    removed}` against what live shows; nothing is stored for a preview. `sites.status` has `live.sitemap`, where `none`
+    is also `address-changed` while the files are for another live address than the site has.
   - An operation that changes neither content nor code still makes a release when the files of live would be others now:
     `publish` of pages that are live as they are, or `code release` of the live code, also after a lost race and for the
     same deployment sequence. That is how a new live address gets into them. A release whose `sitemap_files.origin`
@@ -579,21 +583,23 @@ Additive: no migration of stored records.
     though live's rules would leave it out, or whose live version at another address is left out, and any address when
     live shows no sitemap, also because its files are for another live origin. The result names the count, the first 20
     and `accept`, the digest of the live release, the final content and code, the manifest and every such address. The
-    same request with `acceptWiderSitemap` set to it goes on, for exactly that. The command line, the dashboard and the
-    server's API do not send it yet.
+    same request with `acceptWiderSitemap` set to it goes on, for exactly that. `channels.rollbackChanges` asks the same
+    question before a full rollback (`sitemap.wider`); `channels.rollback` and `code.rollback` take the yes.
   - **Damaged live code.** When the settings or the rules of the live code cannot be used, it is not known what live
-    shows. The rollback goes on without a sitemap (`origin` null, no files) and its message says so; the next
+    shows. A full rollback goes on without a sitemap (`origin` null, `none: off`) and its message says so; the next
     publication or code release builds it again.
-- **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
-- **Delivery of that sitemap (2026-12-31, no site has one yet).** On live, `GET` and `HEAD` of the target and of its
-  parts, `application/xml`. Each answer is decided anew: the emergency restrictions (403
-  while any is in force, because the files do not say whose pages they list), the reference of live, its site release,
+- **Routes** (§8.1). Live: `GET`/`HEAD <target>` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
+- **Delivery of the sitemap (2026-12-31).** On live, `GET` and `HEAD` of the target and of its parts,
+  `application/xml`. Each answer about any address of that shape (`.xml`) is decided anew, before any cache is asked:
+  the emergency restrictions (403 while any is in force, because the files do not say whose pages they list), the reference of live, its site release,
   the access rules of its code, the manifest, and then the XML, each stored file against its digest. The answer is 404
   when the files are for another origin than the delivery's own live address, when the code has no access rules and the
   delivery closes pages then, when a `deny` matches one of the addresses, or when the manifest names another
   `access.yaml`; the log says why, once for a release. A stored file that is missing or damaged is 404 or 503. Every
   answer, 304 and 404 too, is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`, and no response
-  cache keeps it. A service token opens nothing more. The read broker gives out the manifest and the one file of the
+  cache keeps it. Any other `.xml` address is the same 404. Preview and branch hosts answer it without reading
+  anything. An update of the engine purges everything that can change from every cache, so that no copy of an older
+  sitemap stays. A service token opens nothing more. The read broker gives out the manifest and the one file of the
   route only after the same decision of its own; it does not know the live address, which delivery alone compares.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
@@ -817,7 +823,7 @@ Variant: an operation that never committed and whose base predates the rollback 
 
 ### 6.9 Full rollback
 
-`op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
+`op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` manifest is copied unchanged (verified first, §3.7); index targets whose digest differs from live are purged too. The sitemap is built again (§3.7).
 
 Full rollback also restores the verified [redirect table](redirects.md) and invalidates changed old addresses.
 A different table digest alone warrants a new release. [Rollback comparison](release-diff.md#redirects) shows
@@ -958,8 +964,9 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Site move or withdrawal | `Cache-Control: no-store` | [Redirects](redirects.md) carry the site generation. |
 | Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
 | Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
-| Live query index / sitemap 200, 304 (§3.7) | as live HTML 200; `Content-Type: application/json; charset=utf-8` (sitemap `application/xml`)<br>`ETag: "q1-…"` per representation (index digest, `offset`, `limit`, serializer version; sitemap `"s1-<hex>"`)<br>`X-Index-Digest` (indexes), `X-Site-Generation`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`, `nosniff` | EDS sheet `{total, offset, limit, columns, data, ":type": "sheet"}`; `offset` `^[0-9]{1,9}$` (default 0), `limit` 1–1000 (default 1000); repeated or malformed → `400 no-store`; unknown parameters ignored. RFC 9110 `If-None-Match`; the object is digest-checked before a 304. |
-| Index / sitemap not in the selected release | as live HTML 404, with the `Cache-Tag` | Legacy releases answer this for every target. No live reference: `404 no-store`. Missing or corrupt object: `503 no-store`, `Retry-After: 30`. |
+| Live sitemap 200, 304, and 404 of any other `.xml` address (§3.7) | `Cache-Control: no-store`; no `CDN-Cache-Control`, no `Cache-Tag`<br>200 and 304: `ETag: "s2-<hex>"`, `X-Site-Generation`, `nosniff`, `Content-Type: application/xml; charset=utf-8` | Decided anew for each answer. Preview and branch hosts: 404. |
+| Live query index 200, 304 (§3.7) | as live HTML 200; `Content-Type: application/json; charset=utf-8`<br>`ETag: "q1-…"` per representation (index digest, `offset`, `limit`, serializer version)<br>`X-Index-Digest` (indexes), `X-Site-Generation`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`, `nosniff` | EDS sheet `{total, offset, limit, columns, data, ":type": "sheet"}`; `offset` `^[0-9]{1,9}$` (default 0), `limit` 1–1000 (default 1000); repeated or malformed → `400 no-store`; unknown parameters ignored. RFC 9110 `If-None-Match`; the object is digest-checked before a 304. |
+| Index not in the selected release | as live HTML 404, with the `Cache-Tag` | Legacy releases answer this for every target. No live reference: `404 no-store`. Missing or corrupt object: `503 no-store`, `Retry-After: 30`. |
 | Eligible `/code/<cd-id>/…`, `/media/…` | `Cache-Control: public, max-age=31536000, immutable` | Never changes at this URL ([RFC 8246](https://www.rfc-editor.org/rfc/rfc8246)). Requires committed-history eligibility (§2.1); object existence alone is insufficient. |
 | Asset not eligible for public delivery | `404`, `Cache-Control: no-store` | Includes prepared-only media/code. No negative CDN caching; a later commit may make this same URL eligible. |
 | The shape of a private key: `/private/<sha256>.<ext>`, or below `/private/derived/` with an original's hash, `<ext>` one of `jpg`, `png`, `webp`, `gif`, `avif` | `404`, `Cache-Control: no-store`, before any read | A key of the private class ([media-catalog.md](media-catalog.md) §8) is never delivered, on any host, in any read mode. No page, query index (`.json`) or sitemap (`.xml`) has such a path; those are served under `/private/` as anywhere else. |
@@ -1045,11 +1052,11 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
 - **Content publish/unpublish:** purge the changed, added and removed paths of the selected pages.
 - **Code release, code rollback, full rollback with a different code release:** purge all HTML for the site (site tag or purge-all). No component dependency graph.
 - **Both scopes in one purge** (amended 2026-11-03, fix-varnish-purge-scopes): a refresh row can carry selected paths *and* all HTML — e.g. a full rollback to a release with a different code release that also changes pages. Every purger executes both scopes: the Varnish purger validates every path first, then sends the all-HTML BAN and then one path BAN per URL. The all-HTML BAN evicts only HTML objects, so the path BANs are still required for any non-HTML response cached at those paths. If any BAN fails, the purge throws: the row is not acknowledged, no audit row is written, and the whole request (both scopes) is retried. Earlier engines sent only the all-HTML BAN for such rows while the audit recorded the paths too.
-- Tags (amended 2026-11-17): every `Cache-Tag` value starts with `fw:<site>:`, so a CDN zone shared with another system holds no tag that system could also send. A live page, plain body, index or sitemap response (200, 304 and the public 404) carries `fw:<site>:mutable` and the path tag `fw:<site>:p:<sha256(path), 40 hex>` — the tags the Cloudflare purger sends and the Worker's cache stores — plus `fw:<site>:page:<page_id>` or `fw:<site>:index:<target>`. Varnish purges by path (`X-Cache-Path`) and does not read the header.
+- Tags (amended 2026-11-17): every `Cache-Tag` value starts with `fw:<site>:`, so a CDN zone shared with another system holds no tag that system could also send. A live page, plain body or index response (200, 304 and the public 404) carries `fw:<site>:mutable` and the path tag `fw:<site>:p:<sha256(path), 40 hex>` — the tags the Cloudflare purger sends and the Worker's cache stores — plus `fw:<site>:page:<page_id>` or `fw:<site>:index:<target>`. Varnish purges by path (`X-Cache-Path`) and does not read the header.
 - **Logical paths, representations per cache profile** (plain HTML URLs, §3.4.4): the publisher records logical changed paths only (publish, unpublish, rename and rollback record old and new paths; code changes all HTML) and never learns about representations. Each cache profile maps a logical path to its representations. A body depends on its page path; `/index.plain.html` depends on both `/` and `/index` (presence or absence). Varnish (both `default.vcl` and `sites.vcl`): `vcl_backend_response` records the page path as `X-Cache-Path` of a plain response (`/index.plain.html` → `/index`; 200 and cached 404; code and media URLs untouched), and a path ban of `/` issues a second ban for `/index` (ban expressions have no OR; `sites.vcl` keeps the site clause in both); the all-HTML ban covers bodies (`text/html`). Tag-based CDNs (planned profiles): a body carries its page's dependencies — a path tag for the logical path on 200/304/404 (`/` and `/index` on `/index.plain.html`) and the site HTML tag; `page:<id>` alone is not enough (cached 404s have no page, purges are by path).
 - Purges are idempotent and may run out of order: they only evict, and the origin always serves the current pointer.
-- **Query indexes** (§3.7): every commit also purges the union of the old and the new release's index targets whose digest differs (changed, added, removed), and `/sitemap.xml` when its digest or presence differs, as logical paths (path bans already cover every query variant). Code releases and rollbacks record all HTML **and** these paths; executing both in one request needs a purger that handles both scopes.
-- **All mutable** (amended 2026-11-04): a site-scoped scope covering every response whose `Cache-Control` lacks `immutable` (HTML, index JSON, sitemaps, cached 404s, also of targets that no longer exist). Varnish marks such objects `X-Cache-Mutable: 1` (both templates) and bans them on `X-Ban-All-Mutable: 1` (site-scoped in the multi-site template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable` on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable` (NULL for older rows); a retry keeps the row and so the scope. Only the §11 recovery queues it. Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`.
+- **Query indexes** (§3.7): every commit also purges the union of the old and the new release's index targets whose digest differs (changed, added, removed), as logical paths (path bans already cover every query variant). Code releases and rollbacks record all HTML **and** these paths; executing both in one request needs a purger that handles both scopes.
+- **All mutable** (amended 2026-11-04): a site-scoped scope covering every response whose `Cache-Control` lacks `immutable` (HTML, index JSON, cached 404s, also of targets that no longer exist). Varnish marks such objects `X-Cache-Mutable: 1` (both templates) and bans them on `X-Ban-All-Mutable: 1` (site-scoped in the multi-site template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable` on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable` (NULL for older rows); a retry keeps the row and so the scope. Only the §11 recovery queues it. Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`.
 - **Worker cache (amended 2026-11-07):** see §8.6.4 for tags, the single purge and rate limits, and §8.6.5 for several caches on one site.
 - The recording no-op purger still writes durable invalidation state. Commercial CDN adapters are deferred.
 - **No cache configured** (amended 2026-10-21, fix-cache-refresh): a live commit made while no cache purger is configured records its invalidation as `not_required` (the purge scope stays recorded on the intent) and moves `committed → done` in the same transaction, like a preview commit. It queues no refresh rows, so nothing is ever sent to a cache configured later: a cache connected after the commit only fetches the committed release. A CLI or dashboard command reports `cacheRefresh: not_required` and does not wait for a settle delay. The recording purger is a test fixture only. Whether a purger is configured is decided per site (clarified 2026-10-26): a site of a project configuration has one only with a purge token — the variable its `cache.purgeTokenEnv` names (named but unset still counts: purges fail and stay pending), else the token file `pnpm cache:up` generated in `<stateDir>/cache/purge-token`. A shared `cache.url` alone is not a purger, so such a site's live commits are `not_required`. The admin reports the token source read-only as `SiteView.cachePurgeToken` (`variable` | `generated-file` | `none`) and warns when it is `none` while a cache is configured.
@@ -1099,7 +1106,7 @@ A Worker's cache lookup and access checks run in the Worker, so no cache outside
 
 | Response | Headers | Meaning |
 |---|---|---|
-| Open path, live HTML, index, sitemap, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
+| Open path, live HTML, index, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
 | Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304; a page keeps `X-Page-Id` and `Content-Language` (§8.1) | Stored only inside the Worker, under the same check for every hit. |
 | Closed path, no valid token | `401`, `Cache-Control: no-store`, `WWW-Authenticate: Bearer` | A hit on a closed entry checks the token before answering, with no store read. |
 | Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` (not for a data format without ranges, §2.1) | Immutable. |

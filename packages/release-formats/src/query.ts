@@ -6,7 +6,6 @@
 //   version: 1
 //   indices:
 //     <name>: { include: [<glob>…], exclude: [<glob>…], target: /<…>.json, properties: [<property>…] }
-//   sitemap: { source: <index name>, target: /<…>.xml }   # target: default /sitemap.xml
 //
 // Unknown keys are refused at every level; the YAML subset is the one front
 // matter uses (src/content/yaml.ts: no tags, anchors, aliases, merge keys or
@@ -50,14 +49,22 @@ export interface QueryIndexConfig {
 export interface QueryConfig {
   schema: typeof QUERY_SCHEMA;
   indices: QueryIndexConfig[];
-  /** `target` is DEFAULT_SITEMAP_TARGET unless the file names another. */
-  sitemap: { source: string; target: string } | null;
 }
 
-/** Where the sitemap is served when `sitemap.target` names no other path. */
+/** Where the sitemap is served when the `sitemap` of site.yaml names no other path. */
 export const DEFAULT_SITEMAP_TARGET = '/sitemap.xml';
 
-export type QueryConfigResult = { config: QueryConfig; problems?: undefined } | { config?: undefined; problems: string[] };
+/**
+ * `moved`: the file still has the retired `sitemap`. New site code is refused with it (code-config-checks.ts); code
+ * that is live goes on, and the key means nothing.
+ */
+export type QueryConfigResult =
+  | { config: QueryConfig; moved?: string; problems?: undefined }
+  | { config?: undefined; problems: string[] };
+
+const SITEMAP_MOVED =
+  'the sitemap is a setting of site.yaml now and needs no index. Remove `sitemap` here and write `sitemap: true` ' +
+  'in site.yaml, or `sitemap: { target: /<path>.xml }`';
 
 const INDEX_NAME = /^[a-z][a-z0-9-]*$/;
 // A target segment: lower-case letters, digits, `-`, `_` and `.`, not starting with a dot (so never
@@ -66,7 +73,6 @@ const TARGET_SEGMENT = /^[a-z0-9_-][a-z0-9._-]*$/;
 const GLOB_SEGMENT = /^[a-z0-9_*-]+$/;
 const ROOT_KEYS = new Set(['version', 'indices', 'sitemap']);
 const INDEX_KEYS = new Set(['include', 'exclude', 'target', 'properties']);
-const SITEMAP_KEYS = new Set(['source', 'target']);
 
 /**
  * Parses and validates the bytes of `query.yaml`. Every problem is reported
@@ -131,10 +137,12 @@ export function parseQueryConfig(bytes: Uint8Array): QueryConfigResult {
     }
   }
 
-  const sitemap = readSitemap(rootFields.get('sitemap'), indicesField, indices, at);
-
   if (problems.length > 0) return { problems };
-  return { config: { schema: QUERY_SCHEMA, indices, sitemap } };
+  const config: QueryConfig = { schema: QUERY_SCHEMA, indices };
+  const retired = rootFields.get('sitemap');
+  if (!retired) return { config };
+  const { line, column } = parsed.position(nodeOffset(retired.key));
+  return { config, moved: `QUERY_CONFIG_INVALID ${QUERY_FILE}:${line}:${column} sitemap: ${SITEMAP_MOVED}` };
 }
 
 export type Report = (node: unknown, field: string, message: string) => void;
@@ -157,73 +165,6 @@ function fieldsOf(map: { items: unknown[] }, prefix: string, known: ReadonlySet<
     fields.set(name, { key: pair.key, value: pair.value });
   }
   return fields;
-}
-
-// Whether the index `name` is declared, also when its definition has problems of its own.
-function isDeclaredIndex(
-  name: unknown,
-  indicesField: Field | undefined,
-  indices: readonly QueryIndexConfig[],
-): boolean {
-  if (indices.some((index) => index.name === name)) return true;
-  const declared = isMap(indicesField?.value) ? indicesField.value.items : [];
-  return declared.some((pair) => isPair(pair) && isScalar(pair.key) && pair.key.value === name);
-}
-
-function readSitemapSource(
-  source: Field,
-  indicesField: Field | undefined,
-  indices: readonly QueryIndexConfig[],
-  at: Report,
-): string | null {
-  const name = isScalar(source.value) ? source.value.value : undefined;
-  if (typeof name !== 'string') {
-    const found = describeNode(source.value);
-    at(source.value ?? source.key, 'sitemap.source', `\`sitemap.source\` must be an index name, found ${found}`);
-    return null;
-  }
-  if (!isDeclaredIndex(name, indicesField, indices)) {
-    const message = `\`sitemap.source\` names index "${name}", which is not declared in \`indices\``;
-    at(source.value, 'sitemap.source', message);
-    return null;
-  }
-  return name;
-}
-
-function readSitemapTarget(found: Field | undefined, at: Report): string | null {
-  if (!found) return DEFAULT_SITEMAP_TARGET;
-  const value = isScalar(found.value) ? found.value.value : undefined;
-  if (typeof value !== 'string') {
-    at(found.value ?? found.key, 'sitemap.target', `target must be a path, found ${describeNode(found.value)}`);
-    return null;
-  }
-  const problem = sitemapTargetProblem(value);
-  if (problem === null) return value;
-  at(found.value, 'sitemap.target', `target ${JSON.stringify(value)} ${problem}`);
-  return null;
-}
-
-function readSitemap(
-  sitemapField: Field | undefined,
-  indicesField: Field | undefined,
-  indices: readonly QueryIndexConfig[],
-  at: Report,
-): QueryConfig['sitemap'] {
-  if (!sitemapField) return null;
-  if (!isMap(sitemapField.value)) {
-    const message = `\`sitemap\` must be a mapping with \`source\`, found ${describeNode(sitemapField.value)}`;
-    at(sitemapField.value ?? sitemapField.key, 'sitemap', message);
-    return null;
-  }
-  const fields = fieldsOf(sitemapField.value, 'sitemap', SITEMAP_KEYS, at);
-  const source = fields.get('source');
-  if (!source) {
-    at(sitemapField.value, 'sitemap.source', '`sitemap.source` is required: the name of the index the sitemap lists');
-    return null;
-  }
-  const name = readSitemapSource(source, indicesField, indices, at);
-  const target = readSitemapTarget(fields.get('target'), at);
-  return name !== null && target !== null ? { source: name, target } : null;
 }
 
 function readIndex(node: unknown, keyNode: unknown, field: string, at: Report): Omit<QueryIndexConfig, 'name'> | null {
@@ -325,11 +266,6 @@ function servedPathProblem(target: string): string | null {
 export function sitemapTargetProblem(target: string): string | null {
   if (!target.endsWith('.xml')) return 'must end in .xml';
   return servedPathProblem(target);
-}
-
-/** The path a release's sitemap (its manifest entry) is served at; null when it has none. */
-export function sitemapTargetOf(sitemap: { target?: string } | null | undefined): string | null {
-  return sitemap ? (sitemap.target ?? DEFAULT_SITEMAP_TARGET) : null;
 }
 
 /** Whether a path has the shape of a sitemap target: whether it is one depends on the release. */

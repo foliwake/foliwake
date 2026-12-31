@@ -34,7 +34,7 @@ interface StoredRules {
 const isDamage = (error: unknown): boolean =>
   error instanceof PublishError || (error instanceof StoreError && error.kind === 'integrity');
 
-export function sitemapSides({ store, readRecord }: PublisherCore, steps: SideSteps) {
+export function sitemapSides({ store, readRecord }: Pick<PublisherCore, 'store' | 'readRecord'>, steps: SideSteps) {
   const { chromeOf, sitemapOf, closedWithoutRules } = steps;
   const known = new Map<CodeReleaseId, StoredRules>();
 
@@ -63,7 +63,10 @@ export function sitemapSides({ store, readRecord }: PublisherCore, steps: SideSt
    * What live shows now, for the question of a rollback. Files made for another address than the site has now are not
    * shown to anybody. Null: it cannot be known, because the code of live is damaged.
    */
-  async function liveSitemapOf({ srId, sr, cr }: LiveState, origin: string | null): Promise<LiveSitemap | null> {
+  async function liveSitemapOf(
+    { srId, sr, cr }: Pick<LiveState, 'srId' | 'sr' | 'cr'>,
+    origin: string | null,
+  ): Promise<LiveSitemap | null> {
     const files = sr.sitemap_files;
     const isShown = files?.manifest !== undefined && files.origin === origin;
     const live = { id: srId, entries: cr.entries };

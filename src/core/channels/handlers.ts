@@ -40,6 +40,8 @@ export const unpreviewHandler: Handler = async (work) => {
 };
 
 export const rollbackHandler: Handler = (work) => {
-  const { to, expect } = rollbackInput.parse(work.input);
-  return publisherWork(work, (publisher) => publisher.rollback({ to, expectLive: expect.live, requestedBy: work.principal }), { extra: { previousSiteRelease: expect.live } });
+  const { to, expect, acceptWiderSitemap = null } = rollbackInput.parse(work.input);
+  const request = { to, expectLive: expect.live, requestedBy: work.principal, acceptWiderSitemap };
+  const extra = { previousSiteRelease: expect.live };
+  return publisherWork(work, (publisher) => publisher.rollback(request), { extra });
 };

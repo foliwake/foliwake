@@ -15,6 +15,7 @@ export type {
   IndexManifestEntry,
   SiteReleaseEligibility,
   SitemapFilesEntry,
+  SitemapNone,
   SitemapManifestEntry,
 } from './release-fields.js';
 export type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';

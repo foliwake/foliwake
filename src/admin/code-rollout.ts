@@ -198,7 +198,9 @@ function rollbackInput(siteId: string, body: unknown) {
   if (typeof to !== 'string' || !SITE_RELEASE.test(to) || typeof live !== 'string' || !SITE_RELEASE.test(live)) {
     throw new ApiError(400, 'BAD_REQUEST', '`to` and `expect.live` must be site release IDs (sr_…): where to go and the live release you saw.');
   }
-  return { site: siteId, to, expect: { live } };
+  // Core checks its shape: the yes to pages that come into the sitemap (`channels.rollbackChanges` asks for it).
+  const accept = isObject(body) && typeof body.acceptWiderSitemap === 'string' ? body.acceptWiderSitemap : null;
+  return { site: siteId, to, expect: { live }, ...(accept === null ? {} : { acceptWiderSitemap: accept }) };
 }
 
 export class CodeRollout {
@@ -258,8 +260,10 @@ export class CodeRollout {
         sourceRevision: status.live.source_revision ?? liveCode?.sourceRevision ?? null,
         committedAt: status.live.committed_at,
         kind: status.live.operation_kind,
+        sitemap: status.live.sitemap,
       },
       ...status.codeRollout,
+      notes: status.notes,
       rollbackTarget: back,
       // The content preview: on other code than live (not new code waiting: that is `pending`).
       previewOnOtherCode: Boolean(version && !pending && version.live_code_release && version.code_release !== version.live_code_release),

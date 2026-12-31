@@ -3,7 +3,6 @@
 // that capture one (init, prepareCode).
 import path from 'node:path';
 
-import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
 import {
   putCodeRelease,
   putContentRelease,
@@ -46,6 +45,7 @@ import {
   optionalPropertyOf,
   propertyOf,
 } from './records.js';
+import { sitemapWarnings } from './sitemap-warnings.js';
 import type { PublisherSteps } from './step-types.js';
 import { knownCodeFileKeys } from './upload-session.js';
 import { sectionsSourceProblem } from '../content/site-code.js';
@@ -294,7 +294,7 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       await upload(putContentRelease(store, 'live', crId, crRecord), intent);
       // the first release: indexes may be empty
       const code = { id: cdId, record: captured.code.record };
-      const builtIndexes = await prepareIndexes({ channel: 'live', entries: crRecord.entries, code, intent });
+      const builtIndexes = await prepareIndexes({ channel: 'live', entries: crRecord.entries, code });
       await uploadIndexes(builtIndexes, '');
       intent.invalidation = { ...intent.invalidation, urls: indexScope({}, indexFields(builtIndexes)) };
       db.saveIntentBody(intent); // before `prepared` (no transition)
@@ -322,11 +322,11 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
 
 export type PrepareCodeSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'progress'> &
   Pick<Capture, 'resolveRepository' | 'captureCode'> &
-  Pick<ReturnType<typeof codeUpload>, 'uploadCode'> & { sitemapOrigin: string | null };
+  Pick<ReturnType<typeof codeUpload>, 'uploadCode'> & { closedWithoutRules: boolean };
 
 /** `code prepare`: the immutable artifact only. */
 export function prepareCodeOp({ db, ts }: PublisherCore, steps: PrepareCodeSteps) {
-  const { newIntent, guarded, progress, resolveRepository, captureCode, uploadCode, sitemapOrigin } = steps;
+  const { newIntent, guarded, progress, resolveRepository, captureCode, uploadCode, closedWithoutRules } = steps;
 
   // Prepare: immutable artifact only. No live/preview/branch reads or writes.
   async function prepareCode({
@@ -356,22 +356,8 @@ export function prepareCodeOp({ db, ts }: PublisherCore, steps: PrepareCodeSteps
         created,
       };
       if (intent.source_repository) out.sourceRepository = intent.source_repository;
-      const warnings = [...(captured.code.warnings ?? [])];
-      // query-index.md §3: a declared sitemap is built only with the site's canonical origin.
-      const query = captured.code.files.get(QUERY_FILE);
-      if (query !== undefined && sitemapOrigin === null && parseQueryConfig(query).config?.sitemap) {
-        warnings.push({
-          code: 'SITEMAP_ORIGIN_MISSING',
-          severity: 'warning',
-          file: QUERY_FILE,
-          line: 1,
-          column: 1,
-          component: null,
-          field: 'sitemap',
-          message: `${QUERY_FILE} declares a sitemap, but this site has no canonical origin (sites[].sitemap.origin); no sitemap is built.`,
-          fix: 'Add "sitemap": { "origin": "https://…" } to the site in the project configuration.',
-        });
-      }
+      const sitemap = sitemapWarnings(captured.code.files, intent.live_origin ?? null, closedWithoutRules);
+      const warnings = [...(captured.code.warnings ?? []), ...sitemap];
       if (warnings.length) out.warnings = warnings;
       return out;
     });

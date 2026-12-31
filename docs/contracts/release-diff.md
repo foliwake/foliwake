@@ -88,7 +88,8 @@ with the same rules. It counts where the origin applies such rules, which the en
 emergency restriction. One address may be there twice, gone in another way in another result. The kinds:
 
 - `index`: a query index, at its target in `query.yaml`;
-- `sitemap`: the sitemap, at its target. It goes too when the site has no `sitemap.origin` any more;
+- `sitemap`: the sitemap, at its target. It goes when the result's code asks for none, or when its rules or its pages
+  leave nothing to list. Live has one only while its files are for the site's live address;
 - `icon`: `/favicon.ico`, the redirect to the icon that `site.yaml` names;
 - `plain`: `/index.plain.html`, which answers 409 once a release has both `/` and `/index`.
 

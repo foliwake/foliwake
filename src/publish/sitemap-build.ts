@@ -17,7 +17,7 @@ import {
 import { SITEMAP_PARTS_LIMIT, type SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import { type SiteChrome, fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import { WORKER_READ_LIMITS } from '@foliwake/origin/server';
-import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
+import type { SitemapFilesEntry, SitemapNone } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type Digest, canonicalBytes, digestBytes, sha256Hex } from '../shared/canonical.js';
 import { PublishError } from './errors.js';
@@ -65,7 +65,8 @@ export interface SitemapBuild {
 }
 
 /** A sitemap, or why the site has none though it asks for one. */
-export type SitemapPlan = { build: SitemapBuild; none?: undefined } | { build?: undefined; none: string };
+export type SitemapPlan =
+  { build: SitemapBuild; none?: undefined } | { build?: undefined; none: SitemapNone; why: string };
 
 const HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const NAMESPACE = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
@@ -97,7 +98,8 @@ export function sitemapRule(side: SitemapSide): (path: string, entry: ContentEnt
   return (path, entry) => path.startsWith(folder) && isAdvertised(path, entry.metadata.fields, release);
 }
 
-function listedPaths(side: SitemapSide): string[] {
+/** The pages the side's sitemap lists, in order. */
+export function listedPaths(side: SitemapSide): string[] {
   const isListed = sitemapRule(side);
   return Object.keys(side.entries)
     .filter((path) => isListed(path, side.entries[path]!))
@@ -189,14 +191,14 @@ export function planSitemap(
   origin: string | null,
   limits: SitemapBuildLimits = SITEMAP_BUILD_LIMITS,
 ): SitemapPlan {
-  if (origin === null) return { none: 'the site has no live address (liveUrl)' };
+  if (origin === null) return { none: 'no-address', why: 'the site has no live address (liveUrl)' };
   const lines = listedPaths(side).map((path) => lineOf(origin, path, limits));
   const cut = cutParts(lines, limits);
   if (cut.length > limits.parts) {
     throw overLimit(`would have ${cut.length} parts; at most ${limits.parts} are allowed`);
   }
   const closed = sitemapClosedProblem(sitemapRoutes(side.setting.target, cut.length), side);
-  if (closed !== null) return { none: closed };
-  if (lines.length === 0) return { none: 'no page may be listed' };
+  if (closed !== null) return { none: 'closed', why: closed };
+  if (lines.length === 0) return { none: 'no-pages', why: 'no page may be listed' };
   return { build: filesOf(side, origin, cut, limits) };
 }

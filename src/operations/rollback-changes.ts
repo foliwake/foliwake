@@ -14,6 +14,7 @@ import type {
 import type { CredentialedSite } from '../sites/config.js';
 import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
+import { type RollbackSitemap, rollbackSitemap } from './rollback-sitemap.js';
 import { type ChromeSide, ordinaryPages, sharedSlot } from './rollback-shared.js';
 import { readChrome } from './shell-chrome.js';
 
@@ -41,6 +42,8 @@ export interface RollbackChanges {
   pages: RollbackPage[];
   /** The pages of their own live serves after the rollback (the header and footer are not counted). */
   pagesAfter: number;
+  /** Null: the sitemap of that release is no question. */
+  sitemap: RollbackSitemap | null;
 }
 
 /** Which release to go to: one by its ID, or the one before a given release (its parent). */
@@ -131,6 +134,7 @@ export async function rollbackChanges(
     to: chosen.sr.code_release,
   };
   const sides = [live.chrome, chosen.chrome];
+  const sitemap = await rollbackSitemap(site, store, { ...live, id: ref.site_release }, chosen);
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
   return {
     current: live.sr,
@@ -140,6 +144,7 @@ export async function rollbackChanges(
     code,
     pages,
     pagesAfter: ordinaryPages(chosen.chrome),
+    sitemap,
   };
 }
 

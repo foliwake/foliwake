@@ -1,4 +1,4 @@
-// Query indexes and the sitemap of a site release, moved from index.ts.
+// Query indexes of a site release, moved from index.ts.
 //
 // Every operation that creates a site release builds its indexes after the final
 // (content release, code release, parent) is chosen and before the site release
@@ -11,12 +11,9 @@ import {
   type IndexBuild,
   type IndexCodeInputs,
   INDEX_TYPE,
-  SITEMAP_TYPE,
   buildIndexes,
   indexKey,
   listsComputedProperty,
-  sitemapKey,
-  sitemapScope,
 } from './indexes.js';
 import { QUERY_FILE, type QueryConfig, parseQueryConfig } from '@foliwake/release-formats/query';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
@@ -45,26 +42,24 @@ import type { Store } from '../store/types.js';
 
 type ForEachBounded = <T>(items: readonly T[], fn: (item: T) => Promise<void>) => Promise<void>;
 
-// The index and sitemap fields of a site release record.
-export type ReleaseIndexes = Pick<SiteReleaseRecord, 'indexes' | 'sitemap'>;
+// The index field of a site release record.
+export type ReleaseIndexes = Pick<SiteReleaseRecord, 'indexes'>;
 
-// The record fields of a build (absent fields: no indexes / no sitemap).
+// The record fields of a build (absent: no indexes).
 export function indexFields(build: IndexBuild | null): ReleaseIndexes {
   const fields: ReleaseIndexes = {};
   if (build) fields.indexes = build.manifest;
-  if (build?.sitemap) fields.sitemap = build.sitemap.entry;
   return fields;
 }
 
 // Purge scope of the indexes (query-index.md §5): the union of the old and the new
-// release's targets whose entry differs (digest changed, added or removed), as logical paths,
-// plus the sitemap's old and new targets when its digest, target or presence differs.
+// release's targets whose entry differs (digest changed, added or removed), as logical paths.
 export function indexScope(before: ReleaseIndexes, after: ReleaseIndexes): string[] {
   const targets = new Set([...Object.keys(before.indexes ?? {}), ...Object.keys(after.indexes ?? {})]);
   const scope = [...targets].filter(
     (target) => (before.indexes?.[target]?.digest ?? null) !== (after.indexes?.[target]?.digest ?? null),
   );
-  return [...new Set([...scope, ...sitemapScope(before.sitemap, after.sitemap)])].sort();
+  return scope.sort();
 }
 
 /** What an index takes from the shell: its `lang`, and its `chrome` (fragment pages are not listed). */
@@ -83,8 +78,6 @@ export interface IndexRequest {
   entries: ContentReleaseRecord['entries'] | (() => Promise<ContentReleaseRecord['entries']>);
   /** With its record when the caller holds it (no extra read). */
   code: { id: CodeReleaseId; record?: CodeReleaseRecord | undefined };
-  /** The operation, with the sitemap origin pinned on it. */
-  intent: PublishIntent;
 }
 
 /** What a code release gives its indexes: `assetPrefix` is '' unless an index lists a computed property. */
@@ -144,43 +137,38 @@ export function indexBuilds(core: PublisherCore) {
     return inputs;
   }
 
-  // The indexes (and sitemap) of one site release: built in memory; nothing is written. Throws PUBLISH_INDEX_LIMIT.
+  // The indexes of one site release: built in memory; nothing is written. Throws PUBLISH_INDEX_LIMIT.
   // Code without query.yaml costs no request beyond the code record and records no timing phase.
-  async function prepareIndexes({ channel, entries, code, intent }: IndexRequest): Promise<IndexBuild | null> {
+  async function prepareIndexes({ channel, entries, code }: IndexRequest): Promise<IndexBuild | null> {
     const { assetPrefix, ...inputs } = await indexInputsOf(code.id, code.record);
     if (inputs.config === null) return null;
     const rows = typeof entries === 'function' ? await entries() : entries;
     const pictures = { channel, assetPrefix };
-    const sitemapOrigin = intent.sitemap_origin ?? null;
-    return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, pictures }, sitemapOrigin));
+    return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, pictures }));
   }
 
   return { prepareIndexes };
 }
 
-/** Writing and verifying the index and sitemap objects of a release. */
+/** Writing and verifying the index objects of a release. */
 export function indexObjects(store: Store, forEachBounded: ForEachBounded) {
-  // Create-only uploads of built index and sitemap objects (an existing object must hold the same bytes).
+  // Create-only uploads of built index objects (an existing object must hold the same bytes).
   async function uploadIndexes(build: IndexBuild | null, prefix: KeyPrefix): Promise<void> {
     if (!build) return;
-    const { sitemap } = build;
     await timings.phase('indexes.upload', async () => {
       await forEachBounded(build.indexes, async (index) => {
         await putEntryObject(store, indexKey(index.entry.digest, prefix), index.bytes, INDEX_TYPE);
       });
-      if (sitemap) await putEntryObject(store, sitemapKey(sitemap.entry.digest, prefix), sitemap.bytes, SITEMAP_TYPE);
     });
   }
 
-  // Full rollback: every index object and sitemap the copied manifests name are digest-checked before the commit.
+  // Full rollback: every index object the copied manifest names is digest-checked before the commit.
   async function verifyIndexes(fields: ReleaseIndexes, prefix: KeyPrefix): Promise<void> {
     const objects = Object.entries(fields.indexes ?? {}).map(([target, entry]) => ({
       what: `index ${target}`,
       key: indexKey(entry.digest, prefix),
       digest: entry.digest,
     }));
-    if (fields.sitemap)
-      objects.push({ what: 'sitemap', key: sitemapKey(fields.sitemap.digest, prefix), digest: fields.sitemap.digest });
     if (objects.length === 0) return;
     await timings.phase('indexes.verify', () =>
       forEachBounded(objects, async ({ what, key, digest }) => {

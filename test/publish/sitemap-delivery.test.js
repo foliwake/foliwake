@@ -111,7 +111,7 @@ test('one release gives the same bytes on Node and on the Worker, and no other a
   }
   for (const route of ['/sitemap-0.xml', '/sitemap-01.xml', '/sitemap-2.xml', '/sitemap-1-1.xml', '/other.xml']) {
     assert.equal((await node.ask(route)).status, 404, route);
-    assert.notEqual((await worker.ask(route)).status, 200, route);
+    assert.equal((await worker.ask(route)).status, 404, route);
   }
   assert.equal([...worker.cache.entries.values()].filter(({ body }) => String(body).includes('<loc>')).length, 0);
 });
@@ -129,7 +129,7 @@ for (const [name, start] of Object.entries({ Node: nodeOrigin, Worker: workerOri
       const stale = { headers: { 'If-None-Match': before['/sitemap-1.xml'] } };
       assert.equal((await origin.ask('/sitemap-1.xml', stale)).status, 200, 'the old copy is not confirmed');
       committed(await publisher.unpublish({ pages: ['a'], requestedBy: 'test' }));
-      await assertNoneOrClosed(origin, now);
+      await assertNone(origin, now);
     });
 
     test('a rollback to code that asks for none, and a deny of one part, take it away', async (t) => {
@@ -138,11 +138,11 @@ for (const [name, start] of Object.entries({ Node: nodeOrigin, Worker: workerOri
       const origin = await start(t, store);
       const etags = await assertShown(origin, ['/a', '/b']);
       committed(await release(rules(`${OPEN}deny: ["/sitemap-1.xml"]\n`)));
-      await assertNoneOrClosed(origin, etags);
+      await assertNone(origin, etags);
       committed(await release(rules(OPEN)));
       await assertShown(origin, ['/a', '/b']);
       committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
-      await assertNoneOrClosed(origin, etags);
+      await assertNone(origin, etags);
     });
 
     test('another live address, or none, closes it until the next publication; the log says so once', async (t) => {
@@ -157,17 +157,6 @@ for (const [name, start] of Object.entries({ Node: nodeOrigin, Worker: workerOri
       }
     });
   });
-}
-
-/** Where no release has a sitemap, a Worker asks for a token as for any closed address. */
-async function assertNoneOrClosed({ ask }, etags) {
-  for (const route of FILES) {
-    for (const options of [{}, { method: 'HEAD' }, { headers: { 'If-None-Match': etags[route] } }]) {
-      const res = await ask(route, options);
-      assert.ok([401, 404].includes(res.status), `${route}: ${res.status}`);
-      assert.doesNotMatch(res.text, /<loc>/);
-    }
-  }
 }
 
 test('an emergency restriction closes the sitemap at once, in delivery and in the broker by itself', async (t) => {
@@ -273,4 +262,35 @@ test('a Worker shows none for code without access rules, whoever built it', asyn
   assert.ok(await liveSitemap(store), 'built for a delivery that does not close pages');
   await assertShown(await nodeOrigin(t, store), ['/a', '/b']);
   await assertNone(await workerOrigin(t, store), { '/sitemap.xml': '*', '/sitemap-1.xml': '*' });
+});
+
+test('preview and branch hosts have none, and nothing is read for the answer', async (t) => {
+  const { store, publisher, release } = await sitemapSite(t);
+  committed(await release(rules(OPEN)));
+  assert.equal((await publisher.preview({ requestedBy: 'test' })).state, 'done');
+  const reads = [];
+  const counting = { ...store, get: (key, ...rest) => (reads.push(key), store.get(key, ...rest)) };
+  const preview = await listen(t, { store: counting, channel: 'preview' });
+  for (const route of FILES) {
+    const res = await preview.ask(route);
+    assert.deepEqual([res.status, res.text], [404, 'Not found\n']);
+  }
+  assert.deepEqual(reads, []);
+  assert.equal((await preview.ask('/a')).status, 200);
+});
+
+test('a copy that an older engine left in the cache of a Worker is not used, a 404 neither', async (t) => {
+  const { store, release } = await sitemapSite(t);
+  committed(await release(rules(OPEN)));
+  const worker = await workerOrigin(t, store);
+  const asked = [];
+  const old = (key) => {
+    asked.push(key);
+    const headers = { 'Cache-Control': 'public, max-age=0' };
+    return { status: 404, headers, body: Buffer.from('old'), freshUntil: Date.now() + 60_000, closed: false, tags: [] };
+  };
+  worker.cache.match = async (key) => old(key);
+  await assertShown(worker, ['/a', '/b']);
+  assert.equal((await worker.ask('/other.xml')).text, 'Not found\n');
+  assert.deepEqual(asked, []);
 });

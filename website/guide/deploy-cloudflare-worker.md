@@ -185,7 +185,7 @@ deny: ["/blog/drafts/**", "/lessons/**"]
 | Globs | start with `/`; segments use `a-z`, `0-9`, `-`, `_`, `.` (not first) and `*`; `**` is a whole segment. At most 200 globs per list, 64 KiB per file. |
 | `.plain.html` | follows the rule of its page: `/a.plain.html` is open when `/a` is. |
 | Query indexes (`query-index.json`) | open only if the index path and **every page it lists** are open. Do not name them in the rules. |
-| The sitemap (`/sitemap.xml`, or its `sitemap.target`) | always closed on the Worker, as is every `.xml` path. |
+| The [sitemap](/guide/sitemap) (`/sitemap.xml`, or its `target`) and its parts | open to anybody when the site code asks for it and has an `access.yaml`. It needs no `allow`; a `deny` that matches one of its addresses turns it off. It lists open pages only. Any other `.xml` path answers `404`. |
 
 **Always public, outside the rules:** committed code under `/code/<code release>/…` and media under `/media/<hash>.<ext>`, also under an asset prefix (`/news/_fw/code/…`, [site settings](/reference/site-settings#delivery-assetprefix)). They are immutable, content-addressed, and the URLs a page uses anyway. A rule cannot name the reserved prefixes `/media`, `/components`, `/scripts`, `/styles`, `/_dev`, `/code` and `/_preview`; such a file is refused.
 
@@ -197,7 +197,7 @@ Closed responses that pass the token check carry `Cache-Control: private, no-sto
 
 ### Emergency deny
 
-`EMERGENCY_DENY` in the delivery configuration answers `403` to everyone, with or without a token, for every path that matches one of its globs, code and media included. It lives in the Worker's settings, outside any release, so no rollback of the site undoes it. It is checked before any cache lookup. While any emergency deny stands, the sitemap (every `.xml` path) is refused too, and an index that lists a denied page is refused.
+`EMERGENCY_DENY` in the delivery configuration answers `403` to everyone, with or without a token, for every path that matches one of its globs, code and media included. It lives in the Worker's settings, outside any release, so no rollback of the site undoes it. It is checked before any cache lookup. While any emergency deny stands, the sitemap (every `.xml` path) is refused to everybody too, and an index that lists a denied page is refused.
 
 ```jsonc
 "EMERGENCY_DENY": "[\"/lessons/leaked-page\", \"/lessons/leaked-page/**\"]"
@@ -326,7 +326,7 @@ Each line is an expected answer through the Worker:
 | `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`; an indexed file over 8 MiB is sent [in parts only](/guide/data-files#large-indexed-files): `403` without a closed range of at most 2 MiB, always `no-store`); HEAD without a body; `If-None-Match` `304` |
 | A media hash that does not exist | `404` |
 | `/access.yaml`, `/site.yaml`, `/_preview/…`, `/_dev/…` | not `200` |
-| `/sitemap.xml` | `401` |
+| `/sitemap.xml` and `/sitemap-1.xml`, when the site code asks for a sitemap | `200`, `no-store`, only open pages, no `X-Cache`; without a sitemap `404` |
 | A path in `EMERGENCY_DENY`, with and without a token | `403` (set it, check, set it back to `"[]"`) |
 
 ### Troubleshooting

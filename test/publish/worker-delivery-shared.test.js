@@ -60,7 +60,7 @@ async function site(t, { emergencyDeny = [] } = {}) {
   git(ws, 'add', 'query.yaml', 'access.yaml');
   commitCode(ws, 'rules');
   const store = createMemoryStore();
-  const publisher = await open(ws, store, { sitemapOrigin: 'https://example.org' });
+  const publisher = await open(ws, store);
   t.after(() => publisher.close());
   await publisher.init({});
   await writeContent(ws, 'open.md', page('open', '/open'));

@@ -11,8 +11,9 @@ import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
-import { type SitemapBuild, type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
+import type { ContentReleaseRecord, SiteReleaseRecord } from './records.js';
+import type { SitemapBuild, SitemapPlan, SitemapSide } from './sitemap-build.js';
+import { originOf, planOf, previewSitemap, reportOf } from './sitemap-report.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
 import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { widerSitemap } from './sitemap-wider.js';
@@ -22,26 +23,18 @@ export type SitemapStepOptions = SideSteps & SitemapStoreSteps;
 const OFF_NOTE =
   'The code that was live is damaged, so it is not known which pages its sitemap showed. This release has no ' +
   'sitemap; the next publication or code release builds it again.';
+const TURNED_OFF: SitemapPlan = { none: 'off', why: OFF_NOTE };
 
-const originOf = (intent: PublishIntent): string | null => intent.live_origin ?? null;
-
-function planOf(side: SitemapSide, code: CodeReleaseId, origin: string | null): Promise<SitemapPlan> {
-  if (side.access.state === 'unreadable') {
-    const message = `Code release ${code}: ${side.access.problem}; no sitemap can be built from it.`;
-    throw new PublishError('PUBLISH_INDEX_INVALID', message);
-  }
-  return timings.phase('sitemap.build', async () => planSitemap(side, origin));
-}
-
-/** What the site release says: always the address, and the files when there are any. */
-function entryOf({ setting }: SitemapSide, origin: string | null, build?: SitemapBuild): SitemapFilesEntry {
-  return build?.entry ?? { origin, target: setting.target, parts: 0, urls: 0 };
+/** What the site release says: always the address, and the files or why there are none. */
+function entryOf({ setting }: SitemapSide, origin: string | null, { build, none }: SitemapPlan): SitemapFilesEntry {
+  return build?.entry ?? { origin, target: setting.target, parts: 0, urls: 0, none };
 }
 
 const isRollback = ({ kind }: PublishIntent): boolean => kind === 'rollback_full' || kind === 'rollback_code';
 
 export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
-  const { sideOf, liveSitemapOf } = sitemapSides(core, options);
+  const sides = sitemapSides(core, options);
+  const { sideOf, liveSitemapOf } = sides;
   const { storeSitemap, requireSitemap } = sitemapStore(core, options);
 
   /** Whether a rollback may show `build`. False: live is damaged, and the release goes without a sitemap. */
@@ -77,15 +70,18 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     setting?: SitemapSetting | null,
   ): Promise<void> {
     delete intent.sitemap_manifest;
-    delete intent.sitemap_off;
+    delete intent.sitemap_report;
     const side = await sideOf({ code: sr.code_release, entries, setting });
     if (side === null) return;
     const origin = originOf(intent);
-    const { build } = await planOf(side, sr.code_release, origin);
-    const isOff = build !== undefined && isRollback(intent) && !(await mayShow(intent, sr, live, side, build));
-    if (isOff) intent.sitemap_off = OFF_NOTE;
-    sr.sitemap_files = isOff ? entryOf(side, null) : entryOf(side, origin, build);
-    if (build && !isOff) {
+    const planned = await planOf(side, sr.code_release, origin);
+    const isAsked = planned.build !== undefined && isRollback(intent);
+    const isOff = isAsked && !(await mayShow(intent, sr, live, side, planned.build));
+    const plan = isOff ? TURNED_OFF : planned;
+    sr.sitemap_files = entryOf(side, isOff ? null : origin, plan);
+    intent.sitemap_report = reportOf(sr.sitemap_files, plan);
+    const { build } = plan;
+    if (build) {
       await timings.phase('sitemap.upload', () => storeSitemap(build, live));
       intent.sitemap_manifest = build.entry.manifest;
     }
@@ -106,9 +102,9 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     if (sr.sitemap_files.origin !== origin) return true;
     const side = await sideOf({ code: sr.code_release, entries: cr.entries });
     if (side === null) return false;
-    const { build } = await planOf(side, sr.code_release, origin);
-    return canonicalJson(entryOf(side, origin, build)) !== canonicalJson(sr.sitemap_files);
+    const plan = await planOf(side, sr.code_release, origin);
+    return canonicalJson(entryOf(side, origin, plan)) !== canonicalJson(sr.sitemap_files);
   }
 
-  return { releaseSitemap, isSitemapStale, requireSitemap };
+  return { releaseSitemap, isSitemapStale, requireSitemap, ...previewSitemap(sides) };
 }
