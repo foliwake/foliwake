@@ -1,14 +1,14 @@
 // What the caches must forget when the sitemap of live changes. Its own answers are never kept (`no-store`). But before
 // an address was one of the sitemap, something else answered it, a 404 above all. A cache that keeps that would hide a
 // file the index names.
-import { sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
+import { SITEMAP_PARTS_LIMIT, sitemapPartPath } from '@foliwake/release-formats/sitemap-setting';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { IntentInvalidation } from './db.js';
 
 type Entry = SitemapFilesEntry | undefined;
 
-/** More addresses than this are not named one by one: everything that can change is refreshed. */
+/** More parts than this are not named one by one: everything that can change is refreshed. */
 const NAMED_AT_MOST = 100;
 
 const partsOf = (entry: Entry): number => (entry?.manifest === undefined ? 0 : entry.parts);
@@ -19,8 +19,13 @@ export function purgeSitemap(scope: IntentInvalidation, before: Entry, after: En
   if (before?.target !== after?.target) scope.all_mutable = true;
   const [old, now] = [partsOf(before), partsOf(after)];
   if (scope.all_mutable || after === undefined || old === now) return;
-  const [target, ...parts] = sitemapRoutes(after.target, Math.max(old, now));
-  const changed = [target!, ...parts.slice(Math.min(old, now))];
-  if (changed.length > NAMED_AT_MOST) scope.all_mutable = true;
-  else scope.urls = [...new Set([...scope.urls, ...changed])].sort();
+  const [first, last] = [Math.min(old, now) + 1, Math.max(old, now)];
+  // A count that no engine writes is damage: it names nothing.
+  const isNamed = Number.isInteger(old) && first > 0 && last <= SITEMAP_PARTS_LIMIT && last - first < NAMED_AT_MOST;
+  if (!isNamed) {
+    scope.all_mutable = true;
+    return;
+  }
+  const parts = Array.from({ length: last - first + 1 }, (_, i) => sitemapPartPath(after.target, first + i));
+  scope.urls = [...new Set([...scope.urls, after.target, ...parts])].sort();
 }

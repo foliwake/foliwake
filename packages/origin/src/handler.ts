@@ -47,7 +47,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
-import { answeredSitemap } from './sitemap-routes.js';
+import { serveSitemapAddress } from './sitemap-routes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -115,20 +115,16 @@ async function answerRoute(
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
 
-  // Before any cache is asked or written: the site that is live decides whether this is an address of its sitemap.
-  let live: SiteRefRecord | undefined;
+  // Before any cache is asked or written and before any rule for pages: a sitemap has a decision of its own.
   if (state.sitemaps.isOn && state.channel === 'live' && isSitemapShaped(pathname)) {
-    const siteRef = await readChannelRef(state);
-    if (!siteRef) return answerNotPublished(state, exchange);
-    if (await answeredSitemap(state, exchange, pathname, siteRef)) return;
-    live = siteRef;
+    return serveSitemapAddress(state, exchange, pathname);
   }
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
     const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
-    const pin = await pinRelease(state, exchange, pathname, escaped ?? live);
+    const pin = await pinRelease(state, exchange, pathname, escaped);
     if (pin.answered) return;
     pinnedRef = pin.siteRef;
   }

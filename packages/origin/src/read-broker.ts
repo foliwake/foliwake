@@ -214,19 +214,24 @@ async function readIndexRows(store: Pick<Store, 'get'>, digest: string): Promise
   return index.rows;
 }
 
+export interface ReadBrokerOptions {
+  store: BrokerStore;
+  site: string;
+  verifyToken: ServiceTokenVerifier;
+  limits?: ReadLimits | null;
+  emergencyDeny?: readonly CompiledGlob[];
+  /** As OriginOptions.sitemaps, for the delivery it reads for. */
+  sitemaps?: boolean;
+}
+
 export function createReadBroker({
   store,
   site,
   verifyToken,
   limits = null,
   emergencyDeny = [],
-}: {
-  store: BrokerStore;
-  site: string;
-  verifyToken: ServiceTokenVerifier;
-  limits?: ReadLimits | null;
-  emergencyDeny?: readonly CompiledGlob[];
-}): ReadBroker {
+  sitemaps = false,
+}: ReadBrokerOptions): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
   // Each read made for a request carries that request's signal (broker-signals.ts).
@@ -253,7 +258,7 @@ export function createReadBroker({
   const readAccessRules = brokerAccess(records, readsToInspect);
 
   const readChrome = brokerChrome(records);
-  const isPublicSitemapObject = brokerSitemap({ records, store: readsToInspect, emergencyDeny });
+  const isPublicSitemapObject = sitemaps && brokerSitemap({ records, store: readsToInspect, emergencyDeny });
 
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
@@ -300,14 +305,15 @@ export function createReadBroker({
   async function refusalOf(key: string, grant: ReadGrant | null): Promise<Refusal | null> {
     const object = classifyKey(key);
     if (object.kind === 'public') return null;
-    if (object.kind === 'unknown') return refusal('class', `read of ${key} refused`);
+    const isOff = object.kind === 'sitemap-manifest' && !sitemaps;
+    if (object.kind === 'unknown' || isOff) return refusal('class', `read of ${key} refused`);
     if (object.kind === 'download') {
       return (await isLiveDownload(key)) ? null : refusal('key', `read of ${key} refused: live does not list it`);
     }
     if (!grant) return refusal('key', `read of ${key} refused`);
 
     const release = await readLiveRelease();
-    if (await isPublicSitemapObject(object, grant.path, release)) return null;
+    if (isPublicSitemapObject && (await isPublicSitemapObject(object, grant.path, release))) return null;
     const belongs = await objectBelongsToRoute(object, grant.path, release);
     const allowed = belongs && (await callerMayReadRoute(grant, release));
     return allowed ? null : refusal('key', `read of ${key} refused for ${grant.path}`);

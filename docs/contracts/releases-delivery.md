@@ -578,39 +578,39 @@ Additive: no migration of stored records.
     reads whole. More refuses the operation (`PUBLISH_SITEMAP_LIMIT`); nothing is truncated. An `access.yaml` that is
     listed and cannot be used refuses it too (`PUBLISH_INDEX_INVALID`).
   - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement, the
-    listed `access.yaml`, the manifest and each file must be in the store and match their digests
-    (`PUBLISH_INDEX_INVALID`; a rollback goes on, below).
+    listed `access.yaml`, the manifest and each file must be in the store and match their digests. Else the operation
+    fails (`PUBLISH_INDEX_INVALID`) and live is unchanged, also for a rollback: started again, it is built anew.
   - **Rollbacks.** Both kinds build the sitemap from their final content and code like every other operation, and ask
     nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a stranger
-    cannot open by the rules of the same release. No failure of the sitemap alone stops a rollback: when
-    it cannot be planned or stored, or is not whole before the write, the rollback goes live without one (`none: off`,
-    with the origin) and its message says why; the next publication tries again. A prepared release that names lost
-    files is replaced by another one with the same content and code. Recovery does that only after its fence (§6.6) has
-    settled the write it may have sent. The checks of content and code are not relaxed by this.
+    cannot open by the rules of the same release. When the sitemap cannot be planned or stored
+    while the release of a rollback is built, that release has none (`none: off`, with the origin) and the message says
+    why; the next publication tries again. The checks of content and code are not relaxed by this.
   - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
     right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
     is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
-- **Delivery of that sitemap (2026-12-31, not switched on: the origin's option `sitemaps`).** When the code of the live
-  release asks for a sitemap, its addresses are the target and every name a part can have (`/sitemap-1.xml` to
-  `/sitemap-50000.xml`), whether the release has that part or not. `GET` and `HEAD` of them are decided anew for each
-  answer, before a response cache is asked or written: the reference of live, its site release, the declared
-  `access.yaml` as the store has it now, the manifest, and the file, each against its digest. Node, the Worker and the
-  read broker decide with one function:
+- **Delivery of that sitemap (2026-12-31, not switched on: the origin's option `sitemaps`).** With the option, `GET` and
+  `HEAD` on live of any address of the form a sitemap can have (`.xml`) are finished here, whatever the release
+  declares: before a response cache is asked or written, before the access rules for pages, and never by the sitemap of
+  `query.yaml`. Each answer is decided anew from the reference of live, its site release, the declared `access.yaml` and
+  the manifest, as the store has them now, each against its digest. Node, the Worker and the read broker decide with one
+  function:
 
   | What is found | Answer |
   |---|---|
   | The file of the address | `200`, or `304` for its `ETag`; `application/xml` |
-  | The release has no such part, or no sitemap at all | `404` |
-  | A `deny` matches one of its addresses, or the code has no `access.yaml` where the delivery closes pages then | `404` |
+  | The release has no such address, or no sitemap at all | `404` |
+  | A `deny` matches one of its addresses, or its code has no `access.yaml` and the delivery closes pages then | `404` |
   | The files are for another origin than the delivery's own live address | `404`; the broker does not compare it |
-  | A listed `access.yaml`, the manifest or a file is missing, damaged, or not of this release | `503`, `Retry-After: 30` |
-  | The store does not answer, or live changed between delivery and broker | `503`, `Retry-After: 30` |
+  | The listed `access.yaml` or the manifest is missing, damaged, or not of this release | `503`, `Retry-After: 30` |
+  | The file has to be read, and is missing or damaged | `503`, `Retry-After: 30` |
+  | The store does not answer, or the broker does not find the file in what is live by then | `503`, `Retry-After: 30` |
   | Any emergency restriction is in force: the files do not say whose pages they list | `403` |
 
-  Every one of them is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`. The log says once for a
-  release why its files are not shown. A service token opens nothing more. The read broker gives out the manifest and
-  the one file of the route.
+  A handler that has read a file keeps it in memory under its digest, and may answer with it when the store has lost it:
+  the bytes are the right ones. Every answer is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`. The
+  log says once for a release why its files are not shown. A service token opens nothing more. The read broker gives out
+  the manifest and the one file of the route.
   - **Refresh.** A commit that brings the first sitemap, takes it away or moves its target refreshes everything that can
     change (`all_mutable`), because a cache may still have what those addresses answered before. Another number of parts
     refreshes the target and the parts that come or go; more than 100 of them, everything that can change.
@@ -1064,11 +1064,11 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
 - **Content publish/unpublish:** purge the changed, added and removed paths of the selected pages.
 - **Code release, code rollback, full rollback with a different code release:** purge all HTML for the site (site tag or purge-all). No component dependency graph.
 - **Both scopes in one purge** (amended 2026-11-03, fix-varnish-purge-scopes): a refresh row can carry selected paths *and* all HTML — e.g. a full rollback to a release with a different code release that also changes pages. Every purger executes both scopes: the Varnish purger validates every path first, then sends the all-HTML BAN and then one path BAN per URL. The all-HTML BAN evicts only HTML objects, so the path BANs are still required for any non-HTML response cached at those paths. If any BAN fails, the purge throws: the row is not acknowledged, no audit row is written, and the whole request (both scopes) is retried. Earlier engines sent only the all-HTML BAN for such rows while the audit recorded the paths too.
-- Tags (amended 2026-11-17): every `Cache-Tag` value starts with `fw:<site>:`, so a CDN zone shared with another system holds no tag that system could also send. A live page, plain body, index or sitemap response (200, 304 and the public 404) carries `fw:<site>:mutable` and the path tag `fw:<site>:p:<sha256(path), 40 hex>` — the tags the Cloudflare purger sends and the Worker's cache stores — plus `fw:<site>:page:<page_id>` or `fw:<site>:index:<target>`. Varnish purges by path (`X-Cache-Path`) and does not read the header.
+- Tags (amended 2026-11-17): every `Cache-Tag` value starts with `fw:<site>:`, so a CDN zone shared with another system holds no tag that system could also send. A live page, plain body, index or sitemap response (200, 304 and the public 404; not the uncached answers of the option `sitemaps`, §3.7) carries `fw:<site>:mutable` and the path tag `fw:<site>:p:<sha256(path), 40 hex>` — the tags the Cloudflare purger sends and the Worker's cache stores — plus `fw:<site>:page:<page_id>` or `fw:<site>:index:<target>`. Varnish purges by path (`X-Cache-Path`) and does not read the header.
 - **Logical paths, representations per cache profile** (plain HTML URLs, §3.4.4): the publisher records logical changed paths only (publish, unpublish, rename and rollback record old and new paths; code changes all HTML) and never learns about representations. Each cache profile maps a logical path to its representations. A body depends on its page path; `/index.plain.html` depends on both `/` and `/index` (presence or absence). Varnish (both `default.vcl` and `sites.vcl`): `vcl_backend_response` records the page path as `X-Cache-Path` of a plain response (`/index.plain.html` → `/index`; 200 and cached 404; code and media URLs untouched), and a path ban of `/` issues a second ban for `/index` (ban expressions have no OR; `sites.vcl` keeps the site clause in both); the all-HTML ban covers bodies (`text/html`). Tag-based CDNs (planned profiles): a body carries its page's dependencies — a path tag for the logical path on 200/304/404 (`/` and `/index` on `/index.plain.html`) and the site HTML tag; `page:<id>` alone is not enough (cached 404s have no page, purges are by path).
 - Purges are idempotent and may run out of order: they only evict, and the origin always serves the current pointer.
 - **Query indexes** (§3.7): every commit also purges the union of the old and the new release's index targets whose digest differs (changed, added, removed), and `/sitemap.xml` when its digest or presence differs, as logical paths (path bans already cover every query variant). Code releases and rollbacks record all HTML **and** these paths; executing both in one request needs a purger that handles both scopes.
-- **All mutable** (amended 2026-11-04): a site-scoped scope covering every response whose `Cache-Control` lacks `immutable` (HTML, index JSON, sitemaps, cached 404s, also of targets that no longer exist). Varnish marks such objects `X-Cache-Mutable: 1` (both templates) and bans them on `X-Ban-All-Mutable: 1` (site-scoped in the multi-site template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable` on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable` (NULL for older rows); a retry keeps the row and so the scope. Only the §11 recovery queues it. Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`.
+- **All mutable** (amended 2026-11-04): a site-scoped scope covering every response whose `Cache-Control` lacks `immutable` (HTML, index JSON, sitemaps, cached 404s, also of targets that no longer exist). Varnish marks such objects `X-Cache-Mutable: 1` (both templates) and bans them on `X-Ban-All-Mutable: 1` (site-scoped in the multi-site template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable` on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable` (NULL for older rows); a retry keeps the row and so the scope. The §11 recovery queues it, a redirect table that cannot be compared, and a sitemap that comes, goes or moves (§3.7). Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`.
 - **Worker cache (amended 2026-11-07):** see §8.6.4 for tags, the single purge and rate limits, and §8.6.5 for several caches on one site.
 - The recording no-op purger still writes durable invalidation state. Commercial CDN adapters are deferred.
 - **No cache configured** (amended 2026-10-21, fix-cache-refresh): a live commit made while no cache purger is configured records its invalidation as `not_required` (the purge scope stays recorded on the intent) and moves `committed → done` in the same transaction, like a preview commit. It queues no refresh rows, so nothing is ever sent to a cache configured later: a cache connected after the commit only fetches the committed release. A CLI or dashboard command reports `cacheRefresh: not_required` and does not wait for a settle delay. The recording purger is a test fixture only. Whether a purger is configured is decided per site (clarified 2026-10-26): a site of a project configuration has one only with a purge token — the variable its `cache.purgeTokenEnv` names (named but unset still counts: purges fail and stay pending), else the token file `pnpm cache:up` generated in `<stateDir>/cache/purge-token`. A shared `cache.url` alone is not a purger, so such a site's live commits are `not_required`. The admin reports the token source read-only as `SiteView.cachePurgeToken` (`variable` | `generated-file` | `none`) and warns when it is `none` while a cache is configured.
@@ -1118,7 +1118,7 @@ A Worker's cache lookup and access checks run in the Worker, so no cache outside
 
 | Response | Headers | Meaning |
 |---|---|---|
-| Open path, live HTML, index, sitemap, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
+| Open path, live HTML, index, 404 (a sitemap: §3.7) | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
 | Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304; a page keeps `X-Page-Id` and `Content-Language` (§8.1) | Stored only inside the Worker, under the same check for every hit. |
 | Closed path, no valid token | `401`, `Cache-Control: no-store`, `WWW-Authenticate: Bearer` | A hit on a closed entry checks the token before answering, with no store read. |
 | Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` (not for a data format without ranges, §2.1) | Immutable. |

@@ -132,6 +132,8 @@ export interface OriginSite {
   slices?: SliceSize | null;
   /** Live listener only: the site's public address; pages link their canonical address under it. */
   liveUrl?: string | null;
+  /** Live listener only: as OriginOptions.sitemaps. */
+  sitemaps?: boolean;
   /** Both listeners: the public addresses of the site's discovery document. */
   discovery?: SiteDiscoveryFacts | null;
 }
