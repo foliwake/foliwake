@@ -11,6 +11,7 @@ import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { codeFileKey, newSiteReleaseId, siteReleaseKey } from '../../dist/publish/records.js';
 import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
+import { purgeSitemap } from '../../dist/publish/sitemap-purge.js';
 import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, live, makeWorkspace, open, readJson, writeContent } from './helpers.js';
@@ -319,6 +320,47 @@ test('no reference is written for a release whose sitemap is not whole, first or
     gone.clear();
     assert.equal((await live(store)).ref.site_release, before.site_release);
   }
+});
+
+test('the caches forget what an address answered before it was one of the sitemap, and nothing more', async (t) => {
+  const site = await sitemapSite(t);
+  const scopes = [];
+  const record = ({ invalidation: { urls, all_mutable: isAll = false } }) => scopes.push({ urls, isAll });
+  const { publisher, publish } = await reopened(t, site, { liveUrl: OLD, hooks: { beforeCas: record } });
+  const codeRelease = await storeCode(site.store, site.plain, { [SITE_FILE]: ASKS });
+  committed(await publisher.promoteCode({ codeRelease, sourceRevision: REVISION, requestedBy: 'test' }));
+  assert.equal(scopes.at(-1).isAll, true, 'the first sitemap');
+
+  await site.write('c');
+  committed(await publish('c'));
+  assert.deepEqual(scopes.at(-1), { urls: ['/c'], isAll: false }, 'the same parts');
+  committed(await publisher.unpublish({ pages: ['a', 'b', 'c'], requestedBy: 'test' }));
+  assert.deepEqual(scopes.at(-1), { urls: ['/a', '/b', '/c', '/sitemap-1.xml', '/sitemap.xml'], isAll: false });
+  committed(await publish('a'));
+  assert.deepEqual(scopes.at(-1), { urls: ['/a', '/sitemap-1.xml', '/sitemap.xml'], isAll: false });
+
+  committed(await publisher.rollbackCode({ to: site.plain, requestedBy: 'test' }));
+  assert.equal(scopes.at(-1).isAll, true, 'none any more');
+  committed(await publish('b'));
+  assert.deepEqual(scopes.at(-1), { urls: ['/b'], isAll: false }, 'a site that does not ask');
+});
+
+test('a sitemap at another place, and many parts at once, refresh everything that can change', () => {
+  const entry = (more) => ({ manifest: 'sha256:x', origin: OLD, target: '/sitemap.xml', parts: 1, urls: 9, ...more });
+  const purged = (before, after) => {
+    const scope = { urls: ['/a'], all_html: false };
+    purgeSitemap(scope, before, after);
+    return [scope.urls, scope.all_mutable === true];
+  };
+  assert.deepEqual(purged(undefined, undefined), [['/a'], false]);
+  assert.deepEqual(purged(entry(), entry({ urls: 10 })), [['/a'], false]);
+  assert.deepEqual(purged(entry(), entry({ target: '/map.xml' })), [['/a'], true]);
+  const more = ['/a', '/sitemap-2.xml', '/sitemap-3.xml', '/sitemap.xml'];
+  assert.deepEqual(purged(entry(), entry({ parts: 3 })), [more, false]);
+  assert.deepEqual(purged(entry({ parts: 3 }), entry()), [more, false], 'the parts that go');
+  assert.deepEqual(purged(entry(), entry({ parts: 200 })), [['/a'], true]);
+  for (const parts of [50_001, -1, 1.5])
+    assert.deepEqual(purged(entry({ parts }), entry()), [['/a'], true], `${parts}`);
 });
 
 /** `store`, where storing an object whose key `isRefused` fails. */
