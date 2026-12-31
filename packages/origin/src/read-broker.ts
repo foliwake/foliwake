@@ -252,8 +252,7 @@ export function createReadBroker({
   const readAccessRules = brokerAccess(records, readsToInspect);
 
   const readChrome = brokerChrome(records);
-  const sitemapParts = { records, store: readsToInspect, accessRules: readAccessRules, emergencyDeny };
-  const isPublicSitemapObject = brokerSitemap(sitemapParts);
+  const isPublicSitemapObject = brokerSitemap({ records, store: readsToInspect, emergencyDeny });
 
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);

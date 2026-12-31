@@ -71,9 +71,6 @@ export function roleReason(access: SiteAccess | null, action: GatedAction): stri
 }
 
 const REFUSALS: Record<string, string> = {
-  SITEMAP_WIDER:
-    'What this version puts into the sitemap was not confirmed, or it changed since. Live is unchanged. Open the ' +
-    'confirmation again and look at the pages it names.',
   PUBLISH_SUPERSEDED:
     'Live changed since you looked (another publication or rollback), so nothing was changed. Look at the current state and try again.',
   ROLE_FORBIDS: 'Your role does not allow this change; nothing was changed.',

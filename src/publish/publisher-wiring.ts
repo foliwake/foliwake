@@ -77,7 +77,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...publicFiles(core, deliveryCeiling),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
-    liveCode: createLiveCodeCheck(store),
+    liveCode: createLiveCodeCheck(store, compilation.rememberSettings),
     ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),

@@ -45,7 +45,7 @@ export interface SitemapManifestEntry {
 
 /**
  * Why a site that asks for a sitemap has none: it has no live address, its rules (or a delivery that closes pages
- * without rules) close the sitemap, no page may be listed, or a rollback from damaged code turned it off.
+ * without rules) close the sitemap, no page may be listed, or a rollback went on without it.
  */
 export type SitemapNone = 'no-address' | 'closed' | 'no-pages' | 'off';
 
@@ -59,7 +59,7 @@ export interface SitemapFilesEntry {
   manifest?: Digest;
   /** Why there are no files; absent: there are. */
   none?: SitemapNone;
-  /** Null: the site had no live address, or the sitemap was turned off for this release. */
+  /** Null: the site had no live address. */
   origin: string | null;
   target: string;
   parts: number;

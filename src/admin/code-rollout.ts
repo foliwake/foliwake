@@ -198,9 +198,7 @@ function rollbackInput(siteId: string, body: unknown) {
   if (typeof to !== 'string' || !SITE_RELEASE.test(to) || typeof live !== 'string' || !SITE_RELEASE.test(live)) {
     throw new ApiError(400, 'BAD_REQUEST', '`to` and `expect.live` must be site release IDs (sr_…): where to go and the live release you saw.');
   }
-  // Core checks its shape: the yes to pages that come into the sitemap (`channels.rollbackChanges` asks for it).
-  const accept = isObject(body) && typeof body.acceptWiderSitemap === 'string' ? body.acceptWiderSitemap : null;
-  return { site: siteId, to, expect: { live }, ...(accept === null ? {} : { acceptWiderSitemap: accept }) };
+  return { site: siteId, to, expect: { live } };
 }
 
 export class CodeRollout {

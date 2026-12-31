@@ -15,11 +15,12 @@ import { operationPolicy } from './operation-policy.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 
 export type ContentRebaseSteps = Pick<
   PublisherSteps,
-  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop' | 'policyOf' | 'isSitemapStale'
+  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop' | 'policyOf'
 > &
   ReturnType<typeof contentTarget>;
 
@@ -28,10 +29,7 @@ export type ContentRebaseSteps = Pick<
  * a broken chain, a rollback or migration since its base, a conflicting or satisfied selection, or a
  * reviewed preview whose code is no longer live.
  */
-export function rebaseRefusals(
-  { readRecord }: PublisherCore,
-  steps: Pick<PublisherSteps, 'terminal' | 'walkChain' | 'isSitemapStale'>,
-) {
+export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<PublisherSteps, 'terminal' | 'walkChain'>) {
   const { terminal, walkChain } = steps;
 
   async function refuseRebase(intent: PublishIntent, live: LiveState): Promise<PublishResult | null> {
@@ -64,7 +62,7 @@ export function rebaseRefusals(
         `Page "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
       );
     }
-    if (outcome.allSatisfied && !(await steps.isSitemapStale(intent, live))) {
+    if (outcome.allSatisfied && !isSitemapDue(intent, live.sr)) {
       return terminal(intent, 'noop', null, 'Live already has the requested state; nothing to commit.');
     }
     // A publication of a reviewed preview never rebases onto other live code.

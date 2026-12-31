@@ -69,10 +69,10 @@ export function usePagesLiveChanges(site: SiteView, view: SitePath['view'], load
     const reason = roleReason(access, 'publish.live') ?? busy ?? (liveNow ? null : 'Nothing is live yet.');
     return { reason, onOpen: () => liveNow && setUnpublishing({ page, expectLive: liveNow }) };
   };
-  const confirmUndo = (to: string, expectLive: string, accept?: string) => {
+  const confirmUndo = (to: string, expectLive: string) => {
     const what = undo?.what ?? versionName(null);
     setUndo(null);
-    void live.start('rollback', what, () => core.rollback(site.id, to, expectLive, accept));
+    void live.start('rollback', what, () => core.rollback(site.id, to, expectLive));
   };
   const confirmUnpublish = (page: ReleasePage, expectLive: string) => {
     setUnpublishing(null);

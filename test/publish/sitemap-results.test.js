@@ -1,22 +1,20 @@
-// What a person is told of the sitemap: by a publication and a preview, in the status, and before a rollback that would
-// show more than live does.
+// What a person is told of the sitemap: by a publication and a preview, in the status, and by a rollback that goes on
+// without one.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
+import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { operationResult, operationResultSchema } from '../../dist/core/operation-result.js';
-import { rollbackSitemap } from '../../dist/operations/rollback-sitemap.js';
-import { codeFileKey } from '../../dist/publish/records.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, live, open, readJson } from './helpers.js';
+import { cleanupAll, live, open } from './helpers.js';
 import { ASKS, losingStore, sitemapSite } from './sitemap-site.js';
 
 after(cleanupAll);
 
 const LIVE_URL = 'https://www.example.com';
 const OPEN = 'version: 1\nallow: ["/**"]\n';
-const CLOSED_B = `${OPEN}deny: ["/b"]\n`;
 const asking = (access) => ({ [SITE_FILE]: ASKS, 'access.yaml': access });
 
 const committed = (result) => {
@@ -77,43 +75,17 @@ test('the status says when the files are for an address the site has no more', a
   assert.equal((await moved.status()).live.sitemap.none, 'address-changed');
 });
 
-/** Live and a release to go back to, as `channels.rollbackChanges` reads them. */
-async function sidesOf(store, to) {
-  const sideOf = async (id) => {
-    const sr = await readJson(store, `site-releases/${id}.json`);
-    return { id, sr, cr: await readJson(store, `content-releases/${sr.content_release}.json`) };
-  };
-  return [await sideOf((await live(store)).ref.site_release), await sideOf(to)];
-}
-
-test('the question before a rollback is the one the rollback asks, and its yes is taken', async (t) => {
-  const { store, publisher, release } = await sitemapSite(t);
-  committed(await release(asking(OPEN)));
-  const first = (await live(store)).ref.site_release;
-  committed(await release(asking(CLOSED_B)));
-  const asked = await rollbackSitemap({ liveUrl: LIVE_URL }, store, ...(await sidesOf(store, first)));
-  assert.deepEqual([asked.isOff, asked.wider.count, asked.wider.examples], [false, 1, ['/b']]);
-
-  const refused = told(await publisher.rollback({ to: first, requestedBy: 'test' }));
-  assert.equal(refused.code, 'SITEMAP_WIDER');
-  assert.deepEqual(refused.widerSitemap, asked.wider);
-  const yes = { acceptWiderSitemap: asked.wider.accept };
-  committed(await publisher.rollback({ to: first, requestedBy: 'test', ...yes }));
-  const again = await rollbackSitemap({ liveUrl: LIVE_URL }, store, ...(await sidesOf(store, first)));
-  assert.deepEqual(again, { wider: null, isOff: false });
-});
-
-test('there is no question without a sitemap, and with damaged live code the answer says that it is left out', async (t) => {
+test('a rollback that goes on without its sitemap says so', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
-  const { release } = await sitemapSite(t, { store });
-  const plain = (await live(store)).ref.site_release;
-  const { codeRelease } = committed(await release(asking(OPEN)));
-  const listed = (await live(store)).ref.site_release;
-  assert.equal(await rollbackSitemap({ liveUrl: LIVE_URL }, store, ...(await sidesOf(store, plain))), null);
-  gone.add(codeFileKey(codeRelease, SITE_FILE));
-  const { codeRelease: later } = await release(asking(`${OPEN}# later\n`));
-  gone.clear();
-  gone.add(codeFileKey(later, 'access.yaml'));
-  const asked = await rollbackSitemap({ liveUrl: LIVE_URL }, store, ...(await sidesOf(store, listed)));
-  assert.deepEqual(asked, { wider: null, isOff: true });
+  const site = await sitemapSite(t, { store });
+  const { codeRelease } = committed(await site.release());
+  committed(await site.publisher.rollbackCode({ to: site.plain, requestedBy: 'test' }));
+  const lose = ({ sitemap_manifest: manifest }) => void (manifest && gone.add(sitemapManifestKey(manifest)));
+  const losing = await open(site.ws, store, { liveUrl: LIVE_URL, hooks: { afterPrepared: lose } });
+  t.after(() => losing.close());
+  const done = told(committed(await losing.rollbackCode({ to: codeRelease, requestedBy: 'test' })));
+  assert.deepEqual([done.sitemap.none, done.sitemap.urls, done.sitemap.target], ['off', 0, '/sitemap.xml']);
+  assert.match(done.sitemap.why, /lost the list of parts/);
+  assert.match(done.message, /This release has no sitemap\. .* The next publication tries again\./);
+  assert.equal((await losing.status()).live.sitemap.none, 'off');
 });

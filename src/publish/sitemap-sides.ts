@@ -1,42 +1,29 @@
-// What the sitemap of a pair of content and code depends on, read from the store. The rules of a code release are read
-// and checked once: a code release never changes.
+// What the sitemap of a pair of content and code depends on, read from the store.
 import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import { type AccessRules, accessRulesOf } from '@foliwake/release-formats/advertised';
 import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 
 import type { Digest } from '../shared/canonical.js';
-import { StoreError } from '../store/errors.js';
 import type { CompilationCode } from './compilation-code.js';
-import { PublishError } from './errors.js';
-import type { LiveState } from './live-state.js';
+import type { PublishIntent } from './db.js';
 import type { PublisherCore } from './publisher-core.js';
 import { type CodeReleaseId, type ContentReleaseRecord, codeFileKey, codeReleaseKey } from './records.js';
 import type { SitemapSide } from './sitemap-build.js';
-import type { LiveSitemap } from './sitemap-wider.js';
-
-/** A pair of content and code. `setting`: its `sitemap` line, when the caller has read the code. */
-export interface Pair {
-  code: CodeReleaseId;
-  entries: ContentReleaseRecord['entries'];
-  setting?: SitemapSetting | null | undefined;
-}
 
 export interface SideSteps extends Pick<CompilationCode, 'chromeOf' | 'sitemapOf'> {
   closedWithoutRules: boolean;
 }
 
-interface StoredRules {
+/** The declared access.yaml as the store has it now. */
+export interface StoredRules {
   access: AccessRules;
   accessDigest: Digest | null;
 }
 
-/** Damage of what is stored, which stays until somebody acts; not a store that cannot answer now. */
-const isDamage = (error: unknown): boolean =>
-  error instanceof PublishError || (error instanceof StoreError && error.kind === 'integrity');
-
-export function sitemapSides({ store, readRecord }: Pick<PublisherCore, 'store' | 'readRecord'>, steps: SideSteps) {
-  const { chromeOf, sitemapOf, closedWithoutRules } = steps;
-  const known = new Map<CodeReleaseId, StoredRules>();
+export function sitemapSides({ store, readRecord }: PublisherCore, steps: SideSteps) {
+  const { chromeOf, closedWithoutRules } = steps;
+  // By operation: another one looks at the store again, also with the same publisher.
+  const known = new WeakMap<PublishIntent, Map<CodeReleaseId, StoredRules>>();
 
   async function readRules(code: CodeReleaseId): Promise<StoredRules> {
     const { files } = await readRecord('code-release', codeReleaseKey(code));
@@ -46,39 +33,23 @@ export function sitemapSides({ store, readRecord }: Pick<PublisherCore, 'store' 
     return { accessDigest, access: accessRulesOf(accessDigest, object?.status === 'ok' ? object.body : null) };
   }
 
-  async function rulesOf(code: CodeReleaseId): Promise<StoredRules> {
-    const found = known.get(code) ?? (await readRules(code));
-    if (found.access.state !== 'unreadable') known.set(code, found);
+  async function rulesOf(intent: PublishIntent, code: CodeReleaseId): Promise<StoredRules> {
+    const rules = known.get(intent) ?? new Map<CodeReleaseId, StoredRules>();
+    const found = rules.get(code) ?? (await readRules(code));
+    known.set(intent, rules.set(code, found));
     return found;
   }
 
-  /** The side of a pair; null: its code asks for no sitemap. */
-  async function sideOf({ code, entries, setting }: Pair): Promise<SitemapSide | null> {
-    const asked = setting === undefined ? await sitemapOf(code) : setting;
-    if (asked === null) return null;
-    return { setting: asked, entries, ...(await rulesOf(code)), chrome: await chromeOf(code), closedWithoutRules };
+  /** The side of a pair whose code asks for the sitemap `setting`. */
+  async function sideOf(
+    intent: PublishIntent,
+    setting: SitemapSetting,
+    code: CodeReleaseId,
+    entries: ContentReleaseRecord['entries'],
+  ): Promise<SitemapSide> {
+    const rules = await rulesOf(intent, code);
+    return { setting, entries, ...rules, chrome: await chromeOf(code), closedWithoutRules };
   }
 
-  /**
-   * What live shows now, for the question of a rollback. Files made for another address than the site has now are not
-   * shown to anybody. Null: it cannot be known, because the code of live is damaged.
-   */
-  async function liveSitemapOf(
-    { srId, sr, cr }: Pick<LiveState, 'srId' | 'sr' | 'cr'>,
-    origin: string | null,
-  ): Promise<LiveSitemap | null> {
-    const files = sr.sitemap_files;
-    const isShown = files?.manifest !== undefined && files.origin === origin;
-    const live = { id: srId, entries: cr.entries };
-    if (!isShown) return { ...live, sitemap: null };
-    try {
-      const sitemap = await sideOf({ code: sr.code_release, entries: cr.entries });
-      return sitemap?.access.state === 'unreadable' ? null : { ...live, sitemap };
-    } catch (error) {
-      if (isDamage(error)) return null;
-      throw error;
-    }
-  }
-
-  return { sideOf, liveSitemapOf };
+  return { sideOf, readRules };
 }

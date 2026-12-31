@@ -42,8 +42,6 @@ export const codeReleaseHandler: Handler = (work) => {
 };
 
 export const codeRollbackHandler: Handler = (work) => {
-  const { to, expect, acceptWiderSitemap = null } = codeRollbackInput.parse(work.input);
-  const request = { to, requestedBy: work.principal, expectLive: expect.live, acceptWiderSitemap };
-  const extra = { previousSiteRelease: expect.live };
-  return publisherWork(work, (publisher) => publisher.rollbackCode(request), { extra });
+  const { to, expect } = codeRollbackInput.parse(work.input);
+  return publisherWork(work, (publisher) => publisher.rollbackCode({ to, requestedBy: work.principal, expectLive: expect.live }), { extra: { previousSiteRelease: expect.live } });
 };

@@ -91,7 +91,7 @@ const releaseOf = ({ access, closedWithoutRules, chrome, entries }: SitemapSide)
 });
 
 /** Whether the side's sitemap may list a page: advertised, and below the folder of the target. */
-export function sitemapRule(side: SitemapSide): (path: string, entry: ContentEntry) => boolean {
+function sitemapRule(side: SitemapSide): (path: string, entry: ContentEntry) => boolean {
   const release = releaseOf(side);
   const { target } = side.setting;
   const folder = target.slice(0, target.lastIndexOf('/') + 1);

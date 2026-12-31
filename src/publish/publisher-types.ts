@@ -214,8 +214,6 @@ export interface PublishResult {
   objectWarnings?: ObjectWarning[];
   /** What the release, or a preview if it went live, has as a sitemap; absent: its code asks for none. */
   sitemap?: import('./sitemap-report.js').SitemapReport;
-  /** A rollback refused with SITEMAP_WIDER: what its sitemap would show, and the `acceptWiderSitemap` to agree. */
-  widerSitemap?: import('./sitemap-wider.js').WiderSitemap;
 }
 
 /**

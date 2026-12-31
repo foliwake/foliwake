@@ -68,7 +68,7 @@ release in the `sitemap` field of its result.
 | `closed` | A `deny` matches the sitemap, or the code has no `access.yaml` and a Worker delivers the site. | Change `access.yaml` and release the code. |
 | `no-pages` | No page may be listed. | Open pages in `access.yaml`, or publish some. |
 | `address-changed` | `liveUrl` changed after the last release. | Publish any page again. |
-| `off` | A rollback from damaged code left it out. | Publish any page again. |
+| `off` | The last rollback went on without it: its result says why. | Publish any page again. |
 
 If the result is fine and the address still answers 404, compare `liveUrl` with the Worker's `LIVE_URL`: they must be
 the same. The log of the delivery says why it does not show a sitemap. While an
@@ -76,27 +76,40 @@ the same. The log of the delivery says why it does not show a sitemap. While an
 
 ## Go back to an earlier version
 
-An earlier version may list pages that you have closed or taken out since. The confirmation in the dashboard then names
-them, and its button also agrees to that. Without the dashboard:
+The sitemap comes back with the version: it lists the pages that anybody may read by the rules of that version. So a page
+you closed since then is open again, and in the sitemap again. If one must stay closed, publish or release that change
+right after the rollback, or set an [emergency deny](/guide/deploy-cloudflare-worker#emergency-deny) first.
 
-1. Ask for the rollback. It is refused with `SITEMAP_WIDER`, and nothing changes. `widerSitemap` in the result has the
-   number of pages, the first 20, and `accept`.
-2. Look at the pages. To go on, ask again with `acceptWiderSitemap` set to that `accept`. It counts for exactly this
-   result: if anything else went live meanwhile, you are asked again.
+A problem with the sitemap never holds a rollback up. The version then goes live without one, the result says why, and
+the next publication builds it.
 
-If the code that is live is damaged, a rollback of the whole version does not ask. It goes live without a sitemap and
-says so. The next publication builds the sitemap again.
+## Move from the sitemap of `query.yaml` {#move}
 
-## Move from the sitemap of `query.yaml`
+Until this version a sitemap came from an index in `query.yaml` and the site setting `sitemap.origin`. Both are gone. If
+your site has them, this happens when you update the server:
 
-Until now a sitemap came from an index in `query.yaml` and the site setting `sitemap.origin`. Both are gone:
+- `/sitemap.xml`, or your old `target`, answers `404` from then on. The site itself stays as it is, and you can publish
+  pages, preview and roll back.
+- New site code that still has `sitemap` in `query.yaml` is refused (`CODE_RELEASE_INVALID`), whatever else changed in
+  it. The message says what to write.
+- `site status` and the page Code of the dashboard say that the site setting is not used any more.
 
-1. Set `liveUrl`, if it is not set.
-2. In the site's code, remove `sitemap` from `query.yaml` and add the line to `site.yaml`. If you had a `target`, keep it.
-   Close pages that the index left out, if nobody should find them.
-3. Remove `sitemap` from the site's entry of `foliwake.config.json`.
-4. Update the server first, then release the code right after it. **In between there is no sitemap.** An older server
-   refuses the new line, so the code cannot go first. With the Cloudflare Worker, deploy both Workers before the server.
+So have the new code ready before you update:
 
-Code with the old setting is refused when you release it, with what to write instead. Code that is live already goes on
-working, without a sitemap.
+1. Look at the pages your index left out, with `exclude` or because `include` does not name them. The new sitemap lists
+   every open page. Close such a page in `access.yaml`, or give it `robots: noindex`.
+2. Set the site's `liveUrl` to the origin that `sitemap.origin` has. With the Cloudflare Worker, set `LIVE_URL` too, and
+   see that the code has an `access.yaml`: without one the Worker shows no sitemap.
+3. Prepare the change of the site code, and do not release it yet: remove `sitemap` from `query.yaml`, and the index too
+   if only the sitemap used it. Write `sitemap: true` in `site.yaml`, or `sitemap: { target: /news/sitemap.xml }` with
+   the target you had. An older server refuses that line, so it cannot go first.
+4. With the Cloudflare Worker, deploy the broker and then the delivery Worker. An older one can answer `503` for the
+   whole site when the code has the new line.
+5. Update the server, and release the code right after it. Between the two the site has no sitemap. Search engines ask
+   for it again later.
+6. Open the sitemap. It is an index now, and names its parts. Nothing has to change in the webmaster tools when the
+   address is the same.
+7. Remove `sitemap` from the site's entry of `foliwake.config.json`.
+
+**If you go back to the older server**, first roll the code back to the version with the old lines, and keep
+`sitemap.origin` until you are sure.

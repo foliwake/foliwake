@@ -42,6 +42,14 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 | an exact release, `sha-…` or a digest | What the server is pinned to. No command. |
 | an image of your own, or a server without `foliwake docker` | Only that a release exists. Foliwake cannot compare it, so it also gives **no security warning**. Look at the [releases](https://github.com/foliwake/foliwake/releases) yourself. |
 
+## Updates that need your hand {#by-hand}
+
+Most updates need nothing from you. These do, when your site uses what they change:
+
+| Since | Who | What to do |
+| --- | --- | --- |
+| 31 December 2026 | Sites with `sitemap` in `query.yaml` and in the site's entry of `foliwake.config.json` | The site has **no sitemap** after the update until its code asks for the new one, and code with the old line is refused. Prepare the code first, and release it right after the update: [the steps](/guide/sitemap#move). |
+
 ## The request {#request}
 
 The server asks GitHub for one public file, the list of releases. The first time is 10 to 60 minutes after its start,

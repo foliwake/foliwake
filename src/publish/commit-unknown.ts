@@ -45,11 +45,11 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 export function casReview(
   { db, ts, readRecord, store }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
-    Pick<PublisherSteps, 'recheckLinkedFiles' | 'requireSitemap'> &
+    Pick<PublisherSteps, 'recheckLinkedFiles' | 'sitemapProblem'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
     Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
-  const { result, recheckReviewed, recheckLinkedFiles, recoveryRefusal } = steps;
+  const { result, recheckReviewed, recheckLinkedFiles, recoveryRefusal, sitemapProblem } = steps;
 
   // A create-only first CAS (init) that has not landed, now refused by its review (its code is
   // damaged) or by the size gate: there is no reference whose token a fence could change, and none is
@@ -67,8 +67,9 @@ export function casReview(
 
   // A store failure is not a refusal: it propagates and the operation stays commit_unknown.
   async function reviewRefusal(intent: PublishIntent): Promise<PublishError | null> {
+    const target = required(intent.target, 'target', intent);
+    let leftOut: PublishError | null;
     try {
-      const target = required(intent.target, 'target', intent);
       await recheckReviewed(intent, target);
       // The object may have disappeared while this process was down. Never reconstruct it from today's source.
       if (intent.redirect_activation) {
@@ -78,14 +79,15 @@ export function casReview(
           throw new PublishError('PUBLISH_REDIRECTS_INVALID', 'The prepared release lost its redirect table.');
         }
       }
-      await steps.requireSitemap(intent);
       await recheckLinkedFiles(intent); // the settings of this process: they may be others than when it was prepared
+      leftOut = await sitemapProblem(intent, target.code_release);
     } catch (error) {
       if (error instanceof PublishError) return error;
       throw error;
     }
     // The size gate holds for the write it resends too (size-gate.ts recoveryRefusal).
-    return recoveryRefusal(intent);
+    // What refuses the whole release goes first: without its sitemap it would be refused all the same.
+    return (await recoveryRefusal(intent)) ?? leftOut;
   }
 
   return { holdUnlandedCreate, reviewRefusal };

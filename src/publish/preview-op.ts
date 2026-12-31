@@ -128,12 +128,13 @@ export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSte
     code: CodeReleaseId,
     entries: () => Promise<ContentReleaseRecord['entries']>,
   ): Promise<void> {
+    delete intent.sitemap_report;
     const setting = await steps.sitemapOf(code);
     if (setting === null) return;
     const srId = required(intent.live_base, 'live_base', intent).site_release;
     const sr = await readRecord('site-release', siteReleaseKey(srId));
     const cr = await readRecord('content-release', contentReleaseKey(sr.content_release));
-    await steps.reportPreviewSitemap(intent, { code, entries: await entries(), setting }, { srId, sr, cr });
+    await steps.reportPreviewSitemap(intent, { code, entries: await entries(), setting }, { sr, cr });
   }
 
   // Preview site release for the intent's content release, parented on the

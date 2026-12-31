@@ -51,7 +51,8 @@ export function toldWarnings(
 /** Why a release goes without the sitemap it asks for: said, since nobody chose it. */
 function sitemapNote({ sitemap_report: report }: PublishIntent): string | null {
   if (!report?.why) return null;
-  return report.none === 'off' ? report.why : `No sitemap: ${report.why}.`;
+  if (report.none !== 'off') return `No sitemap: ${report.why}.`;
+  return `This release has no sitemap. ${report.why} The next publication tries again.`;
 }
 
 function resultSteps(core: PublisherCore) {
@@ -88,7 +89,6 @@ function resultSteps(core: PublisherCore) {
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
-    if (intent.wider_sitemap) out.widerSitemap = intent.wider_sitemap;
     if (intent.sitemap_report && COMMITTED_STATES.has(out.state)) out.sitemap = intent.sitemap_report;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (

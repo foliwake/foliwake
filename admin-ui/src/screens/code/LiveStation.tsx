@@ -2,7 +2,7 @@
 // how it got there, Open live, and Make previous code live… (one step back, confirmed in a dialog).
 import type { CodeRolloutReady, SiteView } from '../../api/types';
 import { siteHash } from '../../routes';
-import { noSitemapText } from '../live-change/sitemap-texts';
+import { noSitemapText } from './sitemap-texts';
 import { plural } from '../shared';
 import { ICON } from '@/components/icons';
 import { linkClass } from '@/lib/classes';

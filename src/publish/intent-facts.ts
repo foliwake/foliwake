@@ -76,8 +76,6 @@ export const INTENT_FIELDS = {
   dropped: 'fact',
   unpreview: 'fact',
   live_origin: 'fact',
-  accept_wider_sitemap: 'fact',
-  wider_sitemap: 'fact',
   sitemap_manifest: 'fact',
   sitemap_report: 'fact',
   precommit: 'fact',

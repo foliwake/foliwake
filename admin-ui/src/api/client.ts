@@ -197,9 +197,8 @@ export class AdminApi {
   }
 
   /** Makes `to` live again, code and pages as they were; refused when live is no longer `live`. */
-  rollBack(siteId: string, to: string, live: string, accept?: string): Promise<CodeRolloutView['run']> {
-    const body = { to, expect: { live }, ...(accept === undefined ? {} : { acceptWiderSitemap: accept }) };
-    return this.request('POST', `/api/sites/${enc(siteId)}/code-rollout/rollback`, body);
+  rollBack(siteId: string, to: string, live: string): Promise<CodeRolloutView['run']> {
+    return this.request('POST', `/api/sites/${enc(siteId)}/code-rollout/rollback`, { to, expect: { live } });
   }
 
   /** Recent operations of this admin process (in memory); polled while one runs. */
