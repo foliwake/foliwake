@@ -53,11 +53,6 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const isCount = (value: unknown, limit: number): boolean =>
   Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= limit;
 
-/** Whether the code of the release asks for a sitemap, and `route` is an address of it in this or another release. */
-export function ownsSitemapAddress({ sitemap_files: entry }: SitemapRelease, route: string): boolean {
-  return entry !== undefined && isSitemapAddress(entry.target, route);
-}
-
 function isSound(entry: SitemapFilesEntry): entry is WithFiles {
   const isNamed = typeof entry.manifest === 'string' && DIGEST.test(entry.manifest) && typeof entry.origin === 'string';
   return isNamed && isCount(entry.parts, SITEMAP_PARTS_LIMIT) && isCount(entry.urls, Number.MAX_SAFE_INTEGER);
@@ -94,7 +89,7 @@ export async function publicSitemapFile(
   reads: SitemapReads,
 ): Promise<SitemapDecision> {
   const entry = release.sitemap_files;
-  if (entry?.manifest === undefined || !ownsSitemapAddress(release, route)) return NONE;
+  if (entry?.manifest === undefined || !isSitemapAddress(entry.target, route)) return NONE;
   if (!isSound(entry)) return broken('what its release says of it is damaged');
   if (!isRouteOf(entry, route)) return NONE;
   const { liveOrigin } = reads;

@@ -10,7 +10,7 @@ import { WORKER_READ_LIMITS, startOrigin } from '@foliwake/origin/server';
 import { sitemapKey } from '@foliwake/release-formats/indexes';
 import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
-import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
+import { sitemapManifestKey, sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
 import { canonicalBytes, digestBytes, sha256Hex } from '../../dist/shared/canonical.js';
 import { codeFileKey, siteReleaseKey } from '../../dist/publish/records.js';
 import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
@@ -28,14 +28,22 @@ const committed = (result) => {
   return result;
 };
 
-/** A cache that keeps everything it may, for ever. */
+/** A cache that keeps everything it may, for ever; `calls`: how often it was asked and written. */
 function keepingCache() {
   const entries = new Map();
-  return {
+  const cache = {
     entries,
-    match: async (key) => entries.get(key) ?? null,
-    put: (key, response) => void entries.set(key, response),
+    calls: 0,
+    async match(key) {
+      cache.calls += 1;
+      return entries.get(key) ?? null;
+    },
+    put(key, response) {
+      cache.calls += 1;
+      entries.set(key, response);
+    },
   };
+  return cache;
 }
 
 /** One request; `fetch` would not send a Host of its own. */
@@ -69,18 +77,24 @@ const nodeOrigin = (t, store, options = {}) => listen(t, { store, liveUrl: ORIGI
  * The origin as the delivery Worker runs it, over the framed broker and its limits. `deny`: its emergency
  * restrictions, which a test may change.
  */
-async function workerOrigin(t, store, { liveUrl = ORIGIN, verifyToken = async () => false } = {}) {
+async function workerOrigin(t, store, options = {}) {
+  const { liveUrl = ORIGIN, verifyToken = async () => false, cache = keepingCache() } = options;
   const deny = [];
   const readLimits = WORKER_READ_LIMITS;
-  const broker = createReadBroker({ store, site: 'local', verifyToken, emergencyDeny: deny, limits: readLimits });
+  const broker = createReadBroker({
+    store,
+    site: 'local',
+    verifyToken,
+    emergencyDeny: deny,
+    limits: readLimits,
+  });
   const viaBroker = createBrokerStore(
     brokerEntrypoint(() => broker),
     readLimits.maxObjectBytes,
   );
-  const cache = keepingCache();
   const access = { verifyToken, emergencyDeny: deny };
-  const options = { store: viaBroker, access, responseCache: cache, liveUrl, readLimits };
-  return { ...(await listen(t, options)), broker, cache, deny };
+  const origin = { store: viaBroker, access, responseCache: cache, liveUrl, readLimits };
+  return { ...(await listen(t, origin)), broker, cache, deny };
 }
 
 const BOTH = Object.entries({ Node: nodeOrigin, Worker: workerOrigin });
@@ -88,7 +102,8 @@ const FILES = ['/sitemap.xml', '/sitemap-1.xml'];
 const ANSWERS = { 403: 'Forbidden\n', 404: 'Not found\n' };
 
 /** Every way to ask for `routes` answers `status`: nothing to keep, no sitemap, and no word that a copy is good. */
-async function assertRefused({ ask }, status, etags = {}, routes = FILES) {
+async function assertRefused({ ask, cache }, status, etags = {}, routes = FILES) {
+  const calls = cache?.calls;
   for (const route of routes) {
     for (const options of [{}, { method: 'HEAD' }, { headers: { 'If-None-Match': etags[route] ?? '*' } }]) {
       const res = await ask(route, options);
@@ -103,13 +118,15 @@ async function assertRefused({ ask }, status, etags = {}, routes = FILES) {
       else assert.match(res.text, /Temporarily unavailable/, what);
     }
   }
+  assert.equal(cache?.calls, calls, 'no cache was asked or written');
 }
 
-async function assertShown({ ask }, paths, parts = 1) {
+async function assertShown({ ask, cache }, paths, parts = 1, target = '/sitemap.xml') {
+  const calls = cache?.calls;
   const etags = {};
   const listed = [];
-  const partRoutes = Array.from({ length: parts }, (_, i) => `/sitemap-${i + 1}.xml`);
-  for (const route of ['/sitemap.xml', ...partRoutes]) {
+  const partRoutes = sitemapRoutes(target, parts).slice(1);
+  for (const route of [target, ...partRoutes]) {
     const res = await ask(route);
     assert.equal(res.status, 200, route);
     assert.equal(res.headers.get('content-type'), 'application/xml; charset=utf-8');
@@ -127,6 +144,7 @@ async function assertShown({ ask }, paths, parts = 1) {
     listed,
     [...partRoutes, ...paths].map((path) => ORIGIN + path),
   );
+  assert.equal(cache?.calls, calls, 'no cache was asked or written');
   return etags;
 }
 
@@ -138,10 +156,10 @@ test('one release gives the same bytes on Node and on the Worker, and no part th
   const etags = await assertShown(node, ['/a', '/b']);
   assert.deepEqual(await assertShown(worker, ['/a', '/b']), etags);
   for (const route of FILES) assert.equal((await node.ask(route)).text, (await worker.ask(route)).text);
-  for (const origin of [node, worker]) await assertRefused(origin, 404, {}, ['/sitemap-2.xml', '/sitemap-50000.xml']);
-  assert.equal(worker.cache.entries.size, 0, 'nothing is kept, a 404 neither');
+  const others = ['0', '01', '2', '1-1', '50000', '50001'].map((number) => `/sitemap-${number}.xml`);
   for (const origin of [node, worker])
-    await assertRefused(origin, 404, {}, ['/sitemap-0.xml', '/sitemap-01.xml', '/sitemap-1-1.xml', '/other.xml']);
+    await assertRefused(origin, 404, {}, [...others, '/other.xml', '/a/sitemap.xml']);
+  assert.equal(worker.cache.entries.size, 0, 'nothing is kept, a 404 neither');
 });
 
 for (const [name, start] of BOTH) {
@@ -159,7 +177,7 @@ for (const [name, start] of BOTH) {
       await assertRefused(origin, 404, now);
     });
 
-    test('a deny of one part closes all of it, and another release opens it again', async (t) => {
+    test('a deny of one part, and a rollback to code that asks for none, take it away', async (t) => {
       const { store, publisher, plain, release } = await sitemapSite(t);
       committed(await release(rules(OPEN)));
       const origin = await start(t, store);
@@ -170,6 +188,23 @@ for (const [name, start] of BOTH) {
       await assertShown(origin, ['/a', '/b']);
       committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
       await assertRefused(origin, 404, etags);
+    });
+
+    test('a file that is gone is 503 when it has to be read, and right from a handler that has read it', async (t) => {
+      const { store, gone } = losingStore(createMemoryStore());
+      const { release } = await sitemapSite(t, { store });
+      committed(await release(rules(OPEN)));
+      const warm = await start(t, store);
+      const etags = await assertShown(warm, ['/a', '/b']);
+      const { manifest } = await liveSitemap(store);
+      for (const [route, digest] of [
+        ['/sitemap.xml', manifest.index],
+        ['/sitemap-1.xml', manifest.parts[0][1]],
+      ]) {
+        gone.add(sitemapKey(digest));
+        await assertRefused(await start(t, store), 503, etags, [route]);
+      }
+      assert.deepEqual(await assertShown(warm, ['/a', '/b']), etags);
     });
 
     test('another live address, or none, closes it until the next publication; the log says so once', async (t) => {
@@ -212,7 +247,7 @@ function endingPath(prefix) {
 }
 
 for (const [name, start] of BOTH) {
-  test(`${name}: a part that comes is there at once, also after a kept miss, and one that goes is gone`, async (t) => {
+  test(`${name}: a part that comes is there at once, also for a token, and one that goes is gone`, async (t) => {
     const { store, publisher, write, publish, release } = await sitemapSite(t);
     committed(await release(rules(OPEN)));
     const verifyToken = async () => true;
@@ -230,56 +265,88 @@ for (const [name, start] of BOTH) {
   });
 }
 
-/** Origins of every kind over `store`, and how often an answer reads it. */
+/** Origins of every kind over `store`, with the store reads that the last answer took. */
 async function everyKind(t, store) {
-  let reads = 0;
+  const reads = [];
   const read =
     (get) =>
-    (...args) => ((reads += 1), get(...args));
+    (key, ...rest) => (reads.push(key), get(key, ...rest));
   const counted = {
     ...store,
     get: read(store.get),
     getStream: read(store.getStream),
     readBounded: read(store.readBounded),
   };
-  const kinds = {
-    node: await nodeOrigin(t, counted),
-    worker: await workerOrigin(t, counted, { verifyToken: async (token) => token === 'good' }),
-    preview: await listen(t, { store: counted, channel: 'preview' }),
+  const node = await nodeOrigin(t, counted);
+  const worker = await workerOrigin(t, counted, { verifyToken });
+  const preview = await listen(t, { store: counted, channel: 'preview' });
+  const answer = async ({ ask }, route, options) => {
+    reads.length = 0;
+    const { status, headers, text } = await ask(route, options);
+    const kept = Object.fromEntries(
+      [...headers].filter(([name]) => !['date', 'connection', 'keep-alive'].includes(name)),
+    );
+    return { status, headers: kept, text, reads: reads.length };
   };
-  const readsOf = async (kind, route, options) => {
-    reads = 0;
-    await kinds[kind].ask(route, options);
-    return reads;
-  };
-  return { ...kinds, readsOf };
+  return { node, worker, preview, answer };
 }
 
-test('a site without the line, a preview and a branch host answer 404, and what it reads is known', async (t) => {
+const TOKEN = { headers: { Authorization: 'Bearer good' } };
+const BRANCH = { headers: { Host: 'feature.localhost' } };
+const verifyToken = async (token) => token === 'good';
+const QUERY = 'version: 1\nindices:\n  all: { include: ["/**"], target: /all.json, properties: [title] }\n';
+const LEGACY = { 'query.yaml': `${QUERY}sitemap: { source: all }\n`, 'access.yaml': OPEN };
+
+test('a site without a sitemap has the same 404 everywhere, and what it reads is known', async (t) => {
   const { store } = await sitemapSite(t);
-  const { node, worker, preview, readsOf } = await everyKind(t, store);
-  const branch = { headers: { Host: 'feature.localhost' } };
-  const token = { headers: { Authorization: 'Bearer good' } };
-  for (const kind of ['node', 'worker']) {
-    const reads = [await readsOf(kind, '/sitemap.xml'), await readsOf(kind, '/sitemap.xml', token)];
-    assert.deepEqual(reads, [2, 1], `${kind}: the reference each time, a release once`);
+  const { node, worker, preview, answer } = await everyKind(t, store);
+  for (const origin of [node, worker]) {
+    const reads = [await answer(origin, '/sitemap.xml'), await answer(origin, '/sitemap.xml', TOKEN)];
+    assert.deepEqual(
+      reads.map((one) => one.reads),
+      [2, 1],
+      'the reference each time, a release once',
+    );
+    await assertRefused(origin, 404);
   }
-  for (const options of [{}, branch]) assert.equal(await readsOf('preview', '/sitemap.xml', options), 0);
-  for (const origin of [node, worker]) await assertRefused(origin, 404);
-  for (const options of [{}, branch]) {
-    const { status, headers, text } = await preview.ask('/sitemap.xml', options);
-    assert.deepEqual([status, headers.get('cache-control'), text], [404, 'no-store, private', 'Not found\n']);
+  for (const options of [{}, BRANCH]) {
+    const { status, headers, reads } = await answer(preview, '/sitemap.xml', options);
+    assert.deepEqual([status, headers['cache-control'], reads], [404, 'no-store, private', 0]);
   }
-  assert.equal((await worker.ask('/sitemap.xml', token)).status, 404);
-  assert.equal(worker.cache.entries.size, 0);
+  const empty = await everyKind(t, createMemoryStore());
+  for (const origin of [empty.node, empty.worker]) {
+    const { status, headers, reads } = await empty.answer(origin, '/sitemap.xml');
+    assert.deepEqual([status, headers['cache-control'], reads], [404, 'no-store', 1]);
+  }
 });
 
-test('a site that has never been published is asked for its reference once', async (t) => {
-  const { node, worker, readsOf } = await everyKind(t, createMemoryStore());
-  for (const kind of ['node', 'worker']) assert.equal(await readsOf(kind, '/sitemap.xml'), 1, kind);
-  const [one, other] = [await node.ask('/sitemap.xml'), await node.ask('/a')];
-  assert.deepEqual([one.status, one.text], [other.status, other.text], 'the answer of every address');
-  assert.equal((await worker.ask('/sitemap.xml')).status, one.status);
+test('what a cache kept from an older engine is never used: the old sitemap, a move, a rollback', async (t) => {
+  const { store, publisher, release } = await sitemapSite(t);
+  const { codeRelease: legacy } = committed(await release(LEGACY));
+  const cache = keepingCache();
+  const before = await workerOrigin(t, store, { verifyToken, cache });
+  await before.ask('/a');
+  assert.equal((await before.ask('/a')).headers.get('x-cache'), 'HIT');
+  const [kept] = cache.entries.values();
+  cache.match = async () => ((cache.calls += 1), kept); // it has an answer for every address
+  const routes = ['/sitemap.xml', '/sitemap-1.xml', '/map.xml', '/map-1.xml'];
+  const { calls } = cache;
+  const node = await nodeOrigin(t, store);
+  const worker = await workerOrigin(t, store, { verifyToken, cache });
+  const assertNone = async (others = routes) => {
+    for (const origin of [node, worker]) await assertRefused(origin, 404, {}, others);
+    for (const route of others) assert.equal((await worker.ask(route, TOKEN)).status, 404, route);
+  };
+  await assertNone();
+  committed(await release(rules(OPEN)));
+  for (const origin of [node, worker]) await assertShown(origin, ['/a', '/b']);
+  await assertNone(['/map.xml', '/map-1.xml']);
+  committed(await release({ ...rules(OPEN), [SITE_FILE]: 'version: 1\nsitemap: { target: /map.xml }\n' }));
+  for (const origin of [node, worker]) await assertShown(origin, ['/a', '/b'], 1, '/map.xml');
+  await assertNone(['/sitemap.xml', '/sitemap-1.xml']);
+  committed(await publisher.rollbackCode({ to: legacy, requestedBy: 'test' }));
+  await assertNone();
+  assert.equal(cache.calls, calls);
 });
 
 test('an emergency restriction closes the sitemap at once, in delivery and in the broker by itself', async (t) => {
@@ -392,6 +459,7 @@ test('records that are damaged or do not belong together are an uncacheable 503,
     'a manifest of other rules': changed({ manifest: digestBytes(otherRules) }),
     'a digest that is none': changed({ manifest: 'sha256:1' }),
     'more parts than there can be': changed({ parts: 50_001 }),
+    'a manifest of another target': changed({ target: '/map.xml' }),
     'another number of parts': changed({ parts: 2 }),
     'another number of addresses': changed({ urls: 3 }),
     'no number of addresses': changed({ urls: 'two' }),
@@ -399,7 +467,8 @@ test('records that are damaged or do not belong together are an uncacheable 503,
   })) {
     for (const [name, start] of BOTH) {
       const origin = await start(t, damaged);
-      await assertRefused(origin, 503, {}, ['/sitemap-1.xml']).catch((error) => {
+      const route = what.includes('target') ? '/map-1.xml' : '/sitemap-1.xml';
+      await assertRefused(origin, 503, {}, [route]).catch((error) => {
         throw new Error(`${name}, ${what}: ${error.message}`, { cause: error });
       });
     }
@@ -430,35 +499,4 @@ test('a Worker shows none for code without access rules, whoever built it', asyn
   assert.ok(await liveSitemap(store), 'built for a delivery that does not close pages');
   await assertShown(await nodeOrigin(t, store), ['/a', '/b']);
   await assertRefused(await workerOrigin(t, store), 404);
-});
-
-test('preview and branch hosts have none, and nothing is read for the answer', async (t) => {
-  const { store, publisher, release } = await sitemapSite(t);
-  committed(await release(rules(OPEN)));
-  assert.equal((await publisher.preview({ requestedBy: 'test' })).state, 'done');
-  const reads = [];
-  const counting = { ...store, get: (key, ...rest) => (reads.push(key), store.get(key, ...rest)) };
-  const preview = await listen(t, { store: counting, channel: 'preview' });
-  for (const route of FILES) {
-    const res = await preview.ask(route);
-    assert.deepEqual([res.status, res.text], [404, 'Not found\n']);
-  }
-  assert.deepEqual(reads, []);
-  assert.equal((await preview.ask('/a')).status, 200);
-});
-
-test('a copy that an older engine left in the cache of a Worker is not used, a 404 neither', async (t) => {
-  const { store, release } = await sitemapSite(t);
-  committed(await release(rules(OPEN)));
-  const worker = await workerOrigin(t, store);
-  const asked = [];
-  const old = (key) => {
-    asked.push(key);
-    const headers = { 'Cache-Control': 'public, max-age=0' };
-    return { status: 404, headers, body: Buffer.from('old'), freshUntil: Date.now() + 60_000, closed: false, tags: [] };
-  };
-  worker.cache.match = async (key) => old(key);
-  await assertShown(worker, ['/a', '/b']);
-  assert.equal((await worker.ask('/other.xml')).text, 'Not found\n');
-  assert.deepEqual(asked, []);
 });

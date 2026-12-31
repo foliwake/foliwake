@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
-import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { operationResult, operationResultSchema } from '../../dist/core/operation-result.js';
+import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, live, open } from './helpers.js';
-import { ASKS, losingStore, sitemapSite } from './sitemap-site.js';
+import { ASKS, sitemapSite } from './sitemap-site.js';
 
 after(cleanupAll);
 
@@ -76,16 +76,19 @@ test('the status says when the files are for an address the site has no more', a
 });
 
 test('a rollback that goes on without its sitemap says so', async (t) => {
-  const { store, gone } = losingStore(createMemoryStore());
-  const site = await sitemapSite(t, { store });
+  const memory = createMemoryStore();
+  let isFull = false;
+  const putCreateOnly = async (key, ...rest) => {
+    if (isFull && key.startsWith('sitemap')) throw new StoreError('unavailable', 'no room');
+    return memory.putCreateOnly(key, ...rest);
+  };
+  const site = await sitemapSite(t, { store: { ...memory, putCreateOnly } });
   const { codeRelease } = committed(await site.release());
   committed(await site.publisher.rollbackCode({ to: site.plain, requestedBy: 'test' }));
-  const lose = ({ sitemap_manifest: manifest }) => void (manifest && gone.add(sitemapManifestKey(manifest)));
-  const losing = await open(site.ws, store, { liveUrl: LIVE_URL, hooks: { afterPrepared: lose } });
-  t.after(() => losing.close());
-  const done = told(committed(await losing.rollbackCode({ to: codeRelease, requestedBy: 'test' })));
+  isFull = true;
+  const done = told(committed(await site.publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' })));
   assert.deepEqual([done.sitemap.none, done.sitemap.urls, done.sitemap.target], ['off', 0, '/sitemap.xml']);
-  assert.match(done.sitemap.why, /lost the list of parts/);
+  assert.match(done.sitemap.why, /cannot be reached/);
   assert.match(done.message, /This release has no sitemap\. .* The next publication tries again\./);
-  assert.equal((await losing.status()).live.sitemap.none, 'off');
+  assert.equal((await site.publisher.status()).live.sitemap.none, 'off');
 });

@@ -368,6 +368,8 @@ export interface Publisher {
   /** `operations` (default `all`): which operations the answer lists (StatusOptions). */
   status(options?: StatusOptions): Promise<PublisherStatus>;
   recover(options?: RecoverOptions): Promise<RecoverResult>;
+  /** Queues the one refresh a site's caches need for this engine's sitemap; null: queued before, or not needed. */
+  refreshForSitemaps(): Promise<PublishResult | null>;
   runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
   /**
    * Runs only `operationId`'s own pending cache refreshes until they are done

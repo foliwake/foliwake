@@ -88,7 +88,8 @@ the next publication builds it.
 Until this version a sitemap came from an index in `query.yaml` and the site setting `sitemap.origin`. Both are gone. If
 your site has them, this happens when you update the server:
 
-- `/sitemap.xml`, or your old `target`, answers `404` from then on. The site itself stays as it is, and you can publish
+- `/sitemap.xml`, or your old `target`, answers `404` from then on. The server clears it from your caches within a
+  minute after its first start, and tries again until they confirm. The site itself stays as it is, and you can publish
   pages, preview and roll back.
 - New site code that still has `sitemap` in `query.yaml` is refused (`CODE_RELEASE_INVALID`), whatever else changed in
   it. The message says what to write.

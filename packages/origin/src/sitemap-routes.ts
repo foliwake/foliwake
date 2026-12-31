@@ -39,6 +39,7 @@ function logRefusal(state: HandlerState, { site_release: release }: SiteRefRecor
   state.log(`[origin] the sitemap of ${release} is not shown: ${problem}`);
 }
 
+/** The bytes are checked against their digest when they are read; a warm handler has them under it in memory. */
 async function serveFile(state: HandlerState, exchange: Exchange, digest: Digest, generation: number): Promise<void> {
   const bytes = await readSitemap(state, digest);
   const etag = `"s2-${hexOf(digest)}"`;
@@ -53,10 +54,10 @@ function answerNone(state: HandlerState, exchange: Exchange): void {
 
 /**
  * GET/HEAD of any address that a sitemap could have (`isSitemapShaped`), before a cache is looked at or written: the
- * index or a part of the sitemap of the release that is live, else 404. Preview and branch hosts have none, and nothing
+ * index or a part of the sitemap of the release that is live, else 404 or 503, and nothing else answers. Preview and branch hosts have none, and nothing
  * is read for them: a preview may run without a password.
  */
-export async function serveSitemap(state: HandlerState, exchange: Exchange, route: string): Promise<void> {
+export async function serveSitemapAddress(state: HandlerState, exchange: Exchange, route: string): Promise<void> {
   if (state.channel !== 'live') return answerNone(state, exchange);
   const siteRef = await readChannelRef(state);
   if (!siteRef) return answerNotPublished(state, exchange);

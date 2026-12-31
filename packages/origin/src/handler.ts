@@ -47,7 +47,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
-import { serveSitemap } from './sitemap-routes.js';
+import { serveSitemapAddress } from './sitemap-routes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -114,8 +114,9 @@ async function answerRoute(
   }
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
-  // Before any cache and any rule for pages: each answer about a sitemap is decided anew, a 404 too.
-  if (isSitemapShaped(pathname)) return serveSitemap(state, exchange, pathname);
+
+  // Before any cache is asked or written and before any rule for pages: a sitemap has a decision of its own.
+  if (isSitemapShaped(pathname)) return serveSitemapAddress(state, exchange, pathname);
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {

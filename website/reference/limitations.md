@@ -522,7 +522,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - The sitemap knows only `access.yaml`. Pages that your app or proxy protects are listed unless they are closed there.
 - While an emergency deny is in force on a Worker, the whole sitemap answers `403`.
 - A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
-  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need it.
+  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
+  it.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
@@ -535,7 +536,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the
   table in preview before confirming publication. A preview on different code needs a code release first.
-- The server keeps the line numbers of omitted rows for good, each different set once.
+- Older previews lack saved replacements for occupied rows. Refresh the table before taking a page off live
+  with its redirect. The server keeps omitted line numbers and eligible replacement rules with their page IDs
+  in private state indefinitely, each distinct set once.
 - The server checks only its own listeners. List Workers and reserves in `FOLIWAKE_REDIRECT_ORIGINS`, and test the real
   address.
 

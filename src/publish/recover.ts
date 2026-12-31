@@ -23,14 +23,70 @@ import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 
+/** In `meta` of the state database: the operation of the one refresh of refreshForSitemaps. */
+export const SITEMAP_REFRESH_KEY = 'sitemap_refresh';
+
 export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> &
   Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> & {
     commit: (intent: PublishIntent) => Promise<PublishResult>;
   };
 
+function pendingByCache(db: PublisherCore['db']): PendingForCache[] {
+  const byTarget = new Map<string | null, PendingForCache>();
+  for (const row of db.pendingInvalidations()) {
+    const entry = byTarget.get(row.target) ?? { target: row.target, pending: 0, attempts: 0, lastError: null };
+    entry.pending += 1;
+    entry.attempts = Math.max(entry.attempts, row.attempts);
+    entry.lastError = row.last_error ?? entry.lastError;
+    byTarget.set(row.target, entry);
+  }
+  return [...byTarget.values()];
+}
+
 /** §11 reconciliation of the store with this state database, and the pending invalidations per cache. */
 export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: ReconciliationSteps) {
   const { readLiveRef, newIntent, commit, result } = steps;
+
+  const hasCache = steps.activeMembers.some((member) => member.after !== 'caches');
+
+  /** Queues one refresh of everything that can change, for everything that was live up to `through`. */
+  async function refreshWholeSite(
+    through: SiteReleaseId,
+    unexplained: SiteReleaseId[],
+    message: string,
+  ): Promise<PublishResult> {
+    const intent = newIntent('recovery_purge', { requestedBy: 'recover' });
+    intent.reconciled_through = through;
+    intent.unexplained = unexplained;
+    // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
+    // lost or restored database, another publisher's). The purge names the caches configured now, as a
+    // publication does; with none (an app subscriber is none), commit() queues it with no target, as a real
+    // cache's refresh (pending until a cache is configured). The intent commits in the same transaction as
+    // its rows, so a repeat neither re-reconciles nor duplicates them.
+    // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
+    const wholeSite = { urls: [], all_html: true, all_mutable: true, state: 'not_started' as const, attempts: 0 };
+    intent.invalidation = hasCache ? decideCaches(wholeSite, steps) : wholeSite;
+    db.saveIntent(intent, ts(), null, message);
+    await commit(intent);
+    return result(required(db.loadIntent(intent.operation_id), 'stored intent', intent));
+  }
+
+  /**
+   * Once for each site and its state database: an engine before this one may have left another sitemap, or a 404, at any
+   * address in a cache. Null: queued before, or not needed: there is no cache, or nothing was live yet.
+   */
+  async function refreshForSitemaps(): Promise<PublishResult | null> {
+    if (!hasCache || db.getMeta(SITEMAP_REFRESH_KEY) !== null) return null;
+    const live = await readLiveRef();
+    if (!live) {
+      db.setMeta(SITEMAP_REFRESH_KEY, 'nothing was live');
+      return null;
+    }
+    const message = 'the first start of an engine that delivers the sitemap of site.yaml; purging every mutable response';
+    const queued = await refreshWholeSite(live.ref.site_release, [], message);
+    db.setMeta(SITEMAP_REFRESH_KEY, queued.operationId);
+    return queued;
+  }
 
   async function reconcileWithStore(): Promise<PublishResult | null> {
     const live = await readLiveRef();
@@ -52,41 +108,15 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
       id = (await readRecord('site-release', siteReleaseKey(id))).parent;
     }
     if (unexplained.length === 0) return null;
-    const intent = newIntent('recovery_purge', { requestedBy: 'recover' });
-    intent.reconciled_through = live.ref.site_release;
-    intent.unexplained = unexplained;
-    // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
-    // lost or restored database, another publisher's). The purge names the caches configured now, as a
-    // publication does; with none (an app subscriber is none), commit() queues it with no target, as a real
-    // cache's refresh (pending until a cache is configured). The intent commits in the same transaction as
-    // its rows, so a repeat neither re-reconciles nor duplicates them.
-    // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
-    const wholeSite = { urls: [], all_html: true, all_mutable: true, state: 'not_started' as const, attempts: 0 };
-    const hasCache = steps.activeMembers.some((member) => member.after !== 'caches');
-    intent.invalidation = hasCache ? decideCaches(wholeSite, steps) : wholeSite;
-    db.saveIntent(
-      intent,
-      ts(),
-      null,
-      `${unexplained.length} committed site release(s) up to ${live.ref.site_release} have no invalidation state in this database; purging all HTML and every other mutable response (indexes, 404s)`,
+    const through = live.ref.site_release;
+    return refreshWholeSite(
+      through,
+      unexplained,
+      `${unexplained.length} committed site release(s) up to ${through} have no invalidation state in this database; purging all HTML and every other mutable response (indexes, 404s)`,
     );
-    await commit(intent);
-    return result(required(db.loadIntent(intent.operation_id), 'stored intent', intent));
   }
 
-  function pendingByCache(): PendingForCache[] {
-    const byTarget = new Map<string | null, PendingForCache>();
-    for (const row of db.pendingInvalidations()) {
-      const entry = byTarget.get(row.target) ?? { target: row.target, pending: 0, attempts: 0, lastError: null };
-      entry.pending += 1;
-      entry.attempts = Math.max(entry.attempts, row.attempts);
-      entry.lastError = row.last_error ?? entry.lastError;
-      byTarget.set(row.target, entry);
-    }
-    return [...byTarget.values()];
-  }
-
-  return { reconcileWithStore, pendingByCache };
+  return { reconcileWithStore, refreshForSitemaps, pendingByCache: () => pendingByCache(db) };
 }
 
 export type RecoverSteps = Pick<PublisherSteps, 'terminal' | 'guarded'> &

@@ -169,6 +169,7 @@ function publisherInterface(ops: Operations & PublisherRuns, core: PublisherCore
     status: ops.status,
     previewVersion: ops.previewVersion,
     recover: locked('recover', ops.recover),
+    refreshForSitemaps: locked('refresh for sitemaps', ops.refreshForSitemaps),
     runInvalidations: ops.runInvalidations,
     settleInvalidation: ops.settleInvalidation,
     // Not part of the interface: test/ops helpers.
@@ -190,7 +191,10 @@ interface Leases {
 }
 
 /** The runs that are not operations: cache refreshes, recovery and status. */
-type PublisherRuns = ReturnType<typeof invalidationSteps> & ReturnType<typeof recoverOp> & ReturnType<typeof statusOp>;
+type PublisherRuns = ReturnType<typeof invalidationSteps> &
+  ReturnType<typeof recoverOp> &
+  ReturnType<typeof statusOp> &
+  Pick<ReturnType<typeof reconciliation>, 'refreshForSitemaps'>;
 
 export async function createPublisher(options: PublisherOptions = {}): Promise<Publisher> {
   const settings = publisherSettings(options);
@@ -229,7 +233,7 @@ function publisherOver(
   const commitPoint = commitSteps(core, { ...ops, ...rows, ...sizeGate, activeTarget });
   const refreshSteps = { ...rows, activePurger, settleDelayMs, lock, refreshLock };
   const invalidation = invalidationSteps(core, refreshSteps);
-  const { reconcileWithStore, pendingByCache } = reconciliation(core, {
+  const { reconcileWithStore, refreshForSitemaps, pendingByCache } = reconciliation(core, {
     ...ops,
     ...rows,
     activeTarget,
@@ -238,6 +242,7 @@ function publisherOver(
   const recovery = { ...ops, ...invalidation, ...commitPoint, reconcileWithStore, pendingByCache };
   const runs = {
     ...invalidation,
+    refreshForSitemaps,
     ...recoverOp(core, recovery),
     ...statusOp(core, { ...recovery, activePurger, activeTarget, liveOrigin: settings.liveOrigin }),
   };

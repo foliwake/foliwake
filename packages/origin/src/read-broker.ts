@@ -213,19 +213,21 @@ async function readIndexRows(store: Pick<Store, 'get'>, digest: string): Promise
   return index.rows;
 }
 
+export interface ReadBrokerOptions {
+  store: BrokerStore;
+  site: string;
+  verifyToken: ServiceTokenVerifier;
+  limits?: ReadLimits | null;
+  emergencyDeny?: readonly CompiledGlob[];
+}
+
 export function createReadBroker({
   store,
   site,
   verifyToken,
   limits = null,
   emergencyDeny = [],
-}: {
-  store: BrokerStore;
-  site: string;
-  verifyToken: ServiceTokenVerifier;
-  limits?: ReadLimits | null;
-  emergencyDeny?: readonly CompiledGlob[];
-}): ReadBroker {
+}: ReadBrokerOptions): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
   // Each read made for a request carries that request's signal (broker-signals.ts).
