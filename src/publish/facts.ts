@@ -1,11 +1,18 @@
 // Small readers the publisher (src/publish/index.ts) uses for facts it must have: a field an
 // intent carries at a given state, and the message or retry hint of a caught value.
+import type { SnapshotEntry } from './db.js';
 
 // A fact the intent must carry at this point of its state machine; a missing
 // one is a programming error (as the TypeError of reading it would have been).
 export function required<T>(value: T | null | undefined, what: string, intent: { operation_id: string }): T {
-  if (value === null || value === undefined) throw new TypeError(`operation ${intent.operation_id}: ${what} is missing`);
+  if (value === null || value === undefined)
+    throw new TypeError(`operation ${intent.operation_id}: ${what} is missing`);
   return value;
+}
+
+// The prepared pages of an operation by ID.
+export function snapshotsById(snapshot: readonly SnapshotEntry[]): ReadonlyMap<string, SnapshotEntry> {
+  return new Map(snapshot.map((item) => [item.page_id, item]));
 }
 
 // `error.message` of a caught value, when it is a string.

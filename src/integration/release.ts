@@ -9,6 +9,7 @@ import {
   type CodeReleaseRecord,
   type ContentEntry,
   type ContentReleaseRecord,
+  type PlacedEntry,
   type SiteReleaseRecord,
   PREVIEW_PREFIX,
   findEntry,
@@ -105,7 +106,7 @@ export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewR
 }
 
 /** The page entry of `pageId` in the release, or null. */
-export function pageOf(release: PreviewRelease, pageId: string): { path: string; entry: ContentEntry } | null {
+export function pageOf(release: Pick<PreviewRelease, 'cr'>, pageId: string): PlacedEntry | null {
   return findEntry(release.cr, pageId);
 }
 

@@ -7,6 +7,7 @@ import { routeIsOpen } from '@foliwake/origin/route-access';
 import { indexFilter, sitemapTargetOf } from '@foliwake/release-formats/query';
 import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
 
+import { pagesById as pagesOfContent } from '../../publish/records.js';
 import { type ChannelRelease, pagesById } from '../preview-changes.js';
 import type { CodeFacts } from './code-facts.js';
 import type { Entries, Outcome, OutcomeName } from './outcomes.js';
@@ -129,14 +130,15 @@ export interface RoleChange {
 export function roleChanges(live: ChannelRelease, code: CodeFacts, outcomes: readonly Outcome[]) {
   const parts = fragmentPaths(code.chrome, live.cr.entries);
   const results = outcomes.map(({ name, entries, code: { chrome } }) => {
-    const paths = new Map(Object.entries(entries).map(([path, entry]) => [entry.page_id, path]));
-    return { name, paths, parts: fragmentPaths(chrome, entries) };
+    return { name, pages: pagesOfContent({ entries }), parts: fragmentPaths(chrome, entries) };
   });
   const changes = new Map<string, RoleChange>();
   for (const [id, { path }] of pagesById(live)) {
     const wasPart = parts.has(path);
-    const isOther = ({ paths, parts: now }: (typeof results)[number]) =>
-      paths.has(id) && now.has(paths.get(id)!) !== wasPart;
+    const isOther = ({ pages, parts: now }: (typeof results)[number]) => {
+      const page = pages.get(id);
+      return page !== undefined && now.has(page.path) !== wasPart;
+    };
     const when = results.filter(isOther).map(({ name }) => name);
     if (when.length > 0) changes.set(id, { code: wasPart ? 'PART_BECOMES_PAGE' : 'PAGE_BECOMES_PART', when });
   }

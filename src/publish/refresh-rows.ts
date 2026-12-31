@@ -126,10 +126,10 @@ export function appRows(options: RowRunnerOptions) {
     return [row, ...others.filter((other) => cachesOwed(other).length === 0)];
   }
 
-  function releaseOf(operationId: OperationId, live: LiveForHook | null): HookRelease {
+  /** `livePage`: the first page of live, the same for every row of a hook. */
+  function releaseOf(operationId: OperationId, live: LiveForHook | null, livePage: string | null): HookRelease {
     const intent = db.loadIntentFacts(operationId);
     const kind = intent?.init ? 'init' : (intent?.kind ?? 'recovery_purge');
-    const livePage = live ? (Object.keys(live.cr.entries).sort()[0] ?? null) : null;
     const operation = { id: operationId, kind };
     const target = intent?.target;
     if (target)
@@ -151,7 +151,8 @@ export function appRows(options: RowRunnerOptions) {
 
   async function hookRequest(group: readonly InvalidationRow[]): Promise<PurgeRequest> {
     const live = await options.loadLive();
-    const releases = group.map((row) => releaseOf(row.operation_id, live));
+    const livePage = live ? (Object.keys(live.cr.entries).sort()[0] ?? null) : null;
+    const releases = group.map((row) => releaseOf(row.operation_id, live, livePage));
     const newest = releases.reduce((a, b) => (b.generation > a.generation ? b : a));
     const urls = [...new Set(group.flatMap((row) => parseUrlList(row.urls)))].sort();
     const allHtml = group.some((row) => row.all_html === 1);

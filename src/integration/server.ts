@@ -24,7 +24,7 @@ import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
-import { reviewMediaKey } from './release.js';
+import { pageOf, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
@@ -210,8 +210,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const pageId = item?.page_id ?? null;
     const where = (channel: typeof live) => {
       if (!channel) return null;
-      const entry = pageId ? Object.entries(channel.cr.entries).find(([, e]) => e.page_id === pageId) : undefined;
-      return { siteRelease: channel.siteRelease, generation: channel.generation, contains: Boolean(entry), path: entry ? entry[0] : null, bodySha256: entry ? entry[1].body.slice('sha256:'.length) : null };
+      const entry = pageId ? pageOf(channel, pageId) : null;
+      return { siteRelease: channel.siteRelease, generation: channel.generation, contains: Boolean(entry), path: entry?.path ?? null, bodySha256: entry ? entry.entry.body.slice('sha256:'.length) : null };
     };
     const target = rt.store.latestTargetFor(rt.config.id, page);
     const proof = target?.freshness.find((f) => f.uuid === page.uuid && f.lang === page.lang)?.proof ?? null;
@@ -448,7 +448,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const page = target.pages.find((p) => p.path === rest);
     const related = page ? null : target.related.find((r) => r.path === rest);
     const pageId = page?.pageId ?? related?.pageId;
-    const entry = pageId ? Object.entries(release.cr.entries).find(([p, e]) => p === rest && e.page_id === pageId)?.[1] : undefined;
+    const entry = pageId && pageOf(release, pageId)?.path === rest ? release.cr.entries[rest] : undefined;
     if (!entry) return sendText(res, 404, 'Not found\n', method);
     const body = await readPreviewBody(rt.engine.store, entry.body);
     const { shell, chrome } = await readReviewFrame(rt.engine.store, release, entry);

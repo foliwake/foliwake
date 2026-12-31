@@ -66,7 +66,8 @@ function retryAtOf(result: Pick<SyncResult, 'code' | 'retryAfterMs'>): string | 
 /** The items of `pages` in the selection before the sync ("Preview this page"); null: no scope, an ordinary sync. */
 function scopeOf(before: readonly { page_id: string; native_id: string }[] | null, pages: readonly string[] | null) {
   if (pages === null || before === null) return null;
-  const nativeIds = before.filter((item) => pages.includes(item.page_id)).map((item) => item.native_id);
+  const wanted = new Set(pages);
+  const nativeIds = before.filter((item) => wanted.has(item.page_id)).map((item) => item.native_id);
   return nativeIds.length ? { kind: 'items' as const, nativeIds } : null;
 }
 

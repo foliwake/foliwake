@@ -49,14 +49,15 @@ export const reconcile = (message: string): PublishError =>
 // Where a kept entry was prepared: the base preview's own operation when it
 // prepared the page, else what that operation recorded for its kept entry;
 // null when this state database does not know (never guessed).
-export function preparedBy(
+export function preparedByOf(
   baseIntent: IntentFacts | null,
   baseId: SiteReleaseId,
-  pageId: string,
-): RetainedEntry['prepared_by'] {
-  if (!baseIntent) return null;
-  if (baseIntent.pages.includes(pageId)) return { operation: baseIntent.operation_id, site_release: baseId };
-  return baseIntent.retained?.find((r) => r.page_id === pageId)?.prepared_by ?? null;
+): (pageId: string) => RetainedEntry['prepared_by'] {
+  if (!baseIntent) return () => null;
+  const { operation_id: operation, pages, retained = [] } = baseIntent;
+  const prepared = new Set(pages);
+  const earlier = new Map(retained.map((kept) => [kept.page_id, kept.prepared_by]));
+  return (pageId) => (prepared.has(pageId) ? { operation, site_release: baseId } : (earlier.get(pageId) ?? null));
 }
 
 // Entries this preview keeps without compiling them must have the dialect this code gives their

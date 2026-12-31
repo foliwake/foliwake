@@ -7,8 +7,10 @@ import {
   type CodeReleaseId,
   type ContentEntry,
   type ContentReleaseRecord,
+  type PlacedEntry,
   type SiteReleaseRecord,
   entryDigest,
+  pagesById,
 } from './records.js';
 
 /** The preview holds new code that is not live: every page rebuilt against it, released only as one pair. */
@@ -20,13 +22,6 @@ export const isPendingCode = (
 /** Live content operations that change pages only; anything else (code, rollbacks, migrations) a pending release never goes over. */
 export const CONTENT_ONLY: ReadonlySet<string> = new Set(['content_publish', 'unpublish']);
 
-type Placed = { path: string; entry: ContentEntry };
-
-/** The pages of a release by ID. */
-function byPageId({ entries }: ContentReleaseRecord): Map<string, Placed> {
-  return new Map(Object.entries(entries).map(([path, entry]) => [entry.page_id, { path, entry }]));
-}
-
 /**
  * Pages whose live version differs between two live content releases (path, rendering or presence), of `only` when it
  * is given.
@@ -36,8 +31,8 @@ export function changedPages(
   now: ContentReleaseRecord,
   only?: Iterable<string>,
 ): string[] {
-  const [was, is] = [byPageId(before), byPageId(now)];
-  const isSame = (a: Placed | undefined, b: Placed | undefined): boolean => {
+  const [was, is] = [pagesById(before), pagesById(now)];
+  const isSame = (a: PlacedEntry | undefined, b: PlacedEntry | undefined): boolean => {
     if (a === undefined || b === undefined) return a === b;
     return a.path === b.path && entryDigest(a.entry, before.html_contract) === entryDigest(b.entry, now.html_contract);
   };
@@ -57,7 +52,7 @@ export function liveChangesNotInPreview(
   now: ContentReleaseRecord,
   preview: ContentReleaseRecord,
 ): string[] {
-  const [live, previewed] = [byPageId(now), byPageId(preview)];
+  const [live, previewed] = [pagesById(now), pagesById(preview)];
   return changedPages(before, now).filter((pageId) => {
     const atLive = live.get(pageId);
     const inPreview = previewed.get(pageId);
