@@ -17,7 +17,7 @@ import { lessonFiles, pagesSite } from './pages-site.js';
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
 const COUNT = 3;
 
-/** The answers after `removeLists` took lists out of the database of a site: those of `least` publisher's rows or more. */
+/** The answers after `removeLists` took lists out of a site's database: of `least` publisher's rows or more. */
 function answersAfter(removeLists, least) {
   let removedAt; // by the ID of the operation, core's and the publisher's
   let storage;

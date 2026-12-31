@@ -8,15 +8,18 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 
+import { appliedLines } from '../../dist/cli/render/operation-gc.js';
 import { configLockOf } from '../../dist/admin/config-file.js';
+import { makeCleaningTables } from '../../dist/operations/detail-removal/records.js';
 import { clearStateTables } from '../../dist/operations/storage-reset.js';
 import { backupDataDir, restoreDataDir } from '../../dist/server/data-backup.js';
 import { withFileLock } from '../../dist/shared/file-lock.js';
 import { sleep } from '../../dist/shared/sleep.js';
 import { createStateLock } from '../../dist/shared/state-lock.js';
+import { loadProjectConfig } from '../../dist/sites/config.js';
 import { serverDatabaseFile } from '../../dist/sites/store/open.js';
 import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
-import { bind, NOW, addCore, addIntent, intentOf, makeState } from './detail-removal-site.js';
+import { bind, NOW, addCore, addIntent, addRefresh, intentOf, makeState } from './detail-removal-site.js';
 import {
   DUE,
   apply,
@@ -27,6 +30,7 @@ import {
   operationRows,
   records,
   removedIds,
+  seenOf,
   setKeepDays,
   shownOf,
   withDatabase,
@@ -51,8 +55,9 @@ describe('what goes', T, () => {
   test('the lists of what is due, whole rows of the journal, and every time as it was', async () => {
     const { site } = await filled();
     const before = operationRows(site);
-    const shown = await shownOf(site);
-    const result = await apply(site, { shown });
+    const seen = await seenOf(site);
+    const { shown } = seen;
+    const result = await apply(site, { seen });
     const { removable } = shown;
     assert.equal(result.ended, 'done');
     assert.deepEqual(result.removed, {
@@ -107,6 +112,34 @@ describe('what goes', T, () => {
     assert.equal(report.byAge.at(-1).operations, 0);
   });
 
+  test('only what was shown goes: what becomes old enough or replaced since waits for the next run', async () => {
+    const { site } = await filled();
+    const seen = await seenOf(site);
+    const nextPreview = (db) => {
+      addIntent(db, { id: 'op_p5', days: 0, intent: intentOf({ generation: 5 }) });
+      addCore(db, { id: 'co_restored', days: 400 });
+    };
+    withDatabase(site, nextPreview);
+    assert.equal((await apply(site, { seen })).ended, 'done');
+    assert.deepEqual(removedIds(site), DUE, 'op_p4 is not the newest any more, but nobody was told of it');
+    assert.equal((await apply(site)).ended, 'done');
+    assert.deepEqual(removedIds(site), [...DUE, 'co_restored', 'op_p4'].sort());
+    const empty = await seenOf(site);
+    withDatabase(site, (db) => addCore(db, { id: 'co_later', days: 400 }));
+    assert.equal((await apply(site, { seen: empty })).removed.batches, 0);
+  });
+
+  test('what was shown and is needed when its turn comes keeps its lists', async () => {
+    const { site } = await filled();
+    const hold = () => withDatabase(site, (db) => addRefresh(db, 'op_p2'));
+    const { ended, removed } = await apply(site, { onCommit: afterCommit(1, hold) });
+    assert.deepEqual([ended, removed.batches], ['done', DUE.length - 1]);
+    assert.deepEqual(
+      removedIds(site),
+      DUE.filter((id) => id !== 'op_p2'),
+    );
+  });
+
   test('batches are limited by rows and by bytes; a larger row goes alone', async () => {
     for (const [limits, batches] of [
       [{ rows: 4, bytes: 1e9 }, 2],
@@ -144,11 +177,11 @@ describe('what goes', T, () => {
 
 describe('a stop', T, () => {
   for (const when of ['before', 'after']) {
-    test(`the process is killed right ${when} each commit: whole batches, a true journal, and a run that goes on`, async () => {
+    test(`killed right ${when} each commit: whole batches, a true journal, and a run that goes on`, async () => {
       for (let commit = 0; commit < COMMITS; commit++) {
         const { file, site } = await filled();
-        const shown = await shownOf(site);
-        const { signal } = await applyInProcess({ file, shown, kill: { commit, when } });
+        const seen = await seenOf(site);
+        const { signal } = await applyInProcess({ file, seen, kill: { commit, when } });
         assert.equal(signal, 'SIGKILL');
         const done = when === 'after' ? commit : commit - 1; // the last commit that took place
         assert.equal(records(site).approvals.length, done >= 0 ? 1 : 0);
@@ -164,9 +197,18 @@ describe('a stop', T, () => {
 
   test('a run that was killed is told in the next report', async () => {
     const { file, site } = await filled();
-    await applyInProcess({ file, shown: await shownOf(site), kill: { commit: 2, when: 'after' } });
+    await applyInProcess({ file, seen: await seenOf(site), kill: { commit: 2, when: 'after' } });
     const { lastCleaning } = await shownOf(site);
     assert.deepEqual([lastCleaning.ended, lastCleaning.batches], [null, 2]);
+  });
+
+  test('a run that the journal does not have any more removes nothing more', async () => {
+    const { site } = await filled();
+    const lose = () => withDatabase(site, (db) => db.exec('DELETE FROM operation_cleanings'));
+    const { ended, removed, reason } = await apply(site, { onCommit: afterCommit(1, lose) });
+    assert.deepEqual([ended, removed.batches], ['failed', 1]);
+    assert.match(reason, /journal/);
+    assert.equal(removedIds(site).length, 1);
   });
 
   test('a signal ends it after the batch that is being done', async () => {
@@ -183,7 +225,7 @@ describe('a stop', T, () => {
     const seen = new Set();
     for (let blocks = 8; blocks <= 1024; blocks *= 2) {
       const { file, site } = await filled();
-      const { result } = await applyInProcess({ file, shown: await shownOf(site) }, { blocks });
+      const { result } = await applyInProcess({ file, seen: await seenOf(site) }, { blocks });
       seen.add(result.ended);
       if (result.ended !== 'done') assert.match(result.reason, /disk/);
       assert.equal(removedIds(site).length, result.removed.batches);
@@ -198,8 +240,8 @@ describe('a stop', T, () => {
 describe('others at work', T, () => {
   test('two processes at once: each operation is reduced once, and both journals are true', async () => {
     const { file, site } = await filled();
-    const shown = await shownOf(site);
-    const runs = await Promise.all([1, 2].map(() => applyInProcess({ file, shown, pauseMs: 5 })));
+    const seen = await seenOf(site);
+    const runs = await Promise.all([1, 2].map(() => applyInProcess({ file, seen, pauseMs: 5 })));
     assert.deepEqual(
       runs.map(({ result }) => result.ended),
       ['done', 'done'],
@@ -243,12 +285,12 @@ describe('others at work', T, () => {
   for (const [name, hold] of Object.entries(HOLDERS)) {
     test(`${name}: it waits for its turn, and gives up without a change when that does not come`, async () => {
       const made = await filled();
-      const shown = await shownOf(made.site);
+      const seen = await seenOf(made.site);
       const letGo = await hold(made);
       try {
-        const refused = await apply(made.site, { shown, patienceMs: 100 });
+        const refused = await apply(made.site, { seen, patienceMs: 100 });
         assert.deepEqual([refused.ended, refused.approved], ['busy', null]);
-        const waiting = apply(made.site, { shown });
+        const waiting = apply(made.site, { seen });
         await sleep(500);
         await letGo();
         assert.equal((await waiting).ended, 'done');
@@ -259,6 +301,46 @@ describe('others at work', T, () => {
       assert.equal(records(made.site).runs.length, 1);
     });
   }
+
+  test('busy after some batches: the reason does not say that nothing was changed, and the approval is told', async () => {
+    const { site } = await filled();
+    const db = new DatabaseSync(site.dbPath);
+    const { promise, resolve } = Promise.withResolvers();
+    let held;
+    const take = () => setImmediate(() => (held = createStateLock(db).run('publish', () => promise)));
+    try {
+      const result = await apply(site, { onCommit: afterCommit(2, take), patienceMs: 100, pauseMs: 20 });
+      assert.deepEqual([result.ended, result.approved, result.removed.batches], ['busy', 90, 2]);
+      const text = appliedLines(result, null).join('\n');
+      assert.match(text, /^Not finished: the site is busy: publish works on it since 2.*, process \d+ on /);
+      assert.match(text, /^Approved for this site: 90 days, as the shortest time\.$/m);
+      assert.match(text, /^Removed the lists of /m);
+      assert.doesNotMatch(text, /[Nn]othing was/);
+    } finally {
+      resolve();
+      await held;
+      db.close();
+    }
+    assertWholeBatches(site);
+  });
+
+  test('a reader that stays open sees the site as it was; the cleaning goes on beside it', async () => {
+    const { site } = await filled();
+    const reader = new DatabaseSync(site.dbPath, { readOnly: true });
+    const marked = () =>
+      reader.prepare('SELECT count(*) AS n FROM operations WHERE details_removed_at IS NOT NULL').get().n;
+    try {
+      reader.exec('BEGIN');
+      assert.equal(marked(), 0);
+      assert.equal((await apply(site)).ended, 'done');
+      assert.equal(marked(), 0);
+      reader.exec('COMMIT');
+      assert.equal(marked(), 4);
+    } finally {
+      reader.close();
+    }
+    assertWholeBatches(site);
+  });
 
   test('work that began between two batches blocks the rest, and is named', async () => {
     const { site } = await filled();
@@ -274,10 +356,10 @@ describe('others at work', T, () => {
 describe('the setting and the approval', T, () => {
   test('a setting that changed after it was shown: no approval, nothing removed', async () => {
     const { file, site } = await filled();
-    const shown = await shownOf(site);
+    const seen = await seenOf(site);
     for (const keepDays of [7, 91, 'forever']) {
       setKeepDays(file, keepDays);
-      const result = await apply(site, { shown });
+      const result = await apply(site, { seen });
       assert.deepEqual([result.ended, result.approved], ['setting-changed', null]);
       assert.match(result.reason, new RegExp(`keepDays is ${keepDays} now, not 90`));
     }
@@ -297,12 +379,12 @@ describe('the setting and the approval', T, () => {
 
   test('a setting that cannot be read, or a site that is gone, removes nothing', async () => {
     const { file, site } = await filled();
-    const shown = await shownOf(site);
+    const seen = await seenOf(site);
     const broken = ['{', JSON.stringify({ version: 1, sites: [] })];
     broken.push(JSON.stringify({ version: 1, sites: [{ id: 'docs', operationDetails: { keepDays: 1 } }] }));
     for (const text of broken) {
       writeFileSync(file, text);
-      assert.equal((await apply(site, { shown })).ended, 'failed');
+      assert.equal((await apply(site, { seen })).ended, 'failed');
     }
     assert.deepEqual(records(site), { approvals: [], runs: [] });
   });
@@ -361,6 +443,51 @@ describe('the setting and the approval', T, () => {
     }
   });
 
+  test('a decision that somebody made since it was shown is not overwritten; the same one again is harmless', async () => {
+    const decide = (site, days) => {
+      const sql = `INSERT OR REPLACE INTO operation_retention VALUES ('docs', '${days}', 'operator:other', '2026-06-30')`;
+      withDatabase(site, (db) => {
+        makeCleaningTables(db);
+        db.exec(sql);
+      });
+    };
+    for (const [earlier, meanwhile] of [
+      [null, 'forever'],
+      [null, 7],
+      [90, 'forever'],
+      ['forever', 30],
+    ]) {
+      const { site } = await filled();
+      if (earlier !== null) decide(site, earlier);
+      const seen = await seenOf(site);
+      decide(site, meanwhile);
+      const { ended, approved } = await apply(site, { seen });
+      assert.deepEqual([ended, approved], ['approval-changed', null]);
+      assert.deepEqual(records(site), { approvals: [['docs', String(meanwhile)]], runs: [] });
+      assert.deepEqual(removedIds(site), []);
+    }
+    const { site } = await filled();
+    const seen = await seenOf(site);
+    decide(site, 90);
+    assert.equal((await apply(site, { seen })).ended, 'done');
+  });
+
+  test('another state folder or storage for the site in the configuration: nothing goes', async () => {
+    const changes = [
+      { stateDir: './state/other' },
+      { storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'other' } },
+    ];
+    for (const change of changes) {
+      const { file, site } = await filled();
+      const config = JSON.parse(readFileSync(file, 'utf8'));
+      Object.assign(config.sites[0], change);
+      const write = () => writeFileSync(file, JSON.stringify(config));
+      const { ended, reason, removed } = await apply(site, { onCommit: afterCommit(1, write) });
+      assert.deepEqual([ended, removed.batches], ['failed', 1]);
+      assert.match(reason, /the configuration names another (state folder|storage) for site docs now/);
+    }
+  });
+
   test('another approval between two batches ends the run', async () => {
     const { site } = await filled();
     const replace = () => withDatabase(site, (db) => db.exec("UPDATE operation_retention SET keep_days = 'forever'"));
@@ -370,11 +497,46 @@ describe('the setting and the approval', T, () => {
 });
 
 describe('a state folder that is not as it was', T, () => {
+  /** Two old previews, their site as `named`, in a folder without a record of its site. */
+  async function unbound(named) {
+    const made = await filled((db) => {
+      for (const generation of [1, 2]) {
+        addIntent(db, { id: `op_${generation}`, intent: intentOf({ generation, ...named }) });
+      }
+    });
+    rmSync(path.join(made.site.stateDir, 'site-binding.json'));
+    return made;
+  }
+
+  for (const [name, named, reasons] of [
+    ['another site’s publications', { site: 'other' }, ['other-site', 'other-site']],
+    ['publications that name no site', {}, ['missing-evidence']],
+  ]) {
+    test(`no record of its site, and ${name}: they keep their lists, with a storage and without`, async () => {
+      const { file, site } = await unbound(named);
+      const local = { ...site, storageTarget: null };
+      for (const one of [site, local]) {
+        if (one === local) {
+          const config = JSON.parse(readFileSync(file, 'utf8'));
+          delete config.sites[0].storage;
+          writeFileSync(file, JSON.stringify(config));
+        }
+        const { blocked } = await shownOf(one);
+        assert.deepEqual(
+          blocked.first.map(({ reason }) => reason),
+          reasons,
+        );
+        assert.equal((await apply(one)).ended, 'blocked');
+      }
+      assert.deepEqual(removedIds(site), []);
+    });
+  }
+
   test('it belongs to another site since it was shown: not even an approval is written', async () => {
     const { site } = await filled();
-    const shown = await shownOf(site);
+    const seen = await seenOf(site);
     bind(site, { site: 'other' });
-    const { ended, approved, blocked } = await apply(site, { shown });
+    const { ended, approved, blocked } = await apply(site, { seen });
     assert.deepEqual([ended, approved, blocked.first[0].reason], ['blocked', null, 'other-site']);
     assert.deepEqual(records(site), { approvals: [], runs: [] });
   });
@@ -389,20 +551,20 @@ describe('a state folder that is not as it was', T, () => {
 
   test('a storage reset keeps the approval and the journal; while it is unfinished, nothing goes', async () => {
     const { site } = await filled();
-    const shown = await shownOf(site);
-    await apply(site, { shown });
+    const seen = await seenOf(site);
+    await apply(site, { seen });
     const before = records(site);
     withDatabase(site, clearStateTables);
     assert.deepEqual(records(site), before);
     const marker = path.join(site.stateDir, 'reset-storage.json');
     writeFileSync(marker, JSON.stringify({ schema: 'site-reset-storage/1', site: 'docs', done: ['archive-state'] }));
-    assert.equal((await apply(site, { shown })).ended, 'blocked');
+    assert.equal((await apply(site, { seen })).ended, 'blocked');
     rmSync(marker);
     (await makeState(site)).close();
     assert.equal((await apply(site)).ended, 'done');
   });
 
-  test('a backup from before the cleaning brings the lists back, without an approval; one from after has neither', async () => {
+  test('a backup from before brings the lists back, and no approval; one from after has the approval, and no lists', async () => {
     const { dir, site } = await filled();
     const archives = ['before', 'after'].map((name) => path.join(tmp, `${path.basename(dir)}-${name}.tar.gz`));
     const whole = operationRows(site);
@@ -427,6 +589,28 @@ describe('a state folder that is not as it was', T, () => {
     assert.equal((await apply(newer)).removed.batches, 0);
   });
 
+  test('a backup while the lists go: whole batches, a true journal, and a restored site where the rest goes', async () => {
+    const { dir, file, site } = await filled();
+    const seen = await seenOf(site);
+    const archive = path.join(tmp, `${path.basename(dir)}-during.tar.gz`);
+    const running = applyInProcess({ file, seen, pauseMs: 300 });
+    while (records(site).runs[0]?.batches !== 2) await sleep(10);
+    await backupDataDir(dir, archive);
+    assert.equal((await running).result.ended, 'done');
+    const target = mkdtempSync(path.join(tmp, 'during-'));
+    await restoreDataDir(target, archive);
+    const { sites } = await loadProjectConfig({ file: path.join(target, path.basename(file)), env: {} });
+    const restored = sites.get('docs');
+    const before = removedIds(restored).length;
+    assert.ok(before >= 2 && before < DUE.length, `${before} without lists`);
+    assertWholeBatches(restored);
+    const { approvals, runs } = records(restored);
+    assert.deepEqual([approvals, runs.length, runs[0].ended], [[['docs', '90']], 1, null]);
+    assert.equal((await apply(restored)).ended, 'done');
+    assert.deepEqual(removedIds(restored), DUE);
+    assertWholeBatches(restored);
+  });
+
   test('a database from before the columns and tables: they are added, and the lists go', async () => {
     const { site } = await filled((db) => {
       dueHistory(db);
@@ -441,7 +625,7 @@ describe('a state folder that is not as it was', T, () => {
   test('the age counts from the moment that was shown', async () => {
     const { site } = await filled((db) => addCore(db, { id: 'co_edge', days: 89 }));
     assert.equal((await apply(site)).removed.syncs, 0);
-    const later = { ...(await shownOf(site)), scannedAt: new Date(NOW.getTime() + 2 * 864e5).toISOString() };
-    assert.equal((await apply(site, { shown: later })).removed.syncs, 1);
+    const later = await seenOf(site, new Date(NOW.getTime() + 2 * 864e5));
+    assert.equal((await apply(site, { seen: later })).removed.syncs, 1);
   });
 });

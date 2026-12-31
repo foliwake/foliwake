@@ -6,20 +6,28 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { cleanSite } from '../../dist/operations/detail-removal/cleaning.js';
+import { inspectSite } from '../../dist/operations/detail-removal/site-report.js';
+import { storageTarget } from '../../dist/sites/storage-config.js';
 
 /** Long after everything that a test does: all of it is old enough. */
 const MUCH_LATER = '2099-01-01T00:00:00.000Z';
-const KEEP_DAYS = 7;
+const OPERATION_DETAILS = { keepDays: 7 };
+const STORAGE = { endpoint: 'http://127.0.0.1:1', bucket: 'example' };
 
 /** Cleans the database of the site `id`; how many operations lost their lists. */
 export async function cleanDatabase(dbPath, id = 'local') {
-  const folder = `${dbPath}.cleaning`; // a configuration of its own, and no record of another site
+  const folder = `${dbPath}.cleaning`; // a configuration and a record of the site of its own
   mkdirSync(folder, { recursive: true });
   const configFile = path.join(folder, 'foliwake.config.json');
-  writeFileSync(configFile, JSON.stringify({ sites: [{ id, operationDetails: { keepDays: KEEP_DAYS } }] }));
-  const site = { id, dbPath, configFile, stateDir: folder, storageTarget: null };
-  const shown = { keepDays: { value: KEEP_DAYS, from: 'site' }, scannedAt: MUCH_LATER };
-  const result = await cleanSite({ site, shown, by: 'operator:test', pauseMs: 0 });
+  const entry = { id, stateDir: '.', storage: STORAGE, operationDetails: OPERATION_DETAILS };
+  writeFileSync(configFile, JSON.stringify({ sites: [entry] }));
+  const target = storageTarget(STORAGE);
+  const record = { schema: 'site-state-binding/1', site: id, storage_target: target, adopted: false };
+  writeFileSync(path.join(folder, 'site-binding.json'), JSON.stringify(record));
+  const places = { configFile, stateDir: folder, storageTarget: target };
+  const site = { id, dbPath, operationDetails: OPERATION_DETAILS, ...places };
+  const { report: shown, candidates } = await inspectSite(site, () => new Date(MUCH_LATER));
+  const result = await cleanSite({ site, shown, candidates, by: 'operator:test', pauseMs: 0 });
   assert.equal(result.ended, 'done', JSON.stringify(result));
   const { previews, publications, syncs } = result.removed;
   return { operations: previews + publications, core_operations: syncs };

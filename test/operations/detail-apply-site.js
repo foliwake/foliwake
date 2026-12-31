@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { cleanSite } from '../../dist/operations/detail-removal/cleaning.js';
-import { reportSite } from '../../dist/operations/detail-removal/site-report.js';
+import { inspectSite, reportSite } from '../../dist/operations/detail-removal/site-report.js';
 import { NOW, addBranchOperation, addCore, addIntent, intentOf, makeState, project } from './detail-removal-site.js';
 
 const CHILD = fileURLToPath(new URL('./detail-apply-child.mjs', import.meta.url));
@@ -56,10 +56,16 @@ export function setKeepDays(file, keepDays) {
 
 export const shownOf = async (site) => reportSite(site, () => NOW);
 
-/** Shows the site and cleans it, one operation in each batch. */
-export async function apply(site, options = {}) {
-  const shown = options.shown ?? (await shownOf(site));
-  return cleanSite({ site, by: 'operator:test', pauseMs: 0, limits: { rows: 1, bytes: 1e9 }, ...options, shown });
+/** What the person saw of the site, `now` or as of NOW: the report, and which operations it counted. */
+export async function seenOf(site, now = NOW) {
+  const { report: shown, candidates } = await inspectSite(site, () => now);
+  return { shown, candidates };
+}
+
+/** Shows the site and cleans it, one operation in each batch; or cleans it after what was `seen` before. */
+export async function apply(site, { seen, ...options } = {}) {
+  const asked = { by: 'operator:test', pauseMs: 0, limits: { rows: 1, bytes: 1e9 } };
+  return cleanSite({ site, ...asked, ...options, ...(seen ?? (await seenOf(site))) });
 }
 
 /** What `work` does with the database, on a connection of its own. */
@@ -102,7 +108,7 @@ export const removedIds = (site) =>
 
 const hasLists = ({ snapshot, results }) => snapshot !== undefined || (results?.[0].items.length ?? 0) > 0;
 
-/** Holds after any stop: each row is whole or reduced, never between, and the journal counts exactly the reduced ones. */
+/** Holds after any stop: each row is whole or reduced, never between, and the journal counts just the reduced ones. */
 export function assertWholeBatches(site) {
   withDatabase(site, (db) => assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'));
   const rows = operationRows(site).filter(({ id, body }) => body !== null && id !== 'co_publish');
@@ -112,8 +118,8 @@ export function assertWholeBatches(site) {
 }
 
 /** A cleaning in a process of its own; `blocks`: the largest file that it may write, for a disk without room. */
-export async function applyInProcess({ file, shown, ...rest }, { blocks } = {}) {
-  const request = JSON.stringify({ file, site: 'docs', shown, limits: { rows: 1, bytes: 1e9 }, ...rest });
+export async function applyInProcess({ file, seen, ...rest }, { blocks } = {}) {
+  const request = JSON.stringify({ file, site: 'docs', ...seen, limits: { rows: 1, bytes: 1e9 }, ...rest });
   const command = [process.execPath, '--no-warnings', CHILD, request];
   const limited = ['/bin/sh', '-c', `ulimit -f ${blocks} && exec "$@"`, 'sh', ...command];
   const [program, ...args] = blocks === undefined ? command : limited;

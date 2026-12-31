@@ -17,10 +17,12 @@ import { isBusy } from '../../shared/sqlite-wal.js';
 import { type StateLock, StateLockedError, createStateLock } from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER } from '../../sources/snapshot-retention.js';
-import { BATCH_LIMITS, type BatchLimits, removeBatch } from './batch.js';
+import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';
 import { type StateFolder, readStateFolder } from './folder.js';
+import { KnownRows } from './known-rows.js';
 import { withPolicy } from './policy.js';
 import {
+  type Approval,
   type Counts,
   type Ending,
   beginCleaning,
@@ -31,7 +33,6 @@ import {
 } from './records.js';
 import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
-import { type KnownRows, readFacts } from './scan.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
@@ -46,7 +47,9 @@ export type Removed = Counts & { bytes: number; batches: number };
 export interface CleaningRequest {
   site: Site;
   /** What the person saw and said yes to. */
-  shown: Pick<SiteDetailReport, 'keepDays' | 'scannedAt'>;
+  shown: Pick<SiteDetailReport, 'keepDays' | 'scannedAt' | 'approval'>;
+  /** The operations that were counted as removable then: nothing else loses its lists. */
+  candidates: readonly Candidate[];
   /** Who said yes. */
   by: string;
   /** Ends the run after the batch that is being done. */
@@ -81,14 +84,23 @@ class Stop extends Error {
   }
 }
 
-const isHeld = (error: unknown): boolean =>
-  error instanceof StateLockedError || error instanceof FileLockBusy || isBusy(error);
+/** Who keeps the site busy, when that is what `error` says; else null. */
+function holderOf(error: unknown): string | null {
+  if (error instanceof StateLockedError) {
+    const { command, pid, host, acquired_at: since } = error.holder;
+    return `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
+  }
+  if (error instanceof FileLockBusy) return 'its configuration is being changed';
+  return isBusy(error) ? 'another process writes to its database' : null;
+}
 
 interface Run {
   request: CleaningRequest;
   db: DatabaseSync;
   lock: StateLock;
   known: KnownRows;
+  /** Those of the request that still have their lists. */
+  candidates: Set<Candidate>;
   close(): void;
 }
 
@@ -136,8 +148,9 @@ async function patiently<T>(request: CleaningRequest, attempt: () => Promise<T>)
     try {
       return await attempt();
     } catch (error) {
-      if (!isHeld(error)) throw error;
-      if (performance.now() >= end) throw new Stop('busy', `the site is busy (${(error as Error).message})`);
+      const holder = holderOf(error);
+      if (holder === null) throw error;
+      if (performance.now() >= end) throw new Stop('busy', `the site is busy: ${holder}`);
       await sleep(RETRY_EVERY_MS, signal);
     }
   }
@@ -148,6 +161,16 @@ const blockedNow = (blockers: readonly Blocker[]): Stop =>
 
 const nowText = (): string => new Date().toISOString();
 
+const isSameDecision = (a: Approval | null, b: Approval | null): boolean =>
+  a?.keepDays === b?.keepDays && a?.by === b?.by && a?.at === b?.at;
+
+/** What was decided since the person looked is not overwritten, unless it is the same. */
+function refuseOtherDecision({ db, request: { site, shown } }: Run): void {
+  const now = readApproval(db, site.id);
+  if (now?.keepDays === shown.keepDays.value || isSameDecision(now, shown.approval)) return;
+  throw new Stop('approval-changed', 'somebody else decided about this site since it was shown');
+}
+
 /** Writes the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
 function approve(run: Run): Promise<string | null> {
   const { site, shown, by } = run.request;
@@ -156,6 +179,7 @@ function approve(run: Run): Promise<string | null> {
     holding(run, 'approval', (folder) => {
       const blockers = folder.blockersWith([]); // an approval must not reach the database of another site
       if (blockers.length > 0) throw blockedNow(blockers);
+      refuseOtherDecision(run);
       const at = nowText();
       makeCleaningTables(run.db);
       writeApproval(run.db, site.id, { keepDays, by, at });
@@ -168,25 +192,25 @@ function approve(run: Run): Promise<string | null> {
 
 function refuseOtherApproval({ db, request }: Run): void {
   if (readApproval(db, request.site.id)?.keepDays === request.shown.keepDays.value) return;
-  throw new Stop('approval-changed', 'another time was approved for this site meanwhile');
+  throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
 }
 
 /** What one batch removed; null: all is done, and the journal says so. */
-function oneBatch(run: Run, id: string, keepDays: number): Promise<(Counts & { bytes: number }) | null> {
-  const { db, known, request } = run;
+async function oneBatch(run: Run, id: string, keepDays: number): Promise<(Counts & { bytes: number }) | null> {
+  const { db, known, candidates, request } = run;
   const { site, shown, limits = BATCH_LIMITS } = request;
   const rule = { keepDays, now: Date.parse(shown.scannedAt) };
-  return holding(run, 'batch', (folder) => {
+  const done = await holding(run, 'batch', (folder) => {
     refuseOtherApproval(run);
     const at = nowText();
     const scanned = { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames };
-    const outcome = removeBatch({ db, site: scanned, folder, rule, known, limits, run: id, at });
+    const outcome = removeBatch({ db, site: scanned, folder, rule, known, candidates, limits, run: id, at });
     if ('blockers' in outcome) throw blockedNow(outcome.blockers);
-    const { removed } = outcome;
-    if (removed.previews + removed.publications + removed.syncs > 0) return removed;
-    endCleaning(db, id, 'done', at);
-    return null;
+    if (outcome.taken.length === 0) endCleaning(db, id, 'done', at);
+    return outcome;
   });
+  for (const candidate of done.taken) candidates.delete(candidate);
+  return done.taken.length > 0 ? done.removed : null;
 }
 
 function add(total: Removed, removed: Counts & { bytes: number }): void {
@@ -198,16 +222,18 @@ function add(total: Removed, removed: Counts & { bytes: number }): void {
 }
 
 /**
- * Reads every row once in a transaction that keeps nobody from writing. The first batch would otherwise do it while it
- * holds the database, for seconds when that is large; a batch now reads only what has changed.
+ * Reads what has changed, at first every row, in a transaction that keeps nobody from writing. The batch after it then
+ * has little to read while it holds the database.
  */
 async function readAhead({ db, known, request: { site } }: Run): Promise<void> {
   const { mayHaveOtherNames } = await readStateFolder(site);
   db.exec('BEGIN');
   try {
-    readFacts(db, { id: site.id, mayHaveOtherNames }, known);
-  } finally {
+    known.factsNow({ id: site.id, mayHaveOtherNames });
+    db.exec('COMMIT');
+  } catch (error) {
     rollBack(db);
+    throw error;
   }
 }
 
@@ -215,8 +241,8 @@ async function removeAll(run: Run, id: string, total: Removed): Promise<void> {
   const { pauseMs = 100, signal, shown } = run.request;
   const keepDays = shown.keepDays.value;
   if (keepDays === FOREVER) return;
-  await patiently(run.request, () => readAhead(run));
   for (;;) {
+    await patiently(run.request, () => readAhead(run));
     const removed = await patiently(run.request, () => oneBatch(run, id, keepDays));
     if (removed === null) return;
     add(total, removed);
@@ -233,7 +259,8 @@ async function openRun(request: CleaningRequest): Promise<Run> {
     const db = database.raw;
     const lock = createStateLock(db, { waitMs: 0, label: 'operation gc' });
     db.exec(`PRAGMA busy_timeout = ${STATEMENT_WAIT_MS}`);
-    return { request, db, lock, known: new Map(), close: () => database.close() };
+    const candidates = new Set(request.candidates);
+    return { request, db, lock, known: new KnownRows(db), candidates, close: () => database.close() };
   } catch (error) {
     database.close();
     throw error;

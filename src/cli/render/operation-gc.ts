@@ -139,32 +139,48 @@ export function detailReportLines(reports: readonly SiteDetailReport[], config: 
 export const HOW_TO_APPLY =
   'Nothing was changed. `--site <id> --apply` removes the lists of one site, after a question.';
 
-const LATER = [
-  'It also allows the server to clean this site by itself later, by this setting, once it can do that. A shorter time,',
-  'or an end of "forever", has to be approved again.',
+const HOLDS = [
+  'That holds until somebody approves another time for the site, also after a storage reset. A restored backup brings',
+  'back the approval that it has.',
 ];
 
-/** What somebody has to know before the question. */
-export function beforeApplyLines({ keepDays, scannedAt, cutOff }: SiteDetailReport): string[] {
+/** All that somebody has to know before the question; it stands beside it. */
+export function beforeApplyLines(report: SiteDetailReport): string[] {
+  const { site, keepDays, scannedAt, cutOff } = report;
   if (cutOff === null) {
-    return ['The setting is "forever": nothing is removed, and nothing will be until another time is approved.'];
+    return [
+      `A yes approves "forever" for site ${site}: nothing is removed now, and the server will not remove lists of this`,
+      'site by itself later, whatever its setting says then.',
+      ...HOLDS,
+    ];
   }
   return [
-    `The time of this computer is ${scannedAt}. With keepDays ${keepDays.value}, the lists of operations that ended`,
-    `before ${cutOff} go. THIS CANNOT BE UNDONE. Make a backup first: \`foliwake docker backup\` for a server`,
-    'in Docker, or `foliwake data backup --out <file>` where the engine itself runs.',
-    ...LATER,
+    `The time of this computer is ${scannedAt}. With keepDays ${keepDays.value}, the lists of operations of site ${site}`,
+    `that ended before ${cutOff} go: ${goingText(report)}.`,
+    'No others go in this run. One of them that is needed when its turn comes keeps its lists, and what becomes old',
+    'enough later waits for the next run.',
+    'THIS CANNOT BE UNDONE. Make a backup first: `foliwake docker backup` for a server in Docker, or',
+    '`foliwake data backup --data <data folder> --out <file>` where the engine itself runs.',
+    `A yes also approves ${keepDays.value} days as the shortest time for this site: the server may later remove such lists by`,
+    'itself, once it can do that, when they are as old as the setting says then, and never younger than this.',
+    ...HOLDS,
   ];
 }
 
-export function applyQuestion({ site, cutOff, removable }: SiteDetailReport): string {
+const goingAmount = ({ removable }: SiteDetailReport): Amount => {
+  const groups = Object.values(removable);
+  const sum = (of: (amount: Amount) => number): number => groups.reduce((total, amount) => total + of(amount), 0);
+  return { operations: sum(({ operations }) => operations), bytes: sum(({ bytes }) => bytes) };
+};
+
+const goingText = (report: SiteDetailReport): string => amountText(goingAmount(report), 'operation', 'operations');
+
+export function applyQuestion(report: SiteDetailReport): string {
+  const { site, cutOff, keepDays } = report;
   if (cutOff === null) return `Approve "forever" for site ${site}?`;
-  const { previews, publications, syncs } = removable;
-  const operations = previews.operations + publications.operations + syncs.operations;
-  if (operations === 0) return `Nothing is old enough now. Approve this setting for site ${site}?`;
-  const bytes = previews.bytes + publications.bytes + syncs.bytes;
-  const lists = `the lists of ${operations} operation(s) of site ${site}, ${megabytes(bytes)}`;
-  return `Remove ${lists}, for good, and approve this setting?`;
+  const approval = `approve ${keepDays.value} days as the shortest time`;
+  if (goingAmount(report).operations === 0) return `Nothing goes now. For site ${site}, ${approval}?`;
+  return `Remove the lists of at most ${goingText(report)} of site ${site} for good, and ${approval}?`;
 }
 
 const ENDINGS: Record<Exclude<CleaningResult['ended'], 'done'>, string> = {
@@ -184,11 +200,14 @@ export function appliedLines(result: CleaningResult, database: SiteDetailReport[
   const { approved, ended, reason, removed, blocked } = result;
   const done = `Removed the lists of ${groupsText(removed)}: ${megabytes(removed.bytes)}.`;
   const free = database === null ? [] : [freeText(database)];
-  if (ended === 'done') return approved === 'forever' ? ['Approved: "forever". Nothing was removed.'] : [done, ...free];
-  const ending = `${ENDINGS[ended]}: ${reason}.`;
-  if (approved === null) return [ending, 'Nothing was approved or removed.'];
+  if (approved === 'forever') return ['Approved for this site: "forever". Nothing was removed.'];
+  const ending = ended === 'done' ? [] : [`${ENDINGS[ended]}: ${reason}.`];
+  if (approved === null) return [...ending, 'No approval was recorded, and nothing was removed.'];
+  const recorded = `Approved for this site: ${daysText(approved)}, as the shortest time.`;
+  if (ended === 'done') return [recorded, done, ...free];
   return [
-    ending,
+    ...ending,
+    recorded,
     ...(blocked?.first ?? []).map(blockerLine),
     done,
     ...free,

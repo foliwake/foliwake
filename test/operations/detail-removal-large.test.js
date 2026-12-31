@@ -56,7 +56,7 @@ test('a database of three times the heap of the process', { timeout: 120_000 }, 
 const WRITER = `
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(process.argv[1]);
-  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec('PRAGMA busy_timeout = ' + (process.argv[2] ?? 0));
   const insert = db.prepare(\`INSERT INTO operations (operation_id, kind, state, intent, created_at, updated_at)
     VALUES (?, 'code_prepare', 'done', '{}', ?, ?)\`);
   let count = 0;
@@ -86,22 +86,24 @@ test('a server commits while the report reads, and the report is of one moment',
 });
 
 test('the lists are removed in batches, and a server commits between them', { timeout: 120_000 }, async (t) => {
-  const args = ['--no-warnings', '-e', WRITER, site.dbPath];
+  const args = ['--no-warnings', '-e', WRITER, site.dbPath, '5000']; // a server waits so long for its turn
   const writer = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const written = text(writer.stdout);
   try {
     await once(writer.stdout, 'readable');
-    const { cleaning, cleaningMs, peakMB } = await measured('apply');
+    const { cleaning, cleaningMs, firstBatchAt, lastBatchAt, peakMB } = await measured('apply');
+    assert.deepEqual([writer.exitCode, writer.signalCode], [null, null], 'the writer still runs');
     writer.kill();
     const commits = (await written).trim().split('\n').map(Number);
-    const longest = Math.max(...commits.slice(1).map((at, i) => at - commits[i]));
+    const during = commits.filter((at) => at >= firstBatchAt && at <= lastBatchAt);
+    const waits = [...during, lastBatchAt].map((at, i) => at - (during[i - 1] ?? firstBatchAt));
+    const longest = Math.max(...waits);
     const { batches, syncs, previews } = cleaning.removed;
-    t.diagnostic(
-      `${batches} batches in ${cleaningMs} ms, ${peakMB} MB of memory; a writer waited ${longest} ms at most`,
-    );
+    t.diagnostic(`${batches} batches in ${cleaningMs} ms, ${peakMB} MB of memory`);
+    t.diagnostic(`${during.length} commits of the writer between them, which waited ${longest} ms at most`);
     assert.equal(cleaning.ended, 'done', cleaning.reason);
     assert.deepEqual([syncs, previews], [made.syncs, made.previews - 1]);
-    assert.ok(batches > 10 && commits.length > batches, `${commits.length} commits beside ${batches} batches`);
+    assert.ok(batches > 10 && during.length > batches, `${during.length} commits beside ${batches} batches`);
     assert.ok(longest < 5_000, `a server's write would have failed after ${longest} ms`);
   } finally {
     writer.kill('SIGKILL');

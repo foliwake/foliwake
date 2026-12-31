@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { Site } from '../../sites/config.js';
 import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
+import type { Candidate } from './batch.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
 import { type Approval, type Cleaning, lastCleaning, readApproval } from './records.js';
 import { type KeepDays, daysOf, keepDaysInForce } from './retention.js';
@@ -19,6 +20,7 @@ import {
   blockersOf,
   decide,
   groupOf,
+  hasLists,
 } from './rule.js';
 import { type ScannedSite, type StateScan, scanState } from './scan.js';
 
@@ -75,19 +77,25 @@ function staysOf({ stored }: StateScan, removable: Record<Group, Amount>): State
 const keptAmounts = ({ kept }: Decision): Record<KeptReason, Amount> =>
   Object.fromEntries(KEPT_REASONS.map((reason) => [reason, amountOf(kept[reason])])) as Record<KeptReason, Amount>;
 
+const candidatesOf = (removable: readonly OperationFact[]): Candidate[] =>
+  [...removable]
+    .sort((a, b) => a.at - b.at)
+    .flatMap(({ table, id }) => (table === 'branch_operations' ? [] : [{ table, id }]));
+
 type Numbers = Pick<SiteDetailReport, 'byAge' | 'removable' | 'kept' | 'withoutLists' | 'stays'>;
 
-function numbersOf(scan: StateScan, now: number, keepDays: KeepDays): Numbers {
+function numbersOf(scan: StateScan, now: number, keepDays: KeepDays): { numbers: Numbers; candidates: Candidate[] } {
   const input = { facts: scan.facts, waiting: scan.waiting, now };
   const decision = decide(input, daysOf(keepDays));
   const removable = amountsByGroup(decision.removable);
-  return {
+  const numbers = {
     byAge: REPORTED_DAYS.map((days) => ({ days, ...amountOf(decide(input, days).removable) })),
     removable,
     kept: keptAmounts(decision),
-    withoutLists: scan.facts.filter((fact) => fact.saved <= 0 || groupOf(fact) === null).length,
+    withoutLists: scan.facts.filter((fact) => !hasLists(fact)).length,
     stays: staysOf(scan, removable),
   };
+  return { numbers, candidates: candidatesOf(decision.removable) };
 }
 
 const EMPTY_SCAN: StateScan = {
@@ -132,7 +140,16 @@ export const blockedBy = (blockers: readonly Blocker[]): SiteDetailReport['block
 export const cutOffOf = (now: Date, keepDays: KeepDays): string | null =>
   keepDays === FOREVER ? null : new Date(now.getTime() - keepDays * DAY_MS).toISOString();
 
-export async function reportSite(site: Site, now: () => Date = () => new Date()): Promise<SiteDetailReport> {
+export interface InspectedSite {
+  report: SiteDetailReport;
+  /** The operations that the report counts as removable, the oldest first. */
+  candidates: Candidate[];
+}
+
+export const reportSite = async (site: Site, now?: () => Date): Promise<SiteDetailReport> =>
+  (await inspectSite(site, now)).report;
+
+export async function inspectSite(site: Site, now: () => Date = () => new Date()): Promise<InspectedSite> {
   const scannedAt = now();
   const started = performance.now();
   const keepDays = keepDaysInForce(site.operationDetails);
@@ -140,8 +157,8 @@ export async function reportSite(site: Site, now: () => Date = () => new Date())
   const { read, blockers } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames });
   const found = read?.scan ?? EMPTY_SCAN;
   const all = [...blockers, ...folder.blockersWith(found.facts), ...found.blockers, ...blockersOf(found.facts)];
-  const numbers = numbersOf(found, scannedAt.getTime(), keepDays.value);
-  return {
+  const { numbers, candidates } = numbersOf(found, scannedAt.getTime(), keepDays.value);
+  const report = {
     site: site.id,
     database: read?.scan.database ?? null,
     blocked: blockedBy(all),
@@ -153,4 +170,5 @@ export async function reportSite(site: Site, now: () => Date = () => new Date())
     scannedAt: scannedAt.toISOString(),
     scanMs: Math.round(performance.now() - started),
   };
+  return { report, candidates };
 }

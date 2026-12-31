@@ -34,9 +34,9 @@ async function readBinding({ id, stateDir, storageTarget }: Site): Promise<Bindi
   }
 }
 
-/** A state folder without a record is the site's until something was published from it. */
-function unboundBlockers({ storageTarget }: Site, binding: Binding, facts: readonly OperationFact[]): Blocker[] {
-  const isExplained = binding.record !== null || binding.blockers.length > 0 || storageTarget === null;
+/** A state folder without a record is the site's until something was published from it: then nothing says whose it is. */
+function unboundBlockers(binding: Binding, facts: readonly OperationFact[]): Blocker[] {
+  const isExplained = binding.record !== null || binding.blockers.length > 0;
   if (isExplained || !facts.some(({ table }) => table === 'operations')) return [];
   return [missingEvidence('the state folder has publications, but no record of the site it belongs to')];
 }
@@ -56,7 +56,7 @@ function resetBlockers({ stateDir }: Site): Blocker[] {
 }
 
 export interface StateFolder {
-  /** An adopted installation's older publications carry the name that the site had before. */
+  /** Only when the record says that the site was adopted: its older publications carry the name it had before. */
   mayHaveOtherNames: boolean;
   /** Why nothing may be removed, given what the database has. */
   blockersWith(facts: readonly OperationFact[]): Blocker[];
@@ -66,7 +66,7 @@ export async function readStateFolder(site: Site): Promise<StateFolder> {
   const binding = await readBinding(site);
   const ofReset = resetBlockers(site);
   return {
-    mayHaveOtherNames: binding.record?.adopted !== false,
-    blockersWith: (facts) => [...binding.blockers, ...unboundBlockers(site, binding, facts), ...ofReset],
+    mayHaveOtherNames: binding.record?.adopted === true,
+    blockersWith: (facts) => [...binding.blockers, ...unboundBlockers(binding, facts), ...ofReset],
   };
 }

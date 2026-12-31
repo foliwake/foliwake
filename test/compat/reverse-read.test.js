@@ -7,7 +7,8 @@
 // old binary.
 //
 // Needs FOLIWAKE_OLD_ENGINE: a clean checkout of 9084a08 (or a later approved base) after `pnpm build`.
-// Without it, this test is reported as SKIPPED, never as passed. An actual run is a merge gate for the
+// Without it, this test is reported as SKIPPED, never as passed. `pnpm test:old-engine`, the step before a release, sets
+// FOLIWAKE_OLD_ENGINE_REQUIRED=1: then it FAILS without an old engine. An actual run is a merge gate for the
 // R3 PRs that touch written bytes or their code path (P1, P3, P7, P8); record that run in the PR.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -43,7 +44,8 @@ function get(port, pathname) {
 }
 
 // A skipped run must show up in the counts as a skipped TEST (a skipped suite counts nothing).
-if (skip) test('R3 P0: an older engine reads what the current engine wrote', { skip }, () => {});
+if (skip && process.env.FOLIWAKE_OLD_ENGINE_REQUIRED === '1') test('an older engine is there to read with', () => assert.fail(skip));
+else if (skip) test('R3 P0: an older engine reads what the current engine wrote', { skip }, () => {});
 else describe('R3 P0: an older engine reads what the current engine wrote', () => {
   const old = (relative) => import(pathToFileURL(path.join(OLD, 'dist', relative)).href);
   let run;

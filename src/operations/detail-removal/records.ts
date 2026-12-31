@@ -5,7 +5,7 @@
 // one, and a return to it, need no new approval; a shorter one does. An approval of `forever` allows no cleaning until
 // it is replaced. So whoever may edit a site can keep more, and never remove more than was approved.
 import { randomBytes } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import { FOREVER, isKeepDays } from '../../sources/snapshot-retention.js';
 import { type KeepDays, daysOf } from './retention.js';
@@ -116,7 +116,13 @@ export function beginCleaning(db: DatabaseSync, { site, keepDays, cutOff, by, at
 }
 
 const ADD_BATCH = `UPDATE ${CLEANINGS} SET last_batch_at = ?, batches = batches + 1, previews = previews + ?,
-  publications = publications + ?, syncs = syncs + ?, bytes = bytes + ? WHERE id = ?`;
+  publications = publications + ?, syncs = syncs + ?, bytes = bytes + ? WHERE id = ? AND ended IS NULL`;
+
+/** The journal must have the run: what cannot be noted is not done, for its transaction is undone. */
+function updateRun(db: DatabaseSync, sql: string, id: string, values: readonly SQLInputValue[]): void {
+  const { changes } = db.prepare(sql).run(...values, id);
+  if (Number(changes) !== 1) throw new Error('the journal of cleanings does not have this run any more');
+}
 
 /** Adds what a batch removes, in the transaction of the batch. */
 export function noteBatch(
@@ -124,11 +130,11 @@ export function noteBatch(
   id: string,
   { previews, publications, syncs, bytes, at }: Counts & { bytes: number; at: string },
 ): void {
-  db.prepare(ADD_BATCH).run(at, previews, publications, syncs, bytes, id);
+  updateRun(db, ADD_BATCH, id, [at, previews, publications, syncs, bytes]);
 }
 
 export function endCleaning(db: DatabaseSync, id: string, ended: Ending, at: string): void {
-  db.prepare(`UPDATE ${CLEANINGS} SET ended = ?, ended_at = ? WHERE id = ? AND ended IS NULL`).run(ended, at, id);
+  updateRun(db, `UPDATE ${CLEANINGS} SET ended_at = ?, ended = ? WHERE id = ? AND ended IS NULL`, id, [at, ended]);
 }
 
 /** The run of the site that began last; null: none. */

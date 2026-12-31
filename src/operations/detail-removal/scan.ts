@@ -1,14 +1,15 @@
 // Reads the facts of the rule (rule.ts) out of a site's state database, one row at a time: a stored body can have
 // megabytes, and what stays in memory of an operation is a few words. Nothing is written.
 //
-// A cleaning asks for the facts again in each of its transactions, while others wait. So a row that is as it was the
-// last time (KnownRows) gives its fact without its body being read.
+// A cleaning asks for the facts again and again: it gives the rows that it knows (known-rows.ts), and only the others
+// are read.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 
 import { rollBack } from '../../shared/sqlite-transaction.js';
 import { deliverySchema } from '../../core/operations/schemas.js';
 import type { LinkKind } from '../../core/operations/table.js';
 import type { InvalidationRowState } from '../../publish/db.js';
+import type { KnownRows } from './known-rows.js';
 import { type JsonRecord, intentSaving, isRecord, syncSaving } from './removable-lists.js';
 import { type Blocker, type OperationFact, shown } from './rule.js';
 import { type StateTables, missingEvidence, readStateTables } from './state-tables.js';
@@ -42,22 +43,21 @@ export interface ScannedSite {
   mayHaveOtherNames: boolean;
 }
 
-interface KnownRow {
-  /** Its columns but for the body, and the length of that. */
-  signature: string;
+/** What one row says. */
+export interface ReadRow {
   fact: OperationFact;
   isDeliveryPending: boolean;
 }
 
-/** The rows as one connection read them before, by table and ID. */
-export type KnownRows = Map<string, KnownRow>;
+/** The tables whose rows are worth remembering. */
+export type LargeTable = 'operations' | 'core_operations';
 
 interface Reading {
   db: DatabaseSync;
   site: ScannedSite;
   tables: StateTables;
   scan: StateFacts;
-  known: KnownRows;
+  known: KnownRows | null;
 }
 
 /** Why one row cannot be used. */
@@ -83,66 +83,64 @@ function timeOf(value: SQLOutputValue | undefined, column: string): number {
 const RELEASE_ID = /^sr_[0-9a-f]{32}$/;
 
 /** Null also when the target is not whole: a generation without its release proves nothing. */
-function releaseOf({ channel, target }: JsonRecord): OperationFact['release'] {
+export function releaseOf({ channel, target }: JsonRecord): OperationFact['release'] {
   if (!isRecord(target) || (channel !== 'live' && channel !== 'preview')) return null;
   const { generation, site_release: release } = target;
   if (typeof release !== 'string' || !RELEASE_ID.test(release)) return null;
   return typeof generation === 'number' && Number.isSafeInteger(generation) ? { channel, generation } : null;
 }
 
-type ReadRow = Omit<KnownRow, 'signature'>;
+type Read = (row: Row) => ReadRow;
 
-/** The fact of a row as it was read before, or read now. `signature` is null for the rows that are always read. */
-function readRow({ known }: Reading, row: Row, table: string, read: (row: Row) => ReadRow): ReadRow {
-  const { id, signature } = row;
-  if (typeof signature !== 'string') return read(row);
-  const key = `${table} ${id}`;
-  const earlier = known.get(key);
-  if (earlier?.signature === signature) return earlier;
-  const found = { ...read(row), signature };
-  known.set(key, found);
-  return found;
-}
-
-/** Adds the fact of each row; a row that cannot be used is a blocker with its reason. */
-function collect(reading: Reading, table: string, sql: string, read: (row: Row) => ReadRow): void {
-  const { db, scan } = reading;
+/** Hands over what each row says; the rows that cannot be used, with the reason. */
+function eachRow(db: DatabaseSync, sql: string, read: Read, use: (found: ReadRow, place: number) => void): Blocker[] {
+  const problems: Blocker[] = [];
   for (const row of db.prepare(sql).iterate() as Iterable<Row>) {
     try {
-      const { fact, isDeliveryPending } = readRow(reading, row, table, read);
-      scan.facts.push(fact);
-      if (isDeliveryPending) scan.waiting.add(fact.id);
+      use(read(row), Number(row.place));
     } catch (error) {
       if (!(error instanceof RowProblem)) throw error;
       const reason = error instanceof OtherSite ? 'other-site' : 'unreadable';
-      scan.blockers.push({ reason, operation: String(row.id), detail: error.message });
+      problems.push({ reason, operation: String(row.id), detail: error.message });
     }
   }
+  return problems;
 }
 
-/** SQL: 1 when the row with this ID and signature is known, so that SQLite does not hand its body over. */
-const KNOWN_ROW = 'is_known_row';
+/** Brings the known rows of a table up to date; the rows that cannot be used. */
+function refresh(db: DatabaseSync, known: KnownRows, table: LargeTable, sql: string, read: Read): Blocker[] {
+  const readOthers = (): Blocker[] =>
+    eachRow(db, `${sql} ${known.othersIn(table)}`, read, (found, place) => known.keep(table, place, found));
+  const problems = readOthers();
+  if (known.isWhole(table, problems.length)) return problems;
+  known.forget(table); // a row is gone, or cannot be used any more
+  const all = readOthers();
+  if (!known.isWhole(table, all.length)) throw new Error(`the table ${table} cannot be followed`);
+  return all;
+}
 
-function defineKnownRow({ db, known }: Reading): void {
-  const isKnown = (table: SQLOutputValue, id: SQLOutputValue, signature: SQLOutputValue) =>
-    known.get(`${table} ${id}`)?.signature === signature ? 1 : 0;
-  db.function(KNOWN_ROW, { deterministic: false }, isKnown);
+/** Adds the fact of each row of the table; a row that cannot be used is a blocker with its reason. */
+function collect({ db, scan, known }: Reading, table: LargeTable, sql: string, read: Read): void {
+  const add = ({ fact, isDeliveryPending }: ReadRow): void => {
+    scan.facts.push(fact);
+    if (isDeliveryPending) scan.waiting.add(fact.id);
+  };
+  if (known === null) {
+    scan.blockers.push(...eachRow(db, sql, read, add));
+    return;
+  }
+  scan.blockers.push(...refresh(db, known, table, sql, read));
+  for (const row of known.rowsOf(table)) add(row);
 }
 
 /** The mark of a row whose lists are gone; NULL in a table from before the column. */
-const markIn = (tables: StateTables, table: 'operations' | 'core_operations'): string =>
-  tables.hasColumn(table, 'details_removed_at') ? 'details_removed_at' : 'NULL';
-
-/** `body`, but only of a row that is not known. */
-const bodyOf = (table: string, body: string): string =>
-  `CASE WHEN ${KNOWN_ROW}('${table}', id, signature) THEN NULL ELSE ${body} END`;
+const markIn = (tables: StateTables, table: LargeTable): string =>
+  tables.hasColumn(table, 'details_removed_at') ? `${table}.details_removed_at` : 'NULL';
 
 const publisherRows = (tables: StateTables): string => `
-  SELECT id, kind, state, updated_at, removed_at, signature, ${bodyOf('operations', 'intent')} AS intent
-  FROM (
-    SELECT operation_id AS id, kind, state, updated_at, ${markIn(tables, 'operations')} AS removed_at, intent,
-           json_array(kind, state, updated_at, octet_length(intent), ${markIn(tables, 'operations')}) AS signature
-    FROM operations)`;
+  SELECT operations.rowid AS place, operations.operation_id AS id, operations.kind, operations.state,
+         operations.updated_at, ${markIn(tables, 'operations')} AS removed_at, operations.intent
+  FROM operations`;
 
 function publisherRow(row: Row, { id: site, mayHaveOtherNames }: ScannedSite): ReadRow {
   const intent = parsed(row.intent, 'intent');
@@ -180,19 +178,16 @@ function branchRow(row: Row): ReadRow {
 
 // Only the result of a sync has lists; the other JSON columns are checked where they are, not handed over. They come
 // before the end of an operation, so a row that has ended with the same outcome has the same ones.
-const CHECKED_COLUMNS = ['steps', 'warnings', 'error', 'input'].map((name) => `json_valid(COALESCE(${name}, 'null'))`);
+const isJson = (column: string): string => `json_valid(COALESCE(core_operations.${column}, 'null'))`;
 const CHECKED = `
-  CASE WHEN kind = 'sync' THEN 1 ELSE json_valid(COALESCE(result, 'null')) END AND ${CHECKED_COLUMNS.join(' AND ')}`;
+  CASE WHEN core_operations.kind = 'sync' THEN 1 ELSE ${isJson('result')} END
+  AND ${['steps', 'warnings', 'error', 'input'].map(isJson).join(' AND ')}`;
 const coreRows = (tables: StateTables): string => `
-  SELECT id, kind, site, state, finished_at, delivery, removed_at, signature,
-         ${bodyOf('core_operations', "CASE WHEN kind = 'sync' THEN result END")} AS result,
-         ${bodyOf('core_operations', CHECKED)} AS ok
-  FROM (
-    SELECT id, kind, site, state, finished_at, delivery, result, steps, warnings, error, input,
-           ${markIn(tables, 'core_operations')} AS removed_at,
-           json_array(kind, site, state, finished_at, delivery, octet_length(result),
-             ${markIn(tables, 'core_operations')}) AS signature
-    FROM core_operations)`;
+  SELECT core_operations.rowid AS place, core_operations.id, core_operations.kind, core_operations.site,
+         core_operations.state, core_operations.finished_at, core_operations.delivery,
+         ${markIn(tables, 'core_operations')} AS removed_at,
+         CASE WHEN core_operations.kind = 'sync' THEN core_operations.result END AS result, ${CHECKED} AS ok
+  FROM core_operations`;
 
 const UNFINISHED: ReadonlySet<unknown> = new Set(['queued', 'running', 'unknown']);
 
@@ -238,39 +233,44 @@ function readCore(reading: Reading): ReadonlySet<string> {
 
 const LINK_KINDS: Record<LinkKind, true> = { intent: true, attempt: true, branch: true, 'branch-delete': true };
 
-/** A link whose operation is gone: whether its delivery is pending cannot be told. */
-const linkRows = (hasOperations: boolean): string => `
-  SELECT operation_id, kind, ref,
-         ${hasOperations ? 'EXISTS (SELECT 1 FROM core_operations WHERE id = operation_id)' : '0'} AS has_operation
-  FROM core_operation_links`;
+const KNOWN_LINKS = Object.keys(LINK_KINDS);
 
-function linkProblem({ kind, has_operation: hasOperation }: Row): Omit<Blocker, 'operation'> | null {
-  if (!Object.hasOwn(LINK_KINDS, String(kind))) {
-    return {
-      reason: 'unknown-kind',
-      detail: `the kind ${shown(kind)} of one of its links is not known to this version`,
-    };
+/** The links that say something is wrong: of an unknown kind, or to a publication from an operation that is gone. */
+const wrongLinks = (hasOperations: boolean): string => {
+  const isGone = hasOperations
+    ? 'NOT EXISTS (SELECT 1 FROM core_operations WHERE id = core_operation_links.operation_id)'
+    : '1';
+  return `
+    SELECT operation_id, kind FROM core_operation_links
+    WHERE kind NOT IN (${KNOWN_LINKS.map(() => '?').join(', ')}) OR (kind = 'intent' AND ${isGone})`;
+};
+
+function linkBlocker({ operation_id: id, kind }: Row): Blocker {
+  const operation = String(id);
+  if (Object.hasOwn(LINK_KINDS, String(kind))) {
+    const detail = 'it is linked to a publication, but its own record is missing: its cache refresh may be pending';
+    return { reason: 'missing-evidence', operation, detail };
   }
-  if (kind !== 'intent' || hasOperation === 1) return null;
-  const detail = 'it is linked to a publication, but its own record is missing: its cache refresh may be pending';
-  return { reason: 'missing-evidence', detail };
+  const detail = `the kind ${shown(kind)} of one of its links is not known to this version`;
+  return { reason: 'unknown-kind', operation, detail };
 }
 
 /** The publications that pending deliveries hold. A delivery that does not lead to one blocks the site. */
 function readLinks({ db, tables, scan }: Reading, pending: ReadonlySet<string>): void {
-  const unlinked = new Set(pending);
-  if (tables.isUsable('core_operation_links')) {
-    for (const row of db.prepare(linkRows(tables.isUsable('core_operations'))).iterate() as Iterable<Row>) {
-      const operation = String(row.operation_id);
-      const problem = linkProblem(row);
-      if (problem !== null) scan.blockers.push({ ...problem, operation });
-      if (row.kind !== 'intent' || !pending.has(operation)) continue;
-      scan.waiting.add(String(row.ref));
-      unlinked.delete(operation);
-    }
+  const hasLinks = tables.isUsable('core_operation_links');
+  if (hasLinks) {
+    const wrong = db.prepare(wrongLinks(tables.isUsable('core_operations'))).iterate(...KNOWN_LINKS);
+    for (const row of wrong as Iterable<Row>) scan.blockers.push(linkBlocker(row));
   }
+  const links = hasLinks
+    ? db.prepare("SELECT ref FROM core_operation_links WHERE operation_id = ? AND kind = 'intent'")
+    : null;
   const detail = 'its cache refresh is pending, and no link says of which publication';
-  for (const operation of unlinked) scan.blockers.push({ reason: 'missing-evidence', operation, detail });
+  for (const operation of pending) {
+    const publications = links?.all(operation) ?? [];
+    for (const { ref } of publications) scan.waiting.add(String(ref));
+    if (publications.length === 0) scan.blockers.push({ reason: 'missing-evidence', operation, detail });
+  }
 }
 
 const REFRESH_STATES: Record<InvalidationRowState, 'pending' | 'settled'> = {
@@ -302,7 +302,7 @@ function readRefreshes({ db, tables, scan }: Reading): void {
 function readPublisher(reading: Reading): void {
   const { db, tables } = reading;
   if (!tables.isUsable('operations')) return;
-  collect(reading, 'operations', publisherRows(reading.tables), (row) => publisherRow(row, reading.site));
+  collect(reading, 'operations', publisherRows(tables), (row) => publisherRow(row, reading.site));
   const hasRows = db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
   if (hasRows) readRefreshes(reading);
 }
@@ -327,17 +327,18 @@ export function databaseBytes(db: DatabaseSync): StateScan['database'] {
 }
 
 /**
- * The facts of the site, inside a transaction of the caller: all of one moment. `known`: what this connection read
- * before; it is brought up to date.
+ * The facts of the site, inside a transaction of the caller: all of one moment. `known`: the rows that this connection
+ * read before; they are brought up to date.
  */
-export function readFacts(db: DatabaseSync, site: ScannedSite, known: KnownRows = new Map()): StateFacts {
+export function readFacts(db: DatabaseSync, site: ScannedSite, known: KnownRows | null = null): StateFacts {
   const tables = readStateTables(db);
   const scan: StateFacts = { facts: [], waiting: new Set(), blockers: [...tables.blockers] };
   const reading = { db, site, tables, scan, known };
-  defineKnownRow(reading);
   readLinks(reading, readCore(reading));
   readPublisher(reading);
-  if (tables.isUsable('branch_operations')) collect(reading, 'branch_operations', BRANCH_ROWS, branchRow);
+  if (tables.isUsable('branch_operations')) {
+    scan.blockers.push(...eachRow(db, BRANCH_ROWS, branchRow, ({ fact }) => scan.facts.push(fact)));
+  }
   return scan;
 }
 

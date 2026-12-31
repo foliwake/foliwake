@@ -1236,7 +1236,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   killed leaves its row in the journal without an end; the counts in it are true. The setting in a file is held by the
   lock that the engine's own writers take; somebody who edits the file by hand does not take it, and then the next batch
   sees the change. Measured on a generated database of 200 MB, on a laptop, with another process that wrote all the
-  time: 29 batches in 6 s, and a write of the other process waited 0.11 s at most.
+  time: 29 batches in 6 s, and a write of the other process waited 0.12 s at most.
+- Each batch knows the operations that were read before. When nobody else has written since, that is all it needs;
+  otherwise SQLite compares every row with what is known of it, and only rows that differ are read. That takes longer
+  the longer the history is. Measured with 100,000 finished operations and 50,000 links between them, on a laptop: a
+  batch holds the database for about 10 ms when nobody else writes, and for about 0.1 s when somebody writes right
+  before it; on a busy computer it was 0.24 s once. The engine's other writers wait 5 s for their turn.
+  With small records a batch has 20 operations, so such a history takes some ten minutes; the
+  command can be stopped and run again.
 
 ### Author view (`/_foliwake/view/<document>`)
 

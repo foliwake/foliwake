@@ -180,9 +180,18 @@ rollback. An answer about such an operation has `detailsRemovedAt`, and a sync s
 were. The newest releases of live and preview keep their lists, and so does an operation whose cache refresh is
 pending. While anything of the site is unfinished or cannot be read, nothing is removed, and the report names it.
 
-Your yes is stored for the site, with the setting that you were shown. When somebody changes the setting meanwhile, the
-command stops. The yes also allows the server to remove such lists by itself, by this setting; it does not do that yet. A
-longer time needs no new yes, a shorter one does, and so does the end of `"forever"`.
+Only the operations that the command counted before it asked lose their lists. One that is needed again when its turn
+comes keeps them; what becomes old enough later waits for the next run.
+
+**What your yes means.** It is stored for the site, with the time that you were shown, as the **shortest** time that
+lists stay. Later the server may remove lists by itself, once it can do that: when they are as old as the setting says
+then, and never when they are younger than this.
+
+- A longer setting, and going back to the approved time, need no new yes. A setting below it does.
+- Setting `"forever"` stops the removal while it is set. **Approving** `"forever"` stops it until somebody approves
+  another time, whatever the setting says.
+- The approval stays after a storage reset. A restored backup brings back the approval that it has, or none.
+- When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has

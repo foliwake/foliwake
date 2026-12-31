@@ -23,6 +23,7 @@ pnpm foliwake --help
 pnpm test         # all tests; store and real-store tests need `pnpm store:up`
 pnpm test:acceptance  # the owner demos, automated (real CLI, store and browser)
 pnpm test:ci      # the fast set that CI runs: no store, Docker, browser or network
+pnpm test:old-engine   # an engine from before reads and works on today's data: FOLIWAKE_OLD_ENGINE names its built checkout
 # R2 portability tests read a git-ignored .env (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET) and skip with a visible gap without it
 ```
 

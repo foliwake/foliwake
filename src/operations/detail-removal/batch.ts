@@ -6,8 +6,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { StateFolder } from './folder.js';
 import { type Counts, noteBatch } from './records.js';
 import { isRecord, reducedIntent, reducedSyncResult } from './removable-lists.js';
-import { type Blocker, type OperationFact, blockersOf, decide, groupOf } from './rule.js';
-import { type KnownRows, type ScannedSite, readFacts } from './scan.js';
+import type { KnownRows } from './known-rows.js';
+import { type Blocker, type OperationFact, blockersOf, groupOf, hasLists, keptReasonOf } from './rule.js';
+import { type LargeTable, type ScannedSite, releaseOf } from './scan.js';
 
 /** At most so many rows, and so many bytes of whole bodies; a larger row goes alone. */
 export interface BatchLimits {
@@ -24,19 +25,33 @@ export interface RunRule {
   now: number;
 }
 
+/** An operation that a person was shown as one whose lists go. */
+export interface Candidate {
+  table: LargeTable;
+  id: string;
+}
+
 export interface BatchWork {
   db: DatabaseSync;
   site: ScannedSite;
   folder: StateFolder;
   rule: RunRule;
   known: KnownRows;
+  /** Nothing else goes, whatever is old enough by now. The oldest come first. */
+  candidates: Iterable<Candidate>;
   limits: BatchLimits;
   /** The row of the journal. */
   run: string;
   at: string;
 }
 
-export type BatchOutcome = { blockers: Blocker[] } | { removed: Counts & { bytes: number } };
+/** `taken`: the candidates that lost their lists. */
+export type BatchOutcome = { blockers: Blocker[] } | { removed: Counts & { bytes: number }; taken: Candidate[] };
+
+interface Pick {
+  candidate: Candidate;
+  fact: OperationFact;
+}
 
 const BODIES = {
   operations: {
@@ -52,42 +67,49 @@ const BODIES = {
   },
 } as const;
 
-/** The first ones that fit: the oldest go first. */
-function firstOf(removable: readonly OperationFact[], limits: BatchLimits): OperationFact[] {
-  const picked: OperationFact[] = [];
+/** The first candidates that may go now, as many as fit. */
+function firstOf({ known, candidates, limits }: BatchWork, mayGo: (fact: OperationFact) => boolean): Pick[] {
+  const picked: Pick[] = [];
   let bytes = 0;
-  for (const fact of [...removable].sort((a, b) => a.at - b.at)) {
+  for (const candidate of candidates) {
+    const fact = known.row(candidate.table, candidate.id)?.fact;
+    if (fact === undefined || !mayGo(fact)) continue;
     if (picked.length > 0 && (picked.length >= limits.rows || bytes + fact.size > limits.bytes)) break;
-    picked.push(fact);
+    picked.push({ candidate, fact });
     bytes += fact.size;
   }
   return picked;
 }
 
-function removeLists({ db, at }: BatchWork, { table, id }: OperationFact): void {
-  if (table === 'branch_operations') throw new Error(`operation ${id} has no lists`);
+const isSame = (a: OperationFact['release'], b: OperationFact['release']): boolean =>
+  a?.channel === b?.channel && a?.generation === b?.generation;
+
+function removeLists({ db, at }: BatchWork, { candidate: { table, id }, fact }: Pick): void {
   const { read, write, reduce } = BODIES[table];
-  const reduced = reduce(JSON.parse(String(db.prepare(read).get(id)?.body)));
-  if (reduced === null) throw new Error(`the record of operation ${id} is not what it was a moment ago`);
+  const body: unknown = JSON.parse(String(db.prepare(read).get(id)?.body ?? null));
+  const reduced = reduce(body);
+  const isAsDecided = table !== 'operations' || (isRecord(body) && isSame(releaseOf(body), fact.release));
+  if (reduced === null || !isAsDecided) throw new Error(`the record of operation ${id} is not what was read before`);
   const { changes } = db.prepare(write).run(JSON.stringify(reduced), at, id);
   if (Number(changes) !== 1) throw new Error(`operation ${id} was not changed as expected`);
 }
 
-/** Nothing is removed when the site has a blocker, or when nothing is due any more. */
+/** Nothing is removed when the site has a blocker, or when none of the candidates may go any more. */
 export function removeBatch(work: BatchWork): BatchOutcome {
-  const { db, site, folder, rule, known, limits, run, at } = work;
-  const { facts, waiting, blockers } = readFacts(db, site, known);
+  const { db, site, folder, rule, known, run, at } = work;
+  const { facts, waiting, blockers } = known.factsNow(site);
   const all = [...folder.blockersWith(facts), ...blockers, ...blockersOf(facts)];
   if (all.length > 0) return { blockers: all };
-  const picked = firstOf(decide({ facts, waiting, now: rule.now }, rule.keepDays).removable, limits);
+  const keptReason = keptReasonOf({ facts, waiting, now: rule.now }, rule.keepDays);
+  const picked = firstOf(work, (fact) => hasLists(fact) && keptReason(fact) === null);
   const removed = { previews: 0, publications: 0, syncs: 0, bytes: 0 };
-  for (const fact of picked) {
-    const group = groupOf(fact);
-    if (group === null) throw new Error(`operation ${fact.id} has no lists`);
-    removeLists(work, fact);
+  for (const pick of picked) {
+    const group = groupOf(pick.fact);
+    if (group === null) throw new Error(`operation ${pick.fact.id} has no lists`);
+    removeLists(work, pick);
     removed[group] += 1;
-    removed.bytes += fact.saved;
+    removed.bytes += pick.fact.saved;
   }
   if (picked.length > 0) noteBatch(db, run, { ...removed, at });
-  return { removed };
+  return { removed, taken: picked.map(({ candidate }) => candidate) };
 }

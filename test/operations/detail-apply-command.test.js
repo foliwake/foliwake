@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -51,6 +51,20 @@ describe('without somebody to ask', T, () => {
     }
   });
 
+  test('an empty --site names no site, although the configuration has only one', async () => {
+    const { file, site } = await filledSite(tmp);
+    for (const empty of [['--site='], ['--site', ''], ['--site', ' ']]) {
+      for (const more of [[], ['--apply', '--yes'], ['--apply', '--yes', '--json']]) {
+        const { status, stdout, stderr } = gc(file, ...empty, ...more);
+        assert.equal(status, 2, stdout + stderr);
+        assert.match(stderr, /--site is empty/);
+        assert.equal(stdout, '');
+      }
+    }
+    assert.deepEqual(records(site), { approvals: [], runs: [] });
+    assert.deepEqual(removedIds(site), []);
+  });
+
   test('--yes: the numbers, the cut-off and the backup first, then what was removed; and again', async () => {
     const { file, site } = await filledSite(tmp);
     const { status, stdout, stderr } = gc(file, '--site', 'docs', '--apply', '--yes');
@@ -58,9 +72,12 @@ describe('without somebody to ask', T, () => {
     const parts = [
       /keepDays 90 \(the default\); not approved yet\./,
       /With 90 days: \d+ previews \(0\.0 MB\)/,
-      /The time of this computer is 2\d{3}-.* the lists of operations that ended\nbefore 2\d{3}-.* go\./,
+      /The time of this computer is 2\d{3}-.* the lists of operations of site docs\nthat ended before 2\d{3}-.* go: \d+ op/,
+      /No others go in this run\./,
       /THIS CANNOT BE UNDONE\. Make a backup first: `foliwake docker backup`/,
-      /It also allows the server to clean this site by itself later/,
+      /A yes also approves 90 days as the shortest time for this site: the server may later remove such lists/,
+      /That holds until somebody approves another time for the site, also after a storage reset\. A restored backup/,
+      /Approved for this site: 90 days, as the shortest time\./,
       /Removed the lists of \d+ previews, 1 publication, \d syncs: 0\.0 MB\.\nDatabase: .* free inside for new rows\./,
     ];
     let from = 0;
@@ -111,7 +128,8 @@ describe('without somebody to ask', T, () => {
     setKeepDays(file, 'forever');
     const { status, stdout, stderr } = gc(file, '--site', 'docs', '--apply', '--yes');
     assert.equal(status, 0, stderr);
-    assert.match(stdout, /Approved: "forever"\. Nothing was removed\./);
+    assert.match(stdout, /A yes approves "forever" for site docs: nothing is removed now, and the server will not/);
+    assert.match(stdout, /Approved for this site: "forever"\. Nothing was removed\./);
     assert.deepEqual(removedIds(site), []);
     setKeepDays(file, 90);
     assert.match(gc(file).stdout, /"forever" approved by .*, which does not allow this setting\./);
@@ -124,9 +142,10 @@ import os, pty, sys
 status = pty.spawn(sys.argv[1:])
 sys.exit(os.waitstatus_to_exitcode(status))`;
 
-/** Runs the command in a terminal, and types `keys` when it asks. */
-async function answered(file, keys) {
-  const inWindow = ['/bin/sh', '-c', 'stty cols 200 rows 50 && exec "$@"', 'sh', process.execPath];
+/** Runs the command in a terminal, and types `keys` when it asks. `report`: a file for what goes to stdout. */
+async function answered(file, keys, report = null) {
+  const target = report === null ? '' : ` > '${report}'`;
+  const inWindow = ['/bin/sh', '-c', `stty cols 200 rows 50 && exec "$@"${target}`, 'sh', process.execPath];
   const args = ['-c', TERMINAL, ...inWindow, ...commandOf(file, ['--site', 'docs', '--apply'])];
   const options = { stdio: ['pipe', 'pipe', 'inherit'], timeout: 60_000, env: { ...env, TERM: 'xterm' } };
   const child = spawn('python3', args, options);
@@ -134,7 +153,7 @@ async function answered(file, keys) {
   let isAnswered = false;
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
     output += chunk;
-    if (isAnswered || !output.includes('approve this setting?')) return;
+    if (isAnswered || !output.includes('as the shortest time?')) return;
     isAnswered = true;
     child.stdin.write(keys);
   });
@@ -153,7 +172,10 @@ describe('at a terminal', T, () => {
     for (const keys of ['n', '\r', '\x03']) {
       const { code, output } = await answered(file, keys);
       assert.equal(code, 0, output);
-      assert.match(output, /Remove the lists of \d+ operation\(s\) of site docs, 0\.0 MB, for good, and approve/);
+      assert.match(
+        output,
+        /Remove the lists of at most \d+ operations \(0\.0 MB\) of site docs for good, and approve 90 days/,
+      );
       assert.match(output, /Nothing was changed\./);
     }
     assert.deepEqual(operationRows(site), before);
@@ -167,5 +189,21 @@ describe('at a terminal', T, () => {
     assert.match(output, /Removed the lists of/);
     assert.ok(isAlwaysDue(site));
     assert.deepEqual(records(site).approvals, [['docs', '90']]);
+  });
+
+  test('what a yes means stands beside the question, also when the report goes into a file', async () => {
+    const { file } = await filledSite(tmp);
+    const report = path.join(tmp, 'report.txt');
+    const { output } = await answered(file, 'n', report);
+    for (const part of [
+      /before 2\d{3}-/,
+      /THIS CANNOT BE UNDONE/,
+      /as the shortest time for this site/,
+      /storage reset/,
+    ]) {
+      assert.match(output, part);
+      assert.doesNotMatch(readFileSync(report, 'utf8'), part);
+    }
+    assert.match(readFileSync(report, 'utf8'), /With 90 days: /);
   });
 });

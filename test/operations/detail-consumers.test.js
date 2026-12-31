@@ -232,9 +232,11 @@ describe('the pages that an update of the preview would refresh', T, () => {
         // A runtime of its own keeps no answer from before.
         return updatedPages({ runtime: { ...media.runtime }, site, store: openStore(site.store) }, releases, time);
       };
-      const whole = await offered();
+      assert.deepEqual(await offered(), ['signs']);
+      assert.ok((await cleanDatabase(site.dbPath, 'a')).operations >= (pages === null ? 1 : 2));
+      assert.deepEqual(await offered(), ['signs'], 'after a cleaning by the engine');
       assert.ok(reduceRows(site.dbPath).operations > 0);
-      assert.deepEqual([whole, await offered()], [['signs'], ['signs']]);
+      assert.deepEqual(await offered(), ['signs'], 'when no operation has its lists');
     });
   }
 });
