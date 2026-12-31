@@ -58,7 +58,9 @@ async function copyWhile(name, end, change) {
 /** Every text of the copy, by its path. */
 async function copied() {
   const entries = await readdir(copy, { recursive: true, withFileTypes: true });
-  const files = entries.filter((entry) => !entry.isDirectory()).map(({ parentPath, name }) => path.join(parentPath, name));
+  const files = entries
+    .filter((entry) => !entry.isDirectory())
+    .map(({ parentPath, name }) => path.join(parentPath, name));
   return Promise.all(files.map((file) => readFile(file, 'utf8')));
 }
 
@@ -71,7 +73,11 @@ const replaceByLink = async (place, target) => {
 async function assertRefused(result, code) {
   assert.equal(result?.name, 'UnreadableTree', String(result));
   assert.equal(result.code, code);
-  assert.deepEqual((await copied()).filter((text) => text !== 'inside'), [], 'nothing from outside');
+  assert.deepEqual(
+    (await copied()).filter((text) => text !== 'inside'),
+    [],
+    'nothing from outside',
+  );
 }
 
 test('a file that became a link after its folder was listed is refused', async () => {

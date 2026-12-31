@@ -8,7 +8,14 @@ import { constants } from 'node:fs';
 import { type FileHandle, copyFile, link, mkdir, open, rm } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type EnteredFolder, type OpenedFile, enterFolder, listFolder, openFileOf, pathOfOpened } from './source-tree.js';
+import {
+  type EnteredFolder,
+  type OpenedFile,
+  enterFolder,
+  listFolder,
+  openFileOf,
+  pathOfOpened,
+} from './source-tree.js';
 
 const BATCH = 16;
 /** Errors after which a link is replaced by a copy (another file system, links refused). */

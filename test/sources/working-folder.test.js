@@ -115,13 +115,15 @@ describe('the folder of a local Markdown source', () => {
   const failure = (code, syscall) => Object.assign(new Error(`${code}: ${syscall} '/a place'`), { code, syscall });
   /** Whether a path is the page of the source and not its copy, also when the source is given by its real path. */
   const isPage = (file, page) => String(file).endsWith(path.join(path.basename(path.dirname(page)), 'page.md'));
-  const intoFolder = (page, real) => async (from, ...rest) => {
-    if (isPage(from, page)) {
-      await rm(page, { recursive: true, force: true });
-      await mkdir(page);
-    }
-    return real(from, ...rest);
-  };
+  const intoFolder =
+    (page, real) =>
+    async (from, ...rest) => {
+      if (isPage(from, page)) {
+        await rm(page, { recursive: true, force: true });
+        await mkdir(page);
+      }
+      return real(from, ...rest);
+    };
   const refusing = (code) => () => async () => {
     throw failure(code, 'copyfile');
   };

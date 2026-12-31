@@ -46,11 +46,14 @@ async function isStillThere(folder: EnteredFolder): Promise<boolean> {
 export async function listFolder(folder: EnteredFolder): Promise<{ files: string[]; folders: string[] }> {
   const entries = await readdir(folder.path, { withFileTypes: true });
   if (!(await isStillThere(folder))) throw new ChangedEntry('ESTALE');
-  const shown = entries.filter(({ name }) => !name.startsWith('.'));
-  return {
-    files: shown.filter((entry) => entry.isFile()).map(({ name }) => name),
-    folders: shown.filter((entry) => entry.isDirectory()).map(({ name }) => name),
-  };
+  const files: string[] = [];
+  const folders: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isFile()) files.push(entry.name);
+    else if (entry.isDirectory()) folders.push(entry.name);
+  }
+  return { files, folders };
 }
 
 function refuseOtherTypes(info: BigIntStats): void {
