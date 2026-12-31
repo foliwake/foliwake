@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { SITE_BINDING_KEY, readSiteBinding, stateBindingPath } from '../sites/binding.js';
+import { SITE_BINDING_KEY, readSiteBinding } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { ProvisioningError } from '../sites/provisioning.js';
 import { gitEnv } from '../shared/git-env.js';
@@ -290,7 +290,13 @@ export async function checkoutFromBundle({ codeRoot, bundle, commit, repository 
   }
 }
 
-/** What one failed attempt undoes: its bucket, the state binding, its checkout. The registration and the operation row stay. */
+/**
+ * What one failed attempt undoes, outside the site's state folder: its bucket, or the binding it wrote into a
+ * bucket of the operator, and its checkout. The state folder stays the site's own, with the registration, the
+ * operation row, what the publisher recorded of the attempt and the binding of that state. The publisher takes
+ * a state without a binding that holds such records for another installation's, and would refuse the next
+ * attempt. With the binding the same request goes on: it finds no bucket or an empty one, and binds it again.
+ */
 export async function undoCreation(site: CredentialedSite, { bucketCreated, checkoutMade }: { bucketCreated: boolean; checkoutMade: boolean }): Promise<void> {
   // Never undo a site that has a live release, whoever made it.
   const store = openStore(site.store);
@@ -303,7 +309,6 @@ export async function undoCreation(site: CredentialedSite, { bucketCreated, chec
     const binding = await readSiteBinding(store);
     if (binding?.site === site.id && !isLocalStore(store)) await bucketAdmin(site.store).remove([SITE_BINDING_KEY]);
   }
-  await rm(stateBindingPath(site.stateDir), { force: true });
   if (checkoutMade) await rm(site.codeRoot, { recursive: true, force: true });
 }
 
