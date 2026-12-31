@@ -31,7 +31,7 @@ export const logToStderr: Log = (text) => process.stderr.write(text + '\n');
  */
 export interface AccessControl {
   /** Broker-backed delivery receives one authorized result, never the table. */
-  redirectReady?: () => Promise<boolean>;
+  redirectReady?: () => Promise<boolean | number>;
   redirect?: import('./redirect-lookup.js').RedirectLookup;
   verifyToken(token: string, claim: { site: string; path: string }): Promise<boolean>;
   /**

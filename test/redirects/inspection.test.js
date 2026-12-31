@@ -154,3 +154,19 @@ test('list pins both releases and check pins the chosen release across 20,000 ro
   assert.equal(await codeOf(author.redirects.list({ ...preview, cursor: first.cursor })), 'CURSOR_STALE');
   assert.equal(await codeOf(author.redirects.check({ ...preview, cursor: check.cursor })), 'CURSOR_STALE');
 });
+
+test('testing a prefix address never enumerates the pinned pages for coverage', async (t) => {
+  const { runtime } = await publishFirst(t, '/old/*,/*,');
+  const reads = await pinned({ runtime, grant }, preview);
+  const entries = new Proxy(reads.release.cr.entries, {
+    ownKeys() {
+      assert.fail('A single address needs only point lookups');
+    },
+  });
+  const release = { ...reads.release, cr: { entries } };
+  const { resolve } = lookup({ ...reads, release }, 'preview');
+  const hit = await resolve('/old/New');
+  assert.equal(hit.match.pattern, '/old/*');
+  assert.equal(hit.destination, '/new');
+  assert.equal(Object.hasOwn(hit.match, 'coverage'), false);
+});

@@ -13,7 +13,7 @@ export interface SourceRepository {
 
 /** A single private table. The format selects the object layout and its reader. */
 export interface RedirectManifest {
-  format: 'foliwake-redirects/1';
+  format: 'foliwake-redirects/1' | 'foliwake-redirects/2';
   digest: Digest;
   rows: number;
   bytes: number;

@@ -108,8 +108,9 @@ For the actual selection, [redirects.review](redirects.md#publication-and-rollba
 would be left out if some preview pages stayed off live.
 
 `channels.rollbackChanges` accepts `site` and either `to` or `before`. When either side has a table,
-`redirects.changes` compares the two digests. True is enough to offer a full rollback, even if the pages and
-code match. `redirects.rows` shows changes from live to the target, with additions returning and removals
+`redirects.changes` compares table digests and visible prefix coverage. A change in the displayed counts or
+examples can replace a prefix row even when only the pages changed. A digest change alone also counts.
+`redirects.rows` shows changes from live to the target, with additions returning and removals
 disappearing. A change of provenance alone can change the digest without changing any answers.
 The optional `limit` and `cursor` page only this comparison. Its `total` and next `cursor` are under `redirects`.
 The cursor pins live and the target. If a table or either release's code facts cannot be read, or the caller

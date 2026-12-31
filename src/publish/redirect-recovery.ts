@@ -20,7 +20,8 @@ export function redirectRecovery(core: PublisherCore, steps: Steps) {
   const { store, db, ts, readRecord } = core;
   async function afterFence(intent: PublishIntent, token: StoreToken, refusal: PublishError) {
     const refused = refusal.code === 'PUBLISH_REDIRECTS_UNSUPPORTED' || refusal.code === 'PUBLISH_REDIRECTS_INVALID';
-    if (!refused || onlyRedirects(intent)) return steps.terminal(intent, 'failed', refusal.code, refusal.message);
+    if (!refused || onlyRedirects(intent) || intent.kind === 'rollback_full')
+      return steps.terminal(intent, 'failed', refusal.code, refusal.message);
     const base = required(intent.base, 'base', intent);
     const target = required(intent.target, 'target', intent);
     const prefix = steps.prefixOf(intent);

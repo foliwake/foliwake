@@ -5,6 +5,7 @@ import { readReleaseRedirects } from '../../redirects/object.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
+import { coverageFor } from './coverage.js';
 import { visibility } from './access.js';
 import { listCache, visibleRows } from './list-cache.js';
 import { fingerprint, paging, totals, windowOf } from './page.js';
@@ -28,7 +29,7 @@ const cached = listCache();
 type Head = Awaited<ReturnType<typeof head>>;
 
 function version(release: Head) {
-  return release && [release.sr.code_release, release.sr.redirects?.digest];
+  return release && [release.sr.code_release, release.sr.content_release, release.sr.redirects?.digest];
 }
 
 export const list = procedure
@@ -55,12 +56,14 @@ export const list = procedure
         facts.push(await readCodeFacts(store, preview.sr.code_release));
       }
       const access = visibility(facts);
+      const inspect = coverageFor(access, site.privateValues);
       if (channel !== 'changes') {
         const release = channel === 'live' ? live : preview;
         if (!release) return entry;
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
-        for (const rule of table?.rules.values() ?? []) {
+        const inspected = await inspect(table?.rules, release.cr.entries, facts[0], release.sr.content_release);
+        for (const rule of inspected.values()) {
           await access.pause();
           if (!(await access.visible(rule))) continue;
           const row = rowOf(rule, scrub);
@@ -70,7 +73,14 @@ export const list = procedure
       }
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
-      for (const change of differences(before?.rules ?? new Map(), after?.rules ?? new Map())) {
+      const old = await inspect(before?.rules, live?.cr.entries ?? {}, facts[0], live?.sr.content_release ?? '');
+      const next = await inspect(
+        after?.rules,
+        preview?.cr.entries ?? {},
+        facts.at(-1)!,
+        preview?.sr.content_release ?? '',
+      );
+      for (const change of differences(old, next)) {
         await access.pause();
         const row = await showChange(change, access, scrub);
         if (matches(row.before) || matches(row.after)) add(row);

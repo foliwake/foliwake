@@ -15,7 +15,7 @@ a local source path and a local page destination, optionally with a query and fr
 The other moves are 302 and 308. A 410 requires an empty destination.
 
 Paths are case sensitive. Segments are decoded once, normalized to NFC and escaped again. Unsafe separators,
-dot segments, controls, malformed escapes, wildcards, absolute URLs and reserved routes are refused. Encoded
+dot segments, controls, malformed escapes, absolute URLs and reserved routes are refused. Encoded
 spellings of ordinary page names still meet the origin's early refusal. A row can answer both slash spellings.
 An explicit sibling wins, even if its destination is missing. A page at the requested address always wins.
 
@@ -26,10 +26,26 @@ A final slash on a page destination is removed before chain resolution. Queries 
 A failed source read never means deletion. A valid header-only table explicitly clears the rules. Removing
 `redirects` from the site configuration reviews a removal and publishes it without a manifest.
 
+### Prefix rows
+
+A fixed folder of zero to 40 segments can end in `/*`, `/*.html` or `/*/<literal>`. One star captures one or more
+nonempty segments. Fixed text is case sensitive. A trailing slash on a pattern is redundant. Duplicate normalized
+patterns reject the table. The limit is 1,000 patterns within the row and byte limits. A destination can use one
+terminal `/*` after a local page folder, with an optional query and fragment. Equal source and target patterns
+are invalid. A fixed page follows normal validation and chain resolution. A 410 has no destination.
+
+After routing, an eligible normalized miss checks the exact spelling, then its eligible slash sibling. An omitted
+explicit row still blocks fallback. Search the matching folders longest first, including the root. At each depth
+try the literal final segment, then the HTML ending, then the bare star. The folder itself needs a separate row.
+The winning rule ends the search. Only when filling the destination star, fold ASCII capitals in the capture to
+lower case. The result must be a valid, displayable page of the pinned release under its actual shell. No match
+continues through another prefix or exact row. A missing, invalid, shared or inaccessible target gives the normal
+miss. Adding the page later can activate that address without recompiling the pattern.
+
 ## Object and activation
 
-The optional `redirects` in a site release contains `format` (`foliwake-redirects/1`), `digest` (SHA-256),
-`rows` and `bytes`. An absent field means no rules. The private object is stored create-only under
+The optional `redirects` in a site release contains `format` (`foliwake-redirects/1` or `foliwake-redirects/2`),
+`digest` (SHA-256), `rows` and `bytes`. An absent field means no rules. The private object is stored create-only under
 `redirects/sha256/<hex>` or `preview/redirects/sha256/<hex>`. It contains canonical JSON with `schema`,
 `tables` and `rows`. Each row is an array in this order.
 
@@ -40,9 +56,15 @@ The optional `redirects` in a site release contains `format` (`foliwake-redirect
 5. Zero-based index in the table dictionary of source, path and tab.
 6. Physical CSV line or Sheet row, starting at 2.
 
+An active prefix selects `/2`. It keeps these tuples, with normalized patterns in the address fields and false
+for exact-only on a pattern. A separate sorted, unique `suppressed` array holds omitted source spellings,
+including unavailable fixed rules. These count against the limits but not the manifest's active row count.
+Rechecks carry them forward. Restoring a saved replacement removes its suppression. Without active prefixes
+the writer emits the original `/1` bytes, including for empty tables.
+
 The limits are 20,000 input rows and 4 MiB of compiled bytes. The reader verifies the length, digest, schema,
 row count, order, addresses and terminal destinations before lookup. Missing or damaged objects fail with 503 on
-a lookup. Ordinary page hits never need the object. A cached parsed table is charged to the release record budget.
+an eligible uncached lookup. Ordinary page hits never need the object. Parsed tables share the record budget.
 
 The one-port server registers the address it bound for the lifetime of the listener. The publisher probes the
 site's configured live hosts or preview host on that address. Checks in the same process wait for the server
@@ -51,17 +73,26 @@ the site uses the image's default configuration in its data directory. `FOLIWAKE
 by site ID and channel, as an array of origin URLs or objects with `url` and `host`. Include Workers and reserve
 origins. A Cloudflare cache needs a live Worker with a compatible broker.
 
-Only a newly selected table with new or changed answers requires a probe on its channel. Unchanged tables,
-removals, unpublishing and full rollback skip it. A failed check leaves the previous rules in place for
-a preview, page publication or migration. The result reports `accepted: false` and explains why. A publication
-of redirects alone may fail with `PUBLISH_REDIRECTS_UNSUPPORTED`. Before resending an interrupted activation,
-recovery checks delivery again. If the old conditional write can be fenced, recovery can commit a replacement
-release with the same prepared pages and code and the previous rules rechecked against them.
+The server compares a proposed table with the active table on the same channel. A nonempty table needs a
+reader check when it raises the format, adds a source or changes a remaining row’s destination or status.
+Moving rows, dropping a row or losing a target needs no check. A full rollback restores previously
+accepted answers and needs a check only for a higher format. Preview, publication, unpublish, migration,
+code changes and retries use the same comparison. Known listener problems can still produce a warning.
+
+A failed check refuses the full rollback. Other operations can retain the previous rules and proceed with
+their pages. The result reports `accepted: false` for the refused table and explains why. A publication of
+redirects alone may fail with `PUBLISH_REDIRECTS_UNSUPPORTED`. Before resending an interrupted activation,
+recovery verifies the prepared object and compares it with the parent release on that channel.
+If the old conditional write can be fenced, recovery can commit a replacement release
+with the same prepared pages and code and the previous rules rechecked against them.
 
 A HEAD to `/.well-known/foliwake-redirects` carries `X-Foliwake-Probe` with 32 random hexadecimal characters.
 `X-Foliwake-Redirects` returns format, site ID, channel, nonce and kind (`origin` or `worker`) separated by
 spaces. A direct listener needs bounded reads. The Worker also checks the broker contract, site and emergency
 rules. A ready listener answers 204 or keeps the protected preview's 401. No credentials or redirects are used.
+The legacy response always names `/1`. A publisher sending `X-Foliwake-Redirect-Formats: max` gets the highest
+version read by both delivery and its broker. A boolean readiness result proves only `/1`. Readers support
+all versions up to their maximum. An unknown newer format is unsupported, distinct from a damaged object.
 Inventory completeness and upgrades of individual replicas remain the operator's responsibility.
 
 ## Delivery
@@ -81,9 +112,14 @@ rules still win. When a rule cannot be shown the normal answer for the same path
 status, body and cache headers. The broker independently pins live and checks both ends. Its lookup returns at
 most one authorized rule with no provenance. Delivery cannot request the table as an object or a stream.
 
-Changed old addresses and slash spellings join the durable invalidation before activation. More than 100 changed
-paths, or a spelling unsafe for a literal BAN, cause a purge of all mutable entries. This removes cached misses,
-including query variants. A token can retry an anonymous negative cache entry on a site with a redirect table.
+On a release with prefixes, ordinary page misses that reach lookup use `no-store` regardless of the rule,
+target or grant. Both the broker and delivery check the resolved addresses and exclude shell fragments.
+Changing the prefix table, its code or its content release purges all mutable entries, including on rollback.
+
+For exact tables, changed old addresses and slash spellings join the durable invalidation before activation.
+More than 100 changed paths or a spelling unsafe for a literal BAN cause a purge of all mutable entries.
+This removes cached misses, including query variants. On a site with redirects, a token can retry
+an anonymous negative cache entry.
 Cache probes accept 301, 302, 308 and 410 with a current generation and never follow the response.
 
 ## Inspecting redirects through core
@@ -118,7 +154,8 @@ or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
 - `redirects.check({ site, channel, limit?, cursor? })` checks the selected inputs against that release's code
   and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. The paged
   `problems` cover every diagnostic produced, ordered by kind (error, omitted, note), table identity, physical
-  row and code. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes `related`. No cell text is returned.
+  row and code, with routine prefix summaries last. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes
+  `related`. Diagnostic messages exclude cell text.
   The `fingerprint` covers snapshot selections, bytes read from working folders and diagnostics. Continuations
   recheck those inputs and the release. `skipped` names each unrun stage and its reason. The stages are input,
   duplicates and occupied sources, chains, targets and object validation. Independent cycles are reported
@@ -128,11 +165,32 @@ or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
   selects `live`, `preview` or `changes` from live to preview. An optional case-sensitive substring matches
   a visible source or destination on either side. A missing head contributes no rows.
 - A stored row has `source`, `destination`, `status`, `exactOnly` and `at`. A location gives source ID, path,
-  tab (null for CSV) and physical row. The optional `pattern` field is reserved and absent for exact rules.
+  tab (null for CSV) and physical row. The optional `pattern` field identifies a prefix and is absent for exact rules.
   A change gives `change` (added, replaced or removed) and the applicable `before` and `after` rows.
   Destination, status and slash policy decide replacements. A line number alone does not.
 - Lists exclude restricted rows before search and paging. Comparisons check both releases. Publication and
   rollback retain a `withheld: true` marker for a restricted change and omit both halves of the row.
+
+### Prefix coverage
+
+Visible prefix rows and the corresponding paged check notes include `coverage`. Single and batch address tests
+return the concrete source and matching pattern without coverage. For a dynamic target, `pages` counts public
+pages whose canonical lower-case capture resolves back to that page. `examples` contains up to five verified
+source and destination pairs. A fixed or gone rule tests a representative capture and gives one or zero pages.
+`pagesStaying` counts public source pages, `exactWins` counts visible explicit exceptions and `omitted` counts
+suppressed exact spellings. The `staying`, `exceptions` and `suppressed` lists give up to five public source
+paths in each category. Each is attributed to the prefix that would otherwise win. Counts describe this
+sample convention, not every possible old spelling. List changes, review and rollback also compare coverage
+on their respective page sets. The publication review uses the pages left after the proposed operation.
+
+An inspection indexes the public pages once per side. Straight folder moves without competing rows, occupied
+sources or access rules can use the destination count directly. To check individual pairs, each visible pattern
+gets up to 32,000 divided by the number of visible patterns, rounded down. Candidates follow page path order.
+If that leaves unchecked pages, `pagesAtLeast: true` means **at least** `pages` matches were verified among
+`candidatesChecked` candidates. Check reports `REDIRECT_PREFIX_PARTIAL` instead of declaring an empty folder.
+The other counts remain exact. Changes outside the sample may leave the displayed coverage unchanged.
+Paged requests reuse summaries by content or composed selection, rules, suppressed paths, shell, access policies
+and private values. Every request still checks the inputs and permissions.
 
 ## Publication and rollback
 
