@@ -44,7 +44,7 @@ jobs:
     permissions: {}
     steps:
       - run: |
-          echo "::error::Set the repository variable ENGINE_IMAGES_ENABLED to true (RELEASING.md); false stops :main."
+          echo "::error::Set the repository variable ENGINE_IMAGES_ENABLED to true and re-run all jobs (RELEASING.md)."
           exit 1
 
   build:

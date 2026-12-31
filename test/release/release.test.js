@@ -298,9 +298,15 @@ describe('a run that stopped', () => {
   test('after its page: an exact name that leads to another image does not get the line', async () => {
     const stopped = merge(FIRST);
     await stopAt(stopped, 8);
-    services.names.set('9.8.0', services.hold({ kind: 'release', position: 3 }));
-    await assert.rejects(release(`${THIRD}\n${FIRST}`), /:9\.8\.0 does not lead to the image of the release 9\.8\.0/);
+    // Another build of the very same commit: every label is the same, only the digest is not.
+    const same = { kind: 'release', commit: commitOf(4), position: 4, release: '9.8.0', 'release-position': 4 };
+    services.names.set('9.8.0', services.hold(same));
+    const next = merge(`${THIRD}\n${FIRST}`);
+    await assert.rejects(next.goOn(), /:9\.8\.0 does not lead to the image that the tag v9\.8\.0 names/);
     assert.equal(nameOf('9.8'), undefined);
+    services.names.set('9.8.0', digestIn('9.8.0'));
+    await next.goOn();
+    assert.equal(nameOf('9.8'), digestIn('9.8.0'));
   });
 
   test('for good: the number is given up, the next one is released, and nothing of the old one moves', async () => {

@@ -7,6 +7,7 @@ import { compareNumbers, lineOf } from './changelog.mjs';
 import { refuseUnless } from './decision.mjs';
 import { tagMessage } from './github.mjs';
 import { checkIdentity, releaseIdentity } from './identity.mjs';
+import { imageOf } from './state.mjs';
 
 /** The tag is the one that this very run makes, for this commit and this image. */
 export function checkOwnTag(tag, { number, commit }, digest, run) {
@@ -88,17 +89,19 @@ async function moveName({ registry, log }, name, { position }, digest) {
 
 /**
  * Leads the name of every other line (`:1.2`) to the newest release of that line. It is there already, unless the run
- * of that release stopped after its page and could not go on: a line that has ended gets no further release.
+ * of that release stopped after its page and could not go on: a line that has ended gets no further release. The image
+ * is the one that the tag of that release names; its exact name must lead there too.
  */
 async function finishOtherLines(world, { number }, used) {
   const done = new Set([lineOf(number)]);
-  for (const { number: other, position } of used.filter(({ page }) => page !== null)) {
+  for (const { number: other, tag, position } of used.filter(({ page }) => page !== null)) {
     const line = lineOf(other);
     if (done.has(line)) continue;
     done.add(line);
-    const image = await readMovingName(world.registry, other);
-    refuseUnless(image?.position === position, `:${other} does not lead to the image of the release ${other}.`);
-    await moveName(world, line, { position }, image.digest);
+    const digest = imageOf(tag);
+    const isRight = digest !== null && (await world.registry.digestOf(other)) === digest;
+    refuseUnless(isRight, `:${other} does not lead to the image that the tag v${other} names (${digest}).`);
+    await moveName(world, line, { position }, digest);
   }
 }
 

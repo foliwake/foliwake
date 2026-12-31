@@ -238,7 +238,7 @@ export async function publishFromProject(client) {
   assert.equal(published.code, 0, published.out);
 }
 
-/** A project without a link to a site: `foliwake page check` runs the engine of the instance on its files, in Docker. */
+/** A project without a link to a site: `foliwake page check` runs the engine of the instance on it, in Docker. */
 export async function checkLocalProject(client) {
   const created = await run(client, ['create', 'plain', '--no-connect', '--no-interactive']);
   assert.equal(created.code, 0, created.out);

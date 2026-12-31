@@ -27,10 +27,11 @@ an old commit publishes a numbered one. In this order `:main` is published all t
    Actions › Variables). The old workflow does not know it, so nothing changes yet.
 3. Wait until no run of *Docker image* on `main` is in progress, and start no older one again from now on.
 4. Merge the new workflows. When the run of *Docker image* on that commit is green, compare: `docker buildx imagetools
-   inspect ghcr.io/foliwake/foliwake:main` shows the digest that its job `build` printed last.
+   inspect ghcr.io/foliwake/foliwake:main` shows the digest that the step **The image is whole** of its job `build`
+   printed. The upload after it prints a digest too: that one is of an archive, not of the image.
 5. Set `IMAGE_PUBLISH_ENABLED` to `false`. **Not earlier**: until the merge it is what publishes `:main`. Then **compare
-   the digest again**. If it is another one and nothing was merged since, an older run came between: run all jobs of
-   the newest run on `main` again.
+   again**, with the digest of the same step. If it is another one and nothing was merged since, an older run came
+   between: run all jobs of the newest run on `main` again.
 6. 30 days after the merge, take the entry about `:main` out of `website/reference/limitations.md`. GitHub starts no
    older run again then. Before that it may: GitHub does not say whether such a run sees the new value of a variable.
 
@@ -38,8 +39,9 @@ an old commit publishes a numbered one. In this order `:main` is published all t
 end may have moved the name. Otherwise `:main` is the image from before.
 
 - **Again:** open the newest run of *Docker image* on `main` and choose **Re-run failed jobs**; after 3 days **Re-run
-  all jobs**, because the built image is kept no longer. An older run does not help: it leaves `:main` alone. When the
-  variable of step 2 is missing, the run says so.
+  all jobs**, because the built image is kept no longer. An older run does not help: it leaves `:main` alone.
+- **The variable of step 2 was missing**, as the job `switch` says: create it, and choose **Re-run all jobs** at once.
+  The failed job alone is not enough: the run has built an image that is not kept and says nothing of its commit.
 - **Back:** when it fails again and again, revert the merge in a pull request, with `IMAGE_PUBLISH_ENABLED` at `true`.
   The merge of that brings the old workflow back, and its run publishes `:main`. The old variable alone does nothing:
   the workflow on `main` does not read it. Until then `:main` stays where it is.

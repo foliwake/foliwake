@@ -10,6 +10,11 @@ const RUN = /^Run: (https:\/\/github\.com\/\S+)$/m;
 /** The address of the run that made a tag; null when no run did. */
 export const runOf = ({ message }) => RUN.exec(message ?? '')?.[1] ?? null;
 
+const IMAGE = /^Image: ghcr\.io\/foliwake\/foliwake@(sha256:[0-9a-f]{64})$/m;
+
+/** The digest of the image that a person approved, as the tag of the release has it; null when it has none. */
+export const imageOf = (tag) => IMAGE.exec(tag?.message ?? '')?.[1] ?? null;
+
 /** `{ number, tag, page, position }` of each used number, the newest first. `tag` and `page` may be null. */
 export async function readUsed({ github, history }) {
   const [tags, releases] = await Promise.all([github.tags(), github.releases()]);
