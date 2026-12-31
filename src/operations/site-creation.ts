@@ -38,6 +38,8 @@ export const sha256 = (bytes: Uint8Array | string): string => createHash('sha256
 export const entryHash = (entry: unknown): string => sha256(JSON.stringify(entry));
 
 const creationFile = (stateDir: string): string => path.join(stateDir, 'creation.json');
+/** What writeCreation leaves when it is stopped between its two steps: never read, and nobody else's. */
+const STOPPED_WRITE = /^creation\.json\.[0-9a-f]{8}\.tmp$/;
 export const bundleFile = (stateDir: string, hash: string): string => path.join(stateDir, 'creation', `${hash}.bundle`);
 
 export async function readCreation(stateDir: string): Promise<CreationRecord | null> {
@@ -65,14 +67,17 @@ export const clearBundles = (stateDir: string): Promise<void> => rm(path.join(st
 /**
  * The new site's folders, before the configuration names it: the checkout must be absent or empty, the
  * state folder too, or hold only the mark of an earlier attempt for the same entry that stopped before
- * the configuration was written. Then the mark (`registered`).
+ * the configuration was written (also in the middle of writing the mark). Then the mark (`registered`).
  */
 export async function claimFolders({ stateDir, codeRoot }: { stateDir: string; codeRoot: string }, entry: string): Promise<string> {
   const list = (dir: string) => readdir(dir).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
   if ((await list(codeRoot)).length) throw new ProvisioningError('SITE_STATE_EXISTS', `${codeRoot} is not empty`);
-  const held = (await list(stateDir)).filter((name) => name !== 'creation' && name !== 'creation.lock');
+  const names = await list(stateDir);
+  const stopped = names.filter((name) => STOPPED_WRITE.test(name));
+  const held = names.filter((name) => name !== 'creation' && name !== 'creation.lock' && !stopped.includes(name));
   const ours = held.length === 1 && held[0] === 'creation.json' && (await readCreation(stateDir))?.entry === entry;
   if (held.length && !ours) throw new ProvisioningError('SITE_STATE_EXISTS', `${stateDir} is not empty`);
+  for (const name of stopped) await rm(path.join(stateDir, name), { force: true });
   const claim = randomBytes(16).toString('hex');
   await writeCreation(stateDir, { entry, state: 'registered', operation: null, claim });
   return claim;
