@@ -10,8 +10,7 @@
 //
 // Images: a publish media provider over the copy generates every
 // variant; only variant bytes are uploaded, never the original file.
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -37,6 +36,7 @@ import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
 import { UnreadableTree, copyTree, isOutOfHandles, linkTree } from '../shared/copy-tree.js';
+import { type PinFolder, createOwnFolder, createPin } from '../shared/pins.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
 import type { PinnedAssets } from './pinned-assets.js';
@@ -220,12 +220,12 @@ interface Pin {
   remove(): Promise<void>;
 }
 
-/** The pin's private directory: beside an immutable content root (links), else in the system temp folder. */
-async function pinDirectory(pinWithLinks: string | null): Promise<string> {
-  if (pinWithLinks === null) return mkdtemp(path.join(os.tmpdir(), 'content-snapshot-'));
-  await mkdir(pinWithLinks, { recursive: true });
-  return mkdtemp(path.join(pinWithLinks, 'content-snapshot-'));
-}
+/**
+ * The pin's private directory: for an immutable content root (links) in the folder of pins beside it, in the site's
+ * state; for a copy a folder of its own in the system's folder for temporary files.
+ */
+const pinDirectory = (pinWithLinks: string | null): Promise<PinFolder> =>
+  pinWithLinks === null ? createOwnFolder('content-snapshot-') : createPin(pinWithLinks, 'content-snapshot-');
 
 /**
  * The name of the pinned root below its directory: that of the content folder below `cwd`. A root that the state
@@ -262,8 +262,7 @@ async function pinContentRoot(options: PinSnapshotOptions): Promise<Pin> {
   const { contentRoot, pinWithLinks = null } = options;
   const from = await realpath(contentRoot).catch(contentMissing);
   if (isPinned(options)) return { dir: path.dirname(contentRoot), root: contentRoot, remove: async () => {} };
-  const dir = await pinDirectory(pinWithLinks);
-  const remove = () => rm(dir, { recursive: true, force: true });
+  const { dir, remove } = await pinDirectory(pinWithLinks);
   const root = path.join(dir, pinnedName(options));
   const copy = pinWithLinks ? linkTree : copyTree;
   try {

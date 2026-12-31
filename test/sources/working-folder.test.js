@@ -113,24 +113,30 @@ describe('the folder of a local Markdown source', () => {
   }
 
   const failure = (code, syscall) => Object.assign(new Error(`${code}: ${syscall} '/a place'`), { code, syscall });
-  const intoFolder = (page, copyFile) => async (from, to, mode) => {
-    await rm(page, { recursive: true, force: true });
-    await mkdir(page);
-    return copyFile(from, to, mode);
-  };
+  /** Whether a path is the page of the source and not its copy (`…/tree/page.md`), however its folder is named. */
+  const isPage = (file) => /(?<!\/tree)\/page\.md$/.test(String(file));
+  const intoFolder =
+    (page, real) =>
+    async (from, ...rest) => {
+      if (isPage(from, page)) {
+        await rm(page, { recursive: true, force: true });
+        await mkdir(page);
+      }
+      return real(from, ...rest);
+    };
   const refusing = (code) => () => async () => {
     throw failure(code, 'copyfile');
   };
   /** `open` whose handles fail at `method`, those of the source (`read`) or those of the copy (`write`). */
-  const failing = (method, code) => (_page, open) => async (file, flags) => {
+  const failing = (method, code) => (page, open) => async (file, flags) => {
     const handle = await open(file, flags);
-    const concerned = (flags === 'r') === (method === 'read');
+    const concerned = isPage(file, page) === (method === 'read');
     if (concerned) mock.method(handle, method, () => Promise.reject(failure(code, method)));
     return handle;
   };
 
   test('a file replaced by a folder while it is copied is trouble of the source', async () => {
-    const error = await copiedWhile({ copyFile: intoFolder });
+    const error = await copiedWhile({ open: intoFolder });
     assert.equal(error.code, 'SOURCE_FOLDER_MISSING', String(error));
     assert.match(error.shown, /source "other": a file or folder in it could not be read \(EISDIR\)/);
     const linked = await copiedWhile({ copyFile: intoFolder }, ({ settings }, to) => linkTree(settings.root, to));
@@ -171,7 +177,7 @@ describe('the folder of a local Markdown source', () => {
     };
     for (const code of ['EMFILE', 'ENFILE']) {
       for (const [place, at] of Object.entries(places)) {
-        const name = place === 'nested' ? 'readdir' : place;
+        const name = place === 'nested' ? 'open' : place; // a folder inside is opened, and listed by that opening
         const error = await copiedWhile({ [name]: outOf(code, at) }, withFolder);
         assert.deepEqual([error.name, error.code], ['Error', code], place);
       }

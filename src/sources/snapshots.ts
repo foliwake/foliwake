@@ -15,10 +15,11 @@
 // shown as such. selected.json is replaced atomically, only by the
 // compare-and-set in selectSnapshot(), under the state lease. Nothing here
 // touches preview/live refs, buckets or branch selections.
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { createPin } from '../shared/pins.js';
 import { createStateLock } from '../shared/state-lock.js';
 import { type SourceConfig, SourceError } from './config.js';
 import {
@@ -43,7 +44,6 @@ import {
   scanCombinedPages,
   checkFolderOwnership,
   linkTree,
-  stateTemp,
   noDispose,
   notSynced,
   readPublishedPages,
@@ -115,9 +115,8 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
     if (single) return single;
   }
 
-  const dir = await mkdtemp(path.join(await stateTemp(site.stateDir), 'combined-')); // F2: links, not copies
+  const { dir, remove: dispose } = await createPin(path.join(site.stateDir, 'tmp'), 'combined-'); // F2: links
   const root = path.join(dir, 'content');
-  const dispose = (): Promise<void> => rm(dir, { recursive: true, force: true });
   try {
     await mkdir(root, { recursive: true });
     const included: SourceConfig[] = [];

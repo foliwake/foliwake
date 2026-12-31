@@ -1202,6 +1202,27 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   documents, two items with one name in a folder, a document and a Markdown file that claim one page file, or a
   renamed folder above a kept page. Naming a Markdown file still lists the whole folder. Drive's `changes.list` feed
   (listing only what changed since the last sync) is not used yet: every sync without a scope lists the folder.
+- The private folders of operations in a site's state (`<state>/tmp`) are removed by their operation. After a crash the
+  next operation that makes one there removes them, once the lock of the process that made them is gone (a file
+  `<folder>.owner` beside each), never by age. A folder without that file stays until somebody removes it: one that an
+  earlier version left, or one of a process that stopped in the moment it made it. The lock is a file lock: processes
+  on different computers that share the state folder over a network rely on its file locks, as the state database
+  does.
+- The copy of a project folder for one operation (`content-snapshot-…` in the system's folder for temporary files) is
+  removed by its operation and by nobody else: that folder is shared with other programs, so Foliwake removes nothing
+  there that a stopped process left. The system cleans it, or somebody does.
+- A project folder that changes while it is copied: a file or folder in it that became a symbolic link meanwhile stops
+  the operation (`SOURCE_FOLDER_MISSING`), and one that is saved meanwhile is copied as it was when it was opened. A
+  folder is read through its opening (`/proc/self/fd/…` on Linux, `/.vol/…` on macOS), so a folder above that is
+  replaced meanwhile leads nowhere else. Where the system has no such name (another system, Linux without `/proc`,
+  a volume of macOS without `/.vol`, as some network and FAT volumes), the folder is read by its path: a link in the
+  place of a file or folder is still refused, a folder above it that is replaced by a link at that moment is
+  followed. Whether the system has the name is asked once for a copy, at its root, and once for each further volume
+  below it; after a yes, a folder whose own name fails has changed and stops the operation (`ESTALE`), as a folder
+  that was removed after it was opened does on macOS. A hard link to a file outside the folder cannot be told from a
+  file and is copied.
+- A content folder is read 100 folders deep. A deeper one stops the operation (`ENAMETOOLONG`): each folder on the
+  way down is one open file.
 - Source snapshots are hard links to read-only, content-addressed objects in the site's state
   folder (`objects/sha256/…`): a sync keeps unchanged files as links, and a preview or publication pins the
   snapshots with links, in `<state>/tmp`, instead of copying them. The content of a site with several sources is put
