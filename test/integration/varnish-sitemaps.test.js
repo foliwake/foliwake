@@ -16,8 +16,7 @@ const HOST = 'news.localhost';
 const purgeToken = 'example-purge-token-a';
 const TEMPLATES = {
   'single-site VCL': (backendPort) => renderVcl({ backendPort, purgeToken }),
-  'multi-site VCL': (backendPort) =>
-    renderSitesVcl({ backendPort, sites: [{ id: SITE, hosts: [HOST], purgeToken }] }),
+  'multi-site VCL': (backendPort) => renderSitesVcl({ backendPort, sites: [{ id: SITE, hosts: [HOST], purgeToken }] }),
 };
 const CODE_FILE = `/code/cd_${'a'.repeat(64)}/feed.xml`;
 
