@@ -692,7 +692,7 @@ export function createFixtureApi(options = {}) {
     if (rest === '/operations' && method === 'GET') return [200, { operations: [] }];
     if (rest === '/operation-details' && method === 'GET') {
       const nothing = { approval: null, lastCleaning: null, due: null, startsAt: null, problem: null };
-      return [200, { keepDays: { value: 90, from: 'default' }, ...nothing, isRemoving: false }];
+      return [200, { keepDays: { value: 90, from: 'default' }, ...nothing, decision: null }];
     }
     if (rest === '/release' && method === 'GET') return [200, { available: false, reason: 'The fixture API has no publication storage.', selections: {} }];
     // ---- Worker C: compare, source links, history pages — FIXTURE data only (no bucket, no source is read).

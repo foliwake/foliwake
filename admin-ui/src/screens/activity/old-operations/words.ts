@@ -1,7 +1,7 @@
 // The words about the long lists of old operations. Pure: test/admin-ui/old-operations-words.test.js runs it in node.
 import type {
   DetailsCleaning,
-  DetailsNumbers,
+  DetailsDecision,
   DetailsProblem,
   KeepDays,
   OperationDetailsView,
@@ -9,7 +9,7 @@ import type {
 
 import { when } from '@/lib/time';
 
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+export const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 export function sizeText(bytes: number): string {
   const megabytes = bytes / 1e6;
@@ -20,23 +20,81 @@ export function sizeText(bytes: number): string {
 export const amountText = ({ operations, bytes }: { operations: number; bytes: number }): string =>
   `${plural(operations, 'operation')} (${sizeText(bytes)})`;
 
-/** The one quiet line; null: nobody has to be asked. */
+export const withOperation = ({ operation, text }: { operation: string | null; text: string }): string =>
+  operation === null ? text : `operation ${operation}: ${text}`;
+
+/**
+ * The one quiet line; null: nobody has to be asked. It tells what the server counted when it last looked, by the
+ * setting of that time, and not what is true now.
+ */
 export function dueText({ due, keepDays }: OperationDetailsView): string | null {
   if (due === null) return null;
-  const operations = plural(due.operations, 'operation');
-  return `Details of ${operations} older than ${keepDays.value} days can go (${sizeText(due.bytes)}).`;
+  const { operations, bytes, at, obstacle } = due;
+  const old = `with details older than ${due.keepDays} days (${sizeText(bytes)})`;
+  const blocked = obstacle && withOperation({ operation: obstacle.operation, text: obstacle.reason });
+  const parts = [
+    `When the server last looked, ${when(at)}, it counted ${plural(operations, 'operation')} ${old}.`,
+    blocked ? `Nothing could be removed then: ${blocked}.` : '',
+    due.keepDays === keepDays.value ? '' : `The setting is ${daysText(keepDays.value)} now.`,
+  ];
+  return parts.filter(Boolean).join(' ');
 }
 
-export function problemText({ kind, since, operation, reason }: DetailsProblem): string {
-  const what = operation === null ? reason : `operation ${operation}: ${reason}`;
-  if (kind === 'unclear') return `The details of old operations cannot be removed now: ${what}.`;
-  return `The details of old operations could not be looked at or removed since ${when(since)}: ${what}.`;
+export function problemText({ kind, since, seenAt, operation, reason }: DetailsProblem): string {
+  const what = withOperation({ operation, text: reason });
+  if (kind === 'waiting') {
+    return `The details of old operations could not be looked at or removed since ${when(since)}: ${what}.`;
+  }
+  if (seenAt === null) return `The details of old operations cannot be removed now: ${what}.`;
+  return `The details of old operations could not be removed when the server last looked, ${when(seenAt)}: ${what}.`;
 }
 
-function lastText({ startedAt, previews, publications, syncs, bytes, ended }: DetailsCleaning): string {
+/** Why a removal ended early, by the journal. */
+const ENDINGS: Record<string, string> = {
+  stopped: 'it was stopped before the end',
+  busy: 'it ended early, for something else worked on the site',
+  blocked: 'it ended early, for something of the site was unfinished or unclear',
+  'setting-changed': 'it ended early, for the setting was changed',
+  'approval-changed': 'it ended early, for somebody decided otherwise',
+  'clock-changed': 'it ended early, for the clock of the server was changed',
+  failed: 'it ended early with an error',
+};
+const NO_ENDING = 'its end was not noted: it still runs elsewhere, or its process was stopped';
+
+/** Whether the server removes by itself what is left: only then is it true that the rest goes later. */
+const goesOn = ({ approval, keepDays, problem }: OperationDetailsView): boolean =>
+  approval !== null && approval.keepDays !== 'forever' && keepDays.value !== 'forever' && problem === null;
+
+function endingText({ ended }: DetailsCleaning, view: OperationDetailsView): string {
+  if (ended === 'done') return '';
+  if (ended === null) return `; ${NO_ENDING}`;
+  const rest = goesOn(view) ? '. What was left goes later' : '';
+  return `; ${ENDINGS[ended] ?? 'it ended early'}${rest}`;
+}
+
+function lastText(last: DetailsCleaning, view: OperationDetailsView): string {
+  const { startedAt, previews, publications, syncs, bytes } = last;
   const amount = amountText({ operations: previews + publications + syncs, bytes });
-  const end = ended === 'done' ? '' : '; it stopped before the end, and the rest goes later';
-  return ` Last removal ${when(startedAt)}: ${amount}${end}.`;
+  return ` Last removal ${when(startedAt)}: ${amount}${endingText(last, view)}.`;
+}
+
+const CHOICES = { remove: 'to remove old details', keep: 'to keep everything' } as const;
+
+function runningText({ choice, since, step }: DetailsDecision): string {
+  const chosen = `The choice of ${when(since)} ${CHOICES[choice]}`;
+  if (step === 'asked')
+    return `${chosen} is being carried out: the operations are read again. Nothing is approved yet.`;
+  return choice === 'remove' ? `${chosen} is approved. Removing now…` : `${chosen} is approved.`;
+}
+
+/** The decision that runs, or why the last one was not approved; null: the other lines say what holds. */
+export function decisionText(decision: DetailsDecision | null): string | null {
+  if (decision === null) return null;
+  const { choice, since, end } = decision;
+  if (end === null) return runningText(decision);
+  if (end.isApproved === true) return null;
+  const ended = end.isApproved === null ? 'has no clear end' : 'was not carried out';
+  return `The choice of ${when(since)} ${CHOICES[choice]} ${ended}. ${end.text ?? ''}`.trim();
 }
 
 function standingText({ approval, keepDays, startsAt }: OperationDetailsView): string | null {
@@ -50,32 +108,12 @@ function standingText({ approval, keepDays, startsAt }: OperationDetailsView): s
 
 /** What holds now, and the last removal beside it; null: nothing was ever decided or removed. */
 export function settingText(view: OperationDetailsView): string | null {
-  const { approval, lastCleaning, isRemoving } = view;
+  const { approval, lastCleaning, decision } = view;
   if (approval === null && lastCleaning === null) return null;
-  const last = lastCleaning === null || isRemoving ? '' : lastText(lastCleaning);
+  const isRemoving = decision?.choice === 'remove' && decision.step !== 'ended';
+  const last = lastCleaning === null || isRemoving ? '' : lastText(lastCleaning, view);
   return `${standingText(view) ?? 'Details of old operations were removed.'}${last}`;
 }
 
-export function removableTotal({ report }: DetailsNumbers): { operations: number; bytes: number } {
-  const { previews, publications, syncs } = report.removable;
-  return {
-    operations: previews.operations + publications.operations + syncs.operations,
-    bytes: previews.bytes + publications.bytes + syncs.bytes,
-  };
-}
-
-/** "3 previews, 1 publication and 2 syncs". */
-export function kindsText({ report: { removable } }: DetailsNumbers): string {
-  const { previews, publications, syncs } = removable;
-  const first = `${plural(previews.operations, 'preview')}, ${plural(publications.operations, 'publication')}`;
-  return `${first} and ${plural(syncs.operations, 'sync')}`;
-}
-
-/** How it was decided: the stored name is an ID, which tells nobody anything. */
-export function byText(by: string): string {
-  if (by === 'default:new-site') return 'the default of a new website';
-  return by.startsWith('account:') ? 'decided here' : 'decided with the command';
-}
-
 export const daysText = (keepDays: KeepDays): string =>
-  keepDays === 'forever' ? 'keep everything' : `${keepDays} days`;
+  keepDays === 'forever' ? '“keep everything”' : `${keepDays} days`;

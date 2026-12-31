@@ -1,17 +1,22 @@
-// Around the Activity list, for the installation's owner only: above it one quiet line when the long lists of old
-// operations can go, or when something keeps them from going; below it what was decided, and the last removal.
-// Nothing opens by itself.
-import { type ReactNode, useState } from 'react';
+// Around the Activity list, for the installation's owner only: above it the decision that is carried out, one quiet
+// line when the server counted long lists of old operations, or when something keeps them from going; below it what was
+// decided, and the last removal. Nothing opens by itself.
+import { type ReactNode, type Ref, useRef, useState } from 'react';
 
 import type { DetailsProblem, FinishableOperation, OperationDetailsView } from '../../../api/operation-details';
 import { RecoverAction } from '../../../recovery/RecoverAction';
 import type { RecoveryTarget } from '../../../recovery/target';
+import { isRunning } from './follow-decision';
 import { OldOperationsDialog } from './OldOperationsDialog';
+import { useFocusAfterDialog } from './use-after-dialog';
+import { type SentChoice, useDecision } from './use-decision';
 import { useOldOperations } from './use-old-operations';
-import { dueText, problemText, settingText } from './words';
+import { useRemovalEnd } from './use-removal-end';
+import { decisionText, dueText, problemText, settingText } from './words';
 
 import { Spinner } from '@/components/spinner';
 import { textButtonClass } from '@/lib/classes';
+import { cn } from '@/lib/utils';
 
 const targetOf = (finish: FinishableOperation): RecoveryTarget =>
   finish.kind === 'operation' ? finish : { ...finish, operation: finish.id };
@@ -33,48 +38,111 @@ function OpenButton({ onOpen, children }: { onOpen: () => void; children: string
   );
 }
 
-function DueLine({ view, onOpen }: { view: OperationDetailsView; onOpen: () => void }) {
+/** `onOpen` null: a decision runs, and there is nothing to choose until it has ended. */
+interface LineProps {
+  view: OperationDetailsView;
+  onOpen: (() => void) | null;
+}
+
+function DueLine({ view, onOpen }: LineProps) {
   const text = dueText(view);
   if (text === null) return null;
   return (
     <p className="text-muted-foreground text-sm" data-testid="old-operations-due">
-      {text} <OpenButton onOpen={onOpen}>Decide…</OpenButton>
+      {text} {onOpen ? <OpenButton onOpen={onOpen}>Decide…</OpenButton> : null}
     </p>
   );
 }
 
-function SettingLine({ view, onOpen }: { view: OperationDetailsView; onOpen: () => void }) {
-  const text = settingText(view);
-  if (text === null) return null;
-  const canChange = view.due === null && view.keepDays.value !== 'forever' && !view.isRemoving;
+/** A line that is always there for a screen reader, which then says what comes into it. */
+function LiveLine({
+  line,
+  testId,
+  className,
+  children,
+}: {
+  line: Ref<HTMLDivElement>;
+  testId: string;
+  className: string;
+  children: ReactNode;
+}) {
   return (
-    <p className="text-muted-foreground text-xs" data-testid="old-operations-setting">
-      {text}{' '}
-      {view.isRemoving ? (
-        <span className="inline-flex items-center gap-1.5" role="status">
-          <Spinner /> Removing now…
-        </span>
-      ) : null}
-      {canChange ? <OpenButton onOpen={onOpen}>Change…</OpenButton> : null}
-    </p>
+    <div
+      ref={line}
+      role="status"
+      tabIndex={-1}
+      className={cn('text-muted-foreground', className, children === null && 'sr-only')}
+      data-testid={children === null ? undefined : testId}
+    >
+      {children}
+    </div>
   );
 }
 
-export function OldOperations({ siteId, children }: { siteId: string; children: ReactNode }) {
-  const { view, reload } = useOldOperations(siteId);
-  const [isOpen, setOpen] = useState(false);
-  const open = () => setOpen(true);
-  const close = () => {
-    setOpen(false);
+function DecisionText({ view, problem }: { view: OperationDetailsView | null; problem: string | null }) {
+  const runs = isRunning(view?.decision ?? null);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {runs ? <Spinner /> : null}
+      <span>{decisionText(view?.decision ?? null) ?? problem}</span>
+    </span>
+  );
+}
+
+function SettingText({ view, onOpen }: LineProps) {
+  const canChange = view.due === null && view.keepDays.value !== 'forever';
+  return (
+    <>
+      {settingText(view)} {canChange && onOpen ? <OpenButton onOpen={onOpen}>Change…</OpenButton> : null}
+    </>
+  );
+}
+
+export interface OldOperationsProps {
+  siteId: string;
+  /** A removal has ended: the operations are to be read again. */
+  onRemoved: () => void;
+  children: ReactNode;
+}
+
+export function OldOperations({ siteId, onRemoved, children }: OldOperationsProps) {
+  const [sent, setSent] = useState<SentChoice | null>(null);
+  const { view, reload } = useOldOperations(siteId, sent !== null);
+  const { dialog, open, close, choose } = useDecision(siteId, reload, setSent);
+  const decisionLine = useRef<HTMLDivElement>(null);
+  const settingLine = useRef<HTMLDivElement>(null);
+  const runs = isRunning(view?.decision ?? null);
+  const isBusy = runs || sent !== null;
+  useFocusAfterDialog({ isOpen: dialog.isOpen, view, isBusy, lines: [decisionLine, settingLine] });
+  useRemovalEnd(view, onRemoved);
+
+  const closeAndRead = () => {
+    close();
     reload();
   };
+  const onOpen = isBusy ? null : open;
+  const decided = decisionText(view?.decision ?? null);
+  const hasSetting = view !== null && settingText(view) !== null;
   return (
     <div className="grid gap-3">
+      <LiveLine line={decisionLine} testId="old-operations-decision" className="text-sm">
+        {(decided ?? dialog.problem) ? <DecisionText view={view} problem={dialog.problem} /> : null}
+      </LiveLine>
       {view?.problem ? <ProblemLine siteId={siteId} problem={view.problem} reload={reload} /> : null}
-      {view ? <DueLine view={view} onOpen={open} /> : null}
+      {view ? <DueLine view={view} onOpen={onOpen} /> : null}
       {children}
-      {view ? <SettingLine view={view} onOpen={open} /> : null}
-      {isOpen ? <OldOperationsDialog siteId={siteId} onClose={close} /> : null}
+      <LiveLine line={settingLine} testId="old-operations-setting" className="text-xs">
+        {hasSetting ? <SettingText view={view} onOpen={onOpen} /> : null}
+      </LiveLine>
+      {dialog.isOpen ? (
+        <OldOperationsDialog
+          dialog={dialog}
+          sent={sent}
+          running={runs ? decided : null}
+          onChoose={(choice) => void choose(choice)}
+          onClose={closeAndRead}
+        />
+      ) : null}
     </div>
   );
 }

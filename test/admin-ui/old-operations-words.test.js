@@ -1,4 +1,5 @@
-// What the dashboard says about the long lists of old operations (screens/activity/old-operations/words.ts).
+// What the dashboard says about the long lists of old operations (screens/activity/old-operations/words.ts and
+// dialog-words.ts).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,11 +8,22 @@ import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
 const words = await importSource('screens/activity/old-operations/words.ts');
-const { byText, dueText, problemText, settingText, sizeText } = words;
+const { decisionText, dueText, problemText, settingText, sizeText } = words;
+const dialog = await importSource('screens/activity/old-operations/dialog-words.ts');
+const { byText, clockText, countText, meaningText, obstacleText } = dialog;
 
-const VIEW = { keepDays: { value: 90 }, approval: null, lastCleaning: null, due: null, startsAt: null };
+const AT = '2025-01-20T09:31:00.000Z';
+const VIEW = {
+  keepDays: { value: 90 },
+  approval: null,
+  lastCleaning: null,
+  due: null,
+  startsAt: null,
+  problem: null,
+  decision: null,
+};
 const approved = (keepDays) => ({ keepDays, by: 'account:acc_1', at: '2026-01-20T09:31:00.000Z' });
-const CLEANING = { startedAt: '2025-01-20T09:31:00.000Z', previews: 1, publications: 0, syncs: 0, bytes: 2e6 };
+const CLEANING = { startedAt: AT, previews: 1, publications: 0, syncs: 0, bytes: 2e6 };
 
 test('sizes: small, usual and large ones', () => {
   assert.deepEqual([0, 5e4, 1.55e6, 1.804e8].map(sizeText), [
@@ -22,11 +34,19 @@ test('sizes: small, usual and large ones', () => {
   ]);
 });
 
-test('the line, for one operation and for many', () => {
+test('the line says what was counted, when and by which setting, and not what can go now', () => {
   assert.equal(dueText(VIEW), null);
-  const due = { operations: 210, bytes: 1.8e8 };
-  assert.equal(dueText({ ...VIEW, due }), 'Details of 210 operations older than 90 days can go (180 MB).');
-  assert.match(dueText({ ...VIEW, due: { operations: 1, bytes: 0 } }), /^Details of 1 operation older/);
+  const due = { operations: 210, bytes: 1.8e8, at: AT, keepDays: 90, obstacle: null };
+  const counted =
+    'When the server last looked, 20 Jan 2025 10:31, ' +
+    'it counted 210 operations with details older than 90 days (180 MB).';
+  assert.equal(dueText({ ...VIEW, due }), counted);
+  assert.match(dueText({ ...VIEW, due: { ...due, operations: 1 } }), /it counted 1 operation with details/);
+  assert.equal(dueText({ ...VIEW, due, keepDays: { value: 30 } }), `${counted} The setting is 30 days now.`);
+  const obstacle = { operation: 'co_1', reason: 'sync is not finished (running)' };
+  const blocked = dueText({ ...VIEW, due: { ...due, obstacle } });
+  assert.equal(blocked, `${counted} Nothing could be removed then: operation co_1: sync is not finished (running).`);
+  assert.doesNotMatch(blocked, /can go/);
 });
 
 test('what was decided: nothing, the longer time, everything kept', () => {
@@ -40,19 +60,87 @@ test('what was decided: nothing, the longer time, everything kept', () => {
   assert.match(starts, /It begins 10 Mar 2025 10:00, once it has run for a week without a break\.$/);
 });
 
-test('the last removal, whole or stopped early; not while another one runs', () => {
-  const done = { ...VIEW, approval: approved(90), lastCleaning: { ...CLEANING, ended: 'done' } };
-  assert.match(settingText(done), / Last removal 20 Jan 2025 10:31: 1 operation \(2\.0 MB\)\.$/);
-  const early = { ...done, lastCleaning: { ...CLEANING, ended: 'busy' } };
-  assert.match(settingText(early), /it stopped before the end, and the rest goes later\.$/);
-  assert.doesNotMatch(settingText({ ...done, isRemoving: true }), /Last removal/);
+test('the last removal says how it ended, and promises the rest only when the server goes on by itself', () => {
+  const lastWith = (ended, more = {}) =>
+    settingText({ ...VIEW, approval: approved(90), lastCleaning: { ...CLEANING, ended }, ...more });
+  assert.match(lastWith('done'), / Last removal 20 Jan 2025 10:31: 1 operation \(2\.0 MB\)\.$/);
+  const busy = /2\.0 MB\); it ended early, for something else worked on the site/;
+  assert.match(lastWith('busy'), new RegExp(`${busy.source}\\. What was left goes later\\.$`));
+  const problem = { kind: 'unclear', since: null, seenAt: null, operation: null, reason: 'it is damaged' };
+  for (const more of [
+    { approval: null },
+    { approval: approved('forever') },
+    { keepDays: { value: 'forever' } },
+    { problem },
+  ]) {
+    assert.match(lastWith('busy', more), new RegExp(`${busy.source}\\.$`));
+  }
+  assert.match(lastWith('approval-changed', { approval: approved('forever') }), /somebody decided otherwise\.$/);
+  assert.match(lastWith('failed'), /it ended early with an error\./);
+  assert.match(lastWith(null), /its end was not noted: it still runs elsewhere, or its process was stopped\.$/);
 });
 
-test('problems: the operation when there is one, and since when only for a wait', () => {
-  const problem = { kind: 'unclear', since: '2025-01-20T09:31:00.000Z', operation: null, reason: 'it is damaged' };
+test('a decision that runs, and one that was not carried out; the lines below say what an approved one did', () => {
+  const decision = { choice: 'remove', seen: 'abc', since: AT, step: 'asked', end: null };
+  assert.equal(decisionText(null), null);
+  assert.match(decisionText(decision), /^The choice of 20 Jan 2025 10:31 to remove old details is being carried out/);
+  assert.match(decisionText(decision), /Nothing is approved yet\.$/);
+  assert.match(decisionText({ ...decision, step: 'approved' }), /is approved\. Removing now…$/);
+  assert.match(decisionText({ ...decision, choice: 'keep' }), /to keep everything is being carried out/);
+  const ended = (isApproved, text = null) => ({ ...decision, step: 'ended', end: { isApproved, text } });
+  assert.equal(decisionText(ended(true)), null);
+  assert.match(decisionText(ended(false, 'Something changed.')), /was not carried out\. Something changed\.$/);
+  assert.match(decisionText(ended(null, 'Look at what holds now.')), /has no clear end\. Look at what holds now\.$/);
+  const removing = { ...VIEW, approval: approved(90), lastCleaning: { ...CLEANING, ended: null } };
+  assert.doesNotMatch(settingText({ ...removing, decision: { ...decision, step: 'approved' } }), /Last removal/);
+});
+
+test('problems: what is so now, and what the last look met, with the operation when there is one', () => {
+  const problem = { kind: 'unclear', since: AT, seenAt: null, operation: null, reason: 'it is damaged' };
   assert.equal(problemText(problem), 'The details of old operations cannot be removed now: it is damaged.');
-  const waiting = problemText({ ...problem, kind: 'waiting', operation: 'co_1' });
+  const seen = problemText({ ...problem, seenAt: AT });
+  assert.match(seen, /could not be removed when the server last looked, 20 Jan 2025 10:31: it is damaged\.$/);
+  const waiting = problemText({ ...problem, kind: 'waiting', seenAt: AT, operation: 'co_1' });
   assert.match(waiting, /since 20 Jan 2025 10:31: operation co_1: it is damaged\.$/);
+});
+
+const amount = (operations, bytes = 0) => ({ operations, bytes });
+function numbersWith({ count = 2, ...more } = {}) {
+  const removable = { previews: amount(count, 1e6), publications: amount(0), syncs: amount(0) };
+  const report = { keepDays: { value: 90 }, cutOff: AT, scannedAt: '2025-04-20T09:31:00.000Z', blocked: null };
+  return { isOwnDatabase: true, report: { ...report, removable, ...more } };
+}
+const BLOCKED = { first: [{ operation: 'co_1', detail: 'sync is not finished' }] };
+
+test('the dialog: the clock and the time before which lists are old, also when nothing goes now', () => {
+  for (const count of [0, 2]) {
+    const text = clockText(numbersWith({ count }));
+    assert.match(text, /by the server’s clock\. Old enough is what ended before .*, more than 90 days earlier\.$/);
+  }
+  assert.match(clockText(numbersWith({ cutOff: null })), /The setting of this website keeps everything/);
+});
+
+test('the dialog: what is old enough, why nothing goes, and what a yes means then', () => {
+  const some = numbersWith();
+  assert.equal(
+    countText(some),
+    'Lists of 2 operations (1.0 MB) are old enough: 2 previews, 0 publications and 0 syncs.',
+  );
+  assert.match(countText(numbersWith({ blocked: BLOCKED })), /None of them can go while that is so\.$/);
+  assert.match(
+    countText(numbersWith({ count: 0 })),
+    /would go now\. The newest releases, .* keep theirs at any age\.$/,
+  );
+  assert.match(meaningText(some), /^If you say yes, these lists go now, and the server goes on by itself/);
+  assert.match(meaningText(numbersWith({ count: 0 })), /^If you say yes, nothing goes now, but the server goes on/);
+});
+
+test('the dialog: what is in the way of a removal, and what of any decision', () => {
+  assert.equal(obstacleText(numbersWith()), null);
+  const blocked = numbersWith({ blocked: BLOCKED });
+  assert.equal(obstacleText(blocked), 'Nothing can be removed now: operation co_1: sync is not finished.');
+  assert.match(obstacleText({ ...blocked, isOwnDatabase: false }), /^Nothing can be decided here: operation co_1/);
+  assert.match(obstacleText({ ...numbersWith(), isOwnDatabase: false }), /this website has no operations\.$/);
 });
 
 test('who decided, without an ID', () => {

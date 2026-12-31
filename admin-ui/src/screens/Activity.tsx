@@ -44,7 +44,7 @@ export function ActivityScreen({ site }: { site: SiteView }) {
         actions={<span className="text-muted-foreground text-[0.8125rem]">{zoneLabel()}</span>}
       />
       <HistoryTabs siteId={site.id} activity />
-      <OldOperations siteId={site.id}>
+      <OldOperations siteId={site.id} onRemoved={() => void recorded.reload()}>
         {ops.error ? <ReadError testId="jobs-error">{ops.error}</ReadError> : null}
         {recorded.error ? <ReadError testId="recorded-error">{recordedText(recorded.error)}</ReadError> : null}
         {reading ? <p className="text-muted-foreground">Reading…</p> : null}

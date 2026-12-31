@@ -9,9 +9,9 @@ import { after, afterEach, before, describe, test } from 'node:test';
 
 import { startFixtureServer } from '../../admin-ui/dev/serve-built.js';
 import { lookAfterSite } from '../../dist/operations/detail-removal/look-after.js';
-import { signInBrowser, startAdmin } from '../admin/helpers.js';
+import { signInBrowser, startAdmin, waitFor } from '../admin/helpers.js';
 import { launchBrowser } from '../helpers/browser.js';
-import { DUE, filledSite, records, removedIds, withDatabase } from '../operations/detail-apply-site.js';
+import { DUE, filledSite, holdSite, records, removedIds, withDatabase } from '../operations/detail-apply-site.js';
 import { addCore } from '../operations/detail-removal-site.js';
 
 const T = { timeout: 120_000 };
@@ -55,8 +55,25 @@ const partsOf = (page) => ({
   setting: page.getByTestId('old-operations-setting'),
   problem: page.getByTestId('old-operations-problem'),
   open: page.getByTestId('old-operations-open'),
+  decision: page.getByTestId('old-operations-decision'),
+  status: page.getByTestId('old-operations-status'),
   dialog: page.getByTestId('old-operations-dialog'),
 });
+
+/** What every yes needs to know, for it also lets the server remove later, when nobody is asked. */
+async function assertWarned(page) {
+  const { dialog } = partsOf(page);
+  const text = await textOf(dialog);
+  assert.match(text, /What is removed, now or later, cannot be brought back\. Make a backup first/);
+  assert.match(text, /foliwake docker backup/);
+  assert.match(text, /by the server’s clock\. Old enough is what ended before .*, more than 90 days earlier\./);
+}
+
+const CHOICES = [/^Remove/, 'Keep everything'];
+
+async function assertChoicesOff(dialog) {
+  for (const name of CHOICES) assert.equal(await dialog.getByRole('button', { name }).isDisabled(), true, String(name));
+}
 
 describe('with a real server', T, () => {
   let admin;
@@ -77,7 +94,9 @@ describe('with a real server', T, () => {
   test('the line, the numbers, a yes: the lists go, and the line below says so', async () => {
     const { page, site, due, setting, dialog, open } = await openActivity();
     await due.waitFor();
-    assert.match(await textOf(due), /^Details of \d+ operations older than 90 days can go \(.* MB\)\. Decide…$/);
+    const counted = /^When the server last looked, today \d\d:\d\d, it counted \d+ operations with details older than/;
+    assert.match(await textOf(due), counted);
+    assert.match(await textOf(due), /older than 90 days \(.* MB\)\. Decide…$/);
     assert.equal(await setting.count(), 0);
     await shoot(page, 'due');
 
@@ -86,23 +105,24 @@ describe('with a real server', T, () => {
     const numbers = page.getByTestId('old-operations-numbers');
     await numbers.waitFor();
     assert.match(await textOf(numbers), /: \d previews, 1 publication and \d syncs\./);
-    assert.match(await textOf(dialog), /This cannot be undone\. Make a backup first.*foliwake docker backup/);
-    assert.match(await textOf(dialog), /the server also goes on by itself.*never when they are younger than 90 days/);
+    await assertWarned(page);
+    assert.match(await textOf(dialog), /the server goes on by itself.*never when they are younger than 90 days/);
     await shoot(page, 'dialog');
 
     await dialog.getByRole('button', { name: 'Remove them, and from now on by itself' }).click();
     await dialog.waitFor({ state: 'detached' });
     await page.getByText(/Last removal today \d\d:\d\d: \d operations/).waitFor();
+    // The list says it without a reload, and the keyboard is on the line that says what holds.
+    await page
+      .getByText(/details removed on \d+ \w+ 20\d\d/)
+      .first()
+      .waitFor();
+    assert.equal(await setting.evaluate((element) => element === document.activeElement), true);
     assert.match(await textOf(setting), /^The server removes the details of operations older than 90 days by itself\./);
     assert.equal(await due.count(), 0);
     for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
     assert.deepEqual(records(site).approvals, [['docs', '90']]);
     assert.match(records(site).runs[0].started_by, /^account:/);
-    await page.reload();
-    await page
-      .getByText(/details removed on \d+ \w+ 20\d\d/)
-      .first()
-      .waitFor();
     await shoot(page, 'removed');
   });
 
@@ -115,8 +135,10 @@ describe('with a real server', T, () => {
     await dialog.getByRole('button', { name: /^Remove them/ }).click();
     const refused = page.getByTestId('old-operations-refused');
     await refused.waitFor();
-    assert.match(await textOf(refused), /Something changed.*Nothing was done\. These are the numbers now\./);
+    await refused.getByText('These are the numbers now.').waitFor();
+    assert.match(await textOf(refused), /Something changed.*Nothing was done\./);
     assert.notEqual(await textOf(page.getByTestId('old-operations-numbers')), before_);
+    assert.equal(await refused.evaluate((element) => element === document.activeElement), true);
     assert.deepEqual([records(site).approvals, removedIds(site)], [[], []]);
     await shoot(page, 'changed');
   });
@@ -127,13 +149,111 @@ describe('with a real server', T, () => {
     const keep = dialog.getByRole('button', { name: 'Keep everything' });
     await keep.click();
     await dialog.waitFor({ state: 'detached' });
-    await setting.waitFor();
+    await open.waitFor(); // once the decision has ended
     assert.equal(await textOf(setting), 'The details of all operations are kept. Change…');
     assert.equal(await due.count(), 0);
     assert.deepEqual([records(site).approvals, removedIds(site)], [[['docs', 'forever']], []]);
     await open.click();
     await dialog.getByTestId('old-operations-standing').waitFor();
-    assert.match(await textOf(dialog), /What holds now: keep everything, decided here on .*Your choice replaces it\./);
+    assert.match(
+      await textOf(dialog),
+      /What holds now: “keep everything”, decided here on .*Your choice replaces it\./,
+    );
+  });
+});
+
+describe('a decision that takes its time, with a real server', T, () => {
+  let admin;
+  let release;
+  afterEach(async () => {
+    release?.();
+    release = undefined;
+    await admin?.stop();
+  });
+
+  /** The dialog with the numbers of a site that somebody else uses, so that a decision waits. */
+  async function openDialog() {
+    const { file, site } = await filledSite(root);
+    await lookAfterSite({ site });
+    admin = await startAdmin(file);
+    context = await browser.newContext({ viewport: DESKTOP });
+    const page = await context.newPage();
+    await signInBrowser(page, admin);
+    await page.goto(`${admin.origin}/#/sites/docs/history/activity`);
+    const parts = partsOf(page);
+    await parts.open.click();
+    await page.getByTestId('old-operations-numbers').waitFor();
+    release = holdSite(site);
+    return { page, site, remove: parts.dialog.getByRole('button', { name: /^Remove them/ }), ...parts };
+  }
+
+  test('closed and reloaded before the approval: the page goes on saying what runs, and how it ends', async () => {
+    const { page, site, dialog, remove, status, decision, open, setting } = await openDialog();
+    await remove.click();
+    await status.getByText(/to remove old details is being carried out.*Nothing is approved yet/).waitFor();
+    assert.match(await textOf(status), /You can close this dialog: the server goes on, and closing takes nothing back/);
+    await assertChoicesOff(dialog);
+    await shoot(page, 'running');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await decision.getByText(/Nothing is approved yet/).waitFor();
+    await page.reload();
+    await decision.getByText(/Nothing is approved yet/).waitFor();
+    assert.equal(await open.count(), 0);
+    assert.deepEqual([records(site).approvals, removedIds(site)], [[], []]);
+    await shoot(page, 'running-closed');
+    release();
+    await setting.getByText(/Last removal today/).waitFor();
+    assert.equal(await decision.count(), 0);
+    await page
+      .getByText(/details removed on/)
+      .first()
+      .waitFor();
+    for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
+  });
+
+  test('an answer that is lost: the dialog finds out what became of it, and offers nothing before', async () => {
+    const { page, site, dialog, remove, setting } = await openDialog();
+    await page.route('**/operation-details/decision', async (route) => {
+      await route.fetch().catch(() => {});
+      await route.abort();
+    });
+    await remove.click();
+    await page.waitForTimeout(500);
+    await assertChoicesOff(dialog);
+    release();
+    await dialog.waitFor({ state: 'detached' });
+    await setting.getByText(/Last removal today/).waitFor();
+    assert.deepEqual(records(site).approvals, [['docs', '90']]);
+  });
+
+  test('a choice that never arrived: nobody claims an outcome, and the numbers come again', async () => {
+    const { page, site, dialog, remove } = await openDialog();
+    release();
+    await page.route('**/operation-details/decision', (route) => route.abort());
+    await remove.click();
+    const refused = page.getByTestId('old-operations-refused');
+    await refused.getByText(/has no record of this choice.*These are the numbers now/).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Keep everything' }).isDisabled(), false);
+    assert.deepEqual(records(site).approvals, []);
+  });
+
+  test('a decision from elsewhere: both choices are off in a dialog that is opened then', async () => {
+    const { page, dialog, remove, status, decision } = await openDialog();
+    const other = await context.newPage();
+    await other.goto(page.url());
+    const second = partsOf(other);
+    await second.open.waitFor();
+    await remove.click();
+    await status.getByText(/is being carried out/).waitFor();
+    await second.open.click();
+    await second.status.getByText(/is being carried out/).waitFor();
+    await assertChoicesOff(second.dialog);
+    release();
+    await other.getByTestId('old-operations-numbers').waitFor();
+    assert.match(await textOf(second.dialog), /No operation has lists that would go now/);
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await decision.count(), 0);
   });
 });
 
@@ -145,9 +265,24 @@ describe('other states', T, () => {
     due: null,
     startsAt: null,
     problem: null,
-    isRemoving: false,
+    decision: null,
   };
-  const APPROVED = { keepDays: 90, by: 'user:owner', at: '2026-01-20T09:31:00.000Z' };
+  const AT = '2026-01-20T09:31:00.000Z';
+  const APPROVED = { keepDays: 90, by: 'user:owner', at: AT };
+  const amount = (operations, bytes = 0) => ({ operations, bytes });
+  const dueWith = (count) => ({ ...count, at: AT, keepDays: 90, obstacle: null });
+  const REPORT = {
+    keepDays: { value: 90 },
+    cutOff: '2026-10-02T12:00:00.000Z',
+    approval: null,
+    removable: { previews: amount(0), publications: amount(0), syncs: amount(0) },
+    blocked: null,
+    scannedAt: '2026-12-31T12:00:00.000Z',
+  };
+  const answerNumbers = (page, report, more = {}) =>
+    page.route('**/operation-details/numbers', (route) =>
+      route.fulfill({ json: { seen: 'a', isOwnDatabase: true, ...more, report: { ...REPORT, ...report } } }),
+    );
   let server;
   before(async () => {
     server = await startFixtureServer({ delayMs: 0 });
@@ -176,7 +311,7 @@ describe('other states', T, () => {
   });
 
   test('an organisation admin sees nothing of it, and nothing is asked', async () => {
-    const view = { due: { operations: 3, bytes: 5e6 } };
+    const view = { due: dueWith(amount(3, 5e6)) };
     const { page, asked, due } = await openWith(view, { login: server.orgAdminLoginUrl });
     await page.waitForTimeout(300);
     assert.deepEqual([asked, await due.count()], [[], 0]);
@@ -184,7 +319,7 @@ describe('other states', T, () => {
 
   test('a damaged record is said, without a button that cannot help', async () => {
     const reason = 'its record cannot be read (result)';
-    const problem = { kind: 'unclear', since: null, operation: 'co_1', reason, finish: null };
+    const problem = { kind: 'unclear', since: null, seenAt: null, operation: 'co_1', reason, finish: null };
     const shown = await openWith({ problem });
     await shown.problem.waitFor();
     const expected = `The details of old operations cannot be removed now: operation co_1: ${reason}.`;
@@ -195,7 +330,7 @@ describe('other states', T, () => {
   test('work that stopped a week ago can be finished here', async () => {
     const reason = 'publish is not finished (running)';
     const finish = { kind: 'operation', id: 'co_1' };
-    const problem = { kind: 'waiting', since: '2026-01-20T09:31:00.000Z', operation: 'co_1', reason, finish };
+    const problem = { kind: 'waiting', since: AT, seenAt: AT, operation: 'co_1', reason, finish };
     const shown = await openWith({ problem });
     await shown.problem.getByRole('button', { name: 'Finish it' }).waitFor();
     assert.match(await textOf(shown.problem), /since 20 Jan( 2026)? \d\d:\d\d: operation co_1: publish is/);
@@ -203,27 +338,89 @@ describe('other states', T, () => {
   });
 
   test('a removal that runs is read again until it ends', async () => {
-    const view = { approval: APPROVED, isRemoving: true };
-    const { setting, open } = await openWith(view);
-    await setting.getByText('Removing now…').waitFor();
+    const running = { choice: 'remove', seen: 'a', since: AT, step: 'approved', end: null };
+    const view = { approval: APPROVED, decision: running };
+    const { decision, open } = await openWith(view);
+    await decision.getByText('Removing now…').waitFor();
     assert.equal(await open.count(), 0);
-    view.isRemoving = false;
+    view.decision = { ...running, step: 'ended', end: { isApproved: true, text: null } };
     await open.waitFor();
-    assert.equal(await setting.getByText('Removing now…').count(), 0);
+    assert.equal(await decision.count(), 0);
+  });
+
+  test('a removal that ended early says why, and promises nothing after "keep everything"', async () => {
+    const counts = { previews: 3, publications: 0, syncs: 2, bytes: 5e6 };
+    const lastCleaning = { id: 'oc_1', batches: 2, ...counts, startedAt: AT, ended: 'approval-changed', endedAt: AT };
+    const { page, setting } = await openWith({ approval: { ...APPROVED, keepDays: 'forever' }, lastCleaning });
+    await setting.waitFor();
+    const text = await textOf(setting);
+    assert.match(text, /are kept\. Last removal .*5 operations \(5\.0 MB\); it ended early, for somebody decided/);
+    assert.doesNotMatch(text, /later/);
+    await shoot(page, 'ended-early');
+  });
+
+  test('nothing is due: the dialog warns all the same, for a yes lets lists go later', async () => {
+    const { page, dialog, open } = await openWith({ approval: APPROVED });
+    await answerNumbers(page, { approval: { ...APPROVED, by: 'account:acc_1' } });
+    await open.click();
+    await dialog.getByRole('button', { name: 'Remove by itself from now on' }).waitFor();
+    await assertWarned(page);
+    assert.match(await textOf(dialog), /No operation has lists that would go now.*keep theirs at any age/);
+    assert.match(await textOf(dialog), /nothing goes now, but the server goes on by itself/);
+    await shoot(page, 'nothing-due');
+  });
+
+  test('a database that may be another site’s: neither choice', async () => {
+    const { page, dialog, open } = await openWith({ due: dueWith(amount(3, 5e6)) });
+    const blocked = { first: [{ operation: 'co_1', detail: 'it belongs to the site "other"' }] };
+    await answerNumbers(page, { blocked }, { isOwnDatabase: false });
+    await open.click();
+    await dialog.getByText(/^Nothing can be decided here: operation co_1/).waitFor();
+    await assertChoicesOff(dialog);
+  });
+
+  test('dark mode: the dialog and its words are of the dark theme', async () => {
+    const { page, dialog, open } = await openWith({ due: dueWith(amount(3, 5e6)) });
+    await answerNumbers(page, {});
+    await open.click();
+    await dialog.getByTestId('old-operations-numbers').waitFor();
+    const brightness = () =>
+      dialog.evaluate((element) => {
+        const draw = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const lightOf = (color) => {
+          draw.fillStyle = color;
+          draw.fillRect(0, 0, 1, 1);
+          return (
+            draw
+              .getImageData(0, 0, 1, 1)
+              .data.slice(0, 3)
+              .reduce((sum, value) => sum + value, 0) / 3
+          );
+        };
+        const { backgroundColor, color } = getComputedStyle(element);
+        return { paper: lightOf(backgroundColor), ink: lightOf(color) };
+      });
+    for (const [colorScheme, isDark] of [
+      ['light', false],
+      ['dark', true],
+    ]) {
+      await page.emulateMedia({ colorScheme });
+      const isShown = async () => (await brightness()).paper < 128 === isDark;
+      await waitFor(isShown, `the ${colorScheme} theme is shown`);
+      const { paper, ink } = await brightness();
+      assert.equal(paper < ink, isDark, `${colorScheme}: ${paper} and ${ink}`);
+      assert.ok(Math.abs(paper - ink) > 120, `${colorScheme}: ${paper} and ${ink}`);
+    }
   });
 
   test('on a phone nothing pushes the page wide, also in the dialog', async () => {
-    const amount = (operations, bytes) => ({ operations, bytes });
     const report = {
-      keepDays: { value: 90 },
-      cutOff: '2026-10-02T12:00:00.000Z',
       approval: { ...APPROVED, by: 'account:acc_1' },
       removable: { previews: amount(120, 1e8), publications: amount(20, 1e6), syncs: amount(70, 8e7) },
       blocked: { first: [{ operation: `co_${'0'.repeat(48)}`, detail: 'publish is not finished (running)' }] },
-      scannedAt: '2026-12-31T12:00:00.000Z',
     };
-    const shown = await openWith({ due: amount(210, 1.81e8) }, { viewport: PHONE });
-    await shown.page.route('**/operation-details/numbers', (route) => route.fulfill({ json: { seen: 'a', report } }));
+    const shown = await openWith({ due: dueWith(amount(210, 1.81e8)) }, { viewport: PHONE });
+    await answerNumbers(shown.page, report);
     await shown.open.click();
     await shown.page.getByTestId('old-operations-blocked').waitFor();
     const [scroll, width] = await shown.dialog.evaluate((element) => [element.scrollWidth, element.clientWidth]);

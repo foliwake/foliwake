@@ -14,10 +14,13 @@ type Counts = Record<'previews' | 'publications' | 'syncs', number>;
 
 /** One removal, as the journal of the site has it. */
 export interface DetailsCleaning extends Counts {
+  id: string;
+  batches: number;
   startedAt: string;
   bytes: number;
   /** `done`, or why it stopped early; null: it still runs, or its process is gone. */
   ended: string | null;
+  endedAt: string | null;
 }
 
 export type FinishableOperation =
@@ -27,25 +30,52 @@ export interface DetailsProblem {
   /** `unclear`: something is damaged or unknown. `waiting`: the site was busy or unfinished for a week. */
   kind: 'unclear' | 'waiting';
   since: string | null;
+  /** The look of the server that met it; null: it is so now. */
+  seenAt: string | null;
   operation: string | null;
   reason: string;
   finish: FinishableOperation | null;
+}
+
+/** What the server counted when it last looked: true then, by the setting of then. */
+export interface DetailsDue {
+  operations: number;
+  bytes: number;
+  at: string;
+  keepDays: KeepDays;
+  /** What kept the lists from going at that time. */
+  obstacle: { operation: string | null; reason: string } | null;
+}
+
+export type DetailsChoice = 'remove' | 'keep';
+
+/** A decision that the server carries out, or how the last one ended. */
+export interface DetailsDecision {
+  choice: DetailsChoice;
+  /** The numbers it was about. */
+  seen: string;
+  since: string;
+  /** `asked`: nothing is approved yet. `approved`: the choice holds, and the lists go now. */
+  step: 'asked' | 'approved' | 'ended';
+  /** `isApproved` null: nobody knows. `text`: why it was not approved. */
+  end: { isApproved: boolean | null; text: string | null } | null;
 }
 
 export interface OperationDetailsView {
   keepDays: { value: KeepDays };
   approval: DetailsApproval | null;
   lastCleaning: DetailsCleaning | null;
-  due: { operations: number; bytes: number } | null;
+  due: DetailsDue | null;
   startsAt: string | null;
   problem: DetailsProblem | null;
-  /** A removal that was asked for here runs now. */
-  isRemoving: boolean;
+  decision: DetailsDecision | null;
 }
 
 /** What the dialog shows; `seen` names it for the decision. */
 export interface DetailsNumbers {
   seen: string;
+  /** False: nothing can be decided, for the database is missing or may be another site's. */
+  isOwnDatabase: boolean;
   report: {
     keepDays: { value: KeepDays };
     cutOff: string | null;
@@ -56,11 +86,9 @@ export interface DetailsNumbers {
   };
 }
 
-export type DetailsChoice = 'remove' | 'keep';
-
 export const readDetails = (api: AdminApi, site: string) => api.operationDetails<OperationDetailsView>(site, '');
 
-export const readNumbers = (api: AdminApi, site: string) => api.operationDetails<DetailsNumbers>(site, '/numbers');
+export const readNumbers = (api: AdminApi, site: string) => api.operationDetails<DetailsNumbers>(site, '/numbers', {});
 
 /** Approves what `numbers` showed; refused when anything changed since. */
 export const decide = (api: AdminApi, site: string, choice: DetailsChoice, numbers: DetailsNumbers) =>
