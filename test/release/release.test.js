@@ -63,9 +63,12 @@ function assertReleased(number, { names = [number, number.replace(/\.\d+$/, ''),
   assert.equal(feedOf(number).releases[0].number, number);
 }
 
-/** What is out there, to see that nothing of it changed. */
-const snapshot = () =>
-  structuredClone({ tags: services.tags, names: services.names, releases: services.releases, writes: services.writes });
+/** What is out there, to see that nothing of it changed. A run that is started again may attest its image again. */
+const snapshot = () => {
+  const { tags, names, releases } = services;
+  const writes = services.writes.filter((write) => !write.endsWith('/attestations'));
+  return structuredClone({ tags, names, releases, writes });
+};
 
 beforeEach(async () => {
   services = new Services();
@@ -275,15 +278,29 @@ describe('a run that stopped', () => {
     assert.deepEqual(snapshot(), before);
   });
 
-  test('after its page moves only the names that no newer release has', async () => {
-    const first = merge(FIRST);
-    await stopAt(first, 8);
-    assert.equal(nameOf('9.8'), undefined);
-    await release(`${THIRD}\n${FIRST}`);
-    await first.goOn();
+  test('after its page: the next release of another line moves the names that are missing', async () => {
+    await release(FIRST);
+    const stopped = merge(both);
+    await stopAt(stopped, 8);
     assert.equal(nameOf('9.8'), digestIn('9.8.0'));
+    const next = merge(`${THIRD}\n${both}`);
+    await stopAt(next, 10);
+    assert.equal(nameOf('9.8'), digestIn('9.8.0'), 'the last write is the one of the other line');
+    await next.goOn();
     assertReleased('9.9.0');
-    assert.match(first.lines.at(-1), /:latest leads to a newer release and stays/);
+    assertReleased('9.8.1', { names: ['9.8.1', '9.8'] });
+    const before = snapshot();
+    await stopped.goOn();
+    assert.deepEqual(snapshot(), before);
+    assert.match(stopped.lines.at(-1), /:latest leads to a newer release and stays/);
+  });
+
+  test('after its page: an exact name that leads to another image does not get the line', async () => {
+    const stopped = merge(FIRST);
+    await stopAt(stopped, 8);
+    services.names.set('9.8.0', services.hold({ kind: 'release', position: 3 }));
+    await assert.rejects(release(`${THIRD}\n${FIRST}`), /:9\.8\.0 does not lead to the image of the release 9\.8\.0/);
+    assert.equal(nameOf('9.8'), undefined);
   });
 
   test('for good: the number is given up, the next one is released, and nothing of the old one moves', async () => {
@@ -333,7 +350,7 @@ describe('an image, a tag, a name or a page that is not what it should be', () =
       [`sha256:${'0'.repeat(64)}`, /is not in the registry/],
     ];
     for (const [digest, message] of wrong) {
-      run.handedOn.candidate = { digest };
+      run.handedOn.build = { digest };
       await assert.rejects(run.goOn(), message);
     }
     assert.equal(services.tags.size, 0);
@@ -342,10 +359,10 @@ describe('an image, a tag, a name or a page that is not what it should be', () =
   test('another commit or another digest than the approved one stops the run', async () => {
     const run = merge(FIRST);
     await stopAt(run, 3);
-    const approved = run.handedOn.candidate;
-    run.handedOn.candidate = { digest: services.hold(labels()) };
+    const approved = run.handedOn.build;
+    run.handedOn.build = { digest: services.hold(labels()) };
     await assert.rejects(run.goOn(), /The tag v9\.8\.0 is not the one of this run/);
-    run.handedOn.candidate = approved;
+    run.handedOn.build = approved;
     run.commit = commitOf(3);
     await assert.rejects(run.goOn(), /This job has 0+3, but 0+4 was approved/);
     run.commit = commitOf(4);

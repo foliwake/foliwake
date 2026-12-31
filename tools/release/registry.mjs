@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 
 import { send } from './http.mjs';
+import { platformsOf } from './identity.mjs';
 
 const MANIFESTS = [
   'application/vnd.oci.image.index.v1+json',
@@ -11,7 +12,6 @@ const MANIFESTS = [
   'application/vnd.docker.distribution.manifest.v2+json',
 ].join(', ');
 
-const LABEL = 'dev.foliwake.engine.';
 /** A sign-in of the registry may end after 5 minutes, and an image can take longer to send. */
 const TOKEN_MS = 4 * 60_000;
 const BLOB_MS = 10 * 60_000;
@@ -100,23 +100,12 @@ export class Registry {
     if (found !== digest) throw new Error(`The name :${name} leads to ${found} after it was given to ${digest}.`);
   }
 
-  async #engineLabels(digest) {
-    const { config } = jsonOf(await this.#existing(digest));
-    const blob = await this.#get('blobs', config.digest, {}, [200]);
-    const labels = (await blob.json()).config?.Labels ?? {};
-    const engine = Object.entries(labels).filter(([name]) => name.startsWith(LABEL));
-    return Object.fromEntries(engine.map(([name, value]) => [name.slice(LABEL.length), value]));
-  }
-
-  /** Platform → what its labels say of the engine, for an image of several platforms. */
-  async platforms(digest) {
-    const { manifests = [] } = jsonOf(await this.#existing(digest));
-    // Build records lie beside the platforms, as `unknown/unknown`.
-    const images = manifests.filter(({ platform }) => platform?.os !== 'unknown');
-    const entries = images.map(async ({ platform, digest: image }) => {
-      return [`${platform.os}/${platform.architecture}`, await this.#engineLabels(image)];
+  /** Platform → what its labels say of the engine. */
+  platforms(digest) {
+    return platformsOf(digest, {
+      manifest: async (each) => jsonOf(await this.#existing(each)),
+      config: async (each) => (await this.#get('blobs', each, {}, [200])).json(),
     });
-    return Object.fromEntries(await Promise.all(entries));
   }
 
   /** `{ digest, position }` of the release that a moving name leads to; null: no such name. Position 0: no release. */

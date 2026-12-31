@@ -279,7 +279,8 @@ test('image workflow: one build for both platforms, into a folder, without regis
   assert.deepEqual([push, tags], [undefined, undefined]);
   // The rights of every job and what it runs: test/release/workflow.test.js.
   const { build, publish } = YAML.parse(await read('.github/workflows/docker-image.yml')).jobs;
-  assert.deepEqual([build.permissions, publish.permissions], [{ contents: 'read' }, { contents: 'read', packages: 'write' }]);
+  assert.deepEqual(build.permissions, { contents: 'read' });
+  assert.deepEqual(publish.permissions, { contents: 'read', packages: 'write' });
 });
 
 test('.dockerignore keeps local state, secrets and other deployments out of the build context', async () => {

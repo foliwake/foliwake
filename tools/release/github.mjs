@@ -1,4 +1,4 @@
-// GitHub, as far as a release needs it: tags, releases, attestations, and the environment that asks a person.
+// GitHub, as far as a release needs it: tags, releases, and the environment that asks a person.
 import { send } from './http.mjs';
 
 const TAG = /^refs\/tags\/v(.+)$/;
@@ -92,11 +92,6 @@ export class GitHub {
     const url = `${uploads.replace(/\{.*$/, '')}?name=${ASSET}`;
     const headers = { ...this.headers, 'Content-Type': 'application/json' };
     await send(url, { method: 'POST', headers, body: text, good: [201] });
-  }
-
-  async isAttested(digest) {
-    const found = await this.#json(`/attestations/${digest}`, { good: [200, 404] });
-    return (found?.attestations ?? []).length > 0;
   }
 
   /** Whether a job of this environment waits for a person. */

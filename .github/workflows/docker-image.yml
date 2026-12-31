@@ -54,8 +54,14 @@ jobs:
     with:
       kind: ${{ github.event_name == 'push' && vars.ENGINE_IMAGES_ENABLED == 'true' && 'main' || '' }}
 
+  # One at a time, a run that is started again too: the script looks at the newest commit of main and then moves :main.
+  # Older definitions of this workflow have this very group for a push to main, so their runs and this job do not
+  # overlap either.
   publish:
     needs: build
+    concurrency:
+      group: docker-image-refs/heads/main
+      queue: max
     if: github.event_name == 'push' && vars.ENGINE_IMAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -77,4 +83,5 @@ jobs:
       - name: Send the image and lead its names to it
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
         run: node tools/release.mjs publish-main "$RUNNER_TEMP/image"

@@ -220,9 +220,6 @@ export class Services {
       this.attested.add(input.digest);
       return [201];
     }
-    if (route.startsWith('GET /attestations/')) {
-      return this.attested.has(route.replace('GET /attestations/', '')) ? [200, { attestations: [{}] }] : [404];
-    }
     return [404, { message: `The test has no route ${route}` }];
   }
 }
@@ -259,9 +256,9 @@ export class Run {
     };
   }
 
-  /** What the publishing job gets from the ones before it. */
+  /** What the jobs that write get from the ones before them. */
   approved() {
-    return { release: JSON.parse(this.handedOn.check.release), digest: this.handedOn.candidate.digest };
+    return { release: JSON.parse(this.handedOn.check.release), digest: this.handedOn.build.digest };
   }
 
   jobs = {
@@ -271,15 +268,16 @@ export class Run {
       this.builds++;
       const { number: release, commit, position } = JSON.parse(this.handedOn.check.release);
       const image = makeImage({ kind: 'release', commit, position, release, 'release-position': position });
+      output.digest = image.digest;
       output.folder = writeImage(this.services.folder, image);
     },
 
-    candidate: (output) => sendStep(this.world({ output }), this.handedOn.build.folder),
+    candidate: () => sendStep(this.world(), this.approved(), this.handedOn.build.folder),
 
-    publish: async (output) => {
+    publish: async () => {
       const approved = this.approved();
-      await imageStep(this.world({ output }), approved);
-      if (output.attested === 'false') await this.#attest(approved);
+      await imageStep(this.world(), approved);
+      await this.#attest(approved);
       await releaseStep(this.world(), approved);
     },
   };

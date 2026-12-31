@@ -20,7 +20,8 @@ on:
 
 permissions: {}
 
-# One release at a time. None is cancelled, and none is dropped while it waits.
+# One release at a time, a run that is started again too. None is cancelled, and none is dropped while it waits.
+# Images of main do not wait for it: they have other names, and an approval can take days.
 concurrency:
   group: engine-release
   queue: max
@@ -69,14 +70,15 @@ jobs:
       number: ${{ needs.check.outputs.number }}
 
   candidate:
-    needs: [tests, build]
+    needs: [check, tests, build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.send.outputs.digest }}
+    env:
+      RELEASE: ${{ needs.check.outputs.release }}
+      DIGEST: ${{ needs.build.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -90,13 +92,12 @@ jobs:
           name: image
           path: ${{ runner.temp }}/image
       - name: Send the image without a name
-        id: send
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/release.mjs send-image "$RUNNER_TEMP/image"
 
   try:
-    needs: candidate
+    needs: [build, candidate]
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +108,7 @@ jobs:
     permissions:
       contents: read
     env:
-      IMAGE: ghcr.io/foliwake/foliwake@${{ needs.candidate.outputs.digest }}
+      IMAGE: ghcr.io/foliwake/foliwake@${{ needs.build.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -134,10 +135,10 @@ jobs:
           node deploy/docker/published-cli-test.mjs "$IMAGE"
 
   publish:
-    needs: [check, candidate, try]
+    needs: [check, build, try]
     name: >-
       Publish engine ${{ needs.check.outputs.number }} (commit ${{ needs.check.outputs.commit }},
-      image ${{ needs.candidate.outputs.digest }})
+      image ${{ needs.build.outputs.digest }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: engine-release
@@ -149,7 +150,7 @@ jobs:
       packages: write
     env:
       RELEASE: ${{ needs.check.outputs.release }}
-      DIGEST: ${{ needs.candidate.outputs.digest }}
+      DIGEST: ${{ needs.build.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -159,12 +160,11 @@ jobs:
         with:
           node-version: '22'
       - name: Tag and image name
-        id: image
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/release.mjs publish-image
+      # Always, also when the job is run again: a second one does no harm, and one that is there may not be this run's.
       - name: Attest how the image was built
-        if: steps.image.outputs.attested == 'false'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ghcr.io/foliwake/foliwake

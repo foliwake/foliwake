@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { refuseUnless } from './decision.mjs';
+import { checkIdentity, platformsOf } from './identity.mjs';
 import { digestOf } from './registry.mjs';
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -34,10 +36,15 @@ export function readImageFolder(folder) {
   return { digest: entries[0].digest, manifests, files };
 }
 
-/** Sends the image without a name. What the registry has already is not sent again. */
-export async function sendImageFolder(registry, folder) {
-  const { digest, manifests, files } = readImageFolder(folder);
-  for (const file of files) await registry.addBlob(file, () => readBlob(folder, file));
-  for (const manifest of manifests) await registry.addManifest(manifest.digest, manifest);
-  return digest;
+/**
+ * Sends the image without a name. Before the first write it must be the one that the build job made (`digest`) and say
+ * what is expected of it. What the registry has already is not sent again.
+ */
+export async function sendImageFolder(registry, folder, digest, identity) {
+  const image = readImageFolder(folder);
+  refuseUnless(image.digest === digest, `The image folder has ${image.digest}, but the build made ${digest}.`);
+  const read = async (each) => JSON.parse(readBlob(folder, each).toString('utf8'));
+  checkIdentity(await platformsOf(digest, { manifest: read, config: read }), digest, identity);
+  for (const file of image.files) await registry.addBlob(file, () => readBlob(folder, file));
+  for (const manifest of image.manifests) await registry.addManifest(manifest.digest, manifest);
 }

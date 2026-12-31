@@ -2,7 +2,7 @@
 // The release of the engine, as RELEASING.md describes it. Only the workflows call the commands that write.
 //
 // One run of release.yml releases one number. Its first job finds what to release and hands it on; the later jobs get
-// it, and the digest of the image that was tested, from the run (RELEASE, DIGEST) and never from a tag.
+// it, and the digest that the build job made, from the run (RELEASE, DIGEST) and never from a tag.
 //
 //   node tools/release.mjs review                 a pull request: may CHANGELOG.md be merged as it is
 //   node tools/release.mjs check                  what this commit's CHANGELOG.md asks for, and whether it may be done
@@ -22,10 +22,11 @@ import { lineOf, parseChangelog } from './release/changelog.mjs';
 import { checkNotOvertaken, checkSections, checkWanted, decide, refuseUnless } from './release/decision.mjs';
 import { feedText } from './release/feed.mjs';
 import { GitHub } from './release/github.mjs';
+import { mainIdentity, releaseIdentity } from './release/identity.mjs';
 import { readImageFolder, sendImageFolder } from './release/image-folder.mjs';
 import { moveMain, publishImage, publishRelease, readMovingName } from './release/publish.mjs';
 import { Registry } from './release/registry.mjs';
-import { readUsed } from './release/state.mjs';
+import { positionOf, readUsed } from './release/state.mjs';
 
 const CHANGELOG = 'CHANGELOG.md';
 export const ENVIRONMENT = 'engine-release';
@@ -72,30 +73,27 @@ export async function check({ github, registry, checkout, log, output, summary }
   log(`Engine ${number} from ${commit}`);
 }
 
-/** The tag and page that this number has now, once nothing speaks against going on. */
-async function readOwn({ github, checkout }, release) {
+/** `{ own, used }`: what this number and all others have now, once nothing speaks against going on. */
+async function readNow({ github, checkout }, release) {
   const { number } = release;
   const { commit, history } = checkout();
   refuseUnless(commit === release.commit, `This job has ${commit}, but ${release.commit} was approved.`);
   const used = await readUsed({ github, history });
   const own = used.find((each) => each.number === number);
-  if (own?.page) return own;
+  if (own?.page) return { own, used };
   checkNotOvertaken(number, used);
   checkWanted(release, await sectionsOnMain(github), own !== undefined);
-  return own;
+  return { own, used };
 }
 
 export async function imageStep(world, { release, digest }) {
-  const own = await readOwn(world, release);
+  const { own } = await readNow(world, release);
   await checkSetup(world.github);
   await publishImage(world, release, digest, own);
-  world.output({ attested: `${await world.github.isAttested(digest)}` });
 }
 
 export async function releaseStep(world, { release, digest }) {
-  const own = await readOwn(world, release);
-  refuseUnless(await world.github.isAttested(digest), `${digest} has no attestation yet.`);
-  await publishRelease(world, release, digest, own);
+  await publishRelease(world, release, digest, await readNow(world, release));
 }
 
 /** `{ number, commit }` of every release. */
@@ -104,15 +102,15 @@ export async function published({ github, checkout }) {
   return used.filter(({ tag, page }) => tag && page).map(({ number, tag }) => ({ number, commit: tag.commit }));
 }
 
-export async function sendStep({ registry, output, log }, folder) {
-  const digest = await sendImageFolder(registry, folder);
-  output({ digest });
+export async function sendStep({ registry, log }, { release, digest }, folder) {
+  await sendImageFolder(registry, folder, digest, releaseIdentity(release));
   log(`The registry has ${digest}`);
 }
 
-export async function mainStep(world, folder) {
-  const { commit } = world.checkout();
-  const digest = await sendImageFolder(world.registry, folder);
+export async function mainStep(world, digest, folder) {
+  const { commit, history } = world.checkout();
+  const identity = mainIdentity({ commit, position: positionOf(history, commit) });
+  await sendImageFolder(world.registry, folder, digest, identity);
   await world.registry.setName(`sha-${commit.slice(0, 7)}`, digest);
   await moveMain(world, commit, digest);
 }
@@ -146,11 +144,14 @@ function worldOf(env, { credentials = null, checkout = readCheckout } = {}) {
   };
 }
 
-/** What the run found, tested and got approved. */
-function handedOn({ RELEASE, DIGEST }) {
+/** The digest that the build job of this run handed on. */
+function digestFrom({ DIGEST }) {
   refuseUnless(/^sha256:[0-9a-f]{64}$/.test(DIGEST ?? ''), `"${DIGEST}" is not the digest of an image.`);
-  return { release: JSON.parse(RELEASE), digest: DIGEST };
+  return DIGEST;
 }
+
+/** What the run found and built. */
+const handedOn = (env) => ({ release: JSON.parse(env.RELEASE), digest: digestFrom(env) });
 
 const READS = {
   // The commit that a merge would make has no place on main yet, and none is needed.
@@ -165,10 +166,10 @@ const READS = {
 };
 
 const WRITES = {
-  'send-image': (world, env, folder) => sendStep(world, folder),
+  'send-image': (world, env, folder) => sendStep(world, handedOn(env), folder),
   'publish-image': (world, env) => imageStep(world, handedOn(env)),
   'publish-release': (world, env) => releaseStep(world, handedOn(env)),
-  'publish-main': (world, env, folder) => mainStep(world, folder),
+  'publish-main': (world, env, folder) => mainStep(world, digestFrom(env), folder),
 };
 
 async function main([command, folder], env) {

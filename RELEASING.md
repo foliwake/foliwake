@@ -21,35 +21,43 @@ switch and without a reviewer; **it cannot see the rest**.
 workflow *Docker image* obey: a run from before, started again, moves `:main` back to its old image, and a tag `v*` on
 an old commit publishes a numbered one. In this order `:main` is published all the time:
 
-1. **Before** the new workflows are merged: create the repository variable `ENGINE_IMAGES_ENABLED` with the value `true`
-   (Settings › Secrets and variables › Actions › Variables). The old workflow does not know it, so nothing changes yet.
-2. Merge the new workflows. Wait for the run of *Docker image* on that commit, and see that `:main` is its image:
-   `docker buildx imagetools inspect ghcr.io/foliwake/foliwake:main` shows the digest that the job `publish` logged.
-   Without the variable this run fails and says so; `:main` stays as it was. Then create the variable and run all its
-   jobs again.
-3. When no older run of *Docker image* is in progress: set `IMAGE_PUBLISH_ENABLED` to `false`. **Not earlier**: until
-   the merge it is what publishes `:main`.
-4. Take the entry about `:main` out of `website/reference/limitations.md`.
+1. **Package.** `ghcr.io/foliwake/foliwake` is public and gives this repository the role **Write** or **Admin** (Package
+   settings › Manage Actions access).
+2. Create the repository variable `ENGINE_IMAGES_ENABLED` with the value `true` (Settings › Secrets and variables ›
+   Actions › Variables). The old workflow does not know it, so nothing changes yet.
+3. Wait until no run of *Docker image* on `main` is in progress, and start no older one again from now on.
+4. Merge the new workflows. When the run of *Docker image* on that commit is green, compare: `docker buildx imagetools
+   inspect ghcr.io/foliwake/foliwake:main` shows the digest that its job `build` printed last.
+5. Set `IMAGE_PUBLISH_ENABLED` to `false`. **Not earlier**: until the merge it is what publishes `:main`. Then **compare
+   the digest again**. If it is another one and nothing was merged since, an older run came between: run all jobs of the
+   newest run on `main` again.
+6. 30 days after the merge, take the entry about `:main` out of `website/reference/limitations.md`. GitHub starts no
+   older run again then. Before that it may: GitHub does not say whether such a run sees the new value of a variable.
 
-GitHub says that a run which is started again reads secrets anew, and says nothing of variables. 30 days after the merge
-no old run can be started again in any case.
+**If the merge does not publish `:main`** look at the digest first, as in step 4: a job that failed at the very
+end may have moved the name. Otherwise `:main` is the image from before.
+
+- **Again:** open the newest run of *Docker image* on `main` and choose **Re-run failed jobs**; after 3 days **Re-run
+  all jobs**, because the built image is kept no longer. An older run does not help: it leaves `:main` alone. Without the
+  variable of step 2 the run says so.
+- **Back:** when it fails again and again, revert the merge in a pull request, with `IMAGE_PUBLISH_ENABLED` at `true`.
+  The merge of that brings the old workflow back, and its run publishes `:main`. The old variable alone does nothing:
+  the workflow on `main` does not read it. Until then `:main` stays where it is.
 
 **The release.**
 
-5. **Environment.** Settings › Environments › New environment, name `engine-release`:
+7. **Environment.** Settings › Environments › New environment, name `engine-release`:
    - **Required reviewers**: at least one person. Leave **Prevent self-review** off when the same person merges and
      approves: with it on, nobody else could.
    - **Allow administrators to bypass configured protection rules**: off.
    - **Deployment branches and tags** › Selected branches and tags › add the branch `main`.
    - No secrets: the release needs none.
-6. **Tags.** Settings › Rules › Rulesets › New tag ruleset, enforcement **Active**, target `v*`: **Restrict updates**,
+8. **Tags.** Settings › Rules › Rulesets › New tag ruleset, enforcement **Active**, target `v*`: **Restrict updates**,
    **Restrict deletions** and **Block force pushes**, with an empty bypass list. **Restrict creations** as well only if
    the bypass list can hold the app "GitHub Actions": otherwise the release itself could not make its tag.
-7. **Immutable releases.** Settings › General › Releases › **Enable release immutability**: a published release then
+9. **Immutable releases.** Settings › General › Releases › **Enable release immutability**: a published release then
    keeps its files and its tag.
-8. **Main.** Its ruleset must keep blocking force pushes and deletions: the order of all engines is counted on it.
-9. **Package.** `ghcr.io/foliwake/foliwake` is public and gives this repository the role **Write** or **Admin** (Package
-   settings › Manage Actions access).
+10. **Main.** Its ruleset must keep blocking force pushes and deletions: the order of all engines is counted on it.
 
 ## Make a release
 
@@ -102,7 +110,8 @@ step at what is there, does what is missing, and stops at what is different.
 **Never choose "Re-run all jobs" once the tag exists.** GitHub then forgets what the run had, and the number is lost: no
 run takes over a tag that exists. Before the tag it is harmless; it builds and tests a new image.
 
-GitHub runs jobs again for 30 days, 50 times at most.
+GitHub runs jobs again for 30 days, 50 times at most. The built image is kept for 3 days: if the job `candidate` has not
+sent it by then, run all jobs again. There is no tag yet at that point.
 
 | The run says | Do this |
 | --- | --- |
@@ -131,8 +140,8 @@ Its run could not be continued. The changes are in 1.2.4.
 Nothing of the old number is moved or deleted: a tag or an image that it has stays, no server is told of it, and its run
 publishes nothing any more.
 
-When the page **is** published, the number is released, even if `:1.2` or `:latest` were not moved: the next release
-moves them.
+When the page **is** published, the number is released, even if `:1.2` or `:latest` were not moved. The next release
+moves both, also when it begins another line: after 1.2.3, the release of 1.3.0 leads `:1.2` to 1.2.3.
 
 ## What only the first real release can prove {#unproven}
 

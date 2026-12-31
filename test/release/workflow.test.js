@@ -36,7 +36,11 @@ describe('release.yml', () => {
     assert.deepEqual([candidate.if, tried.if, publish.if], [undefined, undefined, undefined]);
     assert.deepEqual(
       [candidate.needs, tried.needs, publish.needs],
-      [['tests', 'build'], 'candidate', ['check', 'candidate', 'try']],
+      [
+        ['check', 'tests', 'build'],
+        ['build', 'candidate'],
+        ['check', 'build', 'try'],
+      ],
     );
     assert.deepEqual(
       [tests.uses, build.uses],
@@ -49,19 +53,20 @@ describe('release.yml', () => {
   test('what was tested and approved goes from job to job inside the run', () => {
     const { check, candidate, try: tried, publish } = release.jobs;
     assert.equal(check.outputs.release, '${{ steps.check.outputs.release }}');
-    assert.equal(candidate.outputs.digest, '${{ steps.send.outputs.digest }}');
-    assert.equal(tried.env.IMAGE, 'ghcr.io/foliwake/foliwake@${{ needs.candidate.outputs.digest }}');
-    assert.deepEqual(publish.env, {
-      RELEASE: '${{ needs.check.outputs.release }}',
-      DIGEST: '${{ needs.candidate.outputs.digest }}',
-    });
+    const digest = '${{ needs.build.outputs.digest }}';
+    assert.equal(imageBuild.jobs.build.outputs.digest, '${{ steps.image.outputs.digest }}');
+    assert.equal(tried.env.IMAGE, `ghcr.io/foliwake/foliwake@${digest}`);
+    for (const { env } of [candidate, publish]) {
+      assert.deepEqual(env, { RELEASE: '${{ needs.check.outputs.release }}', DIGEST: digest });
+    }
+    assert.equal(image.jobs.publish.steps.at(-1).env.DIGEST, digest);
   });
 
   test('tag and image name, attestation, release page and moving names, in this order', () => {
     const steps = release.jobs.publish.steps.slice(-3);
     assert.equal(steps[0].run, 'node tools/release.mjs publish-image');
     assert.match(steps[1].uses, /^actions\/attest@/);
-    assert.equal(steps[1].if, "steps.image.outputs.attested == 'false'");
+    assert.equal(steps[1].if, undefined);
     assert.equal(steps[2].run, 'node tools/release.mjs publish-release');
   });
 
@@ -137,6 +142,14 @@ describe('no other way to a release', () => {
     const own = '${{ github.run_attempt > 1 && github.run_id || github.ref }}';
     assert.equal(group, `docker-image-\${{ github.event_name }}-${own}`);
     assert.equal(cancels, "${{ github.event_name == 'pull_request' }}");
+  });
+
+  test('jobs that move :main run one at a time, after any older definition of the workflow', () => {
+    // The group that a push to main has in the older definitions.
+    const older = 'docker-image-refs/heads/main';
+    assert.deepEqual(image.jobs.publish.concurrency, { group: older, queue: 'max' });
+    assert.notEqual(image.concurrency.group, older, 'a run would wait for itself');
+    assert.equal(release.jobs.publish.concurrency, undefined, 'the group of the whole run holds for its jobs');
   });
 
   test('no other workflow may write packages, and none is started by a tag', () => {

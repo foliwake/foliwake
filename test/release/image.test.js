@@ -5,7 +5,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 
-import { mainStep } from '../../tools/release.mjs';
+import { mainStep, sendStep } from '../../tools/release.mjs';
 import { readImageFolder } from '../../tools/release/image-folder.mjs';
 import { makeImage, writeImage } from './image.js';
 import { Run, Services, commitOf } from './world.js';
@@ -33,22 +33,66 @@ test('an image folder with a changed or missing file, or with two images, is ref
   assert.throws(() => readImageFolder(two), /has 2 images, not one/);
 });
 
+/** Pushes a commit to main: `{ world, commit, position }` of the run that this starts. */
+function push() {
+  const { commits } = services.main;
+  const position = commits.length + 1;
+  commits.push(commitOf(position));
+  return { world: new Run(services, commitOf(position), '').world(), commit: commitOf(position), position };
+}
+
+/** What the build job leaves for this push: `{ digest, folder }`. */
+function build({ commit, position }, more = {}, architectures) {
+  const image = makeImage({ kind: 'main', commit, position, ...more }, architectures);
+  return { digest: image.digest, folder: writeImage(services.folder, image) };
+}
+
+const publish = ({ world }, { digest, folder }) => mainStep(world, digest, folder);
+const nameOf = (name) => services.names.get(name);
+
 test(':main goes to the image of the newest commit; an old run that is started again leaves it', async () => {
-  const folder = () => writeImage(services.folder, makeImage({ kind: 'main' }));
-  const digestOf = (each) => readImageFolder(each).digest;
-  const push = () => {
-    const { commits } = services.main;
-    commits.push(commitOf(commits.length + 1));
-    return new Run(services, commits.at(-1), '').world();
-  };
-  const [old, image, next] = [push(), folder(), folder()];
-  await mainStep(old, image);
-  assert.equal(services.names.get('main'), digestOf(image));
-  assert.equal(services.names.get(`sha-${commitOf(1).slice(0, 7)}`), digestOf(image));
+  const old = push();
+  const image = build(old);
+  await publish(old, image);
+  assert.equal(nameOf('main'), image.digest);
+  assert.equal(nameOf(`sha-${old.commit.slice(0, 7)}`), image.digest);
   const newer = push();
-  await mainStep(old, folder());
-  assert.equal(services.names.get('main'), digestOf(image), 'main is ahead of that run');
-  await mainStep(newer, next);
-  await mainStep(old, image);
-  assert.equal(services.names.get('main'), digestOf(next));
+  await publish(old, build(old));
+  assert.equal(nameOf('main'), image.digest, 'main is ahead of that run');
+  const next = build(newer);
+  await publish(newer, next);
+  await publish(old, image);
+  assert.equal(nameOf('main'), next.digest);
+});
+
+test('an image that the build of this run did not make, or that is another engine, is not sent', async () => {
+  const run = push();
+  const right = build(run);
+  const other = build(run);
+  await assert.rejects(
+    publish(run, { digest: right.digest, folder: other.folder }),
+    new RegExp(`The image folder has ${other.digest}, but the build made ${right.digest}`),
+  );
+  await assert.rejects(publish(run, build(run, { kind: 'development' })), /has kind "development", not "main"/);
+  await assert.rejects(publish(run, build(run, { commit: commitOf(9) })), /has commit "0+9", not "0+1"/);
+  await assert.rejects(publish(run, build(run, { position: 2 })), /has position "2", not "1"/);
+  await assert.rejects(publish(run, build(run, {}, ['arm64'])), /is for "linux\/arm64", not for/);
+  const release = { number: '9.8.0', commit: run.commit, position: 1 };
+  await assert.rejects(sendStep(run.world, { ...right, release }, right.folder), /has kind "main", not "release"/);
+  assert.deepEqual(services.writes, []);
+});
+
+test('a job that failed after :main was moved can be run again', async () => {
+  const run = push();
+  const image = build(run);
+  await publish(run, image);
+  const next = push();
+  const newer = build(next);
+  // The last write moves :main. The layer that both images have is not sent again: two writes fewer than before.
+  services.failAt(services.writes.length - 2, 'after');
+  await assert.rejects(publish(next, newer));
+  services.failAt(null);
+  assert.equal(nameOf('main'), newer.digest, 'the name is moved although the job is red');
+  await publish(next, newer);
+  assert.equal(nameOf('main'), newer.digest);
 });

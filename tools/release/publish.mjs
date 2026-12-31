@@ -6,23 +6,7 @@
 import { compareNumbers, lineOf } from './changelog.mjs';
 import { refuseUnless } from './decision.mjs';
 import { tagMessage } from './github.mjs';
-
-const PLATFORMS = 'linux/amd64, linux/arm64';
-
-/** The image was built as this release, from this commit, for both platforms. */
-async function checkCandidate(registry, { number, commit, position }, digest) {
-  const platforms = await registry.platforms(digest);
-  const found = Object.keys(platforms).sort().join(', ');
-  refuseUnless(found === PLATFORMS, `The image ${digest} is for "${found}", not for ${PLATFORMS}.`);
-  const place = `${position}`;
-  const expected = { kind: 'release', commit, position: place, release: number, 'release-position': place };
-  for (const [platform, labels] of Object.entries(platforms)) {
-    for (const [name, value] of Object.entries(expected)) {
-      const isRight = labels[name] === value;
-      refuseUnless(isRight, `The image ${digest} (${platform}) has ${name} "${labels[name]}", not "${value}".`);
-    }
-  }
-}
+import { checkIdentity, releaseIdentity } from './identity.mjs';
 
 /** The tag is the one that this very run makes, for this commit and this image. */
 export function checkOwnTag(tag, { number, commit }, digest, run) {
@@ -44,7 +28,7 @@ export async function publishImage({ github, registry, run, log }, release, dige
   if (own) {
     checkOwnTag(own.tag, release, digest, run);
   } else {
-    await checkCandidate(registry, release, digest);
+    checkIdentity(await registry.platforms(digest), digest, releaseIdentity(release));
     refuseUnless((await registry.digestOf(number)) === null, `The image :${number} exists without a tag v${number}.`);
     const isMade = await github.createTag(number, commit, tagMessage(number, digest, run));
     refuseUnless(isMade, `Somebody else made the tag v${number} meanwhile.`);
@@ -102,8 +86,24 @@ async function moveName({ registry, log }, name, { position }, digest) {
   log(`:${name} is ${digest}`);
 }
 
-/** The page, then the moving names; `latest` last, so whoever follows it finds everything else in place. */
-export async function publishRelease(world, release, digest, own) {
+/**
+ * Leads the name of every other line (`:1.2`) to the newest release of that line. It is there already, unless the run
+ * of that release stopped after its page and could not go on: a line that has ended gets no further release.
+ */
+async function finishOtherLines(world, { number }, used) {
+  const done = new Set([lineOf(number)]);
+  for (const { number: other, position } of used.filter(({ page }) => page !== null)) {
+    const line = lineOf(other);
+    if (done.has(line)) continue;
+    done.add(line);
+    const image = await readMovingName(world.registry, other);
+    refuseUnless(image?.position === position, `:${other} does not lead to the image of the release ${other}.`);
+    await moveName(world, line, { position }, image.digest);
+  }
+}
+
+/** The page, then the moving names. `latest` comes after everything else of this release. */
+export async function publishRelease(world, release, digest, { own, used }) {
   const { number } = release;
   checkOwnTag(own?.tag, release, digest, world.run);
   refuseUnless((await world.registry.digestOf(number)) === digest, `:${number} does not lead to ${digest}.`);
@@ -111,9 +111,13 @@ export async function publishRelease(world, release, digest, own) {
   await checkPage(world.github, release);
   await moveName(world, lineOf(number), release, digest);
   await moveName(world, 'latest', release, digest);
+  await finishOtherLines(world, release, used);
 }
 
-/** `:main` for the image of this commit, while it is still the newest one of main. */
+/**
+ * `:main` for the image of this commit, while it is still the newest one of main. The workflow lets one job at a time
+ * do this, a job that is run again too: between the look and the write no other one moves the name.
+ */
 export async function moveMain({ github, registry, log }, commit, digest) {
   const tip = await github.tipOf('main');
   if (tip !== commit) {
