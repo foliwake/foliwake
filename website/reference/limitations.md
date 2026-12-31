@@ -442,9 +442,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Page previews of one site wait for each other for 2 minutes, then are refused (`PREVIEW_BUSY`). Try again.
 - A site has at most about 18,800 pages: a release record over 12 MiB is refused (`RELEASE_RECORD_TOO_LARGE`), without
   an early warning.
-- **Large sites take seconds for each preview or publication, also of one page:** every operation reads the whole
-  content folder, 5,000 pages in about 14 seconds on one laptop. Keep the pictures of a large site in many folders: each
-  picture lists its folder once, so thousands of them in one folder slow a full preview down.
+- **Large sites take seconds for each preview or publication, also of one page:** every operation copies the content of
+  project folders (a synced source is linked) and reads every page. With 5,000 pages and 10,000 pictures in project
+  folders that is about 6 seconds on one laptop, and about 8 for the first preview and the first publication after a
+  release of code. The time grows with the number of files.
 - The website history shows pictures, but no data files, videos or downloads.
 
 ## Releasing code {#code}

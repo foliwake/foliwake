@@ -9,6 +9,7 @@ import sharp, { type Metadata } from 'sharp';
 import { IMAGE_CONTENT_TYPES, isImageExtension, type ImageExtension } from '@foliwake/release-formats/constants';
 import { resolveMediaFile } from '../content/media.js';
 import { sha256Hex } from '../shared/canonical.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import type { ImageFormat, SourceImage } from './encode.js';
 import { PIXEL_BUDGET } from './limiter.js';
 import type { MediaFailure, MediaLimits } from './types.js';
@@ -77,12 +78,15 @@ export async function inspect({
   contentRoot,
   relativePath,
   limits,
+  names,
 }: {
   contentRoot: string;
   relativePath: string;
   limits: Readonly<MediaLimits>;
+  /** The folders the reading that asks has listed already. */
+  names?: FolderNames | undefined;
 }): Promise<SourceImage | MediaFailure> {
-  const resolved = await resolveMediaFile({ contentRoot, relativePath });
+  const resolved = await resolveMediaFile({ contentRoot, relativePath, names });
   if (!resolved.ok)
     return {
       ok: false,

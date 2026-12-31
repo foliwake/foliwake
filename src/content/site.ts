@@ -12,6 +12,7 @@ import { type SourceRead, readSource } from './page-source.js';
 import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
+import { FolderNames } from '../shared/folder-names.js';
 import { artRootOf } from './art-keys.js';
 import type { DataSettings } from '../files/kinds.js';
 import { imageLimitsOf } from '../files/size-limits.js';
@@ -66,6 +67,8 @@ export interface BuildSiteOptions {
   dataProvider?: DataProvider | undefined;
   /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
   assets?: PageAssets | null;
+  /** Every Markdown file below the content root (absolute), when the caller has listed them: no folder is listed. */
+  files?: readonly string[] | undefined;
   /** The pages by their absolute file, as they were read already: no folder is listed and no page is read again. */
   reading?: PagesRead | undefined;
 }
@@ -99,10 +102,14 @@ async function listMarkdownFiles(root: string): Promise<string[]> {
   return found;
 }
 
-async function pageFiles(root: string, mapper: PageMapper | null, reading: PagesRead | undefined): Promise<string[]> {
+async function pageFiles(
+  root: string,
+  mapper: PageMapper | null,
+  { reading, files: listed }: Pick<BuildSiteOptions, 'reading' | 'files'>,
+): Promise<string[]> {
   if (reading !== undefined) return [...reading.keys()];
-  const files = await listMarkdownFiles(root);
-  return mapper ? files.filter((file) => mapper(toPosix(path.relative(root, file)))?.kind !== 'ignore') : files;
+  const files = listed ?? (await listMarkdownFiles(root));
+  return mapper ? files.filter((file) => mapper(toPosix(path.relative(root, file)))?.kind !== 'ignore') : [...files];
 }
 
 function compareText(a: string, b: string): number {
@@ -171,10 +178,12 @@ function addUnknownLinks(entries: readonly ProcessedPage[], externalLinks: reado
   const paths = entries.map((entry) => entry.result.path);
   const knownPaths = new Set(paths.filter((value): value is string => value !== null));
   const isExternalLink = externalLinkFilter(externalLinks);
+  let told: string | null = null; // the known pages, sorted once for all unknown links
   for (const entry of entries) {
     for (const link of entry.index.links) {
       const isKnown = knownPaths.has(link.pathname) || isReservedLink(link.pathname) || isExternalLink(link.pathname);
       if (isKnown) continue;
+      told ??= listPaths(knownPaths);
       entry.result.diagnostics.push(
         makeDiagnostic({
           code: 'CONTENT_LINK_UNKNOWN_PATH',
@@ -182,21 +191,23 @@ function addUnknownLinks(entries: readonly ProcessedPage[], externalLinks: reado
           line: link.line,
           column: link.column,
           message: `Link target ${JSON.stringify(link.pathname)} matches no page.`,
-          fix: `Check the path; known pages: ${listPaths(knownPaths)}. ${EXTERNAL_LINK_FIX}`,
+          fix: `Check the path; known pages: ${told}. ${EXTERNAL_LINK_FIX}`,
         }),
       );
     }
   }
 }
 
-// The page option `data` of a site with the setting (one provider for every page); none without it.
-function dataOptions(
+// What the files of the pages are checked with: one listing of each folder for this build, and on a site with the data
+// setting its page option `data` (one provider for every page).
+function fileChecks(
   contentRoot: string,
   settings: DataSettings | null,
   provider: DataProvider | undefined,
-): Pick<ProcessPageOptions, 'data'> {
-  if (settings === null) return {};
-  return { data: { settings, provider: provider ?? createLocalDataProvider({ contentRoot, settings }) } };
+): Pick<ProcessPageOptions, 'names' | 'data'> {
+  const names = new FolderNames();
+  if (settings === null) return { names };
+  return { names, data: { settings, provider: provider ?? createLocalDataProvider({ contentRoot, settings }), names } };
 }
 
 /**
@@ -293,7 +304,7 @@ const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.so
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null, reading, pageImage,
+  assets = null, reading, files: listed, pageImage,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -310,7 +321,7 @@ export async function buildSite({
 
   let files: string[];
   try {
-    files = await pageFiles(root, mapper, reading);
+    files = await pageFiles(root, mapper, { reading, files: listed });
   } catch (error) {
     const diagnostic = makeDiagnostic({
       code: 'CONTENT_READ_FAILED',
@@ -323,7 +334,7 @@ export async function buildSite({
 
   const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
   const compile = { siteBlocks, templates, authoringDefault, imageLoading, pageImage, references };
-  const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
+  const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...fileChecks(root, data, dataProvider) });
   const entries = (await pagesOf(files, assets, compileFile, reading)).sort(bySource);
 
   addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({

@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { rollBack } from '../shared/sqlite-transaction.js';
 import { type Ownership, ownsPath } from './config.js';
+import type { BindOutcome } from './identity.js';
 import { type BindingRow, IDENTITY_SCHEMA, type PublishedPages } from './identity-schema.js';
 import { currentPaths, hasTable, integer, isRecord, readIdentityState } from './identity-read.js';
 import { bumpLedgerSeq, ensureDbInstance } from './provenance.js';
@@ -145,6 +146,20 @@ export function applyPublishedPages(
   }
 }
 
+/** New binding rows of an outcome (to commit before any store write or selection). */
+export function newBindingRows(site: string, outcome: BindOutcome, now: () => Date): BindingRow[] {
+  const at = now().toISOString();
+  return [...outcome.assigned.entries()]
+    .filter(([, r]) => !r.existing)
+    .map(([key, r]) => {
+      const parsed: unknown = JSON.parse(key);
+      const isPair = Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string';
+      const [source, native] = isPair ? [parsed[0] as string, parsed[1] as string] : ['', ''];
+      return { site, source, native_id: native, page_id: r.pageId, basis: r.basis, created_at: at };
+    })
+    .sort((a, b) => (a.page_id < b.page_id ? -1 : a.page_id > b.page_id ? 1 : 0));
+}
+
 /**
  * Commits new bindings, their ledger reservations and the sources' identity
  * rows in one transaction, before any store write or selection (under the
@@ -213,6 +228,7 @@ export function acceptOwnership(
   },
 ): { accepted: string[]; skipped: Array<{ page_id: string; reason: string }> } {
   const state = readIdentityState(db, site);
+  const acceptances = new Map(state.acceptances.map((acceptance) => [acceptance.page_id, acceptance]));
   const accepted: string[] = [];
   const skipped: Array<{ page_id: string; reason: string }> = [];
   const at = now().toISOString();
@@ -240,7 +256,7 @@ export function acceptOwnership(
         });
         continue;
       }
-      const existing = state.acceptances.find((a) => a.page_id === row.page_id);
+      const existing = acceptances.get(row.page_id);
       if (existing && existing.to_source !== toSource) {
         skipped.push({ page_id: row.page_id, reason: `already accepted by source "${existing.to_source}"` });
         continue;

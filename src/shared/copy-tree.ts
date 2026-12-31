@@ -4,7 +4,7 @@
 // otherwise; up to BATCH entries of one folder at once (bounded: no EMFILE on a folder of thousands of images).
 // linkTree reflinks or hard-links instead (F2, src/sources/objects.ts): only for trees nobody writes in place,
 // a selected snapshot or a private pin; a working folder an author edits is always copied.
-import { type Dirent, constants } from 'node:fs';
+import { constants } from 'node:fs';
 import { type FileHandle, copyFile, link, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -113,28 +113,42 @@ async function placeFile(from: string, to: string, place: Place): Promise<void> 
   }
 }
 
-async function copyEntry(from: string, to: string, entry: Dirent, place: Place): Promise<void> {
-  const source = path.join(from, entry.name);
-  const target = path.join(to, entry.name);
-  if (entry.isDirectory()) await walkTree(source, target, place);
-  else if (entry.isFile()) await placeFile(source, target, place);
-}
-
-async function walkTree(from: string, to: string, place: Place): Promise<void> {
-  await mkdir(to, { recursive: true });
-  const entries = (await readdir(from, { withFileTypes: true }).catch(sourceFailure)).filter(
-    (entry) => !entry.name.startsWith('.'),
-  );
-  const files = entries.filter((entry) => !entry.isDirectory());
-  for (let i = 0; i < files.length; i += BATCH) {
-    await Promise.all(files.slice(i, i + BATCH).map((entry) => copyEntry(from, to, entry, place)));
+/** What a folder has to copy: the names of its files and of its folders. */
+async function listFolder(folder: string): Promise<{ files: string[]; folders: string[] }> {
+  const files: string[] = [];
+  const folders: string[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(sourceFailure)) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isDirectory()) folders.push(entry.name);
+    else if (entry.isFile()) files.push(entry.name);
   }
-  // Folders one after another: the bound holds however deep the tree is.
-  for (const entry of entries.filter((e) => e.isDirectory())) await copyEntry(from, to, entry, place);
+  return { files, folders };
 }
 
-export function copyTree(from: string, to: string): Promise<void> {
-  return walkTree(from, to, cloneFile);
+/** Places the tree and adds every file to `placed`, relative to the whole tree (`below`: this folder in it). */
+async function walkTree(from: string, to: string, place: Place, placed: string[], below = ''): Promise<void> {
+  await mkdir(to, { recursive: true });
+  const { files, folders } = await listFolder(from);
+  const placeOne = (name: string): Promise<void> => {
+    placed.push(below + name);
+    return placeFile(path.join(from, name), path.join(to, name), place);
+  };
+  for (let i = 0; i < files.length; i += BATCH) await Promise.all(files.slice(i, i + BATCH).map(placeOne));
+  // Folders one after another: the bound holds however deep the tree is.
+  for (const name of folders) {
+    await walkTree(path.join(from, name), path.join(to, name), place, placed, `${below}${name}/`);
+  }
+}
+
+async function placeTree(from: string, to: string, place: Place): Promise<string[]> {
+  const placed: string[] = [];
+  await walkTree(from, to, place, placed);
+  return placed;
+}
+
+/** Copies the tree; its files as they were listed, relative to it with `/`. */
+export function copyTree(from: string, to: string): Promise<string[]> {
+  return placeTree(from, to, cloneFile);
 }
 
 /**
@@ -158,6 +172,6 @@ function cloneOrLink(): Place {
 }
 
 /** copyTree without copying bytes: for a tree nobody writes in place (a selected snapshot, a private pin). */
-export function linkTree(from: string, to: string): Promise<void> {
-  return walkTree(from, to, cloneOrLink());
+export function linkTree(from: string, to: string): Promise<string[]> {
+  return placeTree(from, to, cloneOrLink());
 }
