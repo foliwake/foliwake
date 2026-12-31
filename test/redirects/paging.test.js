@@ -1,10 +1,14 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { copyFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
+import { createFilesystemStore, DATABASE_FILE } from '@foliwake/versioned-repository/store/filesystem';
 import { coreHandler, RPC_BASE } from '../../dist/http/rpc.js';
+import { coreRouter } from '../../dist/core/router.js';
 import { withTimings } from '../../dist/observability/timings.js';
 import { asRole, coreErrorOf } from '../core/helpers.js';
 import { cleanupAll, readJson } from '../publish/helpers.js';
@@ -178,6 +182,43 @@ test('two sites with the same name and table never share a result', async (t) =>
   assert.equal(hidden.rows[0].source, '<hidden>');
   const open = await computations('list', 0, () => one.author.redirects.list(next));
   assert.equal(open.rows[0].source, '/b');
+});
+
+// A store refuses files copied from another root, so the copy gets each object through its own store.
+async function copyObjects(t, from, to) {
+  const db = new DatabaseSync(path.join(from, DATABASE_FILE), { readOnly: true });
+  const copy = createFilesystemStore({ root: to });
+  t.after(() => copy.close());
+  try {
+    for (const { key, bytes, content_type: type } of db.prepare('SELECT * FROM objects').all()) {
+      const put = await copy.putCreateOnly(key, bytes, type ?? undefined);
+      assert.equal(put.status, 'created', key);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+test('a copy of the storage or another state file of the same site never takes its kept result', async (t) => {
+  const { author, config, runtime } = await publishFirst(t, '/a,/new,\n/b,/new,');
+  await copyObjects(t, path.join(config.codeRoot, 'objects'), path.join(config.codeRoot, 'copy'));
+  await copyFile(config.dbPath, config.dbPath + '.copy');
+  function elsewhere(changed) {
+    const settings = async () => ({ ...config, ...changed });
+    const sites = async () => [await settings()];
+    const moved = { ...runtime, sites, siteSettings: settings, freshSiteSettings: settings };
+    return coreRouter.createCaller({ runtime: moved, grant: asRole('example', 'author') });
+  }
+  const list = { ...preview, limit: 1 };
+  const first = await author.redirects.list(list);
+  const next = { ...list, cursor: first.cursor };
+  const kept = await computations('list', 0, () => author.redirects.list(next));
+  const copy = elsewhere({ store: { ...config.store, bucket: 'copy' } });
+  const own = await computations('list', 1, () => copy.redirects.list(next));
+  assert.deepEqual(own, kept);
+  const state = elsewhere({ dbPath: config.dbPath + '.copy' });
+  assert.deepEqual(await computations('list', 1, () => state.redirects.list(next)), kept);
+  await computations('list', 0, () => author.redirects.list(next));
 });
 
 test('preview evidence changes invalidate a continuation even with the same heads', async (t) => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isPattern, otherSlash, parts } from '@foliwake/release-formats/redirects';
 import type { Problem } from '../../redirects/rows.js';
-import { visibility } from './access.js';
+import { timeSlice, visibility } from './access.js';
 import { coverage, coverageFor, type Inspected } from './coverage.js';
 import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import { siteReading } from '../../collections/reading.js';
@@ -12,7 +12,7 @@ import { readCodeSiteConfig } from '../../publish/code-artifact.js';
 import { redirectReport } from '../../publish/redirect-steps.js';
 import { compileRedirects, type RedirectReview } from '../../redirects/compile.js';
 import { buildRedirectObject } from '../../redirects/object.js';
-import { readRedirects } from '../../redirects/read.js';
+import { nextTurn, readRedirects } from '../../redirects/read.js';
 import { refusal } from '../errors.js';
 import { redirectReportSchema, safeProblem, safeReport } from '../redirect-report.js';
 import { siteReleaseId } from '../release-ids.js';
@@ -109,6 +109,7 @@ interface Checked {
 }
 
 // The working files and credential values are read here, not again for a following page of the result.
+// Each stage holds the process for a large table, so other requests get a turn between the stages.
 async function inspect({ config, store, site, release: selected, redirects, snapshots }: Checked) {
   const release = await selected.load();
   const facts = await readCodeFacts(store, release.sr.code_release);
@@ -121,20 +122,25 @@ async function inspect({ config, store, site, release: selected, redirects, snap
   reading.tables = (pin) => siteTables(config, pin, (digest) => files.push(digest));
   const source = await readRedirects(redirects, reading, snapshots);
   const review = compileRedirects(source, { pages, fragments });
+  await nextTurn();
   const missing = skipped(review, source.errors.length > 0, configured);
   if (configured) buildRedirectObject(review);
+  await nextTurn();
   const index = new Map(review.rules.map((rule) => [rule.source, rule]));
   const rules = Object.assign(index, { suppressed: review.suppressed });
   const covered = coverageFor(visibility([facts]), site.privateValues);
   const inspected = await covered(rules, release.cr.entries, facts, release.sr.content_release);
   const summaries = prefixNotes(review, inspected, pages);
   const problems = ordered(review);
+  await nextTurn();
   const revision = fingerprint([snapshots, files, problems]);
   const scrub = scrubberFor(site.privateValues);
   const report = safeReport(redirectReport(review), scrub);
   const summary = { release: release.id, configured, fingerprint: revision, skipped: missing, ...report };
   const { entry, add } = visibleRows<z.output<typeof problem>>();
+  const pause = timeSlice();
   for (const item of problems) {
+    await pause();
     const coverage = summaries.get(item.at);
     add({ ...safeProblem(item, scrub), kind: item.kind, ...(coverage ? { coverage } : {}) });
   }

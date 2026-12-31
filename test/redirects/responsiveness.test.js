@@ -5,7 +5,7 @@ import { isOpenPath, parseAccessConfig } from '@foliwake/release-formats/access'
 import { visibility } from '../../dist/core/redirects/access.js';
 import { listCache, visibleRows } from '../../dist/core/redirects/list-cache.js';
 import { cleanupAll } from '../publish/helpers.js';
-import { configured } from './site.js';
+import { configured, publishFirst } from './site.js';
 
 after(cleanupAll);
 const site = 'local';
@@ -66,6 +66,16 @@ test('large lists and deep batches let timers run between groups of access check
   const deep = deepBatch();
   const misses = await measure(t, 'deep', () => batch(deep));
   assert.ok(misses.answers.every((answer) => answer.status === 404));
+});
+
+test('a check of a large table with a problem in every row gives way between its stages', async (t) => {
+  const { author, table } = await publishFirst(t);
+  await table(Array.from({ length: 60000 }, (_, i) => '/old-' + i + ',/missing,').join('\n'));
+  const check = (cursor) => author.redirects.check({ site, channel, cursor });
+  const first = await measure(t, 'check', () => check());
+  assert.equal(first.total, 60000);
+  const second = await measure(t, 'check next', () => check(first.cursor));
+  assert.equal(second.fingerprint, first.fingerprint);
 });
 
 test('one decision per path and policy, including denials, across pages', async (t) => {

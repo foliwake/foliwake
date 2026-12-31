@@ -1384,7 +1384,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
 - List, check, publication review and rollback share up to four kept results per process, 96 MiB together.
   Each visible row and the summary are charged at their JSON size in UTF-8 plus 128 bytes. A result of
-  100,000 rows with short addresses took 26 to 30 MiB. The least recently used result goes first.
+  100,000 rows took 26 to 30 MiB with short addresses and 61 MiB with addresses of 86 characters.
+  The least recently used result goes first. A check of 100,000 rows gives other requests a turn between
+  its stages; the longest stage, reading the rows of the table, took about 200 ms.
   A result over the budget is kept in parts and computes once for each part. A first page always computes.
   Another process or a restart computes again. A check reads working files and credential values only
   when it computes. A following page notices an edited file by its file number, size and times alone.

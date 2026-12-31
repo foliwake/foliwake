@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { REDIRECT_LIMITS } from '@foliwake/release-formats/redirect-object';
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import { TabularError } from '@foliwake/tabular-core';
@@ -11,6 +12,15 @@ function failure(error: unknown) {
   return 'Check the source and credentials, then sync again.';
 }
 
+/**
+ * A whole turn of the event loop, so that timers and waiting requests run. One step alone is not enough right
+ * after a read: it runs in the same turn, before them.
+ */
+export async function nextTurn() {
+  await setImmediate();
+  await setImmediate();
+}
+
 /** A failed read never stands for an empty table. Only a complete set can replace the reviewed rules. */
 export async function readRedirects(
   sources: readonly RedirectSource[],
@@ -22,7 +32,10 @@ export async function readRedirects(
   for (const from of sources) {
     try {
       const table = await tables.raw(from, REDIRECT_COLUMNS);
+      // Parsing, reading the rows and the scans below each hold the process for a large table. Let others in between.
+      await nextTurn();
       const parsed = redirectRows(from, table);
+      await nextTurn();
       const total = input.rows.length + input.errors.length + parsed.rows.length + parsed.errors.length;
       if (total > REDIRECT_LIMITS.rows) {
         const limit = unreadable(from, 'Reduce the tables to 100,000 rows in total across all languages.');
@@ -49,6 +62,7 @@ export async function readRedirects(
   } catch (error) {
     input.errors.push(unreadable(sources[0]!, failure(error)));
   }
+  await nextTurn();
   if (input.errors.length) input.rows = [];
   return input;
 }

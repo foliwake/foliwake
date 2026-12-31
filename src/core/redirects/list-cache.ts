@@ -154,5 +154,5 @@ export function pagedResults(budget: number) {
   };
 }
 
-/** Typical results of 100,000 rows take 25 to 50 MiB each. */
+/** A result of 100,000 rows took 26 to 30 MiB with short addresses and 61 MiB with addresses of 86 characters. */
 export const paged = pagedResults(96 * 1024 * 1024);
