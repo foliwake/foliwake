@@ -82,7 +82,8 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
       db.setMeta(SITEMAP_REFRESH_KEY, 'nothing was live');
       return null;
     }
-    const message = 'the first start of an engine that delivers the sitemap of site.yaml; purging every mutable response';
+    const message =
+      'the first start of an engine that delivers the sitemap of site.yaml; purging every mutable response';
     const queued = await refreshWholeSite(live.ref.site_release, [], message);
     db.setMeta(SITEMAP_REFRESH_KEY, queued.operationId);
     return queued;

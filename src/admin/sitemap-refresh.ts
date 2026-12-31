@@ -16,7 +16,8 @@ async function storedRefresh(dbPath: string): Promise<SitemapRefresh> {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout = 5000;');
-    const hasTables = "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'invalidations')";
+    const hasTables =
+      "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'invalidations')";
     if (db.prepare(hasTables).get()?.n !== 2) return 'done'; // no publisher has worked here yet
     const operation = db.prepare('SELECT value FROM meta WHERE key = ?').get(SITEMAP_REFRESH_KEY)?.value ?? null;
     if (operation === null) return 'due';
