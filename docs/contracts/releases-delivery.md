@@ -362,6 +362,9 @@ The table is checked on page misses. It is independent of the page record and qu
 
 - `generation` increases by exactly one on every successful CAS. `operation` identifies the operation that wrote it.
 - `fenced_by` is optional. It names an operation that rewrote the ref to stop its own timed-out CAS from landing (§6.6); the other fields stay as they were. Readers ignore it, and the next commit drops it.
+- `fences` is optional: how many fences this ref has had, from the second one on. A store whose tokens come from the
+  content would give an earlier token back for the same bytes, and a write sent under it could land. Readers ignore it,
+  older ones too, and the next commit drops it.
 - The store returns an ETag for this object, for example `<opaque-token-7>`. That token is an opaque CAS token: the publisher copies it into `If-Match` and never parses it, compares it across stores, or treats it as a content hash. Application digests are always the `sha256:` values defined in section 5.
 - `refs/preview.json` has the same shape with `"channel": "preview"`, its own generation sequence, and site releases whose content release lives under `preview/`. A preview operation never writes `refs/live.json` and vice versa.
   One exception (2026-12-15): a preview that brings its code (`channels.preview` with `code`) to a site without any
@@ -831,7 +834,7 @@ A token equal to `base.ref_token` does not prove the first attempt failed: it ca
 - Fence got 412: re-read and classify again. If the first attempt landed first, it is outcome 2: `committed`, with its invalidation, although the review has moved on since it was sent.
 - No answer: re-read and classify again. After the retries the operation stays `commit_unknown` and makes no claim about live; `recover()` continues.
 
-What this rests on: the store evaluates `If-Match` atomically when it applies a write. Every CAS assumes this, and the probe of §9 checks only that a stale token gets 412, not when a delayed request is evaluated. What stays open: until a fence applies, the first attempt can land, and it then goes live and is recorded as committed. A review checked before the first attempt was sent is not rechecked by the store. As for any publication (§3.4.1), the preview can also change between the last recheck and the CAS. A fence that applies costs other writers of the ref one lost CAS: a concurrent publication rebases, and a concurrent rollback or migration ends `superseded`. An operator restoring the bucket to old bytes would bring an old token back; no engine write does.
+What this rests on: the store evaluates `If-Match` atomically when it applies a write. Every CAS assumes this, and the probe of §9 checks only that a stale token gets 412, not when a delayed request is evaluated. What stays open: until a fence applies, the first attempt can land, and it then goes live and is recorded as committed. A review checked before the first attempt was sent is not rechecked by the store. As for any publication (§3.4.1), the preview can also change between the last recheck and the CAS. A fence that applies costs other writers of the ref one lost CAS: a concurrent publication rebases, and a concurrent rollback or migration ends `superseded`. An operator restoring the bucket to old bytes would bring an old token back; no engine write does: every fence of a ref has other bytes than the ones before (`fences`, §3.4).
 
 Outcomes 2 and 3 already committed and are recorded regardless of the review.
 
