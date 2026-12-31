@@ -72,7 +72,7 @@ export interface OriginOptions {
   assetStreams?: AssetStreams | null;
   /** A runtime that drops Content-Length from a streamed body (the Worker) gets it in X-Stream-Length. */
   streamLengthHeader?: boolean;
-  /** Live only. Without it nothing here is bounded by bytes, as it always has been. */
+  /** Live only. Without it the caches have the bounds of a server (bounded-map.ts), and no object is too large. */
   readLimits?: ReadLimits | null;
   /**
    * Live only: an indexed file that is sent in parts only is also offered in slices of this size, which every cache

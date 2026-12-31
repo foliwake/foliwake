@@ -12,7 +12,7 @@
 // stores: it cannot write, publish, roll back or call a source.
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 
-import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
+import { createRawReader, createRecordCache } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { ContentEntry } from '../publish/records.js';
 import type { ShellRecord } from '../publish/code.js';
@@ -110,7 +110,7 @@ export class HistoryService {
       config,
       key: config.key ?? null,
       hosts,
-      records: new Map(),
+      records: createRecordCache(),
       reader: createRawReader(config.store),
       history: new SiteHistory({ site: config.id, store: config.store, lookup: config.lookup ?? stateDatabaseLookup(config.dbPath) }),
     };

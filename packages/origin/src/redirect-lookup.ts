@@ -29,7 +29,6 @@ type Reference = RedirectManifest | RedirectPart;
 export function redirectTables(
   store: Pick<Store, 'get' | 'getStream' | 'readBounded'>,
   cache: BoundedMap<unknown>,
-  limited: boolean,
   prefix: KeyPrefix = '',
 ) {
   const pending = new Map<string, Promise<Table>>();
@@ -46,7 +45,7 @@ export function redirectTables(
     }
     const table = Object.assign(answers, { suppressed: rules.suppressed, parts: rules.parts });
     const cost = manifest.bytes + (answers.size + rules.suppressed.size + rules.parts.size) * 240;
-    cache.set(id, table, limited ? cost : 1);
+    cache.set(id, table, cost);
     return table;
   }
 

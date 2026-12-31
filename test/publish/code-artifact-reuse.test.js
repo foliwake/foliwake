@@ -7,7 +7,10 @@ import { createHash } from 'node:crypto';
 import { after, beforeEach, test } from 'node:test';
 
 import { forgetContentEtags, putImmutable } from '@foliwake/versioned-repository/store';
+import { rememberStoredArtifact, storeIntegrityGeneration } from '../../dist/publish/code-artifact.js';
 import { forgetVerifiedArtifacts, verifyCodeArtifact } from '../../dist/publish/code.js';
+import { codeReleaseId } from '../../dist/publish/records.js';
+import { digestBytes } from '../../dist/shared/canonical.js';
 import { createS3Store } from '../../dist/store/index.js';
 import { fakeS3 } from '../store/fake-s3.js';
 import { cleanupAll, commitCode, editFile, makeWorkspace, open, readJson } from './helpers.js';
@@ -71,4 +74,36 @@ test('reuse serves read-only steps, and an integrity failure of the store forget
   await assert.rejects(putImmutable(site.store, site.key, Buffer.concat([original, Buffer.from('!')])), (error) => error.kind === 'integrity');
   site.fake.objects.delete(site.key);
   await assert.rejects(verifyCodeArtifact(site.store, site.code), /missing/, 'nothing of the store is reused after the failure');
+});
+
+/** A code release of two files that only its number tells from another: its ID, its files and its record. */
+function smallRelease(number) {
+  const files = new Map([
+    ['shell.json', Buffer.from(JSON.stringify({ html_contract: 1, number }))],
+    ['components.json', Buffer.from(JSON.stringify({ htmlContract: 1 }))],
+  ]);
+  const record = {
+    schema: 'code-release/1',
+    html_contract: 1,
+    shell: 'shell.json',
+    component_assets: 'components.json',
+    files: Object.fromEntries([...files].map(([file, bytes]) => [file, digestBytes(bytes)])),
+  };
+  return { id: codeReleaseId(record), files, bytes: Buffer.from(JSON.stringify(record)) };
+}
+
+test('releases remembered after their upload are bounded in number: the 65th pushes the oldest out', async () => {
+  const fake = fakeS3({ md5Etags: true });
+  const store = createS3Store(fake.options);
+  const releases = Array.from({ length: 65 }, (_, number) => smallRelease(number));
+  const remember = ({ id, files, bytes }) =>
+    rememberStoredArtifact(store, id, files, bytes, storeIntegrityGeneration(store));
+  for (const release of releases.slice(0, 64)) await remember(release);
+  await remember(releases[0]); // the newest again
+  await remember(releases[64]);
+  for (const { id } of [releases[0], releases[2], releases[64]]) {
+    assert.equal((await verifyCodeArtifact(store, id)).id, id);
+  }
+  assert.equal(fake.state.requests, 0, 'kept ones ask the store for nothing');
+  await assert.rejects(verifyCodeArtifact(store, releases[1].id), { code: 'CODE_RELEASE_NOT_PREPARED' });
 });

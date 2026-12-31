@@ -6,6 +6,7 @@ import type { PageReferences } from '../../content/reference-resolve.js';
 import { readCodeReferences } from '../../publish/compilation-code.js';
 import { type CodeArtifact, isCodeReleaseId, verifyCodeArtifact } from '../../publish/code.js';
 import { optionalPropertyOf, refKey, siteReleaseKey } from '../../publish/records.js';
+import { KeptValues } from '../../shared/kept-values.js';
 import { openStore } from '../../store/index.js';
 import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
@@ -19,11 +20,11 @@ export interface ViewCode {
   references: PageReferences;
 }
 
-/** References of a code release, read once per process (immutable, like the release). */
-const referencesOf = new Map<string, Promise<PageReferences>>();
-const MAX_REFERENCES = 32;
+/** References of a code release, read once per process (immutable, like the release); bounded by bytes. */
+const referencesOf = new KeptValues<PageReferences>();
 /** The code release of a site release (immutable records): the live ref is the one read a view always makes. */
 const codeOfRelease = new Map<string, string>();
+const MAX_RELEASE_IDS = 256;
 
 /** A JSON record of the store, or null when it is not there. */
 async function readJson(store: Pick<Store, 'get'>, key: string): Promise<unknown> {
@@ -50,7 +51,7 @@ async function liveCodeRelease(store: Pick<Store, 'get'>): Promise<string> {
     );
   }
   codeOfRelease.set(release as string, code);
-  if (codeOfRelease.size > MAX_REFERENCES * 8) codeOfRelease.delete(codeOfRelease.keys().next().value as string);
+  if (codeOfRelease.size > MAX_RELEASE_IDS) codeOfRelease.delete(codeOfRelease.keys().next().value as string);
   return code;
 }
 
@@ -59,12 +60,8 @@ export async function readViewCode(config: Pick<CredentialedSite, 'store'>): Pro
   const store = openStore(config.store);
   const id = await liveCodeRelease(store);
   const artifact = await verifyCodeArtifact(store, id as CodeArtifact['id']);
-  let references = referencesOf.get(id);
-  if (!references) {
-    references = readCodeReferences(store, artifact.id, artifact.record);
-    references.catch(() => referencesOf.delete(id));
-    referencesOf.set(id, references);
-    if (referencesOf.size > MAX_REFERENCES) referencesOf.delete(referencesOf.keys().next().value as string);
-  }
+  const read = () => readCodeReferences(store, artifact.id, artifact.record);
+  // The functions of the references hold the record: its list of files counts with them.
+  const references = referencesOf.valueOf(id, read, artifact.record);
   return { id, artifact, pack: artifact.blocks, references: await references };
 }

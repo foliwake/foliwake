@@ -1,6 +1,6 @@
 // The preview and live heads of a site as `authors.locate` reads them: each channel's ref and the content
 // release it names (the pages, by path). Read-only. Content releases are immutable, so they are kept in this
-// process's memory by key (bounded); refs are read on every call.
+// process's memory by key (bounded by bytes); refs are read on every call.
 import {
   type ContentReleaseRecord,
   type KeyPrefix,
@@ -13,6 +13,7 @@ import {
   siteReleaseKey,
 } from '../../publish/records.js';
 import type { CredentialedSite } from '../../sites/config.js';
+import { createRecordCache } from '@foliwake/versioned-repository/foliwake-records';
 import { openStore } from '../../store/index.js';
 
 export interface ChannelHead {
@@ -27,13 +28,7 @@ export interface SiteHeads {
   live: ChannelHead | null;
 }
 
-const KEPT_MAX = 64;
-const kept = new Map<string, ContentReleaseRecord>();
-
-function keep(key: string, record: ContentReleaseRecord): void {
-  if (kept.size >= KEPT_MAX) kept.delete(kept.keys().next().value as string);
-  kept.set(key, record);
-}
+const kept = createRecordCache<ContentReleaseRecord>();
 
 type Store = ReturnType<typeof openStore>;
 
@@ -56,7 +51,7 @@ async function readHead(
     const read = createRecordReader(store);
     const release = (await read(siteReleaseKey(ref.site_release, prefix))) as SiteReleaseRecord;
     content = (await read(contentReleaseKey(release.content_release, prefix))) as ContentReleaseRecord;
-    keep(cacheKey, content);
+    kept.set(cacheKey, content);
   }
   return { release: ref.site_release, generation: ref.generation, at: ref.committed_at, content };
 }
