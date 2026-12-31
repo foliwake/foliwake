@@ -13,7 +13,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { type CodeReleaseId, type OperationId } from '../publish/records.js';
 import { type Env, setting } from '@foliwake/release-formats/brand';
-import { createStateLock } from '../shared/state-lock.js';
+import { type StateLockOptions, createStateLock } from '../shared/state-lock.js';
 import { mapBounded } from '../shared/bounded.js';
 import { guardedLock } from '../sites/binding-guard.js';
 import type { Store } from '../store/types.js';
@@ -245,6 +245,17 @@ async function listBranches(
   return rows.filter((row): row is ListedBranch => row !== null);
 }
 
+/** Same state lease as the publisher: one writer per state directory, the site's binding checked inside it. */
+function lockedDatabase(path: string, options: StateLockOptions, writeGuard: BranchManagerOptions['writeGuard']) {
+  const db = openBranchDatabase(path);
+  try {
+    return { db, lock: guardedLock(createStateLock(db.raw, options), writeGuard) };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 export async function createBranchManager({
   store: storeOption,
   dbPath,
@@ -256,10 +267,8 @@ export async function createBranchManager({
   writeGuard = null,
 }: BranchManagerOptions = {}): Promise<BranchManager> {
   const { store, path } = requiredOptions(storeOption, dbPath, defaultBranch);
-  const db = openBranchDatabase(path);
+  const { db, lock } = lockedDatabase(path, { waitMs: lockWaitMs, label: 'branches', now }, writeGuard);
   const ts = () => now().toISOString();
-  // Same state lease as the publisher: one writer per state directory, the site's binding checked inside it.
-  const lock = guardedLock(createStateLock(db.raw, { waitMs: lockWaitMs, label: 'branches', now }), writeGuard);
   const locked =
     <A extends unknown[], R>(command: string, fn: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> =>

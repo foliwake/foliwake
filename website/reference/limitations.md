@@ -73,6 +73,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
 - The record of every operation is kept for good. After months the state database can reach hundreds of megabytes.
   `foliwake operation gc` shows how much of that the long lists of old operations hold; removing them is not there yet.
+- The command line up to 0.31 does not know such a removal: when a retried `foliwake source sync` gets an old sync
+  without its lists, it prints "0 page(s)". `--json` has the counts, in `removedCounts`.
 
 ## People and sign-in {#people-and-sign-in}
 

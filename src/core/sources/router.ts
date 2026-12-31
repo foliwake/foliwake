@@ -1,6 +1,3 @@
-import { findSource, isWorkingFolder } from '../../sources/snapshots.js';
-import { refuseDisabled } from './disabled.js';
-import { refusal } from '../errors.js';
 import { requireGrant, requireSiteAccess } from '../grants.js';
 import { executorOf } from '../operations/executor-of.js';
 import { procedure, router } from '../trpc.js';
@@ -22,7 +19,7 @@ import { removeInput, removePlanInput, removeSchema } from './remove-schema.js';
 import { probeCoalescer } from './probe-coalesce.js';
 import { type ProbeAnswer, probeInput, probeSchema } from './probe-schema.js';
 import { syncInput, syncOperationSchema } from './sync-schema.js';
-import { checkSyncScope } from './sync-scope.js';
+import { checkSyncRequest } from './sync-request.js';
 
 /** A probe answer worth reusing for a moment: the entry was fine and the upstream answered. */
 const reusable = (answer: ProbeAnswer): boolean =>
@@ -106,12 +103,11 @@ export const sourcesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const site = await requireSiteAccess(ctx, input.site, 'preview');
       const settings = await ctx.runtime.siteSettings(site.id);
-      const targeted = 'source' in input.target ? [findSource(settings, input.target.source)] : settings.sources.filter((source) => source.enabled);
-      if ('source' in input.target) refuseDisabled(targeted[0]);
-      if (!input.allowWorkingFolder && targeted.some(isWorkingFolder)) throw refusal('SOURCE_WORKING_FOLDER', 'refused', 'A working-folder source is read by preview and publish directly; this client does not sync it.');
-      if (input.scope) await checkSyncScope(settings, targeted, input);
       const { idempotencyKey = null, ...request } = input;
-      return syncOperationSchema.parse(await executorOf(ctx.runtime).submit({ runtime: ctx.runtime, grant: requireGrant(ctx.grant), site, kind: 'sync', input: request, idempotencyKey }));
+      const check = () => checkSyncRequest(settings, request);
+      const submission = { runtime: ctx.runtime, grant: requireGrant(ctx.grant), site, kind: 'sync' as const };
+      const accepted = await executorOf(ctx.runtime).submit({ ...submission, input: request, idempotencyKey, check });
+      return syncOperationSchema.parse(accepted);
     }),
   /** A source takes over published pages that no source owns yet, at paths it owns; preview and live are unchanged. */
   adoptPages: procedure

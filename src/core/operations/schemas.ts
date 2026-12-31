@@ -97,6 +97,11 @@ export function operationSchemaOf<R extends z.ZodType>(result: R) {
     error: coreErrorSchema.optional(),
     startedAt: z.string(),
     finishedAt: z.string().optional(),
+    /**
+     * When the lists of this old operation were removed. Everything else is as it was: `removedCounts` says how many
+     * entries each list had, also none, and an operation without a result never had one.
+     */
+    detailsRemovedAt: z.string().optional(),
     /** Its trace, recorded only while traces are exported; `url` when FOLIWAKE_TRACE_URL_TEMPLATE is set. */
     trace: z.object({ id: z.string(), url: z.string().optional() }).optional(),
   });

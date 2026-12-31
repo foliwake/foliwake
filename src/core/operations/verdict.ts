@@ -4,6 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { PublishIntent } from '../../publish/db.js';
+import type { IntentFacts } from '../../publish/intent-facts.js';
 import { attemptSelected } from '../../sources/selection-evidence.js';
 import { readSelection } from '../../sources/snapshots.js';
 import type { Site } from '../../sites/config.js';
@@ -62,7 +63,7 @@ export function deployInterrupted(steps: readonly Step[] | undefined): Outcome {
 }
 
 /** The cache refresh an intent's durable state proves (never more than it proves). */
-export function intentDelivery(intent: PublishIntent): Delivery | undefined {
+export function intentDelivery(intent: IntentFacts): Delivery | undefined {
   if (intent.state === 'committed' || intent.state === 'invalidation_pending') return { state: 'pending', reason: 'the cache refresh is not finished; recovery retries it' };
   if (intent.state !== 'done' || intent.channel !== 'live') return undefined;
   return intent.invalidation?.state === 'not_required' ? { state: 'not_required' } : { state: 'done' };

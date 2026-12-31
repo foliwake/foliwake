@@ -10,25 +10,11 @@ import {
   checkedOne,
   isHistoryRow,
   isOperationRow,
+  isOperationState,
   isTextOrNull,
 } from './db-rows.js';
 import { OPERATION_PREVIEW_MODE, PREVIEW_TARGET_RELEASE } from './db-schema.js';
-
-/**
- * The stored intent JSON. Written only by this module from a PublishIntent;
- * read back with the same trust it always had (the one assertion for it).
- */
-export function parseIntentBody(text: string): PublishIntent {
-  return JSON.parse(text) as PublishIntent; // our own JSON.stringify(intent) (see saveIntent / insertIntent)
-}
-
-function rowToIntent(row: OperationRow): PublishIntent {
-  const intent = parseIntentBody(row.intent);
-  intent.state = row.state;
-  intent.created_at = row.created_at;
-  intent.message = row.message;
-  return intent;
-}
+import { intentFactsOf, removedDetails, wholeIntentOf } from './intent-facts.js';
 
 /** The prepared statements of one connection, by SQL text. */
 export interface Statements {
@@ -66,6 +52,16 @@ export function metaQueries({ q }: Statements): Pick<PublisherDatabase, 'getMeta
   };
 }
 
+/**
+ * The stored state of an operation that may be saved. One whose lists were removed may not: the object in memory would
+ * bring them back, or take the place of facts that were written since.
+ */
+function savableState(q: Statements['q'], operationId: string): unknown {
+  const row = q('SELECT state, details_removed_at FROM operations WHERE operation_id = ?').get(operationId);
+  if (typeof row?.details_removed_at === 'string') throw removedDetails(operationId, row.details_removed_at);
+  return row?.state;
+}
+
 /** An intent inserted, its body saved, its state moved on (with its history row). */
 export function intentWrites(
   db: DatabaseSync,
@@ -90,7 +86,10 @@ export function intentWrites(
       Object.assign(intent, { state });
     },
     saveIntentBody(intent) {
-      q('UPDATE operations SET intent = ? WHERE operation_id = ?').run(JSON.stringify(intent), intent.operation_id);
+      transaction(() => {
+        savableState(q, intent.operation_id);
+        q('UPDATE operations SET intent = ? WHERE operation_id = ?').run(JSON.stringify(intent), intent.operation_id);
+      });
     },
     // Persists the intent body; with `state`, also records a transition.
     saveIntent(intent, at, state = null, message = null) {
@@ -98,7 +97,7 @@ export function intentWrites(
         const next = state ?? intent.state;
         // Contract §3.5: from `committed` on, an operation never returns to an
         // uncommitted state (defence in depth, besides the state lease).
-        const stored = q('SELECT state FROM operations WHERE operation_id = ?').get(intent.operation_id)?.state;
+        const stored = savableState(q, intent.operation_id);
         if (typeof stored === 'string' && COMMITTED.has(stored) && !COMMITTED.has(next)) {
           throw new Error(`operation ${intent.operation_id} is ${stored}; it cannot move back to ${next}`);
         }
@@ -144,7 +143,7 @@ export function previewReads({ q }: Statements): Pick<PublisherDatabase, 'commit
   return {
     committedPreview(siteRelease) {
       const row = checkedOne(q(COMMITTED_PREVIEW).get(siteRelease, ...COMMITTED), isOperationRow, 'operations');
-      return row ? rowToIntent(row) : null;
+      return row ? intentFactsOf(row) : null;
     },
     hasCommittedPreview(siteRelease) {
       return q(HAS_COMMITTED_PREVIEW).get(siteRelease, ...COMMITTED) !== undefined;
@@ -157,16 +156,30 @@ export function operationReads(
   { q }: Statements,
 ): Pick<
   PublisherDatabase,
-  'loadIntent' | 'intentsInStates' | 'allOperations' | 'newestMigrationOperation' | 'history'
+  | 'loadIntent'
+  | 'loadIntentFacts'
+  | 'operationState'
+  | 'intentsInStates'
+  | 'allOperations'
+  | 'newestMigrationOperation'
+  | 'history'
 > {
+  const rowOf = (operationId: string): OperationRow | undefined =>
+    checkedOne(q('SELECT * FROM operations WHERE operation_id = ?').get(operationId), isOperationRow, 'operations');
   return {
     loadIntent(operationId) {
-      const row = checkedOne(
-        q('SELECT * FROM operations WHERE operation_id = ?').get(operationId),
-        isOperationRow,
-        'operations',
-      );
-      return row ? rowToIntent(row) : null;
+      const row = rowOf(operationId);
+      return row ? wholeIntentOf(row) : null;
+    },
+    loadIntentFacts(operationId) {
+      const row = rowOf(operationId);
+      return row ? intentFactsOf(row) : null;
+    },
+    operationState(operationId) {
+      const state = q('SELECT state FROM operations WHERE operation_id = ?').get(operationId)?.state;
+      if (state === undefined) return null;
+      if (!isOperationState(state)) throw new Error('operations row is malformed');
+      return state;
     },
     intentsInStates(states) {
       const marks = states.map(() => '?').join(', ');
@@ -174,7 +187,7 @@ export function operationReads(
         db.prepare(`SELECT * FROM operations WHERE state IN (${marks}) ORDER BY created_at, rowid`).all(...states),
         isOperationRow,
         'operations',
-      ).map(rowToIntent);
+      ).map(wholeIntentOf);
     },
     allOperations() {
       return checked(q('SELECT * FROM operations ORDER BY created_at, rowid').all(), isOperationRow, 'operations');

@@ -85,12 +85,11 @@ export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockW
   // Loaded here, like the publisher: importing node:sqlite warns on Node 22.
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(site.dbPath);
-  setBusyTimeout(db);
-  const lock = createStateLock(db, { waitMs: site.lockWaitMs ?? 60000, label: 'sources', now });
   try {
-    return await lock.run(command, () => fn(db));
+    setBusyTimeout(db);
+    const lock = createStateLock(db, { waitMs: site.lockWaitMs ?? 60000, label: 'sources', now });
+    return await lock.run(command, () => fn(db)).finally(() => lock.dispose());
   } finally {
-    lock.dispose();
     db.close();
   }
 }

@@ -16,7 +16,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { OPEN_STATES } from '../publish/binding-retention.js';
 import type { PublishIntent } from '../publish/db.js';
-import { parseIntentBody } from '../publish/db-intents.js';
+import { parseWholeIntent } from '../publish/intent-facts.js';
+import { hasColumn } from '../shared/sqlite-columns.js';
 import { type StateBindingRecord, stateBindingOf, stateBindingPath } from '../sites/binding-records.js';
 import type { RequestBudget } from './budget.js';
 import type { PhaseQueue } from './lanes.js';
@@ -71,6 +72,9 @@ export async function readStateBindingWithin(
 
 interface OpenRow {
   rn: number;
+  operation_id: string;
+  /** An open operation never loses its lists; one that says so is refused, not read as if it had none. */
+  details_removed_at: string | null;
   state: string;
   created_at: string;
   message: string | null;
@@ -80,15 +84,18 @@ interface OpenRow {
 }
 
 const MARKS = OPEN_STATES.map(() => '?').join(', ');
-const OPEN_ROWS_SQL = `
-  SELECT rn, state, created_at, message, bytes,
+/** `removedAt`: the column, or NULL in a database from before it. */
+const openRowsSql = (removedAt: 'details_removed_at' | 'NULL'): string => `
+  SELECT rn, operation_id, state, created_at, message, bytes, details_removed_at,
          CASE WHEN inspect_in_time() AND rn <= :rows AND running <= :bytes
               THEN (SELECT intent FROM operations AS body WHERE body.rowid = numbered.id) END AS intent
   FROM (
-    SELECT id, state, created_at, message, bytes,
+    SELECT id, operation_id, state, created_at, message, bytes, details_removed_at,
            ROW_NUMBER() OVER ordered AS rn, SUM(bytes) OVER ordered AS running
     FROM (
-      SELECT rowid AS id, state, created_at, message, octet_length(intent) AS bytes FROM operations
+      SELECT rowid AS id, operation_id, state, created_at, message, octet_length(intent) AS bytes,
+             ${removedAt} AS details_removed_at
+      FROM operations
       WHERE inspect_in_time() AND state IN (${MARKS})
       ORDER BY created_at, rowid
       LIMIT :rows + 1
@@ -103,7 +110,8 @@ class Late extends Error {}
 
 /** One statement, one snapshot: the open rows, with the intents the limits admit. */
 function openRows(db: DatabaseSync, budget: RequestBudget): OpenRow[] {
-  const statement = db.prepare(OPEN_ROWS_SQL);
+  const removedAt = hasColumn(db, 'operations', 'details_removed_at') ? 'details_removed_at' : 'NULL';
+  const statement = db.prepare(openRowsSql(removedAt));
   const bytes = budget.limits.intentBytes - budget.used('intentBytes');
   const rows = budget.limits.intentRows - budget.used('intentRows');
   return statement.all({ rows, bytes }, ...OPEN_STATES) as unknown as OpenRow[];
@@ -116,7 +124,7 @@ function intentsOf(budget: RequestBudget, rows: OpenRow[]) {
     if (row.intent === null || budget.expired()) return { intents, stoppedBy: budget.expired() ? 'time' : 'database' };
     budget.admit('intentRows', 1);
     budget.admit('intentBytes', Number(row.bytes));
-    const intent = parseIntentBody(row.intent);
+    const intent = parseWholeIntent({ ...row, intent: row.intent });
     Object.assign(intent, { state: row.state, created_at: row.created_at, message: row.message });
     intents.push(intent);
   }

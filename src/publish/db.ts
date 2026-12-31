@@ -3,6 +3,7 @@
 // The origin never reads this database. The intent types and the database interface are here; the
 // rows and their guards are in db-rows.ts, the queries in db-intents.ts, db-invalidations.ts and
 // db-provenance.ts.
+import type { IntentFacts } from './intent-facts.js';
 import type { PageEvidence } from '../bindings/evidence.js';
 import type { CompilationPolicy } from './compilation-policy.js';
 import type { DialectBasis } from './dialects.js';
@@ -11,6 +12,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { BlockDefinitionWarning } from './code.js';
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { intentWrites, metaQueries, operationReads, previewReads, statementCache } from './db-intents.js';
 import type { OnIntentInserted } from './db-intents.js';
 import { invalidationQueries, purgeLogQueries } from './db-invalidations.js';
@@ -26,6 +28,7 @@ import type {
 } from './db-rows.js';
 import { createSchema } from './db-schema.js';
 import type { Digest } from '../shared/canonical.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { StoreToken } from '../store/types.js';
 import type {
   Channel,
@@ -55,7 +58,6 @@ export type {
   PurgeLogEntry,
   PurgeLogInput,
 } from './db-rows.js';
-export { parseIntentBody } from './db-intents.js';
 
 // ---------------------------------------------------------------- intents (contract §3.5)
 
@@ -293,10 +295,15 @@ export interface PublisherDatabase {
   saveIntent(intent: PublishIntent, at: string, state?: OperationState | null, message?: string | null): void;
   /** Persists the intent body only: no state transition, `updated_at` unchanged (evidence recorded mid-step). */
   saveIntentBody(intent: PublishIntent): void;
+  /** The whole intent, to recover, change or save it; throws OPERATION_DETAILS_REMOVED when its lists are gone. */
   loadIntent(operationId: string): PublishIntent | null;
+  /** What a finished operation says of itself, also without its lists. */
+  loadIntentFacts(operationId: string): IntentFacts | null;
+  /** Its state alone; the intent is not read. */
+  operationState(operationId: string): OperationState | null;
   intentsInStates(states: readonly OperationState[]): PublishIntent[];
   /** The newest committed preview operation whose target is `siteRelease` (one indexed row). */
-  committedPreview(siteRelease: string): PublishIntent | null;
+  committedPreview(siteRelease: string): IntentFacts | null;
   /** Whether one exists; its body is not read. */
   hasCommittedPreview(siteRelease: string): boolean;
   allOperations(): OperationRow[];
@@ -344,10 +351,11 @@ export function openDatabase(
 ): PublisherDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  // busy_timeout first: switching to WAL needs a lock, and a second process
-  // opening the database during another's write must wait, not fail.
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-  createSchema(db);
+  // Another process that opens the database at the same time waits for a bounded time.
+  useWal(db, () => {
+    db.exec('PRAGMA synchronous = FULL');
+    createSchema(db);
+  });
   return wrap(db, onIntentInserted);
 }
 
@@ -363,7 +371,7 @@ function wrap(db: DatabaseSync, onIntentInserted?: OnIntentInserted): PublisherD
       db.exec('COMMIT');
       return result;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     } finally {
       depth--;

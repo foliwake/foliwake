@@ -60,6 +60,18 @@ test('the row and byte limits are decided in the statement, in order, and charge
   assert.equal(bytes.budget.used('intentBytes'), 46, 'the two admitted intents, measured in the same snapshot');
 });
 
+test('an open operation that says its lists were removed is not read as if it had none', async () => {
+  const file = path.join(ROOT, 'reduced.sqlite');
+  database(file, 4);
+  const db = new DatabaseSync(file);
+  db.exec('ALTER TABLE operations ADD COLUMN details_removed_at TEXT');
+  assert.deepEqual([intents(file).read.status, intents(file).read.intents.length], ['complete', 2]);
+  db.exec("UPDATE operations SET details_removed_at = '2026-12-01T03:00:00.000Z' WHERE operation_id = 'op_3'");
+  db.close();
+  const { status, intents: read, stoppedBy } = intents(file).read;
+  assert.deepEqual([status, read, stoppedBy], ['incomplete', [], 'database']);
+});
+
 test('a large operations table with a short deadline: the statement stops at the deadline', async () => {
   const file = path.join(ROOT, 'large.sqlite');
   database(file, 300_000);

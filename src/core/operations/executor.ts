@@ -84,6 +84,45 @@ export interface Submission {
   /** What the retry key is checked against, when the input stored is not the request itself; default the input. */
   request?: unknown;
   idempotencyKey: string | null;
+  /** Refuses a new request (it throws). A retry of an accepted one is not asked again: what it named may be gone. */
+  check?: () => void | Promise<void>;
+}
+
+/** Whether an earlier request has this retry key: `accept` answers that one, or refuses another request with it. */
+function isRetry(table: OperationTable, { site, kind, idempotencyKey }: Submission): boolean {
+  return idempotencyKey !== null && table.byKey(site.id, kind, idempotencyKey) !== null;
+}
+
+/** The table of the site's operations, once the request may be accepted; closed again when it is refused. */
+async function tableFor(submission: Submission, dbPath: string): Promise<OperationTable> {
+  const table = await openOperationTable(dbPath);
+  try {
+    if (!isRetry(table, submission)) await submission.check?.();
+    return table;
+  } catch (error) {
+    table.close();
+    throw error;
+  }
+}
+
+interface Acceptance {
+  isClosed: boolean;
+  leaseMs: number;
+  now: Date;
+}
+
+/** The row of the request, or of the earlier one with its retry key. Whatever refuses it closes the table. */
+function acceptedIn(table: OperationTable, submission: Submission, { isClosed, leaseMs, now }: Acceptance) {
+  const { kind, site, input, request = input, grant, idempotencyKey } = submission;
+  const work = { kind, org: organizationOf(site), site: site.id, input, principal: grant.principal, idempotencyKey };
+  try {
+    if (isClosed) throw new Error('the executor is closed');
+    const leaseUntil = now.getTime() + leaseMs;
+    return table.accept({ ...work, requestHash: requestHash(kind, request), leaseUntil, now });
+  } catch (error) {
+    table.close();
+    throw error;
+  }
 }
 
 export const DEFAULT_LEASE_MS = 30_000;
@@ -182,12 +221,8 @@ export function createExecutor({ handlers, leaseMs = DEFAULT_LEASE_MS, heartbeat
   // acceptance run without an await between them: a request is refused, or accepted and running.
   async function admit(submission: Submission): Promise<Operation> {
     const settings = await submission.runtime.siteSettings(submission.site.id);
-    const table = await openOperationTable(settings.dbPath);
-    if (closing.signal.aborted) {
-      table.close();
-      throw new Error('the executor is closed');
-    }
-    const { row, created } = table.accept({ kind: submission.kind, org: organizationOf(submission.site), site: submission.site.id, input: submission.input, principal: submission.grant.principal, idempotencyKey: submission.idempotencyKey, requestHash: requestHash(submission.kind, submission.request ?? submission.input), leaseUntil: now().getTime() + leaseMs, now: now() });
+    const table = await tableFor(submission, settings.dbPath);
+    const { row, created } = acceptedIn(table, submission, { isClosed: closing.signal.aborted, leaseMs, now: now() });
     if (!created) {
       table.close();
       return row.operation;

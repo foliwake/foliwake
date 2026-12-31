@@ -4,7 +4,7 @@
 // operation, and their runnable rows of one app are sent as one hook (max generation, merged paths).
 import * as timings from '../observability/timings.js';
 import { toldError } from '../observability/hidden-errors.js';
-import type { InvalidationRow, PublisherDatabase } from './db.js';
+import type { InvalidationRow, PublishIntent, PublisherDatabase } from './db.js';
 import { parseUrlList } from './db.js';
 import { retryAfterMsOf } from './facts.js';
 import type { HookRelease, PurgeRequest, Purger } from './purge-types.js';
@@ -127,7 +127,7 @@ export function appRows(options: RowRunnerOptions) {
   }
 
   function releaseOf(operationId: OperationId, live: LiveForHook | null): HookRelease {
-    const intent = db.loadIntent(operationId);
+    const intent = db.loadIntentFacts(operationId);
     const kind = intent?.init ? 'init' : (intent?.kind ?? 'recovery_purge');
     const livePage = live ? (Object.keys(live.cr.entries).sort()[0] ?? null) : null;
     const operation = { id: operationId, kind };
@@ -184,6 +184,10 @@ export function rowAcks({ db, site, nowMs, ts }: RowRunnerOptions) {
     }
   }
 
+  /** The intent of an operation that waits for its refreshes; null: it waits for none (any more). */
+  const waitingIntent = (operationId: OperationId): PublishIntent | null =>
+    db.operationState(operationId) === 'invalidation_pending' ? db.loadIntent(operationId) : null;
+
   // Once no final refresh of the operation is owed (any cache or app), it is done.
   function finishIfSettled(row: InvalidationRow, at: string): void {
     if (row.phase !== 'final') return;
@@ -191,8 +195,8 @@ export function rowAcks({ db, site, nowMs, ts }: RowRunnerOptions) {
     const isAnotherOwed = db
       .invalidationsFor(row.operation_id)
       .some((other) => other.phase === 'final' && other.state === 'pending');
-    const intent = isAnotherOwed ? null : db.loadIntent(row.operation_id);
-    if (!intent || intent.state !== 'invalidation_pending') return;
+    const intent = isAnotherOwed ? null : waitingIntent(row.operation_id);
+    if (!intent) return;
     // commit() always records the invalidation before invalidation_pending.
     const previous = intent.invalidation;
     if (previous) intent.invalidation = { ...previous, state: 'acknowledged', attempts: (previous.attempts ?? 0) + 1 };
@@ -226,8 +230,8 @@ export function rowAcks({ db, site, nowMs, ts }: RowRunnerOptions) {
     return db.transaction(() => {
       const at = ts();
       const resolved = db.resolvePendingNotRequired(operationId, at);
-      const intent = db.loadIntent(operationId);
-      if (intent && intent.state === 'invalidation_pending') {
+      const intent = waitingIntent(operationId);
+      if (intent) {
         const previous = intent.invalidation;
         if (previous) intent.invalidation = { ...previous, state: 'not_required' };
         db.saveIntent(intent, at, 'done', 'cache refresh not required: recorded while no cache was configured');

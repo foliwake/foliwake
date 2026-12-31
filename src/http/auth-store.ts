@@ -4,6 +4,10 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
+import { addMissingColumn } from '../shared/sqlite-columns.js';
+import { useWal } from '../shared/sqlite-wal.js';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS device_requests (
   device_hash TEXT PRIMARY KEY,
@@ -94,16 +98,11 @@ export class AuthStore {
   /** `file`: our accounts database, made private by the server's auth set-up. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
-    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
-    this.#db.exec(SCHEMA);
-    this.#addClientAddressColumn();
-  }
-
-  /** A database made before requests kept their start address gets the column; its old rows show none. */
-  #addClientAddressColumn(): void {
-    const columns = this.#db.prepare('PRAGMA table_info(device_requests)').all() as Row[];
-    if (columns.some((column) => column.name === 'client_address')) return;
-    this.#db.exec('ALTER TABLE device_requests ADD COLUMN client_address TEXT');
+    useWal(this.#db, () => {
+      this.#db.exec(SCHEMA);
+      // A database made before requests kept their start address: its old rows show none.
+      addMissingColumn(this.#db, 'device_requests', 'client_address', 'TEXT');
+    });
   }
 
   close(): void {
@@ -179,7 +178,7 @@ export class AuthStore {
       const row = this.#db.prepare("SELECT * FROM device_requests WHERE device_hash = ? AND state = 'approved' AND expires_at >= ?").get(hashOf(deviceCode), now) as Row | undefined;
       const request = row ? deviceOf(row) : null;
       if (!request || request.accountId === null) {
-        this.#db.exec('ROLLBACK');
+        rollBack(this.#db);
         return { refused: 'expired' };
       }
       this.#db.prepare("UPDATE device_requests SET state = 'consumed' WHERE device_hash = ?").run(hashOf(deviceCode));
@@ -194,7 +193,7 @@ export class AuthStore {
       this.#db.exec('COMMIT');
       return { key, accountId: request.accountId };
     } catch (error) {
-      this.#db.exec('ROLLBACK');
+      rollBack(this.#db);
       throw error;
     }
   }

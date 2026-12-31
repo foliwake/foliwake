@@ -1229,6 +1229,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   missing or cannot be read, or a state folder of another site. It reads each database in one transaction, during which the server's `-wal` file can grow.
   Measured on a generated database of 500 MB, on a laptop: 2.7 s, and about 75 MB of memory above the start of the
   process. SQLite may make an empty `-wal` and a `-shm` file beside a database that nobody has open.
+- An operation can say `detailsRemovedAt` (`details_removed_at` in the rows of `sites.status`): since then its long
+  lists are gone, and everything else is as it was. A sync then has empty lists, with how many entries each had in
+  `removedCounts`. Nothing in the engine removes them yet; it only reads both forms. The command line up to 0.31 does
+  not know `removedCounts`: when a retry gets such an old sync, it prints "0 page(s)".
 
 ### Author view (`/_foliwake/view/<document>`)
 

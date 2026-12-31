@@ -52,8 +52,7 @@ import { coreHandler } from '../http/rpc.js';
 import { needsCsrf, isSessionMediaPath } from '../http/session-media.js';
 import { openMediaListener, requireMethod } from './media-listener.js';
 import type { Grant } from '../core/index.js';
-import { noMail } from '../auth/mail.js';
-import { openPeople } from '../accounts/people.js';
+import { closeUnstarted, openedPeople } from './server-start.js';
 import { limitRequestTimes } from '../shared/request-times.js';
 // ---- end Worker B
 
@@ -347,7 +346,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     server.close();
     throw error;
   });
-  const people = openPeople({ accounts: serverAuth.accounts, accountsFile: serverAuth.accountsFile, mail: serverAuth.mail === noMail ? null : serverAuth.mail, signIn: `${publicOrigin}${serverAuth.adapter.signInUrl('/')}` });
+  const people = await openedPeople(serverAuth, publicOrigin, server);
   coreRuntime.people = people;
   const background = startBackgroundWork(configFile, options.dataDir ?? null, async () => usableSites(await project()));
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
@@ -358,8 +357,8 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       history = await startHistoryListener({ options: historyOptions, project, adminAlive, adminOrigin: publicOrigin });
     } catch (error) {
       void background.stop();
-      server.close();
-      server.closeAllConnections();
+      people.close();
+      await closeUnstarted(server, serverAuth);
       throw error;
     }
   }

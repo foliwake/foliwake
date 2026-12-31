@@ -65,6 +65,8 @@ export interface OperationRow {
   created_at: string;
   updated_at: string;
   message: string | null;
+  /** When the lists of its intent were removed (intent-facts.ts); null: the intent is whole. */
+  details_removed_at: string | null;
 }
 
 export interface HistoryRow {
@@ -148,7 +150,8 @@ export function isOperationRow(row: Row): row is Row & OperationRow {
     isText(row.intent) &&
     isText(row.created_at) &&
     isText(row.updated_at) &&
-    isTextOrNull(row.message)
+    isTextOrNull(row.message) &&
+    isTextOrNull(row.details_removed_at)
   );
 }
 

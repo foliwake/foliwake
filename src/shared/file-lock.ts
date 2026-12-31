@@ -12,6 +12,8 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { rollBack } from './sqlite-transaction.js';
+
 export class FileLockBusy extends Error {}
 
 /** `onWait`: called once when the lock is held by another writer and this one starts to wait. */
@@ -39,7 +41,7 @@ export async function withFileLock<T>(lock: string, fn: () => Promise<T>, { wait
     try {
       return await fn();
     } finally {
-      db.exec('ROLLBACK');
+      rollBack(db);
     }
   } finally {
     db.close();

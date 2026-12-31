@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { z } from 'zod';
 
+import { rollBack } from '../../../shared/sqlite-transaction.js';
 import { readResetMarker } from '../../../operations/storage-reset.js';
 import { createMove } from '../../../operations/storage-move/move-ledger.js';
 import { keptRun, readRun, setPausePublishing, unfinishedRun } from '../../../operations/storage-move/move-runs.js';
@@ -108,7 +109,7 @@ function recordMove(db: DatabaseSync, move: NewMove, pausePublishing: boolean): 
     setPausePublishing(db, move.id, pausePublishing);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw String(error).includes('UNIQUE constraint failed') ? storageRefusal('STORAGE_MOVING') : error;
   }
 }

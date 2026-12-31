@@ -70,14 +70,15 @@ export function invalidationQueries(
       );
     },
     allowRefreshRowsPerCache() {
-      const indexes = db
-        .prepare('PRAGMA index_list(invalidations)')
-        .all()
-        .map((index) => index.name);
-      if (indexes.includes(REFRESH_ROW_PER_CACHE_INDEX)) return;
+      const isRebuilt = () => {
+        const indexes = db.prepare('PRAGMA index_list(invalidations)').all();
+        return indexes.some(({ name }) => name === REFRESH_ROW_PER_CACHE_INDEX);
+      };
+      if (isRebuilt()) return;
       statements.clear();
       transaction(() => {
-        db.exec(REBUILD_INVALIDATIONS_PER_CACHE);
+        // Asked again under the lock: another process may have done it meanwhile.
+        if (!isRebuilt()) db.exec(REBUILD_INVALIDATIONS_PER_CACHE);
       });
     },
     resolvePendingNotRequired(operationId, at) {
