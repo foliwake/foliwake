@@ -13,8 +13,10 @@ import { compileGlob } from '@foliwake/release-formats/query';
 import { ROBOTS_FILE, ROBOTS_MAX_BYTES, ROBOTS_PATH } from '@foliwake/release-formats/robots-file';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
+import { COMPOSE_VERSION } from '@foliwake/release-formats/release-page';
 import { configFileProblems } from '../../dist/publish/code-config-checks.js';
 import { codeFileKey } from '../../dist/publish/records.js';
+import { canonicalBytes, digestRecord, sha256Hex } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { workspace as redirectSite } from '../redirects/publisher.js';
 import { BOTH, ORIGIN, listen, nodeOrigin, request, workerOrigin } from './delivery-origins.js';
@@ -97,6 +99,27 @@ for (const [name, start] of BOTH) {
     assert.equal((await origin.ask('/a', { headers: { 'If-None-Match': etag } })).status, 200);
   });
 }
+
+/** The ETag of a composed page of a site without settings, as an engine made it before any page said `noindex`. */
+function etagBefore({ page_id, body, metadata, media }, code, htmlContract) {
+  const entry = digestRecord({ page_id, body, metadata, media, html_contract: htmlContract });
+  const validator = { entry, code, compose: COMPOSE_VERSION, env: 'live' };
+  return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
+}
+
+test('a copy from an engine before the header is not confirmed; every other page keeps its ETag', async (t) => {
+  const { store, write, publish } = await sitemapSite(t);
+  await write('a', { more: 'robots: noindex\n' });
+  committed(await publish('a'));
+  const { sr, cr } = await live(store);
+  const older = (path) => etagBefore(cr.entries[path], sr.code_release, cr.html_contract);
+  const { ask } = await nodeOrigin(t, store, { liveUrl: null });
+  const kept = await ask('/b', { headers: { 'If-None-Match': older('/b') } });
+  assert.deepEqual([kept.status, kept.headers.get('etag')], [304, older('/b')], 'a page that says nothing new');
+  const sent = await ask('/a', { headers: { 'If-None-Match': older('/a') } });
+  assert.deepEqual([sent.status, sent.headers.get('x-robots-tag')], [200, 'noindex']);
+  assert.notEqual(sent.headers.get('etag'), older('/a'));
+});
 
 test('the robots.txt of the code is served as it is to anybody, the same on Node and on the Worker', async (t) => {
   const { store, plain, publisher, release } = await sitemapSite(t);
@@ -281,6 +304,11 @@ test('a robots.txt committed at the root of the site code is captured with its r
   await assertRobots(node, ROBOTS);
   const asCode = await node.ask(`/code/${code}/${ROBOTS_FILE}`);
   assert.deepEqual([asCode.status, asCode.text], [200, ROBOTS], 'a code file like the others');
+
+  await writeFile(path.join(ws, ROBOTS_FILE), `${ROBOTS}Disallow: /new\n`);
+  const dirty = await publisher.prepareCode({ requestedBy: 'test' });
+  assert.equal(dirty.code, 'CODE_INPUTS_DIRTY');
+  assert.match(dirty.message, /uncommitted changes: robots\.txt \(\w+\)\. Commit or discard them/);
 
   const problemsOf = (bytes) => configFileProblems(new Map([[ROBOTS_FILE, bytes]]));
   assert.deepEqual(problemsOf(Buffer.alloc(ROBOTS_MAX_BYTES, 'a')), []);

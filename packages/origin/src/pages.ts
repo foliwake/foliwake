@@ -14,7 +14,7 @@ import { isRobotsRoute, serveRobots } from './robots-route.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
-import { pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
+import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -88,6 +88,7 @@ function pageEtag(
   state: HandlerState,
   { entry, codeReleaseId, htmlContract, delivery, shell }: PageParts,
   chrome: PageChrome,
+  added: Record<string, string>,
 ): string {
   const entryDigest = digestRecord({
     page_id: entry.page_id,
@@ -107,6 +108,7 @@ function pageEtag(
     ...chromeValidator(chrome),
     // Icons and the social preview are composed per request from the shell and the entry.
     ...headValidator(shell, entry),
+    ...addedValidator(added),
   };
   return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
 }
@@ -136,7 +138,8 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const body = deliveredBody(delivery, await readPageBody(state, entry));
   const chrome = await readChrome(state, parts, delivery);
   const codeBase = codeBaseOf(delivery, codeReleaseId);
-  const etag = pageEtag(state, parts, chrome);
+  const added = pageRobotsHeaders(entry);
+  const etag = pageEtag(state, parts, chrome, added);
   const headers = {
     ...HTML_HEADERS,
     ETag: etag,
@@ -145,7 +148,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     'X-Site-Generation': String(siteRef.generation),
     // The entry digest of the ETag covers page_id and metadata.lang, so a 304 carries the same identity.
     ...pageIdentityHeaders(entry),
-    ...pageRobotsHeaders(entry),
+    ...added,
     ...extraHeaders,
   };
   if (ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
