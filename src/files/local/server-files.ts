@@ -2,7 +2,7 @@
 // the store has, nothing begun; slice 4d) and the download of a stored file. Uploads are src/files/upload/client.ts.
 import { Readable } from 'node:stream';
 
-import type { CheckAnswer } from '../upload/batch.js';
+import type { CheckAnswer } from '../upload/batch-answers.js';
 import { MAX_BATCH_OBJECTS } from '../upload/batch.js';
 import { type UploadClientOptions, UploadClientError, call, ownUrl, unexpectedAnswer } from '../upload/client-http.js';
 

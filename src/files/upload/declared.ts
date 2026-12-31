@@ -7,6 +7,7 @@
 import { type DataSettings, type FileFormat, type FileKind, formatOf, kindFor, originalKindFor } from '../kinds.js';
 import { storedKeyOf } from '../key-class.js';
 import { limitOf, sizeText } from '../size-limits.js';
+import type { Refusal } from './batch-answers.js';
 
 /** A file the site may take: where it is stored and how its bytes are checked. */
 export interface DeclaredFile {
@@ -27,11 +28,7 @@ export interface DeclaredInput {
   ext: unknown;
 }
 
-/** Why a declared file is refused before any byte: a stable code and a plain message. */
-export interface Refusal {
-  code: string;
-  message: string;
-}
+export type { Refusal };
 
 export type Declaration = { ok: true; file: DeclaredFile } | { ok: false; refusal: Refusal };
 

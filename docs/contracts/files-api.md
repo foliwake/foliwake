@@ -3,7 +3,7 @@
 Routes of the engine's API listener (`foliwake server`, `src/http/files-routes.ts`), outside the 1 MB RPC. Design:
 file-layer §6.1, §6.2. Clients: the `asset` commands of `@foliwake/cli` (`add`, `push`, `status`, `fetch`) and, in
 this repository, `src/files/upload/client.ts` with `src/files/local/server-files.ts`, which the tests of these routes
-use.
+use, and the dashboard. The last two run the same protocol (`src/files/upload/client-run.ts`).
 
 The routes below `/files/` are for the data files of sources, and for originals sent whole. Files that become items of
 the media catalog have the same routes below `/media/files/`, judged by other rules ([Files of the media
@@ -295,7 +295,7 @@ into a release. The kind's limit on the site still holds before any byte.
   parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
   folder).
-- **The client** (`client.ts`, `client-check.ts`) sends the parts, then asks `operation: "check"` every `retryAfter`
+- **The client** (`client-run.ts`, `client-check.ts`) sends the parts, then asks `operation: "check"` every `retryAfter`
   seconds. It calls the file stored only on `present`. A refusal and `CHECK_UNFINISHED` end its wait; `unverified`
   without a code does not, since another process may have answered. Its time for the check (the check's own limit and 5
   minutes) begins when the server took the last part, covers the completion and its recovery, and starts anew only when
@@ -384,9 +384,10 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
   MiB; a `stream` format, `.fwix`, read again in windows of 4 MiB by a check thread, every block of it), then streams it
   to the store create-only. A request that reaches a server process without those parts rolls the session back to the
   first missing part. A completion that died after the object was written completes on any process: a session with every
-  part whose object exists needs no parts. The client (`src/files/upload/client.ts`) bounds its part requests and fails
-  with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server processes
-  needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most
+  part whose object exists needs no parts. The client (`src/files/upload/client-run.ts`) bounds its part requests and
+  fails with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server
+  processes needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is
+  at most
   the file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process
   may still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process
   hold the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in
