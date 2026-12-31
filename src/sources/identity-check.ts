@@ -90,12 +90,13 @@ export function checkIdentity(
   // Provenance: every release made since the transition must come from this database, in this or an earlier state.
   const local = provenanceIdentity(db, site);
   if (local && read.releases) {
+    const owners = new Map(state.ledger.map((row) => [row.page_id, row.owner]));
     const problems = checkProvenance({
       site,
       releases: read.releases,
       transitions: read.transitions ?? { live: null, preview: null },
       local,
-      ledgerOwner: (pageId) => state.ledger.find((r) => r.page_id === pageId)?.owner,
+      ledgerOwner: (pageId) => owners.get(pageId),
     });
     if (problems.length > 0) throw provenanceError(problems);
   }

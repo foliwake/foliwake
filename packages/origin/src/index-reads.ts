@@ -20,12 +20,7 @@ export interface IndexReadState extends ReadState {
   indexCache: IndexCache;
 }
 
-function rememberIndexObject(
-  cache: IndexCache,
-  key: string,
-  value: IndexObject | Buffer,
-  bytes: number,
-): void {
+function rememberIndexObject(cache: IndexCache, key: string, value: IndexObject | Buffer, bytes: number): void {
   const limit = cache.limitBytes ?? INDEX_CACHE_BYTES;
   const isParsed = !Buffer.isBuffer(value);
   const cost = cache.limitBytes !== null && isParsed ? bytes * HEAP_BYTES_PER_RECORD_BYTE : bytes;
@@ -42,11 +37,7 @@ function rememberIndexObject(
 }
 
 // The index object of a manifest entry: read, digest-checked and parsed (503 otherwise), then cached.
-export async function readIndexObject(
-  state: IndexReadState,
-  target: string,
-  digest: string,
-): Promise<IndexObject> {
+export async function readIndexObject(state: IndexReadState, target: string, digest: string): Promise<IndexObject> {
   const cacheKey = `index:${digest}`;
   const cached = state.indexCache.entries.get(cacheKey);
   if (cached && !Buffer.isBuffer(cached.value)) return cached.value;

@@ -27,8 +27,6 @@ export {
   createRecordReader,
   entryDigest,
   entryObjectKeys,
-  findEntry,
-  liveEntryDigest,
   liveRefRecord,
   markdownKey,
   newOperationId,
@@ -66,8 +64,25 @@ export {
   type TrustedRecords,
 } from './records.js';
 export type { RedirectManifest } from './release-fields.js';
+export { findEntry, liveEntryDigest, pagesById, type PagesById, type PlacedEntry } from './page-lookup.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
-export { type ImmutableWrite, putCodeRelease, putContentRelease, putEntryObject, putRecordAt, putSiteRelease } from './writes.js';
-export { type RefWrite, type RefPrecondition, type RefWriteIntentFields, type RefWriteOutcome, RefWriteIntegrityError, prepareRefWrite, restoreRefWrite, writeRefOnce } from './ref-write.js';
+export {
+  type ImmutableWrite,
+  putCodeRelease,
+  putContentRelease,
+  putEntryObject,
+  putRecordAt,
+  putSiteRelease,
+} from './writes.js';
+export {
+  type RefWrite,
+  type RefPrecondition,
+  type RefWriteIntentFields,
+  type RefWriteOutcome,
+  RefWriteIntegrityError,
+  prepareRefWrite,
+  restoreRefWrite,
+  writeRefOnce,
+} from './ref-write.js';
 export { NAMED_VERSIONS_KEY, isMutableKey } from './mutable-keys.js';
