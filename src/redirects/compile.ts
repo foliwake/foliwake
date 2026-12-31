@@ -35,14 +35,16 @@ function uniqueRows(input: RedirectInput, review: RedirectReview, paths: PagePat
   for (const [source, { at }] of rules) {
     if (!paths.pages.has(source) && !paths.fragments?.has(source)) continue;
     rules.delete(source);
-    const fix = 'Remove the row or move the page.';
+    const fix = paths.fragments?.has(source)
+      ? 'Remove the row or move the shared part.'
+      : 'Take this page off live with the table for the row to take effect. Its destination must still work.';
     review.omitted.push({ code: 'REDIRECT_SOURCE_OCCUPIED', at, column: 'Source', fix });
   }
   return rules;
 }
 
 // Prefer a real page over a slash alias in a chain. Keep the suffix exactly as imported.
-function pageDestination(rule: LocatedRule, paths: PagePaths): LocatedRule {
+export function pageDestination(rule: LocatedRule, paths: PagePaths): LocatedRule {
   if (!rule.destination) return rule;
   const { path, query, fragment } = parts(rule.destination);
   if (!path.endsWith('/') || path === '/') return rule;
@@ -51,10 +53,11 @@ function pageDestination(rule: LocatedRule, paths: PagePaths): LocatedRule {
   return { ...rule, destination: page + query + fragment };
 }
 
-function nextRule(rule: LocatedRule, rules: Map<string, LocatedRule>, paths: PagePaths) {
+function nextRule(rule: LocatedRule, rules: Map<string, LocatedRule>, paths: PagePaths, exact: boolean) {
   if (rule.destination === null) return;
   const { path } = parts(rule.destination);
-  if (!paths.pages.has(path) && !paths.fragments?.has(path)) return matchingRule(rules, path);
+  if (paths.pages.has(path) || paths.fragments?.has(path)) return;
+  return exact ? rules.get(path) : matchingRule(rules, path);
 }
 
 function flatten(rule: LocatedRule, end: LocatedRule, review: RedirectReview): LocatedRule {
@@ -77,6 +80,7 @@ function resolve(
   resolved: Map<string, LocatedRule>,
   blocked: Set<string>,
   review: RedirectReview,
+  exact: boolean,
 ) {
   const trail: LocatedRule[] = [];
   const seen = new Set<string>();
@@ -95,7 +99,7 @@ function resolve(
     }
     trail.push(next);
     seen.add(next.source);
-    next = nextRule(next, rules, paths);
+    next = nextRule(next, rules, paths, exact);
   }
   let end = next && resolved.get(next.source);
   for (const rule of trail.reverse()) {
@@ -129,16 +133,23 @@ export function recheckRedirects(rules: Iterable<LocatedRule>, paths: PagePaths)
   return review;
 }
 
-export function compileRedirects(input: RedirectInput, paths: PagePaths): RedirectReview {
+// Stored targets already name the page or explicit row they met in preview. Never discover a new slash alias.
+export function compileRedirects(
+  input: RedirectInput,
+  paths: PagePaths,
+  targets: 'input' | 'stored' = 'input',
+): RedirectReview {
   const review: RedirectReview = { accepted: false, rules: [], errors: [...input.errors], omitted: [], notes: [] };
   const rules = uniqueRows(input, review, paths);
   if (review.errors.length) return review;
-  for (const [source, rule] of rules) rules.set(source, pageDestination(rule, paths));
+  if (targets === 'input') {
+    for (const [source, rule] of rules) rules.set(source, pageDestination(rule, paths));
+  }
   const resolved = new Map<string, LocatedRule>();
   // Remember paths leading into a cycle too. Independent cycles can then be reported in one linear pass.
   const blocked = new Set<string>();
   for (const rule of rules.values()) {
-    if (!resolved.has(rule.source)) resolve(rule, rules, paths, resolved, blocked, review);
+    if (!resolved.has(rule.source)) resolve(rule, rules, paths, resolved, blocked, review, targets === 'stored');
   }
   if (review.errors.length) return review;
   for (const rule of resolved.values()) {

@@ -145,18 +145,35 @@ For a combined publication, `removedIfPagesOnly: true` marks a live rule that th
 if the requested table were refused. This includes a replacement whose old destination would disappear.
 The same access checks apply to these rows.
 
-The state database keeps omitted row numbers by table and reason, without cell text. Preview operations
-reference this evidence by its digest. Unchanged omissions share one record, even across page-only previews.
-Older previews lacking complete evidence need a fresh preview. The server rechecks the stored final rules
-against the resulting pages and shared parts. It never substitutes a new source read for the preview.
-A changed head refuses the read with `REDIRECT_REVIEW_STALE`.
+An occupied source stays out of the preview object. For an otherwise valid row, the preview explains that
+taking the page off live with the table can activate it. The state database keeps omitted row numbers by table
+and reason. Separately it keeps the normalized replacement rules and the page ID occupying each address.
+Each set is stored once by digest. Page-only previews carry the evidence forward and can add newly occupied
+rows. Neither rejected tables nor rows omitted for missing targets supply replacements. Refresh older previews
+to record replacements. An incomplete omission record requires a fresh preview. The server never substitutes
+a new source read for the preview. A changed head refuses the read with `REDIRECT_REVIEW_STALE`.
+
+With `unpublish: true`, the server retries a saved row only when the same page ID owns that path on live and
+this operation removes it. The address must be free in the result. Removing a draft from preview, publishing
+just the table or taking another page off live does not qualify. Moving a page with its table still uses the
+ordinary preview rule at the old path. Two rows for the same normalized source reject the table even when a
+page occupies it.
+
+The server checks the resulting pages and shared parts. It resolves chains through the restored rows in the
+selected table, preserving the first status and the usual query and fragment rules. It never follows a newly
+exposed slash alias. A missing final page leaves out every affected row as `REDIRECT_TARGET_MISSING`, once each.
+A circle or an invalid compiled object refuses the table. Pages can still be taken off live. The review and
+the operation count only the omissions that remain. Live rules retained without a replacement table keep their
+stored final destinations and lose any row whose target disappeared.
 
 Pass the same `expect`, page IDs and `redirectReview` to `channels.publish` or `channels.unpublish`, with
 `includeRedirects: true`. Confirm omissions explicitly with `acceptRedirectOmissions: true`. The server checks
-the fingerprint against the site, releases, table, action, page set and both sets of omissions before taking
-the table. A changed live release prevents rebasing. An unmatched confirmation refuses the table. A combined
-request can still apply its pages. Earlier callers can confirm omissions already in their preview, but new
-omissions from the selected pages need a matching confirmation.
+the fingerprint against the site, releases, table, action, page set and omissions. For unpublication it also
+covers the saved replacements and the digest of the table rebuilt with them. A pinned live release prevents
+rebasing. An unpinned publisher repeats the selection and target checks against each new live base. Recovery
+verifies the prepared replacement object before resending a write. An unmatched confirmation refuses the table.
+A combined request can still apply its pages. Earlier callers can confirm omissions already in their preview,
+but new omissions from the selected pages need a matching confirmation.
 
 When redirects were requested, the operation result's `accepted.pages` and `accepted.redirects` report each
 part separately. A requested part already satisfied counts as accepted. An empty page selection counts as false.

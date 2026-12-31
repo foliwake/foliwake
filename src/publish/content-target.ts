@@ -135,7 +135,8 @@ export type Classification =
 // concurrent path-only change is caught by base_path alone.
 export function classifySelected(intent: PublishIntent, live: LiveState): Classification {
   const selectedTable = intent.redirect_selection;
-  let allSatisfied = !selectedTable || selectedTable.manifest?.digest === live.sr.redirects?.digest;
+  const requested = selectedTable?.occupied?.result ?? selectedTable?.manifest?.digest;
+  let allSatisfied = !selectedTable || requested === live.sr.redirects?.digest;
   const snapshotOf = firstById(intent.snapshot ?? []);
   for (const selected of intent.selected) {
     const found = findEntry(live.cr, selected.page_id);

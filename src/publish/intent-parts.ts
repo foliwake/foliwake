@@ -50,6 +50,7 @@ export interface RedirectIntent {
   redirect_base?: string | null;
   redirect_requested?: true;
   redirect_omissions_digest?: string;
+  redirect_occupied_digest?: string;
   redirect_omissions?: OmissionGroup[];
   redirect_report?: RedirectReport;
   redirect_selection?: RedirectSelection;
