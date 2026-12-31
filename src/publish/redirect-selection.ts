@@ -3,7 +3,7 @@ import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest } from './publisher-requests.js';
-import { readReleaseRedirects } from '../redirects/object.js';
+import { readReleaseRedirects, REDIRECT_REPAIR } from '../redirects/object.js';
 import { occupiedRows } from './redirect-occupied.js';
 import {
   type KeyPrefix,
@@ -80,7 +80,8 @@ export async function selectedTable(
     } else {
       if (!live.sr.redirects) throw error;
       damagedTable(intent, error);
-      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
+      const reason = 'Kept live redirects. The reviewed redirect table is missing or damaged. ';
+      reportFallback(intent, reason + REDIRECT_REPAIR);
     }
     delete intent.redirect_selection;
     return null;

@@ -146,8 +146,10 @@ export async function storeRedirects(store: Store, prefix: KeyPrefix, build: Red
   return { redirects: manifest };
 }
 
+export const REDIRECT_REPAIR = 'Sync the sources and preview redirects again.';
+
 function invalid() {
-  return new PublishError('PUBLISH_REDIRECTS_INVALID', 'The release has a missing or damaged redirect table.');
+  return new PublishError('PUBLISH_REDIRECTS_INVALID', 'The redirect table is missing or damaged. ' + REDIRECT_REPAIR);
 }
 
 async function read(store: Store, prefix: KeyPrefix, ref: RedirectManifest | RedirectPart) {

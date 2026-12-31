@@ -1,5 +1,6 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { after, test } from 'node:test';
 import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { BROKER_CONTRACT, WORKER_READ_LIMITS } from '@foliwake/origin/server';
@@ -8,7 +9,8 @@ import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/cano
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
 import { buildRedirectObject, readReleaseRedirects, storeRedirects } from '../../dist/redirects/object.js';
-import { cleanupAll } from '../publish/helpers.js';
+import { cleanupAll, readJson } from '../publish/helpers.js';
+import { writePage } from '../sources/helpers.js';
 import { origin } from './origin.js';
 import { committed, workspace } from './publisher.js';
 
@@ -65,6 +67,38 @@ test('100,000 exact rows, parts before root before release, one edit and page-on
   assert.equal((await publisher.rollback({ to: live })).code, 'PUBLISH_REDIRECTS_INVALID');
 });
 
+async function withHeader(t) {
+  const settings = 'version: 1\nredirects:\n  from:\n    - path: moves.csv\nchrome:\n  header: /nav\n';
+  const site = await workspace(t, undefined, { files: { settings } });
+  await site.page('nav');
+  await site.page('reader');
+  await site.table('/old,/new,\n/archive/*,,410');
+  const preview = committed(await site.publisher.preview());
+  committed(await site.publish(preview, ['new', 'nav', 'reader']));
+  assert.equal((await site.release()).rules.get('/old').destination, '/new');
+  return site;
+}
+
+test('new code that uses a redirect target as the site header drops the exact row', async (t) => {
+  const { publisher, prepareCode, release } = await withHeader(t);
+  const promotion = await prepareCode('chrome:\n  header: /new\n', {});
+  committed(await publisher.promoteCode(promotion));
+  assert.deepEqual([...(await release()).rules.keys()], ['/archive/*']);
+});
+
+test('a page override that hides an unchanged target drops its row in preview and on live', async (t) => {
+  const { cwd, publisher, release } = await withHeader(t);
+  await writePage(path.join(cwd, 'content'), 'reader.md', {
+    id: 'reader',
+    pagePath: '/reader',
+    extraFrontMatter: 'header: /new\n',
+  });
+  committed(await publisher.preview({ pages: ['reader'] }));
+  assert.deepEqual([...(await release('preview')).rules.keys()], ['/archive/*']);
+  committed(await publisher.publish({ pages: ['reader'] }));
+  assert.deepEqual([...(await release()).rules.keys()], ['/archive/*']);
+});
+
 function buildPair() {
   const make = (source, row) => ({
     source,
@@ -117,6 +151,42 @@ async function listener(t, raw, worker, cache) {
   const rpc = brokerEntrypoint(() => broker);
   options.access.redirect = (...args) => rpc.redirect(BROKER_CONTRACT, ...args);
   return origin(t, createBrokerStore(rpc, WORKER_READ_LIMITS.maxObjectBytes), options);
+}
+
+for (const reader of ['Node', 'Node with tokens', 'broker']) {
+  test(reader + ' reads equally for cold misses in occupied and empty slots', async (t) => {
+    const site = await workspace(t, undefined, { files: { access } });
+    await site.page('locked');
+    await site.table('/old,/locked,\n/archive/*,,410');
+    const preview = committed(await site.publisher.preview());
+    committed(await site.publish(preview, ['new', 'locked']));
+    assert.equal(redirectSlot('/missing-404'), redirectSlot('/old'));
+    assert.notEqual(redirectSlot('/empty'), redirectSlot('/old'));
+    const { store } = site;
+    const { sr, rules } = await site.release();
+    assert.equal(rules.get('/old').destination, '/locked');
+    const root = redirectKey(sr.redirects.digest);
+    const directory = await readJson(store, root);
+    const part = redirectKey(directory.parts[0].digest);
+    const start = () => (reader === 'Node' ? origin(t, store) : listener(t, store, reader === 'broker'));
+    const counts = [];
+    for (const address of ['/missing-404', '/old', '/empty']) {
+      const get = await start();
+      store.log.length = 0;
+      const response = await get(address);
+      assert.equal(response.status, 404);
+      const keys = redirects(store).map(([, key]) => key);
+      assert.deepEqual(keys, [root, part], address);
+      counts.push(store.log.length);
+    }
+    t.diagnostic('Cold reads for no row, hidden row and empty slot: ' + counts.join(', '));
+    assert.deepEqual(counts, [counts[0], counts[0], counts[0]]);
+
+    store.injectFault({ op: 'get', key: part, when: 'before', kind: 'integrity' });
+    const get = await start();
+    assert.notEqual(redirectSlot('/archive/test'), redirectSlot('/old'));
+    assert.equal((await get('/archive/test')).status, 410);
+  });
 }
 
 for (const worker of [false, true]) {

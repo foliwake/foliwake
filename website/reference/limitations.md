@@ -493,7 +493,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - It draws what the records name, never what the bucket holds. Files that nothing names are not found, so it is no list
   for a clean-up.
 - It checks presence and size. It verifies the directory of redirect parts, but damage inside a part
-  can go unnoticed if the size stays the same.
+  can go unnoticed if the size stays the same. A redirect table with all 128 parts uses 129 of the
+  graph's 300 presence checks, including one for the root, even when you select just one page.
 - It does not show code releases, query indexes, sitemaps or the versions of collection entries, and draws no line from
   a picture of Media to its stored copies.
 - It shows at most 5 pages, 300 checked files and 32 versions back, and stops after 10 seconds. It says what it left
@@ -536,9 +537,12 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   dates or converting numbers to names needs exact rows. Moves are manual and destinations stay on site.
 - Prefix rules and large exact tables require readers that support parts. A cold redirect lookup reads
   the root and at most one of 128 parts. A part allows 8,192 sources and 2 MiB. An unusually uneven
-  distribution can reach a part limit first. A damaged part makes lookups in its group fail with 503.
-  Other addresses can keep working. An unchanged page address can be republished without detecting
-  damage in an unrelated part. Restore the complete table from a healthy copy.
+  distribution can reach a part limit first. A missing or damaged part makes lookups in its group fail
+  with 503. Other addresses can keep working. Republishing a page at the same address can miss the damage.
+- If even one part is missing, the next publication that fully rechecks the existing table leaves out
+  **all redirects**, including those in healthy parts. The pages can still go live. Check the warning.
+  Sync the sources and preview redirects again. If review cannot read the live table, restore it from
+  backup before comparing and publishing the new preview.
 - On partitioned tables ordinary lookup misses use `no-store`. Content, code and table changes purge
   all mutable entries. A missing page target can affect any part. Removing a page or changing its path
   can require a full scan, as can review, inspection of lists and rollback. Storage latency matters.

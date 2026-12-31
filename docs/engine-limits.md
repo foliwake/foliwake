@@ -1361,7 +1361,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Exact tables within the original 20,000 active rows and 4 MiB use one object. Larger tables and
   tables with active prefixes use a root up to 5 MiB and 128 slots. A slot holds up to 8,192 sources
   and 2 MiB. Unusually concentrated addresses can reach that limit before the site totals.
-- A cold eligible lookup reads the root and at most one part. Delivery drops provenance after validation.
+- A cold eligible lookup reads the root and one part when any parts exist. For an empty slot the reader
+  loads the first listed part and ignores its result. Delivery drops provenance after validation.
   The record cache charges object bytes plus 240 bytes per active source, suppressed source or directory
   entry. Even the largest allowed root and one largest part cost under 9.2 MiB together, beside 21 MiB
   for a 12 MiB content record in the 32 MiB cache. Other records and more parts can cause eviction.
@@ -1374,6 +1375,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   its root and page availability. New addresses can require a part each. Losing a target or changing code
   can require all parts. Full inspection, publication with the table and rollback can read all parts,
   with up to eight concurrent reads per table. Paging limits the response and can repeat that work.
+- One missing or damaged part causes 503 responses for its group. The next publication that fully
+  rechecks the retained table leaves out the entire table, including healthy parts, and reports a warning.
+  Pages can still go live. Sync the sources and preview redirects again. Review needs both tables intact.
+  Restore damaged objects from backup if necessary, then review and publish the replacement.
 
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
@@ -1552,7 +1557,8 @@ What the [storage graph](https://docs.foliwake.org/guide/configuration-storage#s
 - It draws what the records name, never what the bucket holds: a store cannot list objects for it, so files that
   nothing names are not found.
 - It checks that a file is there and its size. It verifies the redirect directory to learn which parts
-  belong to the release. It checks the sizes of parts without reading their rows.
+  belong to the release. It checks the sizes of parts without reading their rows. Even for one selected
+  page, a root and 128 parts use 129 of the 300 presence checks, leaving 171 for other objects.
 - The records do not say which stored copies were made from one image. Copies used by the same pages share one card,
   and a raster image of the site code (a reference image) counts as a copy. With `media.resize: "cdn"` only stored
   files are shown, not the sizes a CDN makes.
