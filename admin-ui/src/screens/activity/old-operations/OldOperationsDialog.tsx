@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { DetailsChoice, DetailsNumbers } from '../../../api/operation-details';
 import { byText, clockText, countText, meaningText, obstacleText, removableTotal, standingText } from './dialog-words';
-import type { DialogState, SentChoice } from './use-decision';
+import type { DialogState } from './use-decision';
 
 import { CommandLine } from '@/components/command-line';
 import { Modal } from '@/components/modal';
@@ -97,20 +97,14 @@ function Progress({ children }: { children: ReactNode }) {
 
 interface StatusProps {
   dialog: DialogState;
-  sent: SentChoice | null;
-  /** What the server says of a decision that runs; null: none does. */
+  /** What is known of a choice that is not settled yet, from here or from elsewhere; null: there is none. */
   running: string | null;
 }
 
-function StatusText({ dialog: { numbers, problem }, sent, running }: StatusProps) {
-  if (sent !== null || running !== null) {
-    const isLost = sent?.isAnswerLost === true && running === null;
-    const lost = 'The answer of the server did not come. Asking it what became of the choice…';
+function StatusText({ dialog: { numbers, problem }, running }: StatusProps) {
+  if (running !== null) {
     return (
-      <Progress>
-        {isLost ? lost : (running ?? 'The choice is on its way…')} You can close this dialog: the server goes on, and
-        closing takes nothing back.
-      </Progress>
+      <Progress>{running} You can close this dialog: the server goes on, and closing takes nothing back.</Progress>
     );
   }
   if (numbers !== null) return <span className="sr-only">The numbers are here. {countText(numbers)}</span>;
@@ -123,13 +117,15 @@ const removeLabel = (numbers: DetailsNumbers | null): string =>
     : 'Remove them, and from now on by itself';
 
 export interface OldOperationsDialogProps extends StatusProps {
+  /** The choice of this page while it is awaited. */
+  sent: DetailsChoice | null;
   onChoose: (choice: DetailsChoice) => void;
   onClose: () => void;
 }
 
 export function OldOperationsDialog({ dialog, sent, running, onChoose, onClose }: OldOperationsDialogProps) {
   const { numbers, problem } = dialog;
-  const canChoose = numbers !== null && numbers.isOwnDatabase && sent === null && running === null;
+  const canChoose = numbers !== null && numbers.isOwnDatabase && running === null;
   return (
     <Modal
       title="Details of old operations"
@@ -138,7 +134,7 @@ export function OldOperationsDialog({ dialog, sent, running, onChoose, onClose }
       footer={
         <>
           <Button type="button" variant="outline" disabled={!canChoose} onClick={() => onChoose('keep')}>
-            {sent?.choice === 'keep' ? <Spinner /> : null}
+            {sent === 'keep' ? <Spinner /> : null}
             Keep everything
           </Button>
           <Button
@@ -149,7 +145,7 @@ export function OldOperationsDialog({ dialog, sent, running, onChoose, onClose }
             disabled={!canChoose || !canRemove(numbers)}
             onClick={() => onChoose('remove')}
           >
-            {sent?.choice === 'remove' ? <Spinner /> : null}
+            {sent === 'remove' ? <Spinner /> : null}
             {removeLabel(numbers)}
           </Button>
         </>
@@ -160,7 +156,7 @@ export function OldOperationsDialog({ dialog, sent, running, onChoose, onClose }
         {problem ? <Refusal problem={problem} hasNumbers={numbers !== null} /> : null}
         {numbers ? <Numbers numbers={numbers} /> : null}
         <div role="status" data-testid="old-operations-status">
-          <StatusText dialog={dialog} sent={sent} running={running} />
+          <StatusText dialog={dialog} running={running} />
         </div>
       </div>
     </Modal>

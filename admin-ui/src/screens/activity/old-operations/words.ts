@@ -7,6 +7,8 @@ import type {
   OperationDetailsView,
 } from '../../../api/operation-details';
 
+import type { LatestChoice } from './follow-decision';
+
 import { when } from '@/lib/time';
 
 export const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -105,20 +107,22 @@ export function decisionText(decision: DetailsDecision | null): string | null {
   return `The choice of ${when(since)} ${CHOICES[choice]} ${ended}. ${end.text ?? ''}`.trim();
 }
 
-/** What the page itself knows of the choice that was sent from it last. */
-interface LastSent {
-  problem: string | null;
-  isOutcomeUnknown: boolean;
+function latestText({ choice, status, text }: LatestChoice): string | null {
+  if (status === 'sent') return `The choice ${CHOICES[choice]} is on its way…`;
+  if (status === 'lost') return 'The answer of the server did not come. Asking it what became of the choice…';
+  return text;
 }
 
 /**
- * The line about decisions. One that runs comes first. That the outcome of the last choice is not known comes before
- * the server's record of an earlier one, which would read as if it were about the last.
+ * The line about decisions. One that runs comes first. Then the choice that was sent from here last: while nobody knows
+ * its outcome, no record of the server is about it, and one of an earlier decision never is.
  */
-export function lineText(decision: DetailsDecision | null, { problem, isOutcomeUnknown }: LastSent): string | null {
+export function lineText(decision: DetailsDecision | null, latest: LatestChoice | null): string | null {
   const recorded = decisionText(decision);
-  const isRunning = decision !== null && decision.end === null;
-  return isOutcomeUnknown && !isRunning ? problem : (recorded ?? problem);
+  if (latest === null || (decision !== null && decision.end === null)) return recorded;
+  const isSettled = latest.status === 'approved' || latest.status === 'refused';
+  const isEarlier = decision?.since === latest.earlier;
+  return isSettled && !isEarlier ? (recorded ?? latest.text) : latestText(latest);
 }
 
 function standingText({ approval, keepDays, startsAt }: OperationDetailsView): string | null {

@@ -6,10 +6,10 @@ import { type ReactNode, type Ref, useRef, useState } from 'react';
 import type { DetailsProblem, FinishableOperation, OperationDetailsView } from '../../../api/operation-details';
 import { RecoverAction } from '../../../recovery/RecoverAction';
 import type { RecoveryTarget } from '../../../recovery/target';
-import { isRunning } from './follow-decision';
+import { type LatestChoice, isAwaited, isRunning } from './follow-decision';
 import { OldOperationsDialog } from './OldOperationsDialog';
 import { useFocusAfterDialog } from './use-after-dialog';
-import { type SentChoice, useChangedBasis, useDecision } from './use-decision';
+import { useChangedBasis, useDecision } from './use-decision';
 import { useOldOperations } from './use-old-operations';
 import { useRemovalEnd } from './use-removal-end';
 import { dueText, lineText, problemText, settingText } from './words';
@@ -105,13 +105,14 @@ export interface OldOperationsProps {
 }
 
 export function OldOperations({ siteId, onRemoved, children }: OldOperationsProps) {
-  const [sent, setSent] = useState<SentChoice | null>(null);
-  const { view, reload } = useOldOperations(siteId, sent !== null);
-  const { dialog, open, close, choose, readAgain } = useDecision(siteId, reload, setSent);
+  const [latest, setLatest] = useState<LatestChoice | null>(null);
+  const { view, reload } = useOldOperations(siteId, isAwaited(latest));
+  const earlier = view?.decision?.since ?? null;
+  const { dialog, open, close, choose, readAgain } = useDecision(siteId, { reload, setLatest, earlier });
   const decisionLine = useRef<HTMLDivElement>(null);
   const settingLine = useRef<HTMLDivElement>(null);
   const runs = isRunning(view?.decision ?? null);
-  const isBusy = runs || sent !== null;
+  const isBusy = runs || isAwaited(latest);
   useFocusAfterDialog({ isOpen: dialog.isOpen, view, isBusy, lines: [decisionLine, settingLine] });
   useRemovalEnd(view, onRemoved);
   useChangedBasis(view, dialog, isBusy, readAgain);
@@ -121,12 +122,12 @@ export function OldOperations({ siteId, onRemoved, children }: OldOperationsProp
     reload();
   };
   const onOpen = isBusy ? null : open;
-  const decided = lineText(view?.decision ?? null, dialog);
+  const decided = lineText(view?.decision ?? null, latest);
   const hasSetting = view !== null && settingText(view) !== null;
   return (
     <div className="grid gap-3">
       <LiveLine line={decisionLine} testId="old-operations-decision" className="text-sm">
-        {decided ? <DecisionText runs={runs}>{decided}</DecisionText> : null}
+        {decided ? <DecisionText runs={isBusy}>{decided}</DecisionText> : null}
       </LiveLine>
       {view?.problem ? <ProblemLine siteId={siteId} problem={view.problem} reload={reload} /> : null}
       {view ? <DueLine view={view} onOpen={onOpen} /> : null}
@@ -137,8 +138,8 @@ export function OldOperations({ siteId, onRemoved, children }: OldOperationsProp
       {dialog.isOpen ? (
         <OldOperationsDialog
           dialog={dialog}
-          sent={sent}
-          running={runs ? decided : null}
+          sent={isAwaited(latest) ? (latest?.choice ?? null) : null}
+          running={isBusy ? decided : null}
           onChoose={(choice) => void choose(choice)}
           onClose={closeAndRead}
         />

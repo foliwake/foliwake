@@ -95,15 +95,21 @@ test('a decision that runs, and one that was not carried out; the lines below sa
   assert.doesNotMatch(settingText({ ...removing, decision: { ...decision, step: 'approved' } }), /Last removal/);
 });
 
-test('the line: what runs, then that the last choice is not known, then the record of an earlier one', () => {
-  const refused = { choice: 'remove', since: AT, step: 'ended', end: { isApproved: false, text: 'Nothing was done.' } };
-  const unknown = { problem: 'It is not known.', isOutcomeUnknown: true };
-  const nothing = { problem: null, isOutcomeUnknown: false };
-  assert.equal(lineText(refused, unknown), 'It is not known.');
-  assert.match(lineText({ ...refused, step: 'asked', end: null }, unknown), /is being carried out/);
-  assert.match(lineText(refused, { problem: 'Busy.', isOutcomeUnknown: false }), /Nothing was done\.$/);
-  assert.match(lineText(refused, nothing), /Nothing was done\.$/);
-  assert.deepEqual([lineText(null, unknown), lineText(null, nothing)], ['It is not known.', null]);
+test('the line: what runs, then the latest choice; a record of an earlier decision says nothing of it', () => {
+  const record = { choice: 'remove', since: AT, step: 'ended', end: { isApproved: false, text: 'Nothing was done.' } };
+  const later = { ...record, since: '2025-01-20T10:00:00.000Z' };
+  const latest = (status, text = null) => ({ id: 'a', choice: 'remove', status, text, earlier: AT });
+  assert.match(lineText(record, null), /Nothing was done\.$/);
+  assert.match(lineText({ ...record, step: 'asked', end: null }, latest('sent')), /is being carried out/);
+  for (const decision of [record, later, null]) {
+    assert.match(lineText(decision, latest('sent')), /is on its way/);
+    assert.match(lineText(decision, latest('lost')), /answer of the server did not come/);
+    assert.equal(lineText(decision, latest('unknown', 'It is not known.')), 'It is not known.');
+  }
+  assert.equal(lineText(record, latest('approved')), null);
+  assert.equal(lineText(record, latest('refused', 'Busy.')), 'Busy.');
+  assert.match(lineText(later, latest('refused', 'Busy.')), /Nothing was done\.$/);
+  assert.equal(lineText(null, null), null);
 });
 
 test('problems: what is so now, and what the last look met, with the operation when there is one', () => {

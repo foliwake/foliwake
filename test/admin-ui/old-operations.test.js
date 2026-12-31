@@ -265,8 +265,10 @@ describe('a decision that takes its time, with a real server', T, () => {
     });
   }
 
-  test('a refusal, then a choice whose outcome is not known: the closed dialog leaves the later one', async () => {
-    const { page, site, dialog, remove, decision } = await openDialog();
+  /** A choice was refused, and the answer to the next one was lost; the server knows of the first only. */
+  async function refusedThenLost() {
+    const parts = await openDialog();
+    const { page, site, remove } = parts;
     release();
     withDatabase(site, (db) => addCore(db, { id: 'co_other', days: 300 }));
     await remove.click();
@@ -274,13 +276,48 @@ describe('a decision that takes its time, with a real server', T, () => {
     await refused.getByText(/Something changed.*These are the numbers now/).waitFor();
     await page.route('**/operation-details/decision', (route) => route.abort());
     await remove.click();
-    await page.keyboard.press('Escape'); // while the page still asks what became of it
-    await dialog.waitFor({ state: 'detached' });
-    await decision.getByText(/It is not known whether this decision was carried out/).waitFor();
-    assert.doesNotMatch(await textOf(decision), /Nothing was done/);
-    await page.waitForTimeout(500); // also after the state was read again
-    assert.match(await textOf(decision), /It is not known/);
+    return { ...parts, refused };
+  }
+
+  async function assertNeverRefused({ page, site, decision }, text) {
+    await decision.getByText(text).waitFor();
+    for (let i = 0; i < 10; i++) {
+      assert.doesNotMatch(await textOf(decision), /Nothing was done/);
+      await page.waitForTimeout(50); // also after the state was read again
+    }
+    assert.match(await textOf(decision), text);
     assert.deepEqual(records(site).approvals, []);
+  }
+  const UNKNOWN = /It is not known whether this decision was carried out/;
+
+  test('a refusal, then a lost answer, the numbers read again and closed: the outcome is still not known', async () => {
+    const parts = await refusedThenLost();
+    const { page, dialog, refused, open } = parts;
+    const numbers = page.getByTestId('old-operations-numbers');
+    await refused.getByText(UNKNOWN).waitFor();
+    await numbers.waitFor();
+    await page.keyboard.press('Escape');
+    await assertNeverRefused(parts, UNKNOWN);
+    await open.click(); // as the page advises
+    await numbers.waitFor();
+    assert.equal(await refused.count(), 0);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await assertNeverRefused(parts, UNKNOWN);
+  });
+
+  test('a refusal, then a lost answer, closed while the server is still asked: no word of the refusal', async () => {
+    const parts = await refusedThenLost();
+    let isAnswering = false;
+    await parts.page.route('**/operation-details/decisions/**', (route) =>
+      isAnswering ? route.continue() : route.abort(),
+    );
+    await parts.page.keyboard.press('Escape');
+    await parts.dialog.waitFor({ state: 'detached' });
+    await assertNeverRefused(parts, /Asking it what became of the choice/);
+    assert.equal(await parts.open.count(), 0);
+    isAnswering = true;
+    await assertNeverRefused(parts, UNKNOWN);
   });
 
   test('two dialogs that were opened before either decides: the second says so before anybody presses', async () => {

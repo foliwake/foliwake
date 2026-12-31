@@ -7,13 +7,12 @@ import {
   type DetailsChoice,
   type DetailsNumbers,
   type OperationDetailsView,
-  type Submission,
   decide,
   readDecision,
   readNumbers,
 } from '../../../api/operation-details';
 import { useApp } from '../../../app-context';
-import { type Refusal, followDecision, isRunning } from './follow-decision';
+import { type LatestChoice, type Refusal, followDecision, isRunning, withOutcome } from './follow-decision';
 
 /** While a decision runs, the numbers cannot be read. */
 const READ_AGAIN_MS = 2000;
@@ -24,16 +23,11 @@ export interface DialogState {
   numbers: DetailsNumbers | null;
   /** Why the numbers are missing, or why the last choice was not taken. */
   problem: string | null;
-  /** The last choice was sent, and nobody can tell what became of it. */
-  isOutcomeUnknown: boolean;
 }
-
-export type SentChoice = Submission & { isAnswerLost: boolean };
 
 const BASIS_CHANGED = 'The setting of this website, or what is approved for it, changed while this dialog was open.';
 
-const CLOSED: DialogState = { isOpen: false, numbers: null, problem: null, isOutcomeUnknown: false };
-const OPENED: DialogState = { ...CLOSED, isOpen: true };
+const CLOSED: DialogState = { isOpen: false, numbers: null, problem: null };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 /** Of an answer that came: the server can say itself that it does not know. */
@@ -54,9 +48,9 @@ function useNumbers(siteId: string, reload: () => void) {
   const [dialog, setDialog] = useState<DialogState>(CLOSED);
   const turn = useRef(0);
   const read = useCallback(
-    async (problem: string | null, isOutcomeUnknown = false) => {
+    async (problem: string | null) => {
       const mine = ++turn.current;
-      const opened = { ...OPENED, problem, isOutcomeUnknown };
+      const opened = { isOpen: true, numbers: null, problem };
       setDialog(opened);
       while (turn.current === mine) {
         try {
@@ -76,17 +70,9 @@ function useNumbers(siteId: string, reload: () => void) {
     },
     [api, siteId, reload],
   );
-  /** That nobody knows the outcome is told beside the closed dialog too: an older record would say something else. */
   const close = useCallback(() => {
     turn.current += 1;
-    setDialog(({ isOutcomeUnknown, problem }) =>
-      isOutcomeUnknown ? { ...CLOSED, isOutcomeUnknown, problem } : CLOSED,
-    );
-  }, []);
-  /** Closes it with the outcome of the last choice; null: it was approved. */
-  const settle = useCallback((refusal: Refusal | null) => {
-    turn.current += 1;
-    setDialog(refusal === null ? CLOSED : { ...CLOSED, problem: refusal.text, isOutcomeUnknown: !refusal.isKnown });
+    setDialog(CLOSED);
   }, []);
   useEffect(
     () => () => {
@@ -94,12 +80,24 @@ function useNumbers(siteId: string, reload: () => void) {
     },
     [],
   );
-  return { dialog, read, close, settle };
+  return { dialog, read, close };
 }
 
-export function useDecision(siteId: string, reload: () => void, onSent: (sent: SentChoice | null) => void) {
+/** `setLatest`: keeps what is known of the choice, apart from the dialog. `earlier`: see LatestChoice. */
+export function useDecision(
+  siteId: string,
+  {
+    reload,
+    setLatest,
+    earlier,
+  }: {
+    reload: () => void;
+    setLatest: (latest: LatestChoice) => void;
+    earlier: string | null;
+  },
+) {
   const { api } = useApp();
-  const { dialog, read, close, settle } = useNumbers(siteId, reload);
+  const { dialog, read, close } = useNumbers(siteId, reload);
   const isMounted = useRef(true);
   const isOpen = useRef(false);
   isOpen.current = dialog.isOpen;
@@ -111,28 +109,28 @@ export function useDecision(siteId: string, reload: () => void, onSent: (sent: S
   }, []);
 
   /** Why the choice was not approved; null: it was. */
-  const send = async (sent: Submission): Promise<Refusal | null> => {
+  const send = async (sent: LatestChoice): Promise<Refusal | null> => {
     try {
-      await decide(api, siteId, sent);
+      await decide(api, siteId, { id: sent.id, choice: sent.choice });
       return null;
     } catch (error) {
       if (!isUnclear(error)) return refusalIn(error);
     }
-    if (isMounted.current) onSent({ ...sent, isAnswerLost: true });
+    if (isMounted.current) setLatest({ ...sent, status: 'lost' });
     return followDecision({ read: () => readDecision(api, siteId, sent), isWanted: () => isMounted.current });
   };
 
   const choose = async (choice: DetailsChoice) => {
     const { numbers } = dialog;
     if (numbers === null) return;
-    const sent = { id: numbers.id, choice };
-    onSent({ ...sent, isAnswerLost: false });
+    const sent: LatestChoice = { id: numbers.id, choice, status: 'sent', text: null, earlier };
+    setLatest(sent);
     const refusal = await send(sent);
     if (!isMounted.current) return;
-    onSent(null);
+    setLatest(withOutcome(sent, refusal));
     reload();
-    if (refusal !== null && isOpen.current) await read(refusal.text, !refusal.isKnown);
-    else settle(refusal);
+    if (refusal === null) close();
+    else if (isOpen.current) await read(refusal.text);
   };
   const open = () => {
     reload();

@@ -1,7 +1,7 @@
 // What became of a choice whose answer did not come: the server is asked by the ID of the submission until it says how
 // that one ended. That it does not know is no refusal: the choice can still arrive, or its record can be lost.
 // Pure: test/admin-ui/follow-decision.test.js runs it in node.
-import type { DetailsDecision } from '../../../api/operation-details';
+import type { DetailsDecision, Submission } from '../../../api/operation-details';
 
 const ASK_EVERY_MS = 2000;
 /** A choice can still be on its way when the server is asked for the first time. */
@@ -27,6 +27,28 @@ export function isFinal(error: unknown): boolean {
 export interface Refusal {
   text: string;
   isKnown: boolean;
+}
+
+/**
+ * The choice that was sent from this page last, and what is known of it. Another submission takes its place; neither
+ * the dialog nor what is read later does.
+ */
+export interface LatestChoice extends Submission {
+  /** `sent`: the answer is awaited. `lost`: it did not come, and the server is asked. `unknown`: nobody can tell. */
+  status: 'sent' | 'lost' | 'approved' | 'refused' | 'unknown';
+  /** Why it was not approved, or that nobody can tell. */
+  text: string | null;
+  /** When the decision was made that the server told of before this one: its record says nothing of this one. */
+  earlier: string | null;
+}
+
+export const isAwaited = (latest: LatestChoice | null): boolean =>
+  latest?.status === 'sent' || latest?.status === 'lost';
+
+/** What is known of a choice once it is not awaited any more; `refusal` null: it was approved. */
+export function withOutcome(latest: LatestChoice, refusal: Refusal | null): LatestChoice {
+  if (refusal === null) return { ...latest, status: 'approved', text: null };
+  return { ...latest, status: refusal.isKnown ? 'refused' : 'unknown', text: refusal.text };
 }
 
 const NOT_KNOWN: Refusal = { text: UNKNOWN, isKnown: false };
