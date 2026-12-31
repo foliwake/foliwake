@@ -8,10 +8,12 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { initializeSite } from '../../dist/admin/initialize.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
 import { approveForNewSite } from '../../dist/operations/detail-removal/new-site.js';
-import { closeLocalStores } from '../../dist/store/index.js';
+import { loadProjectConfig } from '../../dist/sites/config.js';
+import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { makeProject } from '../publish/sites-helpers.js';
 import { records, withDatabase } from './detail-apply-site.js';
 import { addBranchOperation, addCore, addIntent, makeState, NOW, project } from './detail-removal-site.js';
@@ -92,6 +94,18 @@ describe('which site is new', T, () => {
 });
 
 describe('with a real site', T, () => {
+  test('"Prepare storage" of the dashboard approves the default too, and a second time changes nothing', async () => {
+    const made = await makeProject({ ids: ['p'], endpoint: pathToFileURL(path.join(root, 'prepared')).href });
+    after(() => made.cleanup());
+    const site = (await loadProjectConfig({ file: made.file })).sites.get('p');
+    await ensureBucket(openStore(site.store), { create: true });
+    assert.equal((await initializeSite(site)).state, 'initialized');
+    assert.deepEqual(records(site).approvals, [['p', '90']]);
+    withDatabase(site, (db) => db.exec('DELETE FROM operation_retention'));
+    assert.equal((await initializeSite(site)).state, 'already-initialized');
+    assert.deepEqual(records(site).approvals, []);
+  });
+
   test('its first code release approves the default; a storage reset approves nothing and keeps the look', async () => {
     const made = await makeProject({ ids: ['a'], endpoint: pathToFileURL(path.join(root, 'storage')).href });
     const runtime = createCliRuntime({ configFile: made.file, contentFolder: null, debug: false });
