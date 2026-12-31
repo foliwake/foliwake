@@ -4,14 +4,27 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { DUE, dueHistory, filledSite, operationRows, records, removedIds, setKeepDays } from './detail-apply-site.js';
-import { addCore, syncResult } from './detail-removal-site.js';
+import { appliedLines } from '../../dist/cli/render/operation-gc.js';
+import { createStateLock } from '../../dist/shared/state-lock.js';
+import { loadProjectConfig } from '../../dist/sites/config.js';
+import {
+  DUE,
+  dueHistory,
+  filledSite,
+  operationRows,
+  records,
+  removedIds,
+  setKeepDays,
+  withDatabase,
+} from './detail-apply-site.js';
+import { addCore, bind, syncResult } from './detail-removal-site.js';
 
 const T = { timeout: 120_000 };
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
@@ -56,9 +69,10 @@ describe('without somebody to ask', T, () => {
     for (const empty of [['--site='], ['--site', ''], ['--site', ' ']]) {
       for (const more of [[], ['--apply', '--yes'], ['--apply', '--yes', '--json']]) {
         const { status, stdout, stderr } = gc(file, ...empty, ...more);
-        assert.equal(status, 1, stdout + stderr);
-        assert.match(stderr, /The site is empty/);
-        assert.doesNotMatch(stdout, /keepDays/);
+        assert.equal(status, 2, stdout + stderr);
+        assert.match(stderr, /^--site is empty: name the site\.$/m);
+        if (!more.includes('--json')) assert.equal(stdout, '');
+        else assert.deepEqual(Object.keys(JSON.parse(stdout || '{"error":null}')), ['error']);
       }
     }
     assert.deepEqual(records(site), { approvals: [], runs: [] });
@@ -71,8 +85,8 @@ describe('without somebody to ask', T, () => {
     for (const empty of [['--config='], ['--config', ''], ['--config', ' ']]) {
       const args = [CLI, 'operation', 'gc', ...empty, '--site', 'docs', '--apply', '--yes'];
       const { status, stdout, stderr } = spawnSync(process.execPath, args, options);
-      assert.equal(status, 1, stdout + stderr);
-      assert.match(stderr, /--config is empty/);
+      assert.equal(status, 2, stdout + stderr);
+      assert.match(stderr, /^--config is empty: name the configuration file\.$/m);
       assert.equal(stdout, '');
     }
     assert.deepEqual(records(site), { approvals: [], runs: [] });
@@ -147,6 +161,55 @@ describe('without somebody to ask', T, () => {
     assert.deepEqual(removedIds(site), []);
     setKeepDays(file, 90);
     assert.match(gc(file).stdout, /"forever" approved by .*, which does not allow this setting\./);
+  });
+});
+
+/** A site whose storage is a folder, locked by a process of another computer, as a restored backup can be. */
+async function lockedSite() {
+  const { file, site } = await filledSite(tmp);
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  const storage = mkdtempSync(path.join(tmp, 'storage-'));
+  config.sites[0].storage = { endpoint: `file://${storage}`, bucket: 'example' };
+  writeFileSync(file, JSON.stringify(config));
+  const { sites } = await loadProjectConfig({ file, env: {} });
+  const stored = sites.get('docs');
+  bind(stored);
+  const db = new DatabaseSync(site.dbPath);
+  try {
+    createStateLock(db);
+    db.exec(`INSERT INTO state_lock (id, owner, pid, host, command, acquired_at)
+      VALUES (1, 'x', 1, 'the-old-computer', 'publish', '2026-06-30T00:00:00.000Z')`);
+  } finally {
+    db.close();
+  }
+  const isLocked = () => withDatabase(stored, (one) => one.prepare('SELECT 1 FROM state_lock').get() !== undefined);
+  return { file, site: stored, isLocked };
+}
+
+describe('a lock of another host name', T, () => {
+  const removed = { previews: 0, publications: 0, syncs: 0, bytes: 0, batches: 0 };
+  const refused = { approved: null, ended: 'busy', reason: 'it is locked', blocked: null, removed };
+  const LOCKED = { ...refused, isLockForeign: true };
+
+  test('the command that frees the site names this configuration, not the default, and its risk is told', async () => {
+    const [locked, other] = [await lockedSite(), await lockedSite()];
+    const config = { file: locked.file, isNamed: true };
+    const text = appliedLines(LOCKED, { site: 'docs', database: null, config }).join('\n');
+    assert.match(text, /ONLY when that process is surely gone.*[^]*can bring a publication LIVE/);
+    const [, words] = /^ +foliwake (operation recover --break-lock .*)$/m.exec(text);
+    const options = { encoding: 'utf8', timeout: 60_000, env: { ...env, FOLIWAKE_CONFIG: other.file } };
+    const { stdout, stderr } = spawnSync(process.execPath, [CLI, ...words.split(' ')], options);
+    assert.match(stdout, /Removed the state lock of pid 1 on the-old-computer/, stderr);
+    assert.deepEqual([locked.isLocked(), other.isLocked()], [false, true]);
+    assert.equal(gc(locked.file, '--site', 'docs', '--apply', '--yes').status, 0);
+    assert.ok(isAlwaysDue(locked.site));
+  });
+
+  test('no command for a configuration that was found in the folder', () => {
+    const config = { file: '/srv/foliwake.config.json', isNamed: false };
+    const text = appliedLines(LOCKED, { site: 'docs', database: null, config }).join('\n');
+    assert.match(text, /Look at\s+\/srv\/foliwake\.config\.json first; then run `operation recover --break-lock`/);
+    assert.doesNotMatch(text, /--config/);
   });
 });
 

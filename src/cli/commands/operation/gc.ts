@@ -2,6 +2,7 @@ import { Flags } from '@oclif/core';
 
 import type { CleaningResult } from '../../../operations/detail-removal/cleaning.js';
 import type { InspectedSite } from '../../../operations/detail-removal/site-report.js';
+import type { ReportConfig } from '../../render/operation-gc.js';
 import type { Site } from '../../../sites/config.js';
 import { DirectCommand } from '../../DirectCommand.js';
 import { UsageError } from '../../describe-error.js';
@@ -43,6 +44,8 @@ export default class OperationGc extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { flags } = await this.parse(OperationGc);
+    if (flags.site?.trim() === '') throw new UsageError('--site is empty: name the site.');
+    if (flags.config?.trim() === '') throw new UsageError('--config is empty: name the configuration file.');
     const mustAsk = flags.apply && !flags.yes;
     if (mustAsk && (this.jsonEnabled() || !isAttended())) {
       throw new UsageError('Nobody can be asked here: look at the report without --apply, then add --yes.');
@@ -59,17 +62,17 @@ export default class OperationGc extends DirectCommand {
     const inspected: InspectedSite[] = [];
     for (const site of sites) inspected.push(await inspectSite(site));
     const reports = inspected.map(({ report }) => report);
-    const isNamed = config.source !== 'folder';
-    for (const line of detailReportLines(reports, { file: project.file, isNamed })) this.log(line);
+    const shownConfig = { file: project.file, isNamed: config.source !== 'folder' };
+    for (const line of detailReportLines(reports, shownConfig)) this.log(line);
     const [site] = sites;
     const [found] = inspected;
-    if (flags.apply && site && found) return this.apply(site, found, mustAsk);
+    if (flags.apply && site && found) return this.apply(site, found, shownConfig, mustAsk);
     this.log(HOW_TO_APPLY);
     return { dryRun: true, sites: reports };
   }
 
   /** The lists of one site, as its report has just shown them. */
-  private async apply(site: Site, found: InspectedSite, mustAsk: boolean): Promise<unknown> {
+  private async apply(site: Site, found: InspectedSite, config: ReportConfig, mustAsk: boolean): Promise<unknown> {
     const { report } = found;
     const { appliedLines, applyQuestion, beforeApplyLines } = await import('../../render/operation-gc.js');
     const answer = (cleaning: CleaningResult | null) => ({ dryRun: false, sites: [report], cleaning });
@@ -92,7 +95,7 @@ export default class OperationGc extends DirectCommand {
     const cleaning = await this.cleaned(site, found);
     const { reportSite } = await import('../../../operations/detail-removal/site-report.js');
     const { database } = await reportSite(site);
-    for (const line of appliedLines(cleaning, database)) this.log(line);
+    for (const line of appliedLines(cleaning, { site: site.id, database, config })) this.log(line);
     if (cleaning.ended !== 'done') process.exitCode = 1;
     return { ...answer(cleaning), database };
   }

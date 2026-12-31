@@ -54,15 +54,23 @@ export interface ReportConfig {
  * The same configuration again: another one could be another installation, where recovery would change live. One that
  * was found in the folder gets no command: with `--config` the engine would not ask whether it is trusted.
  */
-function recoverAdvice(site: string, { file, isNamed }: ReportConfig): string[] {
-  const command = isNamed
-    ? `For this configuration it is:\n      foliwake operation recover --config ${shellWord(file)} --site ${site}`
-    : `Look at\n    ${file} first; then run \`operation recover\` for site ${site} with it.`;
-  return [
-    '    When the process of an unfinished operation is gone, recovery finds out what happened to it. It can bring an',
-    `    interrupted publication LIVE, and it does not settle everything. ${command}`,
-  ];
+function recoverCommand(site: string, { file, isNamed }: ReportConfig, flag = ''): string {
+  const command = `foliwake operation recover${flag} --config ${shellWord(file)} --site ${site}`;
+  return isNamed
+    ? `For this configuration it is:\n      ${command}`
+    : `Look at\n    ${file} first; then run \`operation recover${flag}\` for site ${site} with it.`;
 }
+
+const recoverAdvice = (site: string, config: ReportConfig): string[] => [
+  '    When the process of an unfinished operation is gone, recovery finds out what happened to it. It can bring an',
+  `    interrupted publication LIVE, and it does not settle everything. ${recoverCommand(site, config)}`,
+];
+
+const foreignLockAdvice = (site: string, config: ReportConfig): string[] => [
+  '    That is another host name, as after a restored backup. ONLY when that process is surely gone, recovery can',
+  '    remove its lock. It then also finishes what was interrupted, and can bring a publication LIVE.',
+  `    ${recoverCommand(site, config, ' --break-lock')}`,
+];
 
 function blockedLines({ site, blocked }: SiteDetailReport, config: ReportConfig): string[] {
   if (blocked === null) return [];
@@ -206,13 +214,21 @@ const ENDINGS: Record<Exclude<CleaningResult['ended'], 'done'>, string> = {
 const groupsText = (removed: Counts): string =>
   GROUPS.map(([group, one, many]) => `${removed[group]} ${removed[group] === 1 ? one : many}`).join(', ');
 
-/** What was removed, and why not all of it. `database`: its sizes afterwards. */
-export function appliedLines(result: CleaningResult, database: SiteDetailReport['database']): string[] {
+/** The site that was cleaned; `database`: its sizes afterwards. */
+export interface AppliedTo {
+  site: string;
+  database: SiteDetailReport['database'];
+  config: ReportConfig;
+}
+
+/** What was removed, and why not all of it. */
+export function appliedLines(result: CleaningResult, { site, database, config }: AppliedTo): string[] {
   const { approved, ended, reason, removed, blocked } = result;
   const done = `Removed the lists of ${groupsText(removed)}: ${megabytes(removed.bytes)}.`;
   const free = database === null ? [] : [freeText(database)];
   if (approved === 'forever') return ['Approved for this site: "forever". Nothing was removed.'];
-  const ending = ended === 'done' ? [] : [`${ENDINGS[ended]}: ${reason}.`];
+  const lock = result.isLockForeign ? foreignLockAdvice(site, config) : [];
+  const ending = ended === 'done' ? [] : [`${ENDINGS[ended]}: ${reason}.`, ...lock];
   if (approved === null) return [...ending, 'No approval was recorded, and nothing was removed.'];
   const recorded = `Approved for this site: ${daysText(approved)}, as the shortest time.`;
   if (ended === 'done') return [recorded, done, ...free];

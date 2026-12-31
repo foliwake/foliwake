@@ -281,10 +281,10 @@ export class ConfigError extends Error {
  * one, which means the only site.
  */
 export class EmptySiteError extends Error {
-  readonly code = 'SITE_ID_EMPTY';
+  readonly code = 'EMPTY_NAME';
 
   constructor() {
-    super('The site is empty. Name it, or leave --site out when there is only one.');
+    super('--site is empty: name the site.');
     this.name = 'EmptySiteError';
   }
 }

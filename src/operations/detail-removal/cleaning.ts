@@ -71,8 +71,14 @@ export interface CleaningResult {
   /** Why it ended, when that was not that everything is done. */
   reason: string | null;
   blocked: SiteDetailReport['blocked'];
+  /** The site is locked by a process of another host name: it may be gone, and then only a person can free the site. */
+  isLockForeign: boolean;
   removed: Removed;
 }
+
+/** The lock of a process of another host name, as a restored backup can have it: nobody here can tell if it lives. */
+const isForeignLock = (error: unknown): boolean =>
+  error instanceof StateLockedError && error.holder.host !== os.hostname();
 
 /** Ends the run: nothing of the transaction it is thrown in is kept. */
 class Stop extends Error {
@@ -80,21 +86,17 @@ class Stop extends Error {
     readonly ended: Ending,
     message: string,
     readonly blockers: readonly Blocker[] = [],
+    readonly isLockForeign = false,
   ) {
     super(message);
   }
 }
 
-/** A restored backup can have the lock of a process of the old computer, which nobody here can ask after. */
-const OTHER_HOST =
-  'that is another host name: when its process is surely gone, `foliwake operation recover --break-lock` frees the site';
-
 /** Who keeps the site busy, when that is what `error` says; else null. */
 function holderOf(error: unknown): string | null {
   if (error instanceof StateLockedError) {
     const { command, pid, host, acquired_at: since } = error.holder;
-    const holder = `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
-    return host === os.hostname() ? holder : `${holder}; ${OTHER_HOST}`;
+    return `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
   }
   if (error instanceof FileLockBusy) return 'its configuration is being changed';
   return isBusy(error) ? 'another process writes to its database' : null;
@@ -156,7 +158,9 @@ async function patiently<T>(request: CleaningRequest, attempt: () => Promise<T>)
     } catch (error) {
       const holder = holderOf(error);
       if (holder === null) throw error;
-      if (performance.now() >= end) throw new Stop('busy', `the site is busy: ${holder}`);
+      if (performance.now() >= end) {
+        throw new Stop('busy', `the site is busy: ${holder}`, [], isForeignLock(error));
+      }
       await sleep(RETRY_EVERY_MS, signal);
     }
   }
@@ -297,11 +301,12 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
     id = await approve(run);
     approved = request.shown.keepDays.value;
     if (id !== null) await removeAll(run, id, removed);
-    return { approved, ended: 'done', reason: null, blocked: null, removed };
+    return { approved, ended: 'done', reason: null, blocked: null, isLockForeign: false, removed };
   } catch (error) {
     const stop = error instanceof Stop ? error : new Stop('failed', (error as Error).message);
     noteEnding(run, id, stop.ended);
-    return { approved, ended: stop.ended, reason: stop.message, blocked: blockedBy(stop.blockers), removed };
+    const { ended, message: reason, isLockForeign } = stop;
+    return { approved, ended, reason, blocked: blockedBy(stop.blockers), isLockForeign, removed };
   } finally {
     run?.close();
   }

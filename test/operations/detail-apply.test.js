@@ -2,7 +2,7 @@
 // about it, and that a stop, another process or a changed setting never leaves more removed than was approved.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -313,11 +313,12 @@ describe('others at work', T, () => {
     try {
       const result = await apply(site, { onCommit: afterCommit(2, take), patienceMs: 100, pauseMs: 20 });
       assert.deepEqual([result.ended, result.approved, result.removed.batches], ['busy', 90, 2]);
-      const text = appliedLines(result, null).join('\n');
+      const config = { file: '/srv/foliwake.config.json', isNamed: true };
+      const text = appliedLines(result, { site: 'docs', database: null, config }).join('\n');
       assert.match(text, /^Not finished: the site is busy: publish works on it since 2.*, process \d+ on /);
       assert.match(text, /^Approved for this site: 90 days, as the shortest time\.$/m);
       assert.match(text, /^Removed the lists of /m);
-      assert.doesNotMatch(text, /[Nn]othing was/);
+      assert.doesNotMatch(text, /[Nn]othing was|break-lock/);
     } finally {
       resolve();
       await held;
@@ -618,9 +619,14 @@ describe('a state folder that is not as it was', T, () => {
     const { dir, file, site } = await filled();
     const archive = path.join(tmp, `${path.basename(dir)}-locked.tar.gz`);
     const holderIn = (one) => withDatabase(one, (db) => db.prepare('SELECT host, command FROM state_lock').get());
-    const running = applyInProcess({ file, seen: await seenOf(site), hold: { commit: 3, ms: 3_000 } });
-    while (records(site).runs[0]?.batches !== 2 || holderIn(site) === undefined) await sleep(10);
-    await backupDataDir(dir, archive);
+    const folder = mkdtempSync(path.join(tmp, 'hold-'));
+    const running = applyInProcess({ file, seen: await seenOf(site), hold: { commit: 3, folder } });
+    try {
+      while (!existsSync(path.join(folder, 'held'))) await sleep(10);
+      await backupDataDir(dir, archive);
+    } finally {
+      writeFileSync(path.join(folder, 'go'), '');
+    }
     assert.equal((await running).result.ended, 'done');
     const target = mkdtempSync(path.join(tmp, 'locked-'));
     await restoreDataDir(target, archive);
@@ -631,8 +637,8 @@ describe('a state folder that is not as it was', T, () => {
     withDatabase(restored, (db) => db.exec("UPDATE state_lock SET host = 'the-old-computer'"));
 
     const refused = await apply(restored, { patienceMs: 100 });
-    assert.deepEqual([refused.ended, refused.approved], ['busy', null]);
-    assert.match(refused.reason, /on the-old-computer; that is another host name: .*operation recover --break-lock/);
+    assert.deepEqual([refused.ended, refused.approved, refused.isLockForeign], ['busy', null, true]);
+    assert.match(refused.reason, /operation gc works on it since .* on the-old-computer$/);
     withDatabase(restored, breakStateLock);
     const publisher = await createPublisher({ store: createMemoryStore(), dbPath: restored.dbPath, cwd: target });
     try {

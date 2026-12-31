@@ -309,14 +309,17 @@ describe('a reduced intent is refused where a whole one is needed', () => {
     });
   });
 
-  test('a finished one, also when it is whole, is only written with a transition: its release is evidence', T, () => {
+  test('a finished one, also when it is whole, keeps the release that it made: that is evidence', T, () => {
     const file = dbIn(history.ws, 'finished.sqlite');
     copyDatabase(whole, file);
     const db = openDatabase(file);
     try {
       const intent = db.loadIntent(history.full.operationId);
-      const changed = { ...intent, target: { ...intent.target, generation: 1 } };
-      assert.throws(() => db.saveIntentBody(changed), /is done; its record is not rewritten without a transition/);
+      const changed = { ...intent, target: { ...intent.target, generation: 99 } };
+      const refused = /has committed; which release it made cannot be changed/;
+      assert.throws(() => db.saveIntentBody(changed), refused);
+      assert.throws(() => db.saveIntent(changed, REMOVED_AT), refused);
+      assert.throws(() => db.saveIntent(changed, REMOVED_AT, 'done'), refused);
       assert.deepEqual(db.loadIntent(history.full.operationId), intent);
     } finally {
       db.close();

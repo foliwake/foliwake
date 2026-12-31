@@ -5,7 +5,7 @@ import { BRAND } from '@foliwake/release-formats/brand';
 /** A command could not settle which configuration to use. */
 export class ConfigSelectionError extends Error {
   constructor(
-    readonly code: 'CONFIG_REQUIRED' | 'CONFIG_UNTRUSTED' | 'CONFIG_UNREADABLE',
+    readonly code: 'CONFIG_REQUIRED' | 'EMPTY_NAME' | 'CONFIG_UNTRUSTED' | 'CONFIG_UNREADABLE',
     message: string,
   ) {
     super(message);
@@ -21,10 +21,10 @@ export class ConfigRequiredError extends ConfigSelectionError {
   }
 }
 
-/** `--config` was given with nothing in it. */
+/** `--config` was given with nothing in it. Not CONFIG_REQUIRED: that some commands take as "there is no project". */
 export class ConfigEmptyError extends ConfigSelectionError {
   constructor() {
-    super('CONFIG_REQUIRED', '--config is empty. Name the configuration file, or leave --config out. Nothing was run.');
+    super('EMPTY_NAME', '--config is empty: name the configuration file.');
     this.name = 'ConfigEmptyError';
   }
 }
