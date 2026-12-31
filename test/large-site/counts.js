@@ -19,6 +19,9 @@ export const LOCAL_WORK = ['visited', 'rows', 'parsed', 'serialized'];
 /** What it asks of the store it was given. A reader that opens the store by its settings does not show here. */
 const STORE_WORK = ['requests', 'bytesUp', 'bytesDown'];
 
+/** What an operation that opens the content lists and copies. */
+export const FOLDER_WORK = ['listings', 'listed', 'placed'];
+
 /** The counts of work that reads the store and must send it nothing: see assertNoUploads. */
 export const READING_WORK = [...LOCAL_WORK, 'requests', 'bytesDown'];
 

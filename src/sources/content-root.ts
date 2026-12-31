@@ -1,5 +1,5 @@
 // Pieces of the content root (snapshots.ts resolveContentRoot): its result, folder pins and path checks.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 
 import path from 'node:path';
 
@@ -16,13 +16,10 @@ import {
   readIdentityFile,
   readStopAt,
 } from './identity.js';
-import { frontMatterId, isValidPageId } from './plugin-helpers.js';
-import { pageMapperOf } from './mappings.js';
 import type { PluginRegistry } from './registry.js';
 import { type SourceSite, compare } from './snapshot-records.js';
 import type { StaleSource } from './snapshot-status.js';
 import type { NotReread } from './scoped.js';
-import { copyWorkingFolder } from './working-folder.js';
 
 /** The content root a command reads, with how image paths map to source roots. */
 export interface ResolvedContentRoot {
@@ -34,7 +31,10 @@ export interface ResolvedContentRoot {
    */
   sourceRoots: string[] | null;
   layout: 'folder' | 'snapshot' | 'combined';
-  /** F2: where a publication pins this root with hard links (snapshot and combined roots: nobody writes into them); absent: copied. */
+  /**
+   * F2: where a publication pins this root with hard links (a snapshot: nobody writes into it). A combined root lies in
+   * it: that is a pin already, and a publication reads it where it is until dispose(). Absent: copied.
+   */
   pinWithLinks?: string | null;
   /** Snapshot-mode sources whose latest sync was not accepted (refuseStalePages()). */
   stale: StaleSource[];
@@ -128,38 +128,21 @@ export async function readPublishedPages(
   return reader(readStopAt(before)).catch(() => null);
 }
 
-/** Pins a working folder's Markdown pages into `target`: the files with a valid front-matter id. */
-export async function pinWorkingFolder(
-  source: SourceConfig,
-  target: string,
-): Promise<Array<{ absolute: string; bytes: Buffer; nativeId: string }>> {
-  const own = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
-  await copyWorkingFolder(source, target);
-  const files: Array<{ absolute: string; bytes: Buffer; nativeId: string }> = [];
-  for (const file of await markdownFiles(target)) {
-    if (own?.(file)?.kind === 'ignore') continue; // not a page: no identity
-    const absolute = path.join(target, ...file.split('/'));
-    const bytes = await readFile(absolute);
-    const nativeId = frontMatterId(bytes);
-    if (isValidPageId(nativeId)) files.push({ absolute, bytes, nativeId }); // others: reported by the page checks
-  }
-  return files;
-}
-
 /**
  * Scans the combined pages (front matter and image references, lexically; nothing rendered) and checks them
- * (checkCombinedPages). Unchanged pages come from the state directory's page cache.
+ * (checkCombinedPages). `files`: the Markdown files of the root. Unchanged pages come from the state directory's page
+ * cache.
  */
 export async function scanCombinedPages(
   site: Pick<SourceSite, 'stateDir'>,
   dir: string,
   mapper: PageMapper | null,
-  included: readonly SourceConfig[],
+  { included, files }: { included: readonly SourceConfig[]; files: readonly string[] },
 ): Promise<Map<string, string>> {
   const contentRoot = path.join(dir, 'content');
   const media = createPublishMediaProvider({ contentRoot });
   const pageCache = pageCacheIn(site.stateDir, 'source-scan', {});
-  const options = { cwd: dir, contentRoot, media, renderPages: () => false, mapper, pageCache };
+  const options = { cwd: dir, contentRoot, media, renderPages: () => false, mapper, pageCache, files };
   const scanned = await phase('content.scan', () => buildSite(options));
   return checkCombinedPages(scanned, included);
 }

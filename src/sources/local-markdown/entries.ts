@@ -3,10 +3,18 @@
 // regular file (a symbolic link, a FIFO, a socket, a device) is offered and then refused with git-markdown's codes
 // and messages, never silently skipped and never followed.
 import type { Stats } from 'node:fs';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { FolderNames } from '../../shared/folder-names.js';
+
 export type EntryKind = 'file' | 'link' | 'other';
+
+/** The folder of a scan, and the names in it as far as this scan has listed them. */
+export interface EntryPlace {
+  root: string;
+  names: FolderNames;
+}
 
 /** Why a handle cannot be read; `fix` null when there is no specific one. */
 export interface PresenceProblem {
@@ -19,11 +27,11 @@ export interface PresenceProblem {
  * What is at exactly `relative`: a regular file, a symbolic link, some other non-folder entry, or null (nothing, or
  * a folder).
  */
-export async function exactEntry(root: string, relative: string): Promise<EntryKind | null> {
+export async function exactEntry({ root, names }: EntryPlace, relative: string): Promise<EntryKind | null> {
   let dir = root;
   const segments = relative.split('/');
   for (const [i, segment] of segments.entries()) {
-    const info = await exactChild(dir, segment);
+    const info = await exactChild(names, dir, segment);
     if (info === null) return null;
     if (i === segments.length - 1) return entryKindOf(info);
     if (info.isSymbolicLink() || !info.isDirectory()) return null;
@@ -36,18 +44,25 @@ export async function exactEntry(root: string, relative: string): Promise<EntryK
  * Why readMedia refuses a handle before reading it, or null when it names a regular file. A data handle that is a
  * link or another non-regular entry gets its own refusal; anything else that is not a regular file is missing.
  */
-export async function presenceProblem(root: string, handle: string, image: boolean): Promise<PresenceProblem | null> {
-  const kind = await exactEntry(root, handle);
+export async function presenceProblem(
+  place: EntryPlace,
+  handle: string,
+  image: boolean,
+): Promise<PresenceProblem | null> {
+  const kind = await exactEntry(place, handle);
   if (kind === 'file') return null;
   const refused = image || kind === null ? null : unreadableData(handle, kind);
   return refused ?? missing(handle, image);
 }
 
-// The lstat of `name` in `dir` when the folder lists exactly that name (letter case included); null otherwise.
-async function exactChild(dir: string, name: string): Promise<Stats | null> {
-  const names = await readdir(dir).catch(() => null);
-  if (names === null || !names.includes(name)) return null;
-  return lstat(path.join(dir, name)).catch(() => null);
+// The lstat of `name` in `dir` when the folder lists exactly that name (letter case included); null otherwise. Most
+// questions are about a file that may be there (a pointer, a record): when nothing is, no folder is listed.
+async function exactChild(names: FolderNames, dir: string, name: string): Promise<Stats | null> {
+  const info = await lstat(path.join(dir, name)).catch(() => null);
+  if (info === null) return null;
+  // Not in what was listed: another letter case, or a file that came later. Asked again.
+  const isExact = (await names.has(dir, name)) || (await new FolderNames().has(dir, name));
+  return isExact ? info : null;
 }
 
 function entryKindOf(info: Stats): EntryKind | null {

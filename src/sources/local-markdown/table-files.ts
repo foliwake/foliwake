@@ -4,6 +4,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { FolderNames } from '../../shared/folder-names.js';
 import type { ReadTableFileRequest, SourceDiagnostic, TableFileResult } from '../plugin-api.js';
 import { readWithin } from './data-media.js';
 import { exactEntry } from './entries.js';
@@ -48,7 +49,7 @@ export async function readLocalTableFile(
   if (!named.includes(request.path) || !isPlainPath(request.path)) {
     return fail('SOURCE_INVALID_OUTPUT', `${request.path} is not a table file of this site's collections`);
   }
-  const kind = await exactEntry(root, request.path);
+  const kind = await exactEntry({ root, names: new FolderNames() }, request.path);
   if (kind === 'link') return fail('SOURCE_UNSUPPORTED', `${request.path} is a symbolic link; links are not followed`);
   if (kind !== 'file') return fail('SOURCE_ITEM_MISSING', `${request.path} is not a file of the folder`, 'missing');
   const absolute = path.join(root, ...request.path.split('/'));

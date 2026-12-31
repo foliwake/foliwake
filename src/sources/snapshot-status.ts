@@ -98,6 +98,7 @@ export function refuseStalePages({
   }
   const problems: string[] = [];
   const warnings: string[] = [];
+  const bound = new Map(state.bindings.map((binding) => [binding.page_id, binding]));
   for (const s of stale) {
     const kept = s.selected
       ? `snapshot ${s.selected.snapshot} from ${s.selected.selected_at}`
@@ -105,7 +106,7 @@ export function refuseStalePages({
     const pagesOf =
       requested === null
         ? []
-        : requested.filter((id) => state.bindings.some((b) => b.page_id === id && b.source === s.source));
+        : requested.filter((id) => bound.get(id)?.source === s.source);
     if (s.disabled || useSelected.includes(s.source)) {
       if (requested === null || pagesOf.length) warnings.push(keptWarning(s, kept));
       continue;
@@ -117,7 +118,7 @@ export function refuseStalePages({
         : pagesOf.filter(
             (id) =>
               s.whole ||
-              state.bindings.some((b) => b.page_id === id && b.source === s.source && failedNatives.has(b.native_id)),
+              failedNatives.has(bound.get(id)!.native_id), // a page of this source (pagesOf)
           );
     if (failed !== null && failed.length === 0) {
       if (pagesOf.length)

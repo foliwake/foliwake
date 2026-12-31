@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { IMAGE_CONTENT_TYPES, IMAGE_EXTENSIONS, isImageExtension } from '@foliwake/release-formats/constants';
 
+import type { FolderNames } from '../shared/folder-names.js';
 import { isArtReference, resolveArtReference } from './art-keys.js';
 import {
   CONTROL,
@@ -52,6 +53,8 @@ export interface ImageReferenceInput {
   country?: string | null;
   /** The folder whose `_art/` an `art:` key resolves in (art-keys.ts artRootOf); absent: `contentRoot`. */
   artRoot?: string | undefined;
+  /** The folders this build has listed already (local-path.ts findExactFile). */
+  names?: FolderNames | undefined;
 }
 
 export type MediaFileResolution = { ok: true; absolutePath: string; contentType: string } | { ok: false; code: string };
@@ -76,6 +79,7 @@ async function checkSegments(
   contentRoot: string,
   segments: readonly string[],
   label: string,
+  names?: FolderNames,
 ): Promise<ImageReferenceCheck> {
   if (segments.some((segment) => segment.startsWith('.'))) {
     return fail(
@@ -88,7 +92,7 @@ async function checkSegments(
   if (extension && !isImageExtension(extension)) {
     return fail('CONTENT_IMAGE_TYPE', `Image type "${extension}" is not supported for ${label}.`, TYPE_FIX);
   }
-  const found = await findExactFile(contentRoot, segments);
+  const found = await findExactFile(contentRoot, segments, names);
   if (!found.ok) return fileFailure(found, label);
   if (!extension || !isImageExtension(extension)) {
     // a non-empty extension is an image extension here (checked above)
@@ -140,7 +144,7 @@ function fileFailure(found: FileProblem, label: string): ImageReferenceFailure {
  * `sourceFile` is the absolute path of the Markdown file.
  */
 export async function checkImageReference(input: ImageReferenceInput): Promise<ImageReferenceCheck> {
-  const { contentRoot, sourceFile, reference } = input;
+  const { contentRoot, sourceFile, reference, names } = input;
   const shown = JSON.stringify(reference);
   if (reference.trim() === '') {
     return fail(
@@ -152,11 +156,11 @@ export async function checkImageReference(input: ImageReferenceInput): Promise<I
   if (CONTROL.test(reference)) return controlFailure(shown);
   if (isArtReference(reference)) {
     const art = { contentRoot, artRoot: input.artRoot ?? contentRoot, reference, country: input.country ?? null };
-    return resolveArtReference(art, (segments, label) => checkSegments(contentRoot, segments, label));
+    return resolveArtReference(art, (segments, label) => checkSegments(contentRoot, segments, label, names));
   }
   const lexical = relativeSegments(contentRoot, sourceFile, reference);
   if (!lexical.ok) return lexicalFailure(lexical, shown);
-  return checkSegments(contentRoot, lexical.segments, shown);
+  return checkSegments(contentRoot, lexical.segments, shown, names);
 }
 
 function controlFailure(shown: string): ImageReferenceFailure {
@@ -235,9 +239,11 @@ export function imageReferencePath({ contentRoot, sourceFile, reference }: Image
 export async function resolveMediaFile({
   contentRoot,
   relativePath,
+  names,
 }: {
   contentRoot: string;
   relativePath: unknown;
+  names?: FolderNames | undefined;
 }): Promise<MediaFileResolution> {
   if (
     typeof relativePath !== 'string' ||
@@ -254,7 +260,7 @@ export async function resolveMediaFile({
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
     return { ok: false, code: 'CONTENT_IMAGE_PATH' };
   }
-  const result = await checkSegments(contentRoot, segments, JSON.stringify(relativePath));
+  const result = await checkSegments(contentRoot, segments, JSON.stringify(relativePath), names);
   if (!result.ok) return { ok: false, code: result.code };
   return { ok: true, absolutePath: result.absolutePath, contentType: result.contentType };
 }

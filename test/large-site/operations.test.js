@@ -1,14 +1,23 @@
 // What the operations of a site cost at two sizes, in counts and not in time: list entries visited, rows of the state
-// database, JSON parsed and written, requests and bytes of the store. A search through all pages for each page fails
-// here on any machine, and so does a new walk through all pages that looks at more than a little of each. The site
-// and the counts: tools/large-site.
+// database, JSON parsed and written, requests and bytes of the store, folders listed and files copied. A search
+// through all pages for each page fails here on any machine, and so does a new walk through all pages that looks at
+// more than a little of each. The site and the counts: tools/large-site.
 // By hand at a real size: FOLIWAKE_LARGE_SITE_PAGES=20000 node --test test/large-site/operations.test.js
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { cleanupAll } from '../publish/helpers.js';
-import { LARGE, READING_WORK, SMALL, assertLinear, assertNoUploads, assertVisitsPerPage, shareOf } from './counts.js';
+import {
+  FOLDER_WORK,
+  LARGE,
+  READING_WORK,
+  SMALL,
+  assertLinear,
+  assertNoUploads,
+  assertVisitsPerPage,
+  shareOf,
+} from './counts.js';
 
 /**
  * Each operation, in the order they run, with the most list entries it may visit for each page of the site: about one
@@ -85,6 +94,7 @@ after(cleanupAll);
 for (const [name, { atMost, sameRequests = false, isRead = false }] of Object.entries(OPERATIONS)) {
   test(`${name}: the work grows no faster than the site`, () => {
     assertLinear(name, small[name], large[name], isRead ? READING_WORK : undefined);
+    assertLinear(name, small[name], large[name], FOLDER_WORK);
     if (isRead) assertNoUploads(name, small[name], large[name]);
     assertVisitsPerPage(name, small[name], large[name], atMost);
     if (sameRequests) assert.equal(large[name].requests, small[name].requests, 'the same number of store requests');

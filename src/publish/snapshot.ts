@@ -18,6 +18,7 @@ import type { Diagnostic } from '../content/diagnostics.js';
 import { type PageResult, type SiteResult, buildSite } from '../content/index.js';
 import type { BlockPack } from '../content/pack.js';
 import type { PageMapper } from '../content/page-mapping.js';
+import { isInside } from '../content/local-path.js';
 import { LOCAL_REFERENCE_ASSETS } from '../content/reference-resolve.js';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
@@ -89,7 +90,11 @@ export interface PinSnapshotOptions {
    * Absent (single root): unchanged behaviour.
    */
   sourceRoots?: readonly string[] | null | undefined;
-  /** F2: a directory on the content root's file system where the pin is built with hard links (an immutable content root: selected snapshots); null: copied into the system temp folder. */
+  /**
+   * F2: a directory on the content root's file system where the pin is built with hard links (an immutable content
+   * root: selected snapshots). A root inside it is a pin already and is read where it is; its maker removes it. null:
+   * copied into the system temp folder.
+   */
   pinWithLinks?: string | null | undefined;
   /** The path mappings of the content root's sources (buildSite `mapper`); absent: none. */
   mapper?: PageMapper | null | undefined;
@@ -208,6 +213,13 @@ export function pageCacheStateDirOf(dbPath: string | undefined): string | undefi
   return dbPath === undefined || dbPath === ':memory:' ? undefined : path.dirname(path.resolve(dbPath));
 }
 
+/** The content as an operation reads it: nobody else writes below `root`, which is below `dir`. */
+interface Pin {
+  dir: string;
+  root: string;
+  remove(): Promise<void>;
+}
+
 /** The pin's private directory: beside an immutable content root (links), else in the system temp folder. */
 async function pinDirectory(pinWithLinks: string | null): Promise<string> {
   if (pinWithLinks === null) return mkdtemp(path.join(os.tmpdir(), 'content-snapshot-'));
@@ -215,27 +227,53 @@ async function pinDirectory(pinWithLinks: string | null): Promise<string> {
   return mkdtemp(path.join(pinWithLinks, 'content-snapshot-'));
 }
 
+/**
+ * The name of the pinned root below its directory: that of the content folder below `cwd`. A root that the state
+ * directory holds is `content`: its own path differs from one snapshot to the next, and with it the file every
+ * diagnostic names and every key of the page cache would.
+ */
+function pinnedName({ cwd, contentRoot, pinWithLinks = null }: PinSnapshotOptions): string {
+  const relative = path.relative(cwd, contentRoot);
+  const isBelow = relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+  return isBelow && pinWithLinks === null ? relative : 'content';
+}
+
+/**
+ * Whether the content root is a pin already: where pins are made there is nothing but private directories, each of one
+ * operation (sources/snapshots.ts resolveContentRoot, a site with several sources).
+ */
+const isPinned = ({ contentRoot, pinWithLinks = null }: PinSnapshotOptions): boolean =>
+  pinWithLinks !== null && isInside(pinWithLinks, contentRoot);
+
 const CONTENT_MISSING =
   'The content folder, or a part of it, is gone or cannot be read, so its pages could not be taken. Put it back or ' +
   'let the account that runs Foliwake read it, then try again. ' +
   'Nothing was changed.';
 
-// The content root copied (or linked) into the pin directory; returns the pinned root.
-async function pinContentRoot(dir: string, options: PinSnapshotOptions): Promise<string> {
-  const { cwd, contentRoot, pinWithLinks = null } = options;
-  let relative = path.relative(cwd, contentRoot);
-  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) relative = 'content';
-  const snapshotRoot = path.join(dir, relative);
-  // Never an empty or partial copy in its place: the pages that lack would leave the preview.
-  const missing = (cause: unknown): never => {
-    if (isOutOfHandles(cause)) throw cause;
-    throw new PublishError('PUBLISH_CONTENT_MISSING', CONTENT_MISSING, { cause });
-  };
-  const pinnedRoot = await realpath(contentRoot).catch(missing);
+// Never an empty or partial copy in its place: the pages that lack would leave the preview.
+function contentMissing(cause: unknown): never {
+  if (isOutOfHandles(cause)) throw cause;
+  throw new PublishError('PUBLISH_CONTENT_MISSING', CONTENT_MISSING, { cause });
+}
+
+// The content root copied (or linked) into a pin directory of its own; one that is a pin is read where it is, and
+// whoever made it removes it.
+async function pinContentRoot(options: PinSnapshotOptions): Promise<Pin> {
+  const { contentRoot, pinWithLinks = null } = options;
+  const from = await realpath(contentRoot).catch(contentMissing);
+  if (isPinned(options)) return { dir: path.dirname(contentRoot), root: contentRoot, remove: async () => {} };
+  const dir = await pinDirectory(pinWithLinks);
+  const remove = () => rm(dir, { recursive: true, force: true });
+  const root = path.join(dir, pinnedName(options));
   const copy = pinWithLinks ? linkTree : copyTree;
-  const copied = phase('content.copy', () => copy(pinnedRoot, snapshotRoot));
-  await copied.catch((error: unknown) => (error instanceof UnreadableTree ? missing(error) : Promise.reject(error)));
-  return snapshotRoot;
+  try {
+    await phase('content.copy', () => copy(from, root));
+  } catch (error) {
+    await remove();
+    if (error instanceof UnreadableTree) contentMissing(error);
+    throw error;
+  }
+  return { dir, root, remove };
 }
 
 // The image variants of the pinned root; `mediaRead` lists the sources whose bytes were read.
@@ -283,7 +321,8 @@ function pinnedData(snapshotRoot: string, options: PinSnapshotOptions): PublishD
 }
 
 // The snapshot's site and the helpers bound to it.
-async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnapshotOptions): Promise<PinnedSnapshot> {
+async function snapshotOver(pin: Pin, options: PinSnapshotOptions): Promise<PinnedSnapshot> {
+  const { dir, root: snapshotRoot } = pin;
   const mediaRead: string[] = []; // content-root-relative sources whose bytes were read
   const media = pinnedMedia(snapshotRoot, options, mediaRead);
   const data = pinnedData(snapshotRoot, options);
@@ -304,12 +343,12 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
     site,
     mediaRead,
     prepareEntry: (page) => prepareEntry(context, page),
-    dispose: () => rm(dir, { recursive: true, force: true }),
+    dispose: () => pin.remove(),
   };
 }
 
 /**
- * Copies the content root and builds the site from the copy with published
+ * Copies the content root (pinContentRoot) and builds the site from the copy with published
  * media URLs. Returns helpers bound to the snapshot; call `dispose()`.
  *
  * `pageIds` null renders every page. `keyPrefix` prefixes body blob and
@@ -317,13 +356,12 @@ async function snapshotOver(dir: string, snapshotRoot: string, options: PinSnaps
  * copy is complete and before anything is rendered (tests).
  */
 export async function pinSnapshot(options: PinSnapshotOptions): Promise<PinnedSnapshot> {
-  const dir = await pinDirectory(options.pinWithLinks ?? null);
+  const pin = await pinContentRoot(options);
   try {
-    const snapshotRoot = await pinContentRoot(dir, options);
     if (typeof options.afterPin === 'function') await options.afterPin();
-    return await snapshotOver(dir, snapshotRoot, options);
+    return await snapshotOver(pin, options);
   } catch (error) {
-    await rm(dir, { recursive: true, force: true });
+    await pin.remove();
     throw error;
   }
 }

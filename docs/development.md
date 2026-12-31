@@ -215,6 +215,7 @@ pnpm build
 node tools/large-site/measure.mjs --pages 5000            # milliseconds of a preview and a publication of one page
 node tools/large-site/measure.mjs --pages 5000 --count    # what they looked at: list entries, rows, JSON, requests
 node tools/large-site/measure.mjs --pages 18800 --files 2 # the work on the releases alone, without the folder
+node tools/large-site/measure.mjs --pages 1250 --flat     # all pages of a language in one folder; previews all too
 ```
 
 The tests in `test/large-site` compare the counts of the operations and lookups they name at two small sizes, and fail
@@ -222,6 +223,10 @@ in CI when one grows faster than the site. They see walks through arrays, Maps, 
 index, and only the operations they run: a new operation or lookup over all pages needs a test of its own there.
 `FOLIWAKE_LARGE_SITE_PAGES=6000` runs the same tests at a real size. To find a page of a release by its
 ID use `findEntry` or `pagesById`: they walk the release once.
+
+The counts of files (folders listed, the names they gave, files copied or linked) see only `node:fs/promises`. Whoever
+asks for the exact letter case of a file passes on the `FolderNames` of its build or scan (`src/shared/folder-names.ts`),
+so a folder is listed once for all its files; one is never kept for a later build or scan.
 
 ## Repository layout
 

@@ -1,4 +1,5 @@
 // What the content generator asks of a media provider (index.ts), and what a described image is.
+import type { FolderNames } from '../shared/folder-names.js';
 
 /** Source size limits (§5.2). */
 export interface MediaLimits {
@@ -34,5 +35,6 @@ export type MediaDescription = DescribedImage | MediaFailure;
 
 /** What the content generator needs from a media provider. */
 export interface MediaProvider {
-  describe(relativePath: string): Promise<MediaDescription>;
+  /** `names`: the folders the build that asks has listed already; absent: they are listed for this image. */
+  describe(relativePath: string, names?: FolderNames): Promise<MediaDescription>;
 }

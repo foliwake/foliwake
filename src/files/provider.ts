@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { findExactFile } from '../content/local-path.js';
 import { localMediaUrl } from '../content/media.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type Companion, companionsRecordOf, parseCompanions } from './companions.js';
 import { type CheckRun, checkPageFile, sizeProblem } from './check-format.js';
 import {
@@ -18,7 +19,7 @@ import {
   kindFor,
 } from './kinds.js';
 import { COMPANION_MAX_BYTES, COMPANIONS_RECORD_MAX_BYTES, megabytes } from './limits.js';
-import { type BlobLookup, findPointerFile, resolvePointed } from './pointed.js';
+import { type BlobLookup, type FilePlace, findPointerFile, resolvePointed } from './pointed.js';
 import type { Pointer } from './pointer.js';
 
 /** A companion file as described: its size too. */
@@ -50,8 +51,11 @@ export type DataFailure = { ok: false; code: string; message: string; fix: strin
 export type DataDescription = DescribedData | DataFailure;
 
 export interface DataProvider {
-  /** `label`: how a message names the file (the link as written); absent: the path. */
-  describe(relativePath: string, label?: string): Promise<DataDescription>;
+  /**
+   * `label`: how a message names the file (the link as written); absent: the path. `names`: the folders the build that
+   * asks has listed already; absent: they are listed for this file.
+   */
+  describe(relativePath: string, label?: string, names?: FolderNames): Promise<DataDescription>;
 }
 
 /** The local provider; with `blobs` (a sync) a pointer's blob is looked for in the site's store. */
@@ -65,8 +69,8 @@ export function createLocalDataProvider(options: {
   const { contentRoot, settings, blobs = null } = options;
   const run: CheckRun = { signal: options.signal };
   return {
-    describe: (relativePath, label = JSON.stringify(relativePath)) =>
-      describeData({ contentRoot, settings, relativePath, label, blobs, run }, localMediaUrl(relativePath)),
+    describe: (relativePath, label = JSON.stringify(relativePath), names) =>
+      describeData({ contentRoot, settings, relativePath, label, blobs, run, names }, localMediaUrl(relativePath)),
   };
 }
 
@@ -79,6 +83,7 @@ interface DataFile {
   blobs?: BlobLookup | null;
   /** How the whole check of a file is run and stopped. */
   run?: CheckRun;
+  names?: FolderNames | undefined;
 }
 
 /** What a data file's bytes are, before its companions: from the file itself or from its pointer. */
@@ -93,7 +98,7 @@ export async function describeData(file: DataFile, url: string): Promise<DataDes
   if (kind === null || format === null) return missing(file.label);
   const bytes = await describeBytes(file, kind, format);
   if (!bytes.ok) return bytes;
-  const companions = await describeCompanions(file.contentRoot, file.relativePath);
+  const companions = await describeCompanions(file, file.relativePath);
   if (!companions.ok) return companions;
   return described(file, url, { kind, extension, bytes, companions });
 }
@@ -124,11 +129,11 @@ function described(
 
 // The pointer when the path has one (file-layer §4, rule 1), else the real file (rule 2).
 async function describeBytes(file: DataFile, kind: FileKind, format: FileFormat): Promise<DescribedBytes> {
-  const { contentRoot, settings, relativePath, label } = file;
-  const pointerFile = await findPointerFile(contentRoot, relativePath);
+  const { contentRoot, settings, relativePath, label, names } = file;
+  const pointerFile = await findPointerFile(file, relativePath);
   if (pointerFile !== null) {
     const { blobs = null, run = {} } = file;
-    const request = { contentRoot, settings, relativePath, label, kind, format, blobs, run };
+    const request = { contentRoot, settings, relativePath, label, kind, format, blobs, run, names };
     const pointed = await resolvePointed(request, pointerFile);
     if (!pointed.ok) return pointed;
     const features = pointed.features === undefined ? {} : { features: pointed.features };
@@ -139,8 +144,8 @@ async function describeBytes(file: DataFile, kind: FileKind, format: FileFormat)
 }
 
 async function describeRealFile(file: DataFile, kind: FileKind, format: FileFormat): Promise<DescribedBytes> {
-  const { contentRoot, settings, relativePath, label } = file;
-  const found = await findExactFile(contentRoot, relativePath.split('/'));
+  const { contentRoot, settings, relativePath, label, names } = file;
+  const found = await findExactFile(contentRoot, relativePath.split('/'), names);
   if (!found.ok) return missing(label);
   const tooLarge = sizeProblem({ kind, format, label }, settings, found.size);
   if (tooLarge !== null) return { ok: false, ...tooLarge };
@@ -158,9 +163,9 @@ type CompanionsListed = { ok: true; record: string | null; list: DescribedCompan
 type CompanionsFound = CompanionsListed | DataFailure;
 
 // The record next to the data file, when there is one, and every file it names.
-async function describeCompanions(contentRoot: string, dataFile: string): Promise<CompanionsFound> {
+async function describeCompanions(place: FilePlace, dataFile: string): Promise<CompanionsFound> {
   const record = companionsRecordOf(dataFile);
-  const found = await findExactFile(contentRoot, record.split('/'));
+  const found = await findExactFile(place.contentRoot, record.split('/'), place.names);
   if (!found.ok && found.problem === 'missing' && !found.near) return { ok: true, record: null, list: [] };
   const shown = JSON.stringify(path.posix.basename(record));
   if (!found.ok) return companionFailure(`${shown} cannot be read.`, 'Make it a regular file next to the data file.');
@@ -172,7 +177,7 @@ async function describeCompanions(contentRoot: string, dataFile: string): Promis
   if (!parsed.ok) return { ok: false, code: parsed.code, message: parsed.message, fix: parsed.fix };
   const list: DescribedCompanion[] = [];
   for (const companion of parsed.companions) {
-    const described = await describeCompanion(contentRoot, companion, shown);
+    const described = await describeCompanion(place, companion, shown);
     if (!described.ok) return described;
     list.push(described.companion);
   }
@@ -181,9 +186,9 @@ async function describeCompanions(contentRoot: string, dataFile: string): Promis
 
 type CompanionFound = { ok: true; companion: DescribedCompanion } | DataFailure;
 
-async function describeCompanion(contentRoot: string, companion: Companion, record: string): Promise<CompanionFound> {
+async function describeCompanion(place: FilePlace, companion: Companion, record: string): Promise<CompanionFound> {
   const file = JSON.stringify(path.posix.basename(companion.name));
-  const found = await findExactFile(contentRoot, companion.name.split('/'));
+  const found = await findExactFile(place.contentRoot, companion.name.split('/'), place.names);
   if (!found.ok) {
     const near = found.problem === 'missing' && found.near ? ` (the name on disk is "${found.near}")` : '';
     return companionFailure(

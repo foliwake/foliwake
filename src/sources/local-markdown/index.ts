@@ -35,7 +35,8 @@ import { readLocalTableFile } from './table-files.js';
 import { frontMatterId, imageReferences, isValidPageId, substituteFrontMatterId } from '../plugin-helpers.js';
 import { dataLimitOf, dataMediaTypeOf } from '../plugin-helpers.js';
 import { dataMedia, readWithin } from './data-media.js';
-import { exactEntry, presenceProblem } from './entries.js';
+import { type EntryPlace, exactEntry, presenceProblem } from './entries.js';
+import { FolderNames } from '../../shared/folder-names.js';
 
 export const LOCAL_MARKDOWN_ID = 'local-markdown';
 export const LOCAL_MARKDOWN_NORMALIZATION = 'local-markdown/1';
@@ -90,13 +91,16 @@ interface ScanEntry {
   validId: boolean;
 }
 
-interface Scan {
-  root: string;
+interface Scan extends EntryPlace {
   items: ScanEntry[];
   byNativeId: Map<string, ScanEntry[]>;
   /** Media handles this scan issued (folder-relative paths). */
   handles: Set<string>;
 }
+
+const newScan = (root: string, found: Pick<Scan, 'items' | 'byNativeId'>): Scan => {
+  return { ...found, root, names: new FolderNames(), handles: new Set() };
+};
 
 class FolderLimit extends Error {}
 
@@ -234,7 +238,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       if (!opened.ok) throw new Error(opened.diagnostic.message);
       const { selected, byNativeId } = await scanEntries(opened.root, await listMarkdown(opened.root, op), scope);
       const scanId = `lm_${randomBytes(8).toString('hex')}`;
-      scans.set(scanId, { root: opened.root, items: selected, byNativeId, handles: new Set() });
+      scans.set(scanId, newScan(opened.root, { items: selected, byNativeId }));
       // A folder has no upstream identity beyond its pages' ids: binding null.
       return { scanId, consistency: 'observed-current', revision: null, binding: null };
     },
@@ -331,7 +335,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       if (!mediaType) return fail('CONTENT_IMAGE_TYPE', `${request.handle} is not a supported image type`);
       const absolute = path.join(scan.root, ...request.handle.split('/'));
       // Same rule as the content contract: a regular file, no link, exact case of every segment (entries.ts).
-      const absent = await presenceProblem(scan.root, request.handle, isImageHandle(request.handle));
+      const absent = await presenceProblem(scan, request.handle, isImageHandle(request.handle));
       if (absent) return fail(absent.code, absent.message, false, absent.fix);
       try {
         const info = await lstat(absolute);
