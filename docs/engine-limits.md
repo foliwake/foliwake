@@ -1073,6 +1073,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Publishing
 
+- A second fence of a reference counts up in `fences`, so that its token is a new one also where tokens come from the
+  content. An older engine that fences the same reference keeps the count as it is. So this holds only while every
+  engine that writes to the site has it.
 - `channels.changes` with `detail` tells how the preview differs from live, page by page: pictures and files a page
   would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` (`@foliwake/cli` 0.27.0
   or newer) shows it; no screen does yet.
