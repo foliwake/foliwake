@@ -24,7 +24,7 @@ import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
-import { pageOf, reviewMediaKey } from './release.js';
+import { pageOf, reviewCache, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
@@ -376,8 +376,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
 
   // ---------------------------------------------------------------- review route
 
-  const releases = new Map<string, PreviewRelease>(); // immutable per site release
-  const descriptors = new Map<string, unknown>(); // code release ID -> its component descriptor (immutable)
+  const releases = reviewCache<PreviewRelease>(); // immutable per site release
+  const descriptors = reviewCache<unknown>(); // code release ID -> its component descriptor (immutable)
   const descriptorProblems = new Set<string>(); // code release IDs whose descriptor failed (logged once)
 
   // The descriptor for the shell's component stylesheet links only: when it cannot be read

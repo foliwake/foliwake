@@ -2,6 +2,7 @@
 // its raw reader, verified against their recorded digests, the release view, the page list of a
 // version and the availability check of a release.
 
+import { memoryOfRecord } from '@foliwake/origin/bounded-map';
 import type { RawRecordResult } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
@@ -71,7 +72,7 @@ export async function readRecord<T>(state: SiteState, key: string, read: () => P
   const value = got.value;
   if (!value || typeof value !== 'object')
     throw new HistoryProblem(500, 'integrity', `The retained record ${key} is not a record.`);
-  state.records.set(key, value);
+  state.records.set(key, value, memoryOfRecord(got.body.byteLength));
   return value as T;
 }
 
@@ -107,7 +108,7 @@ export async function readShell(state: SiteState, view: ReleaseView): Promise<Sh
   }
   if (!value || typeof value !== 'object')
     throw new HistoryProblem(500, 'integrity', `The retained page shell ${key} is not a record.`);
-  state.records.set(key, value);
+  state.records.set(key, value, memoryOfRecord(bytes.byteLength));
   return value as ShellRecord;
 }
 
@@ -127,7 +128,7 @@ export async function readTemplates(state: SiteState, view: ReleaseView): Promis
     throw new HistoryProblem(500, 'integrity', `The retained template registry ${key} failed its digest check.`);
   const { registry } = parseTemplateRegistry(bytes.toString('utf8'));
   if (!registry) throw new HistoryProblem(500, 'integrity', `The retained template registry ${key} is not valid.`);
-  state.records.set(key, registry);
+  state.records.set(key, registry, memoryOfRecord(bytes.byteLength));
   return registry;
 }
 
@@ -157,7 +158,7 @@ export async function readDescriptor(state: SiteState, view: ReleaseView): Promi
   } catch {
     return null;
   }
-  state.records.set(key, value);
+  state.records.set(key, value, memoryOfRecord(bytes.byteLength));
   return value;
 }
 

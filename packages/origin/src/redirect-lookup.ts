@@ -22,7 +22,6 @@ type Table = ReadonlyMap<string, RedirectRule>;
 export function redirectTables(
   store: Pick<Store, 'get' | 'getStream' | 'readBounded'>,
   cache: BoundedMap<unknown>,
-  limited: boolean,
   prefix: KeyPrefix = '',
 ) {
   const pending = new Map<string, Promise<Table>>();
@@ -32,7 +31,7 @@ export function redirectTables(
     const rules = object.status === 'ok' && parseRedirectObject(object.body, manifest);
     if (!rules) throw new Unavailable('Missing or invalid redirect object');
     // Allow for two-byte strings, the map, row objects and their private source locations.
-    cache.set(id, rules, limited ? manifest.bytes * 2 + manifest.rows * 384 : 1);
+    cache.set(id, rules, manifest.bytes * 2 + manifest.rows * 384);
     return rules;
   }
 

@@ -2,6 +2,7 @@
 // built from it and the review route serves it. Only immutable records and
 // digest-checked bodies are read; the mutable refs/preview.json is never
 // consulted here.
+import { type BoundedMap, createRecordCache } from '@foliwake/origin/bounded-map';
 import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
 import { TEMPLATES_FILE } from '@foliwake/release-formats/templates';
 import type { ShellRecord } from '../publish/code.js';
@@ -43,6 +44,9 @@ export interface PreviewRelease {
   cr: ContentReleaseRecord;
   cd: CodeReleaseRecord;
 }
+
+/** Preview releases by ID, or what is read with them, for the review pages: bounded by bytes. */
+export const reviewCache = <V>(): BoundedMap<V> => createRecordCache<V>();
 
 /** The records of one committed preview site release (immutable keys only). */
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
