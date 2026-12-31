@@ -27,8 +27,11 @@ export type FinishableOperation =
   { kind: 'operation'; id: string } | { kind: 'commit'; id: string; of: 'live' | 'preview' };
 
 export interface DetailsProblem {
-  /** `unclear`: something is damaged or unknown. `waiting`: the site was busy or unfinished for a week. */
-  kind: 'unclear' | 'waiting';
+  /**
+   * `unclear`: something is damaged or unknown. `waiting`: the site was busy or unfinished for a week. `held`: the
+   * server's clock has no steady week. `locked`: a process on another computer has the site, or had it.
+   */
+  kind: 'unclear' | 'waiting' | 'held' | 'locked';
   since: string | null;
   /** The look of the server that met it; null: it is so now. */
   seenAt: string | null;

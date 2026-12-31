@@ -11,6 +11,7 @@ import type { Site } from '../../sites/config.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
 import { openForNotes } from './looks.js';
 import { type Blocker, isUncertain, shown } from './rule.js';
+import type { InspectedSite } from './site-report.js';
 
 /** Rows of the publisher in one read: a body can have more than a megabyte. */
 const ROWS_AT_ONCE = 10;
@@ -65,6 +66,29 @@ async function ownerProblem(db: DatabaseSync, site: Site): Promise<Blocker | nul
   const ofFolder = folder.blockersWith(hasPublications(db)).find(isUncertain);
   if (ofFolder !== undefined) return ofFolder;
   return otherInCore(db, site.id) ?? (folder.mayHaveOtherNames ? null : otherInPublisher(db, site.id));
+}
+
+/** Whether anything in the database or beside it names another site, or it cannot be told. */
+async function mayBeOthers(site: Site): Promise<boolean> {
+  const db = new DatabaseSync(site.dbPath, { readOnly: true });
+  try {
+    db.exec(`PRAGMA busy_timeout = ${SHORT_WAIT_MS}`);
+    return (await ownerProblem(db, site)) !== null;
+  } catch {
+    return true;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Whether the site may be written into by what the scan found. A table without a column that the scan needs was not
+ * read: whose it is has to be looked up apart.
+ */
+export async function isProvenOwner(site: Site, { isOwnDatabase, report }: InspectedSite): Promise<boolean> {
+  if (!isOwnDatabase) return false;
+  const isUnread = report.blocked?.first.some(({ reason }) => reason === 'missing-evidence') ?? false;
+  return !isUnread || !(await mayBeOthers(site));
 }
 
 function turnLogOn(dbPath: string): ReadyToRead {

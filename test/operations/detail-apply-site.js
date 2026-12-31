@@ -130,14 +130,14 @@ export async function applyInProcess({ file, seen, ...rest }, { blocks } = {}) {
   return { code, signal, result: stdout === '' ? null : JSON.parse(stdout) };
 }
 
-/** Holds the site's state lock as a command of this process would; the answer gives it back. */
-export function holdSite(site) {
+/** Holds the site's state lock as a command of this process would, or one elsewhere; the answer gives it back. */
+export function holdSite(site, host = os.hostname()) {
   const at = new Date().toISOString();
   withDatabase(site, (db) => {
     createStateLock(db); // makes its table
     const sql = `INSERT INTO state_lock (id, owner, pid, host, command, acquired_at)
       VALUES (1, 'test', ?, ?, 'test', ?)`;
-    db.prepare(sql).run(process.pid, os.hostname(), at);
+    db.prepare(sql).run(process.pid, host, at);
   });
   return () => withDatabase(site, (db) => db.exec("DELETE FROM state_lock WHERE owner = 'test'"));
 }

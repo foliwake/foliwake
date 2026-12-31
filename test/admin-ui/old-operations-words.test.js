@@ -102,6 +102,10 @@ test('problems: what is so now, and what the last look met, with the operation w
   assert.match(seen, /could not be removed when the server last looked, 20 Jan 2025 10:31: it is damaged\.$/);
   const waiting = problemText({ ...problem, kind: 'waiting', seenAt: AT, operation: 'co_1' });
   assert.match(waiting, /since 20 Jan 2025 10:31: operation co_1: it is damaged\.$/);
+  const held = problemText({ ...problem, kind: 'held', seenAt: AT, reason: 'no steady week' });
+  assert.match(held, /could remove no old details by itself when it last looked, 20 Jan 2025 10:31: no steady week\.$/);
+  const locked = problemText({ ...problem, kind: 'locked', seenAt: AT, reason: 'the site is busy' });
+  assert.match(locked, /last looked, 20 Jan 2025 10:31, the site is busy\. If that process is surely gone, run /);
 });
 
 const amount = (operations, bytes = 0) => ({ operations, bytes });

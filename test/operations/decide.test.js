@@ -177,6 +177,14 @@ describe('nothing is approved', T, () => {
     assertUntouched(site);
   });
 
+  test('in a database without a column that tells whose it is: neither choice', async () => {
+    const { site } = await filledSite(root);
+    withDatabase(site, (db) => db.exec('ALTER TABLE core_operations RENAME COLUMN site TO former'));
+    assert.equal((await showSite(site, now)).isOwnDatabase, false);
+    for (const choice of ['remove', 'keep']) assert.equal((await decide(site, choice)).state, 'blocked', choice);
+    assertUntouched(site);
+  });
+
   test('without a state database: none is made for the approval', async () => {
     const { site } = await filledSite(root);
     const empty = { ...site, dbPath: path.join(site.stateDir, 'none.sqlite') };

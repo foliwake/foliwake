@@ -9,7 +9,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { detailsView } from '../../dist/operations/detail-removal/owner-view.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
-import { DUE, filledSite, setKeepDays, withDatabase } from './detail-apply-site.js';
+import { DUE, filledSite, holdSite, setKeepDays, withDatabase } from './detail-apply-site.js';
 import { NOW, addCore, addIntent, bind, intentOf } from './detail-removal-site.js';
 import { approve, look, observeForAWeek } from './look-after-site.js';
 
@@ -97,6 +97,25 @@ describe('something in the way', T, () => {
     const { problem, due } = await detailsView(site, NOW);
     assert.deepEqual([problem.kind, problem.operation, problem.finish], ['unclear', 'co_broken', null]);
     assert.deepEqual([problem.seenAt, due], [NOW.toISOString(), null]);
+  });
+
+  test('a lock from another computer, and a clock without a steady week: at once, with what helps', async () => {
+    const locked = await siteWith();
+    await look(locked);
+    const release = holdSite(locked, 'elsewhere');
+    await look(locked);
+    const { problem, due } = await detailsView(locked, NOW);
+    assert.deepEqual([problem.kind, problem.seenAt, due], ['locked', NOW.toISOString(), null]);
+    assert.match(problem.reason, /on elsewhere$/);
+    release();
+
+    const held = await siteWith({ approved: 90 });
+    await look(held);
+    withDatabase(held, (db) => db.exec("UPDATE operation_looks SET restarts = 3, restart_reason = 'a new copy'"));
+    await look(held);
+    const found = (await detailsView(held, NOW)).problem;
+    assert.equal(found.kind, 'held');
+    assert.match(found.reason, /because a new copy\. .*foliwake operation gc --site docs --apply/);
   });
 
   test('the folder of another site and a file that is no database: without any look', async () => {

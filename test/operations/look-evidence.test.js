@@ -74,9 +74,76 @@ describe('the clock while lists go', T, () => {
     const times = [NOW, NOW, NOW, NOW]; // the read, the note, the beginning, the first batch
     const { result, removed } = await look(site, { now: () => times.shift() ?? MINUTE_AGO });
     assert.deepEqual([result, removed.syncs, removedIds(site).length], ['changed', 20, 20]);
-    await look(site, { now: () => MINUTE_AGO });
-    assert.deepEqual([noted(site).unbroken_since, removedIds(site).length], [MINUTE_AGO.toISOString(), 20]);
+    // The clock has caught up by the time of the next try: the break is known all the same.
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    assert.equal((await look(site, { now: () => later })).result, 'good');
+    assert.deepEqual([noted(site).unbroken_since, removedIds(site).length], [NOW.toISOString(), 20]);
+    assert.deepEqual([noted(site).restarts, noted(site).restart_reason], [1, 'the clock was set back']);
   });
+
+  test('a break that a batch sees never takes the place of newer notes', async () => {
+    const { site } = await readySite();
+    const newer = new Date(NOW.getTime() + 60_000).toISOString();
+    const lookOfAnother = () =>
+      withDatabase(site, (db) => {
+        db.prepare("UPDATE operation_looks SET look = 'another', seen_at = ?, unbroken_since = ?").run(newer, newer);
+      });
+    assertEnded(site, await runUntil(site, lookOfAnother, () => NOW));
+    const { look: name, seen_at: seenAt, unbroken_since: since } = noted(site);
+    assert.deepEqual([name, seenAt, since], ['another', newer, newer]);
+  });
+});
+
+describe('the seven days begin again and again', T, () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const later = (days) => new Date(NOW.getTime() + days * DAY_MS);
+  const lookOn = (site, days) => look(site, { now: () => later(days) });
+
+  test('the third time while lists are due, the look says why and what to do; a good week ends that', async () => {
+    const { site } = await filledSite(root);
+    approve(site, 90);
+    const results = [];
+    for (const day of [0, 3, 6]) results.push((await lookOn(site, day)).result);
+    assert.deepEqual([results, noted(site).restarts], [['good', 'good', 'good'], 2]);
+    const { result, reason } = await lookOn(site, 9);
+    assert.equal(result, 'held');
+    assert.match(
+      reason,
+      /did not look at the site for more than 48 hours\. .*`foliwake operation gc --site docs --apply`/,
+    );
+    const { problem, failures, restarts } = noted(site);
+    assert.deepEqual([problem, failures, restarts], ['held', 1, 3]);
+    for (let day = 10; day <= 16; day++) await lookOn(site, day);
+    assert.ok(removedIds(site).length >= DUE.length);
+    assert.deepEqual([noted(site).restarts, noted(site).problem], [0, null]);
+  });
+
+  test('another file every day: the reason names it', async () => {
+    const { site } = await filledSite(root);
+    approve(site, 90);
+    let last;
+    for (let day = 0; day < 4; day++) {
+      last = await lookOn(site, day);
+      withDatabase(site, (db) => db.exec("UPDATE operation_looks SET place = 'another'"));
+    }
+    assert.equal(last.result, 'held');
+    assert.match(last.reason, /not the same file any more/);
+  });
+
+  test('nothing is due, or nothing is approved: nobody is told', async () => {
+    for (const setUp of [() => {}, (site) => approve(site, 3000)]) {
+      const { site } = await filledSite(root);
+      setUp(site);
+      for (const day of [0, 3, 6, 9, 12]) assert.equal((await lookOn(site, day)).result, 'good');
+    }
+  });
+});
+
+test('notes of another shape are thrown away, and the seven days begin', T, async () => {
+  const { site } = await readySite();
+  withDatabase(site, (db) => db.exec('ALTER TABLE operation_looks DROP COLUMN place'));
+  assert.equal((await look(site)).result, 'good');
+  assert.deepEqual([noted(site).unbroken_since, removedIds(site)], [NOW.toISOString(), []]);
 });
 
 describe('a copy of the state', T, () => {
@@ -129,10 +196,11 @@ describe('the last note of a look', T, () => {
     const [first, second] = [see(), see()];
     const counted = { at: NOW.toISOString(), keepDays: 90 };
     noteResult(db, site.id, second, {
-      problem: { reason: 'later', blocker: null },
+      problem: { kind: 'busy', reason: 'later', blocker: null },
       due: { operations: 1, bytes: 1, ...counted },
+      isSettled: true,
     });
-    noteResult(db, site.id, first, { problem: null, due: { operations: 0, bytes: 0, ...counted } });
+    noteResult(db, site.id, first, { problem: null, due: { operations: 0, bytes: 0, ...counted }, isSettled: true });
     db.close();
     assert.deepEqual([noted(site).reason, noted(site).due_operations], ['later', 1]);
   });
@@ -180,6 +248,35 @@ test('a sync of another site in a folder without a record: no table is made in t
   rmSync(path.join(site.stateDir, 'site-binding.json'));
   const { result, blocker } = await look(site);
   assert.deepEqual([result, blocker.reason, noted(site)], ['blocked', 'other-site', undefined]);
+});
+
+test('a missing column hides whose the operations are: they are looked up, and nothing is written', T, async () => {
+  const { site } = await filledSite(root, (db) => addCore(db, { id: 'co_1', site: 'other' }));
+  withDatabase(site, (db) => db.exec('ALTER TABLE core_operations DROP COLUMN warnings'));
+  const { result, blocker } = await look(site);
+  assert.deepEqual([result, blocker.reason, noted(site)], ['blocked', 'missing-evidence', undefined]);
+});
+
+test('a lock of another computer is told also when nothing is due, or something is unfinished', T, async () => {
+  const lock = (db) => {
+    createStateLock(db).dispose();
+    const sql = 'INSERT INTO state_lock (id, owner, pid, host, command, acquired_at) VALUES (1, ?, 1, ?, ?, ?)';
+    db.prepare(sql).run('gone', 'the-old-container', 'publish', NOW.toISOString());
+  };
+  const unfinished = (db) => {
+    lock(db);
+    addCore(db, { id: 'co_now', state: 'running' });
+  };
+  for (const fill of [lock, unfinished]) {
+    const { site } = await filledSite(root, fill);
+    const { result, isLockForeign, reason } = await look(site);
+    assert.deepEqual([result, isLockForeign, noted(site).problem], ['busy', true, 'locked']);
+    assert.match(reason, /publish works on it since .* on the-old-container$/);
+    assert.equal(
+      withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n),
+      1,
+    );
+  }
 });
 
 test('a lock of another computer: only a person can free the site, and then the look goes on', T, async () => {

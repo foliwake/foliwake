@@ -16,7 +16,13 @@ import { FileLockBusy } from '../../shared/file-lock.js';
 import { sleep } from '../../shared/sleep.js';
 import { rollBack } from '../../shared/sqlite-transaction.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
-import { type StateLock, StateLockedError, createStateLock } from '../../shared/state-lock.js';
+import {
+  type LeaseHolder,
+  type StateLock,
+  StateLockedError,
+  createStateLock,
+  readStateLock,
+} from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER } from '../../sources/snapshot-retention.js';
 import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';
@@ -97,10 +103,19 @@ export interface CleaningResult {
 }
 
 /** The lock of a process of another host name, as a restored backup can have it: nobody here can tell if it lives. */
-const isForeignLock = (error: unknown): boolean =>
-  error instanceof StateLockedError && error.holder.host !== os.hostname();
+const isForeign = ({ host }: LeaseHolder): boolean => host !== os.hostname();
+const isForeignLock = (error: unknown): boolean => error instanceof StateLockedError && isForeign(error.holder);
 
-/** Ends the run: nothing of the transaction it is thrown in is kept. */
+const holderText = ({ command, pid, host, acquired_at: since }: LeaseHolder): string =>
+  `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
+
+/** Who holds the site from another host name, in words; null: nobody. It only reads. */
+export function foreignHolder(db: DatabaseSync): string | null {
+  const holder = readStateLock(db);
+  return holder !== null && isForeign(holder) ? `the site is busy: ${holderText(holder)}` : null;
+}
+
+/** Ends the run: nothing of the transaction it is thrown in is kept, but for a ClockStop. */
 class Stop extends Error {
   constructor(
     readonly ended: Ending,
@@ -112,12 +127,16 @@ class Stop extends Error {
   }
 }
 
+/** The clock broke its period. Its transaction has nothing but the note of that, which is kept. */
+class ClockStop extends Stop {
+  constructor() {
+    super('clock-changed', 'the clock of the server was changed, or its steady time began again');
+  }
+}
+
 /** Who keeps the site busy, when that is what `error` says; else null. */
 function holderOf(error: unknown): string | null {
-  if (error instanceof StateLockedError) {
-    const { command, pid, host, acquired_at: since } = error.holder;
-    return `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
-  }
+  if (error instanceof StateLockedError) return holderText(error.holder);
   if (error instanceof FileLockBusy) return 'its configuration is being changed';
   return isBusy(error) ? 'another process writes to its database' : null;
 }
@@ -141,7 +160,8 @@ function inCommit<T>({ db, request }: Run, name: CommitName, work: () => T): T {
     request.onCommit?.(name, 'after');
     return result;
   } catch (error) {
-    rollBack(db);
+    if (error instanceof ClockStop) db.exec('COMMIT');
+    else rollBack(db);
     throw error;
   }
 }
@@ -229,9 +249,10 @@ function isStillApproved({ db, request }: Run): boolean {
 function refuseUnsteadyClock({ db, request }: Run): void {
   const { site, automaticKeepDays: days, clock = () => new Date() } = request;
   if (days === undefined || isClockSteady(db, site.id, clock())) return;
-  throw new Stop('clock-changed', 'the clock of the server was changed, or its steady time began again');
+  throw new ClockStop();
 }
 
+/** The first thing in a transaction: a break of the clock is kept with nothing else. */
 function refuseOtherApproval(run: Run): void {
   if (!isStillApproved(run)) throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
   refuseUnsteadyClock(run);

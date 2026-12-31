@@ -43,6 +43,10 @@ function isIntact(file: string): boolean {
   }
 }
 
+/** The state database of a site, and not one that a storage reset put into the site's archive. */
+const isStateDatabase = (rel: string): boolean =>
+  path.basename(rel) === 'publisher.sqlite' && !/(^|\/)archive\/[^/]+\/publisher\.sqlite$/.test(rel);
+
 /** Moves the copies of the databases to their places in the unpacked data. The reader found these places free. */
 function placeDatabases(fresh: string, databases: readonly string[]): void {
   for (const rel of databases) {
@@ -53,7 +57,7 @@ function placeDatabases(fresh: string, databases: readonly string[]): void {
     // Archives of earlier versions hold databases that everyone may read.
     chmodSync(copy, PRIVATE_FILE);
     mkdirSync(path.dirname(target), { recursive: true, mode: PRIVATE_FOLDER });
-    forgetLooks(copy);
+    if (isStateDatabase(rel)) forgetLooks(copy);
     renameSync(copy, target);
   }
 }

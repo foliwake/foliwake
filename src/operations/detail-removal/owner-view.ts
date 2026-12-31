@@ -19,8 +19,11 @@ const PATIENCE_MS = 7 * DAY_MS;
 export type Finishable = { kind: 'operation'; id: string } | { kind: 'commit'; id: string; of: 'live' | 'preview' };
 
 export interface DetailsProblem {
-  /** `unclear`: damaged, unknown or not provable, so waiting does not help. `waiting`: busy or unfinished for long. */
-  kind: 'unclear' | 'waiting';
+  /**
+   * `unclear`: damaged, unknown or not provable, so waiting does not help. `waiting`: busy or unfinished for long.
+   * `held`: the steady time of the clock begins again and again. `locked`: a process of another host name has the site.
+   */
+  kind: 'unclear' | 'waiting' | 'held' | 'locked';
   since: string | null;
   /** The look of the server that met it; null: it is so now. */
   seenAt: string | null;
@@ -104,8 +107,9 @@ const unclear = ({ operation, detail }: Blocker, seen: Seen): DetailsProblem => 
 
 function problemOfLook({ look, finish }: Stored, now: Date): DetailsProblem | null {
   if (look === null || look.problem === null) return null;
-  const { reason, blocker, since } = look.problem;
+  const { kind, reason, blocker, since } = look.problem;
   const seen = { since, seenAt: look.at };
+  if (kind === 'held' || kind === 'locked') return { kind, ...seen, operation: null, reason, finish: null };
   if (blocker !== null && isUncertain(blocker)) return unclear(blocker, seen);
   if (now.getTime() - Date.parse(since) < PATIENCE_MS) return null;
   return { kind: 'waiting', ...seen, operation: blocker?.operation ?? null, reason, finish };

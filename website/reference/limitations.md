@@ -86,7 +86,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - The dashboard reads the old operations of two websites at a time, and a removal that was chosen there counts as one.
   While two run, the numbers of a third website come when one has ended.
 - The server removes such lists by itself only after it has run for a week without a gap of more than 48 hours. A server
-  that is on for a few hours now and then never gets there: use the command. A clock that is wrong all the time is not
+  that is on for a few hours now and then never gets there, nor does one whose state folder is a new copy after every
+  start: the log says so after the third time. Use the command there. A clock that is wrong all the time is not
   noticed.
 - While `foliwake operation gc --apply` runs, or a server removes such lists, do not run an older engine on the
   same state folder: it does not know that an operation can be without its lists.

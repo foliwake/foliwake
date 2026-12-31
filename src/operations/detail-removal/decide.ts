@@ -9,7 +9,7 @@ import { FOREVER } from '../../sources/snapshot-retention.js';
 import { type CleaningRequest, type CleaningResult, type CommitName, cleanSite } from './cleaning.js';
 import { type Blocker, isUncertain } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
-import { readyToRead } from './write-ahead.js';
+import { isProvenOwner, readyToRead } from './write-ahead.js';
 
 /** A dialog that was open for longer shows the numbers again: they are not what goes now. */
 const SHOWN_FOR_AT_MOST_MS = 60 * 60 * 1000;
@@ -71,14 +71,13 @@ export async function showSite(site: Site, now?: () => Date): Promise<ShownSite 
   const obstacle = await obstacleTo(site);
   if (obstacle !== null) return { obstacle };
   const found = await inspectSite(site, now);
-  const { report, isOwnDatabase } = found;
-  return { report, isOwnDatabase, seen: seenOf(site, found) };
+  return { report: found.report, isOwnDatabase: await isProvenOwner(site, found), seen: seenOf(site, found) };
 }
 
 /** Why neither choice may be written: an approval would stand in a database that may be another site's. */
-function ownerProblem({ report, isOwnDatabase }: InspectedSite): Blocker | null {
-  if (isOwnDatabase) return null;
-  const named = report.blocked?.first ?? [];
+async function ownerProblem(site: Site, found: InspectedSite): Promise<Blocker | null> {
+  if (await isProvenOwner(site, found)) return null;
+  const named = found.report.blocked?.first ?? [];
   const uncertain = named.find(({ reason }) => reason === 'other-site') ?? named.find(isUncertain);
   if (uncertain !== undefined) return uncertain;
   return { reason: 'missing-evidence', operation: null, detail: 'the site has no state database yet' };
@@ -109,7 +108,7 @@ export async function decideAbout(request: DecisionRequest): Promise<DecisionRes
   const found = await inspectSite(site, () => new Date(scannedAt));
   const { report: shown, candidates } = found;
   if (seenOf(site, found) !== seen) return { state: 'changed' };
-  const notOwn = ownerProblem(found);
+  const notOwn = await ownerProblem(site, found);
   if (notOwn !== null) return { state: 'blocked', blocker: notOwn };
   const isRemoval = choice === 'remove';
   if (isRemoval && shown.blocked !== null) return { state: 'blocked', blocker: shown.blocked.first[0] ?? null };

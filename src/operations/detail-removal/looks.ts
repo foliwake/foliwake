@@ -29,15 +29,16 @@ CREATE TABLE IF NOT EXISTS ${LOOKS_TABLE} (
   good_at TEXT,
   failing_since TEXT,
   failures INTEGER NOT NULL DEFAULT 0,
+  problem TEXT,
   reason TEXT,
   blocker TEXT,
   due_operations INTEGER NOT NULL DEFAULT 0,
   due_bytes INTEGER NOT NULL DEFAULT 0,
+  restarts INTEGER NOT NULL DEFAULT 0,
+  restart_reason TEXT,
   counted_at TEXT,
   counted_keep_days TEXT
 );`;
-/** When the due operations were counted, and by which setting. A table of an earlier version does not have them. */
-const ADDED_COLUMNS = ['counted_at', 'counted_keep_days'] as const;
 
 const LONGEST_GAP_MS = 2 * DAY_MS;
 const OBSERVED_FOR_MS = 7 * DAY_MS;
@@ -52,6 +53,8 @@ export interface Observation {
   /** From when on lists may go by themselves, if nothing breaks it. */
   settledAt: string;
   isSettled: boolean;
+  /** How often the period has begun again since lists could go last, and why the last time; null: it has not. */
+  restarts: { count: number; reason: string } | null;
 }
 
 /** What a setting would let go, and has not gone: as it was counted at one time, by the setting of that time. */
@@ -62,11 +65,19 @@ export interface DueCount {
   keepDays: KeepDays;
 }
 
+/**
+ * What stands in the way. `held`: lists are due and approved, but the period begins again and again. `locked`: a
+ * process of another host name has the site, and only a person can tell whether it is gone.
+ */
+export type ProblemKind = 'blocked' | 'busy' | 'failed' | 'held' | 'locked';
+
 /** How a look ended. */
 export interface LookNote {
   /** Why it could not do its work; null: it could. */
-  problem: { reason: string; blocker: Blocker | null } | null;
+  problem: { kind: ProblemKind; reason: string; blocker: Blocker | null } | null;
   due: DueCount;
+  /** The clock has gone on for long enough: what kept lists from going until now is over. */
+  isSettled: boolean;
 }
 
 /** The connection for the notes; null: there is no database, and none is made. */
@@ -96,23 +107,25 @@ export function forgetLooks(dbPath: string): void {
   }
 }
 
-function addMissingColumns(db: DatabaseSync): void {
-  const known = new Set(
-    db
-      .prepare('SELECT name FROM pragma_table_info(?)')
-      .all(LOOKS_TABLE)
-      .map(({ name }) => name),
-  );
-  for (const column of ADDED_COLUMNS) {
-    if (!known.has(column)) db.exec(`ALTER TABLE ${LOOKS_TABLE} ADD COLUMN ${column} TEXT`);
-  }
+const columnsIn = (db: DatabaseSync): string =>
+  db
+    .prepare(`SELECT name FROM pragma_table_info('${LOOKS_TABLE}') ORDER BY cid`)
+    .all()
+    .map(({ name }) => String(name))
+    .join();
+
+const COLUMNS = [...SCHEMA.matchAll(/^ {2}(\w+) /gm)].map(([, name]) => name).join();
+
+/** Notes of another version are thrown away: without them the seven days begin again, which is safe. */
+function makeTable(db: DatabaseSync): void {
+  db.exec(SCHEMA);
+  if (columnsIn(db) !== COLUMNS) db.exec(`DROP TABLE ${LOOKS_TABLE}; ${SCHEMA}`);
 }
 
 function inTransaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(SCHEMA);
-    addMissingColumns(db);
+    makeTable(db);
     const result = work();
     db.exec('COMMIT');
     return result;
@@ -122,30 +135,33 @@ function inTransaction<T>(db: DatabaseSync, work: () => T): T {
   }
 }
 
-/** Whether a clock can have gone on from one time to the other; false also for a time that cannot be read. */
-function isUnbroken(from: number, to: number): boolean {
-  const passed = to - from;
-  return passed >= 0 && passed <= LONGEST_GAP_MS;
-}
-
 const timeIn = (value: unknown): number => (typeof value === 'string' ? Date.parse(value) : Number.NaN);
 
 type Row = Record<string, unknown>;
 
 const rowOf = (db: DatabaseSync, site: string): Row | undefined =>
-  db.prepare(`SELECT place, seen_at, unbroken_since FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
+  db.prepare(`SELECT * FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
 
-/** Since when the clock has gone on until `now`, by the notes of this very database; null: they do not prove it. */
-function unbrokenSince(db: DatabaseSync, site: string, now: number): number | null {
-  const row = rowOf(db, site);
-  if (row === undefined || row.place !== placeOf(db)) return null;
-  const [since, seenAt] = [timeIn(row.unbroken_since), timeIn(row.seen_at)];
-  return isUnbroken(seenAt, now) && since <= seenAt ? since : null;
+const UNREADABLE = 'the notes about the clock cannot be read';
+
+/** Why a clock cannot have gone on from one time to the other; null: it can. */
+function breakBetween(from: number, to: number): string | null {
+  if (!Number.isFinite(to - from)) return UNREADABLE;
+  if (to < from) return 'the clock was set back';
+  return to - from > LONGEST_GAP_MS ? 'the server did not look at the site for more than 48 hours' : null;
 }
 
-const NOTE_SEEN = `INSERT INTO ${LOOKS_TABLE} (site, look, place, seen_at, unbroken_since) VALUES (?, ?, ?, ?, ?)
+/** Why the notes do not prove that the clock has gone on until `now`; null: they do. */
+function breakIn(db: DatabaseSync, row: Row, now: number): string | null {
+  if (row.place !== placeOf(db)) return 'the database is not the same file any more, as after a copy or a move';
+  const [since, seenAt] = [timeIn(row.unbroken_since), timeIn(row.seen_at)];
+  return since <= seenAt ? breakBetween(seenAt, now) : UNREADABLE;
+}
+
+const NOTE_SEEN = `INSERT INTO ${LOOKS_TABLE} (site, look, place, seen_at, unbroken_since, restarts, restart_reason)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (site) DO UPDATE SET look = excluded.look, place = excluded.place, seen_at = excluded.seen_at,
-    unbroken_since = excluded.unbroken_since`;
+    unbroken_since = excluded.unbroken_since, restarts = excluded.restarts, restart_reason = excluded.restart_reason`;
 
 /**
  * Notes a look at the site, and tells since when the clock has gone on. The clock is read inside the transaction: so
@@ -154,49 +170,75 @@ const NOTE_SEEN = `INSERT INTO ${LOOKS_TABLE} (site, look, place, seen_at, unbro
 export function noteSeen(db: DatabaseSync, site: string, scannedAt: string, clock: () => Date): Observation {
   return inTransaction(db, () => {
     const now = clock().getTime();
-    const known = isUnbroken(Date.parse(scannedAt), now) ? unbrokenSince(db, site, now) : null;
-    const since = known ?? now;
+    const row = rowOf(db, site);
+    const broken = row === undefined ? null : (breakBetween(Date.parse(scannedAt), now) ?? breakIn(db, row, now));
+    const since = row === undefined || broken !== null ? now : timeIn(row.unbroken_since);
+    const count = Number(row?.restarts ?? 0) + (broken === null ? 0 : 1);
+    const reason = broken ?? (row?.restart_reason as string | null | undefined) ?? null;
+    const [seenAt, unbrokenSince] = [new Date(now).toISOString(), new Date(since).toISOString()];
     const look = randomBytes(8).toString('hex');
-    db.prepare(NOTE_SEEN).run(site, look, placeOf(db), new Date(now).toISOString(), new Date(since).toISOString());
+    db.prepare(NOTE_SEEN).run(site, look, placeOf(db), seenAt, unbrokenSince, count, reason);
     const settledAt = since + OBSERVED_FOR_MS;
     return {
       look,
-      unbrokenSince: new Date(since).toISOString(),
+      unbrokenSince,
       settledAt: new Date(settledAt).toISOString(),
       isSettled: now >= settledAt,
+      restarts: count === 0 || reason === null ? null : { count, reason },
     };
   });
 }
 
 /**
- * Whether lists may go by their age at this moment, inside the transaction that removes them. It notes the time, so
- * that the next batch sees every step back since this one.
+ * Notes a break that a batch sees. The period begins again at the latest time that is known, so nothing of a newer look
+ * is lost, and a clock that catches up later does not bring the old period back.
  */
-export function isClockSteady(db: DatabaseSync, site: string, now: Date): boolean {
-  const since = unbrokenSince(db, site, now.getTime());
-  if (since === null || now.getTime() < since + OBSERVED_FOR_MS) return false;
-  db.prepare(`UPDATE ${LOOKS_TABLE} SET seen_at = ? WHERE site = ?`).run(now.toISOString(), site);
+function noteBreak(db: DatabaseSync, site: string, row: Row, now: number, reason: string): void {
+  const latest = new Date(Math.max(now, timeIn(row.seen_at) || now)).toISOString();
+  const changes = 'seen_at = ?, unbroken_since = ?, restarts = restarts + 1, restart_reason = ?';
+  db.prepare(`UPDATE ${LOOKS_TABLE} SET ${changes} WHERE site = ?`).run(latest, latest, reason, site);
+}
+
+/**
+ * Whether lists may go by their age at this moment, inside the transaction that removes them. It notes the time, so
+ * that the next batch sees every step back since this one. When it answers false, that transaction has to be kept: it
+ * has the break.
+ */
+export function isClockSteady(db: DatabaseSync, site: string, at: Date): boolean {
+  const now = at.getTime();
+  const row = rowOf(db, site);
+  if (row === undefined) return false;
+  const broken = breakIn(db, row, now);
+  if (broken !== null) {
+    noteBreak(db, site, row, now, broken);
+    return false;
+  }
+  if (now < timeIn(row.unbroken_since) + OBSERVED_FOR_MS) return false;
+  db.prepare(`UPDATE ${LOOKS_TABLE} SET seen_at = ? WHERE site = ?`).run(at.toISOString(), site);
   return true;
 }
 
 const GOOD = `UPDATE ${LOOKS_TABLE}
-  SET good_at = seen_at, failing_since = NULL, failures = 0, reason = NULL, blocker = NULL,
-      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ? WHERE site = ? AND look = ?`;
+  SET good_at = seen_at, failing_since = NULL, failures = 0, problem = NULL, reason = NULL, blocker = NULL,
+      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ?,
+      restarts = CASE WHEN ? THEN 0 ELSE restarts END, restart_reason = CASE WHEN ? THEN NULL ELSE restart_reason END
+  WHERE site = ? AND look = ?`;
 // The start of the trouble never lies after the look: a clock that was ahead then would hide it for too long.
 const BAD = `UPDATE ${LOOKS_TABLE}
-  SET failing_since = MIN(COALESCE(failing_since, seen_at), seen_at), failures = failures + 1, reason = ?, blocker = ?,
-      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ? WHERE site = ? AND look = ?`;
+  SET failing_since = MIN(COALESCE(failing_since, seen_at), seen_at), failures = failures + 1, problem = ?,
+      reason = ?, blocker = ?, due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ?
+  WHERE site = ? AND look = ?`;
 
 /** Notes how a look ended; nothing when another look at the site has begun since: that one says more. */
-export function noteResult(db: DatabaseSync, site: string, look: string, { problem, due }: LookNote): void {
+export function noteResult(db: DatabaseSync, site: string, look: string, { problem, due, isSettled }: LookNote): void {
   const counted = [due.operations, due.bytes, due.at, String(due.keepDays)];
   inTransaction(db, () => {
     if (problem === null) {
-      db.prepare(GOOD).run(...counted, site, look);
+      db.prepare(GOOD).run(...counted, Number(isSettled), Number(isSettled), site, look);
       return;
     }
     const blocker = problem.blocker === null ? null : JSON.stringify(problem.blocker);
-    db.prepare(BAD).run(problem.reason, blocker, ...counted, site, look);
+    db.prepare(BAD).run(problem.kind, problem.reason, blocker, ...counted, site, look);
   });
 }
 
@@ -217,18 +259,29 @@ function dueIn(row: Row): DueCount | null {
   return { ...counts, at, keepDays: storedKeepDays(keepDays) };
 }
 
-/** Null: the server has not looked at the site yet. Throws when the row cannot be read. */
+const isProblemKind = (kind: unknown): kind is ProblemKind =>
+  kind === 'blocked' || kind === 'busy' || kind === 'failed' || kind === 'held' || kind === 'locked';
+
+function problemIn(row: Row): LastLook['problem'] {
+  if (typeof row.failing_since !== 'string') return null;
+  const blocker = typeof row.blocker === 'string' ? (JSON.parse(row.blocker) as Blocker) : null;
+  const kind = isProblemKind(row.problem) ? row.problem : blocker === null ? 'failed' : 'blocked';
+  return { kind, reason: String(row.reason), blocker, since: row.failing_since };
+}
+
+/**
+ * Null: the server has not looked at the site yet. A table of another version may lack columns until the next look.
+ * Throws when the row cannot be read.
+ */
 export function readLook(db: DatabaseSync, site: string): LastLook | null {
   const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(LOOKS_TABLE);
   const row = has && db.prepare(`SELECT * FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
   if (!row) return null;
-  const blocker = row.blocker === null ? null : (JSON.parse(String(row.blocker)) as Blocker);
-  const problem = { reason: String(row.reason), blocker, since: String(row.failing_since) };
   const due = dueIn(row);
   return {
     settledAt: new Date(timeIn(row.unbroken_since) + OBSERVED_FOR_MS).toISOString(),
     at: due?.at ?? String(row.seen_at),
     due,
-    problem: row.failing_since === null ? null : problem,
+    problem: problemIn(row),
   };
 }

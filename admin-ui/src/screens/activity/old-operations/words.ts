@@ -40,12 +40,18 @@ export function dueText({ due, keepDays }: OperationDetailsView): string | null 
   return parts.filter(Boolean).join(' ');
 }
 
+const UNLOCK = 'If that process is surely gone, run `foliwake operation recover --break-lock` where the server runs.';
+
 export function problemText({ kind, since, seenAt, operation, reason }: DetailsProblem): string {
   const what = withOperation({ operation, text: reason });
   if (kind === 'waiting') {
     return `The details of old operations could not be looked at or removed since ${when(since)}: ${what}.`;
   }
   if (seenAt === null) return `The details of old operations cannot be removed now: ${what}.`;
+  if (kind === 'held') {
+    return `The server could remove no old details by itself when it last looked, ${when(seenAt)}: ${what}.`;
+  }
+  if (kind === 'locked') return `When the server last looked, ${when(seenAt)}, ${what}. ${UNLOCK}`;
   return `The details of old operations could not be removed when the server last looked, ${when(seenAt)}: ${what}.`;
 }
 
