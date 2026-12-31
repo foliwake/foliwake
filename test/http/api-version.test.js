@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { createRemoteCaller } from '@foliwake/cli';
 import { CORE_API, contractDigest, procedureManifest } from '../../dist/core/contract.js';
+import { engineIdentity } from '../../dist/shared/engine-identity.js';
 import { fakeRuntime } from '../core/helpers.js';
 import { OWNER, keyFor, startTestApi } from './helpers.js';
 
@@ -25,13 +26,28 @@ describe('/api/version and X-Foliwake-Cli', () => {
   });
   after(() => t.close());
 
+  const versionWith = async (authorization) => {
+    const response = await fetch(`${t.base}/api/version`, { headers: authorization ? { authorization } : {} });
+    return { status: response.status, body: await response.json() };
+  };
+
+  test('says which engine it is to nobody, and looks at no key', async () => {
+    const { version, build } = engineIdentity();
+    const body = { api: CORE_API, engine: '0.0.0', build, contract: contractDigest() };
+    assert.notEqual(version, '0.0.0');
+    for (const authorization of [null, 'Bearer fwk_wrong', 'Basic b3duZXI6eA==', `Bearer ${key}`]) {
+      assert.deepEqual(await versionWith(authorization), { status: 200, body }, String(authorization));
+    }
+  });
+
   test('answers the API version, the engine and the contract digest without a sign-in', async () => {
     const response = await fetch(`${t.base}/api/version`);
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.api, CORE_API);
     assert.equal(body.contract, contractDigest());
-    assert.equal(typeof body.engine, 'string');
+    assert.equal(body.engine, '0.0.0');
+    assert.deepEqual(Object.keys(body), ['api', 'engine', 'build', 'contract']);
     assert.equal((await fetch(`${t.base}/api/version`, { method: 'POST' })).status, 405);
   });
 

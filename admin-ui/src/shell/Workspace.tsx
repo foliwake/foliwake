@@ -79,7 +79,7 @@ export function Workspace({
           <div className="min-w-0">
             <RunningStrip siteId={route.kind === 'site' ? route.siteId : null} />
           </div>
-          <AccountMenu {...account} core={core} />
+          <AccountMenu {...account} core={core} api={api} />
         </>
       }
       width={widthOf(route)}

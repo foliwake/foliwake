@@ -4,7 +4,7 @@ import type { PluginDescriptor, PluginEntry, SiteView, SourceView } from '../../
 import { CheckResultView } from '../../components/save';
 import type { Operations } from '../../operations';
 import { SourceStatesList, checkKey } from '../shared';
-import { ORIGIN_TEXT } from './PluginPicker';
+import { ORIGIN_TEXT, pluginVersionText } from './PluginPicker';
 import { CredentialStatus, OperatorSettingsView, SourceDetails, SourceErrors, SourceFacts } from './SourceFacts';
 import type { View } from './source-status';
 
@@ -81,7 +81,7 @@ export function SourceTroubleshooting({
           <dd className={monoClass}>
             {source.plugin}
             {plugin
-              ? ` · ${plugin.packageVersion} · ${ORIGIN_TEXT[plugin.origin]}`
+              ? ` · ${pluginVersionText(plugin)} · ${ORIGIN_TEXT[plugin.origin]}`
               : anyPlugin && 'origin' in anyPlugin && anyPlugin.origin
                 ? ` · ${ORIGIN_TEXT[anyPlugin.origin]}`
                 : ''}

@@ -107,6 +107,11 @@ export class AdminApi {
     return state;
   }
 
+  /** The engine that the server runs now; undefined: it did not say. */
+  async engineVersion(): Promise<string | undefined> {
+    return (await this.request<SessionState>('GET', '/api/session')).engine;
+  }
+
   /** For core calls (api/core.ts): the CSRF value of this session. */
   get csrfToken(): string | null { return this.csrf; }
   async logout(): Promise<void> {

@@ -7,7 +7,7 @@
 import { z } from 'zod';
 
 import { DataBackupError } from '../data-files.js';
-import type { InstanceManifest } from '../manifest.js';
+import { type InstanceManifest, engineRecord } from '../manifest.js';
 import { isCopyName } from './names.js';
 
 /** A text that is printed: no control character may reach a terminal, whoever wrote the document. */
@@ -28,7 +28,7 @@ const copy = z.object({
   bytes: z.number().int().positive(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   /** What the server ran. */
-  engine: z.object({ version: shown, build: shown.nullable() }),
+  engine: engineRecord,
   image: z.object({ ref: shown.nullable(), digest: shown.nullable() }),
 });
 
