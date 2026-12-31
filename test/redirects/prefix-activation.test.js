@@ -60,7 +60,7 @@ async function setup(t) {
     if (stop) throw new Stopped();
   };
   const site = await workspace(t, undefined, { ...settings, hooks: { beforeCas } });
-  async function interrupt(run) {
+  async function interrupt(run, expected = [['live', 2]]) {
     stop = true;
     await assert.rejects(run(), Stopped);
     max.live = 1;
@@ -68,7 +68,7 @@ async function setup(t) {
     const recovering = await open(site.cwd, site.store, settings);
     t.after(() => recovering.close());
     const { operations } = await recovering.recover();
-    assert.deepEqual(calls[0], ['live', 2]);
+    assert.deepEqual(calls, expected);
     return operations[0];
   }
   return { ...site, max, calls, interrupt };
@@ -130,18 +130,61 @@ test('an unsupported full rollback is atomic both immediately and during recover
   assert.equal(await live(), current);
 });
 
-test('page-only previews and publications cannot carry a prefix past a downgraded listener', async (t) => {
-  const { publisher, table, publish, page, max, store } = await setup(t);
-  await table('/retired/*,,410');
+for (const [format, first] of [
+  [1, '/old,/new,'],
+  [2, '/old/*,/*,'],
+]) {
+  test('a stopped reserve allows page changes, omissions and rollback in format ' + format, async (t) => {
+    const { publisher, table, publish, page, max, calls, release, prepareCode } = await setup(t);
+    await page('other');
+    await table(first + '\n/older,/other,');
+    const original = committed(await publish(committed(await publisher.preview()), ['new', 'other']));
+    assert.deepEqual(calls.splice(0), [
+      ['preview', format],
+      ['live', format],
+    ]);
+    max.preview = 0;
+    max.live = 0;
+    await page('extra');
+    committed(await publisher.preview({ pages: ['extra'] }));
+    committed(await publisher.publish({ pages: ['extra'] }));
+    assert.equal((await release('preview')).rules.size, 2);
+    assert.equal((await release()).rules.size, 2);
+    committed(await publisher.unpublish({ pages: ['extra'] }));
+    committed(await publisher.unpublish({ pages: ['other'] }));
+    assert.deepEqual([...(await release()).rules.keys()], [first.split(',')[0]]);
+    committed(await publisher.rollback({ to: original }));
+    assert.equal((await release()).rules.size, 2);
+    const code = await prepareCode('# update\n');
+    const preview = committed(await publisher.prepareMigration(code));
+    committed(await publisher.commitMigration({ preview }));
+    assert.equal((await release()).rules.size, 2);
+    assert.deepEqual(calls, []);
+  });
+
+  test('recovery can finish removing a target without a reader in format ' + format, async (t) => {
+    const { publisher, table, publish, interrupt, page, release } = await setup(t);
+    await page('other');
+    await table(first + '\n/older,/other,');
+    committed(await publish(committed(await publisher.preview()), ['new', 'other']));
+    const result = await interrupt(() => publisher.unpublish({ pages: ['other'] }), []);
+    committed(result);
+    assert.deepEqual([...(await release()).rules.keys()], [first.split(',')[0]]);
+  });
+}
+
+test('changing a prefix answer checks each channel even when its format stays the same', async (t) => {
+  const { publisher, table, publish, calls, max, release } = await setup(t);
+  await table('/old/*,/*,');
+  committed(await publish(committed(await publisher.preview()), ['new']));
+  calls.length = 0;
+  max.live = 0;
+  await table('/old/*,/*,302');
   const preview = committed(await publisher.preview());
-  const live = committed(await publish(preview, ['new']));
-  await page('extra');
-  max.preview = 1;
-  max.live = 1;
-  const rejected = await publisher.preview({ pages: ['extra'] });
-  assert.equal(rejected.code, 'PUBLISH_REDIRECTS_UNSUPPORTED');
-  assert.equal((await readJson(store, 'refs/preview.json')).site_release, preview);
-  const result = await publisher.publish({ pages: ['extra'] });
-  assert.equal(result.code, 'PUBLISH_REDIRECTS_UNSUPPORTED');
-  assert.equal((await readJson(store, 'refs/live.json')).site_release, live);
+  assert.equal((await publish(preview)).code, 'PUBLISH_REDIRECTS_UNSUPPORTED');
+  assert.equal((await release()).rules.get('/old/*').status, 301);
+  assert.deepEqual(calls, [
+    ['preview', 2],
+    ['live', 2],
+  ]);
 });

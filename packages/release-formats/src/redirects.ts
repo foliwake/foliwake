@@ -201,3 +201,12 @@ export function prefixWinner(rules: RuleIndex<RedirectRule>, path: string) {
     if (rules.has(candidate.key)) return candidate;
   }
 }
+
+// For an uncontested folder, every canonical page capture is a valid request and expands back to its page.
+// Exclude potential reserved routes spanning the join, asset markers, special endings and overlong addresses.
+export function plainFolderMove({ source, destination }: RedirectRule) {
+  if (!source.endsWith('/*') || !destination || !isPattern(parts(destination).path)) return false;
+  const folder = source.slice(0, -2);
+  if (!PATH_PATTERN.test(folder) || RESERVED.some((path) => path.startsWith(folder + '/'))) return false;
+  return Math.max(source.length, destination.length) + PATH_MAX_LENGTH <= MAX_ADDRESS;
+}

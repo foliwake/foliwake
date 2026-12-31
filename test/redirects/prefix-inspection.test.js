@@ -15,7 +15,7 @@ async function add(config, id, pagePath) {
   await writePage(config.contentRoot, id + '.md', { id, title: id, pagePath });
 }
 
-test('check, list and test count only visible, reachable pairs and report competing rows and pages', async (t) => {
+test('check and list count visible pairs while address tests show only the matching row', async (t) => {
   const access = 'version: 1\nallow: ["/**"]\ndeny: ["/new/hide", "/old/private"]\n';
   const { author, wait, table, config } = await configured(t, { access });
   for (const id of ['one', 'hide', 'private', 'two', 'three', 'four']) await add(config, id, '/new/' + id);
@@ -46,7 +46,9 @@ test('check, list and test count only visible, reachable pairs and report compet
     [301, 200, 301, 404, 404, 404],
   );
   assert.equal(answers[0].match.pattern, '/old/*');
-  assert.deepEqual(answers[0].match.coverage, expected);
+  assert.equal(Object.hasOwn(answers[0].match, 'coverage'), false);
+  const single = await author.redirects.test({ site, channel, address: addresses[0] });
+  assert.deepEqual(single, answers[0]);
   assert.doesNotMatch(JSON.stringify([check, list, answers]), /hide|private/);
 });
 
@@ -100,4 +102,38 @@ test('a restored exact replacement wins over the prefix without releasing anothe
   assert.equal((await get('/new/')).status, 410);
   assert.equal((await get('/exception')).status, 404);
   assert.equal((await get('/unrelated')).headers.location, '/other');
+});
+
+test('check puts problems first and skips folder advice for pages and omitted rows', async (t) => {
+  const { author, table, wait } = await configured(t);
+  await table('/new/*,/new,\n/old,/missing,\n/old/*,/new,\n/empty/*,/none/*,');
+  await wait(await author.channels.preview({ site, pages: null, expect: { preview: null } }));
+  const check = await author.redirects.check({ site, channel });
+  assert.deepEqual(
+    check.problems.map((row) => row.code),
+    ['REDIRECT_TARGET_MISSING', 'REDIRECT_PREFIX_EMPTY', 'REDIRECT_PREFIX', 'REDIRECT_PREFIX'],
+  );
+  assert.match(check.problems[1].fix, /exact row/);
+  for (const row of check.problems.slice(2)) assert.doesNotMatch(row.fix, /exact row/);
+});
+
+test('a limited check with no verified pair never calls the folder empty', async (t) => {
+  const { author, table, wait, config } = await configured(t);
+  const names = Array.from({ length: 33 }, (_, i) => 'page-' + String(i).padStart(2, '0'));
+  for (const name of names) await add(config, name, '/blog/' + name);
+  const patterns = Array.from({ length: 1000 }, (_, i) => '/old-' + i + '/*.html,/blog/*,');
+  const exceptions = names.slice(0, 32).map((name) => '/old-0/' + name + '.html,,410');
+  await table([...patterns, ...exceptions].join('\n'));
+  await wait(await author.channels.preview({ site, pages: null, expect: { preview: null } }));
+  const check = await author.redirects.check({ site, channel, limit: 1 });
+  const [first] = check.problems;
+  assert.equal(first.code, 'REDIRECT_PREFIX_PARTIAL');
+  assert.match(first.fix, /At least 0 pages matched. Checked 32 candidates/);
+  assert.equal(first.coverage.pagesAtLeast, true);
+  assert.equal(first.coverage.candidatesChecked, 32);
+  assert.equal(first.coverage.exactWins, 32);
+  const next = await author.redirects.check({ site, channel, cursor: check.cursor, limit: 1 });
+  assert.equal(next.problems[0].coverage.pages, 32);
+  const hit = await author.redirects.test({ site, channel, address: '/old-0/page-32.html' });
+  assert.equal(hit.destination, '/blog/page-32');
 });

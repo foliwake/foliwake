@@ -327,8 +327,6 @@ function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: Acce
       delete intent.redirect_selection;
       return prepareLive(intent, sr, live, entries);
     }
-    // Even an unchanged digest must be verified when recovering a replacement.
-    if (restored) intent.redirect_activation ??= true;
     if (selected?.occupied) selected.occupied.result = build.manifest.digest;
     if (prefix || build !== previous) Object.assign(sr, await storeRedirects(store, '', build));
     else sr.redirects = previous.manifest;
@@ -372,7 +370,7 @@ export function redirectSteps(core: PublisherCore, settings: PublisherSettings, 
       tables: () => folderTables(settings.root, settings.sourceRoots),
     };
 
-  const { acceptTable, requireRedirectDelivery, reportKnownIssue } = activationSteps(core.store, settings);
+  const { acceptTable, requireRedirectDelivery, reportKnownIssue } = activationSteps(core, settings);
   const { previewTable } = previewRedirects(core, code, reading, acceptTable);
   const { liveRedirects } = liveSteps(core, code, acceptTable);
   return {

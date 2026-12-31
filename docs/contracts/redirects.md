@@ -73,14 +73,16 @@ the site uses the image's default configuration in its data directory. `FOLIWAKE
 by site ID and channel, as an array of origin URLs or objects with `url` and `host`. Include Workers and reserve
 origins. A Cloudflare cache needs a live Worker with a compatible broker.
 
-The server verifies changed nonempty tables on their channel, including replacements during unpublish.
-An emergency rollback between exact tables can rely on the existing format floor. Every release carrying
-prefixes requires a fresh check, including retained previews, migration, page changes and full rollback.
-A failed check refuses the full rollback. Other operations can keep compatible previous rules and proceed
-with their pages. If even the retained table needs an unsupported reader, the switch is refused.
-The result reports `accepted: false` and explains why. A publication of redirects alone
-may fail with `PUBLISH_REDIRECTS_UNSUPPORTED`. The intent stores the required reader version.
-Before resending an interrupted activation, recovery checks delivery and the prepared object again.
+The server compares a proposed table with the active table on the same channel. A nonempty table needs a
+reader check when it raises the format, adds a source or changes a remaining row’s destination or status.
+Moving rows, dropping a row or losing a target needs no check. A full rollback restores previously
+accepted answers and needs a check only for a higher format. Preview, publication, unpublish, migration,
+code changes and retries use the same comparison. Known listener problems can still produce a warning.
+
+A failed check refuses the full rollback. Other operations can retain the previous rules and proceed with
+their pages. The result reports `accepted: false` for the refused table and explains why. A publication of
+redirects alone may fail with `PUBLISH_REDIRECTS_UNSUPPORTED`. Before resending an interrupted activation,
+recovery verifies the prepared object and compares it with the parent release on that channel.
 If the old conditional write can be fenced, recovery can commit a replacement release
 with the same prepared pages and code and the previous rules rechecked against them.
 
@@ -152,8 +154,8 @@ or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
 - `redirects.check({ site, channel, limit?, cursor? })` checks the selected inputs against that release's code
   and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. The paged
   `problems` cover every diagnostic produced, ordered by kind (error, omitted, note), table identity, physical
-  row and code. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes `related`.
-  Diagnostic messages exclude cell text.
+  row and code, with routine prefix summaries last. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes
+  `related`. Diagnostic messages exclude cell text.
   The `fingerprint` covers snapshot selections, bytes read from working folders and diagnostics. Continuations
   recheck those inputs and the release. `skipped` names each unrun stage and its reason. The stages are input,
   duplicates and occupied sources, chains, targets and object validation. Independent cycles are reported
@@ -171,8 +173,8 @@ or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
 
 ### Prefix coverage
 
-Visible prefix rows, successful test matches and the corresponding paged check notes include `coverage`.
-A test returns the concrete source and the matching pattern. For a dynamic target, `pages` counts public
+Visible prefix rows and the corresponding paged check notes include `coverage`. Single and batch address tests
+return the concrete source and matching pattern without coverage. For a dynamic target, `pages` counts public
 pages whose canonical lower-case capture resolves back to that page. `examples` contains up to five verified
 source and destination pairs. A fixed or gone rule tests a representative capture and gives one or zero pages.
 `pagesStaying` counts public source pages, `exactWins` counts visible explicit exceptions and `omitted` counts
@@ -180,6 +182,15 @@ suppressed exact spellings. The `staying`, `exceptions` and `suppressed` lists g
 paths in each category. Each is attributed to the prefix that would otherwise win. Counts describe this
 sample convention, not every possible old spelling. List changes, review and rollback also compare coverage
 on their respective page sets. The publication review uses the pages left after the proposed operation.
+
+An inspection indexes the public pages once per side. Straight folder moves without competing rows, occupied
+sources or access rules can use the destination count directly. To check individual pairs, each visible pattern
+gets up to 32,000 divided by the number of visible patterns, rounded down. Candidates follow page path order.
+If that leaves unchecked pages, `pagesAtLeast: true` means **at least** `pages` matches were verified among
+`candidatesChecked` candidates. Check reports `REDIRECT_PREFIX_PARTIAL` instead of declaring an empty folder.
+The other counts remain exact. Changes outside the sample may leave the displayed coverage unchanged.
+Paged requests reuse summaries by content or composed selection, rules, suppressed paths, shell, access policies
+and private values. Every request still checks the inputs and permissions.
 
 ## Publication and rollback
 

@@ -531,6 +531,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - Prefixes make ordinary lookup misses uncacheable. Content, code and table changes purge all mutable
   entries. The Worker broker still reads the whole table on a cold lookup. Larger tables split into parts
   are not supported. Coverage uses representative spellings and cannot enumerate every old address.
+- Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
+  When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
+  Changes beyond that sample can go unreported. Test important addresses individually.
 - The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
   a table and to compare redirects before rolling back.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see

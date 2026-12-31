@@ -115,8 +115,6 @@ export interface PublisherOptions {
       explain: (message: string) => void,
       version: number,
     ) => Promise<boolean>;
-    /** Legacy installations can attest only to exact redirects. */
-    delivery?: (channel: 'preview' | 'live', explain: (message: string) => void) => Promise<boolean>;
   };
   /** How the site's media catalog is read (media-catalog.md §7.4); absent or null: pages cannot name its items. */
   assets?: AssetReading | null;

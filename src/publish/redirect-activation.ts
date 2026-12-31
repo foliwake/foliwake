@@ -5,8 +5,10 @@ import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
+import { required } from './facts.js';
+import type { PublisherCore } from './publisher-core.js';
 import type { PublisherSettings } from './publisher-settings.js';
-import { type Channel, PREVIEW_PREFIX, type SiteReleaseRecord } from './records.js';
+import { type Channel, PREVIEW_PREFIX, siteReleaseKey, type SiteReleaseRecord } from './records.js';
 
 export function reportFallback(intent: PublishIntent, message: string) {
   const report = intent.redirect_report ?? { rows: 0, errors: 0, omitted: 0, notes: 0, examples: [] };
@@ -39,10 +41,14 @@ async function needsProbe(
   store: Store,
   intent: PublishIntent,
   prior: SiteReleaseRecord | null,
+  manifest: Manifest,
   rules: Iterable<RedirectRule>,
 ) {
-  if (!prior?.redirects) return true;
-
+  if (!manifest.rows) return false;
+  const active = prior?.redirects;
+  if (!active || redirectVersion(manifest.format) > redirectVersion(active.format)) return true;
+  // A full rollback restores previously accepted answers within the channel's current reader capability.
+  if (intent.kind === 'rollback_full' || active.digest === manifest.digest) return false;
   const prefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
   const old = await readReleaseRedirects(store, prefix, prior).catch(() => null);
   if (!old) return true;
@@ -50,7 +56,7 @@ async function needsProbe(
   return false;
 }
 
-export function activationSteps(store: Store, settings: PublisherSettings) {
+export function activationSteps({ store, readRecord }: PublisherCore, settings: PublisherSettings) {
   const lastFailure = new Map<Channel, string>();
   function reportKnownIssue(intent: PublishIntent, release: SiteReleaseRecord) {
     if (!intent.channel || !release.redirects?.rows || intent.redirect_report?.message) return;
@@ -67,8 +73,7 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
       why = text;
     };
     try {
-      const readers = settings.redirects;
-      const probe = readers?.supportsFormat ?? (version === 1 ? readers?.delivery : undefined);
+      const probe = settings.redirects?.supportsFormat;
       if (intent.channel && (await probe?.(intent.channel, explain, version))) {
         lastFailure.delete(intent.channel);
         return;
@@ -87,14 +92,9 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
     rules: Iterable<RedirectRule>,
   ) {
     const version = redirectVersion(manifest.format);
-    if (version === 1) {
-      if (!manifest.rows || prior?.redirects?.digest === manifest.digest) return true;
-      // Every reader of an already active table supports the exact format, including during emergency rollback.
-      if (intent.kind === 'rollback_full' && prior?.redirects?.format === manifest.format) return true;
-      if (!settings.redirects?.supportsFormat && !(await needsProbe(store, intent, prior, rules))) return true;
-    }
     try {
-      await check(intent, version);
+      if (await needsProbe(store, intent, prior, manifest, rules)) await check(intent, version);
+      // Even a retained object must still be intact if recovery has to resend the write.
       intent.redirect_activation = version;
       return true;
     } catch (error) {
@@ -104,10 +104,18 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
     }
   }
 
-  // A recovered write has lost the listener check made while composing the release.
+  // Verify the prepared bytes and compare with their actual parent, including for older boolean intents.
   async function requireRedirectDelivery(intent: PublishIntent) {
     if (!intent.redirect_activation || intent.state === 'prepared') return;
-    await check(intent, intent.redirect_activation === true ? 1 : intent.redirect_activation);
+    const prefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
+    const target = required(intent.target, 'target', intent);
+    const release = await readRecord('site-release', siteReleaseKey(target.site_release, prefix));
+    const table = await readReleaseRedirects(store, prefix, release);
+    if (!table) throw new PublishError('PUBLISH_REDIRECTS_INVALID', 'The prepared release lost its redirect table.');
+    const prior = release.parent ? await readRecord('site-release', siteReleaseKey(release.parent, prefix)) : null;
+    if (await needsProbe(store, intent, prior, table.manifest, table.rules.values())) {
+      await check(intent, redirectVersion(table.manifest.format));
+    }
   }
 
   return { acceptTable, requireRedirectDelivery, reportKnownIssue };

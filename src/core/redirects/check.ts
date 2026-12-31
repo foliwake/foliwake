@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { isPattern, parts } from '@foliwake/release-formats/redirects';
+import { isPattern, otherSlash, parts } from '@foliwake/release-formats/redirects';
 import type { Problem } from '../../redirects/rows.js';
 import { visibility } from './access.js';
-import { coverage, inspectRules, type Inspected } from './coverage.js';
+import { coverage, coverageFor, type Inspected } from './coverage.js';
 import { siteReading } from '../../collections/reading.js';
 import { siteTables } from '../../collections/table-source.js';
 import { readSourceInputs } from '../../operations/source-inputs.js';
@@ -13,7 +13,7 @@ import { buildRedirectObject } from '../../redirects/object.js';
 import { readRedirects } from '../../redirects/read.js';
 import { redirectReportSchema, safeProblem, safeReport } from '../redirect-report.js';
 import { siteReleaseId } from '../release-ids.js';
-import { fieldScrubberFor, scrubberFor } from '../scrub.js';
+import { scrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
 import { fingerprint, paging, totals, windowOf } from './page.js';
 import { channel, pinned } from './read.js';
@@ -52,29 +52,40 @@ function ordered(review: RedirectReview) {
   const key = ({ at }: (typeof rows)[number]) => JSON.stringify([at.source, at.path, at.tab]);
   return rows.sort((a, b) => {
     if (a.kind !== b.kind) return rank[a.kind] - rank[b.kind];
+    if (a.code === 'REDIRECT_PREFIX' && b.code !== a.code) return 1;
+    if (b.code === 'REDIRECT_PREFIX' && a.code !== b.code) return -1;
     if (key(a) !== key(b)) return key(a) < key(b) ? -1 : 1;
     if (a.at.row !== b.at.row) return a.at.row - b.at.row;
     return a.code === b.code ? 0 : a.code < b.code ? -1 : 1;
   });
 }
 
-function prefixNotes(review: RedirectReview, rules: ReadonlyMap<string, Inspected>) {
+function prefixNotes(review: RedirectReview, rules: ReadonlyMap<string, Inspected>, pages: Set<string>) {
+  const covered = (path: string) => rules.has(path) || review.suppressed.has(path) || pages.has(path);
+  const summariesOnly: Problem[] = [];
   const summaries = new Map<Problem['at'], z.output<typeof coverage>>();
   for (const { source, destination, at, coverage } of rules.values()) {
     if (!coverage) continue;
     summaries.set(at, coverage);
-    const empty = destination && isPattern(parts(destination).path) && !coverage.pages;
-    const code = empty ? 'REDIRECT_PREFIX_EMPTY' : 'REDIRECT_PREFIX';
     const folder = source.slice(0, source.indexOf('/*')) || '/';
-    const advice = empty ? 'No public page matched. Check the final folder. ' : '';
-    const base = rules.has(folder) ? '' : ' Add an exact row for the folder itself if needed.';
-    const fix = advice + 'Test old addresses against the final pages.' + base;
-    review.notes.push({ code, at, column: 'Source', fix });
+    const base = covered(folder) || covered(otherSlash(folder)) ? '' : ' Add an exact row for the folder if needed.';
+    const empty = destination && isPattern(parts(destination).path) && !coverage.pages;
+    if (coverage.pagesAtLeast) {
+      const fix = `At least ${coverage.pages} pages matched. Checked ${coverage.candidatesChecked} candidates.`;
+      review.notes.push({ code: 'REDIRECT_PREFIX_PARTIAL', at, column: 'Source', fix: fix + base });
+    } else if (empty) {
+      const fix = 'No public page matched. Check the final folder.' + base;
+      review.notes.push({ code: 'REDIRECT_PREFIX_EMPTY', at, column: 'Source', fix });
+    } else {
+      const fix = 'Test old addresses against the final pages.' + base;
+      summariesOnly.push({ code: 'REDIRECT_PREFIX', at, column: 'Source', fix });
+    }
     if (coverage.pagesStaying) {
       const fix = 'Existing pages keep their addresses until removed or moved.';
       review.notes.push({ code: 'REDIRECT_PREFIX_PAGES_STAY', at, column: 'Source', fix });
     }
   }
+  review.notes.push(...summariesOnly);
   return summaries;
 }
 
@@ -82,7 +93,8 @@ export const check = procedure
   .input(channel.extend(paging))
   .output(result)
   .query(async ({ ctx, input }) => {
-    const { config, store, site, release, pages, fragments, facts } = await pinned(ctx, input);
+    const { config, store, site, release, fragments, facts } = await pinned(ctx, input);
+    const pages = new Set(Object.keys(release.cr.entries));
     const { redirects = [] } = await readCodeSiteConfig(store, release.sr.code_release);
     const configured = redirects.length > 0;
     const snapshots = await readSourceInputs(config);
@@ -96,9 +108,9 @@ export const check = procedure
     if (configured) buildRedirectObject(review);
     const index = new Map(review.rules.map((rule) => [rule.source, rule]));
     const rules = Object.assign(index, { suppressed: review.suppressed });
-    const fields = fieldScrubberFor(site.privateValues);
-    const inspected = await inspectRules(rules, release.cr.entries, facts, visibility([facts]), fields);
-    const summaries = prefixNotes(review, inspected);
+    const inspect = coverageFor(visibility([facts]), site.privateValues);
+    const inspected = await inspect(rules, release.cr.entries, facts, release.sr.content_release);
+    const summaries = prefixNotes(review, inspected, pages);
     const problems = ordered(review);
     const revision = fingerprint([snapshots, files, problems]);
     const pin = ['check', site.id, input.channel, release.id, revision];

@@ -16,9 +16,9 @@ import { position, safePosition } from '../redirect-report.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
-import { paging, totals, windowOf } from './page.js';
+import { fingerprint, paging, totals, windowOf } from './page.js';
 import { head, inspection } from './read.js';
-import { inspectRules } from './coverage.js';
+import { coverageFor } from './coverage.js';
 import { visibility } from './access.js';
 import { changeSchema, differences, type Rules, showChange } from './rows.js';
 
@@ -136,8 +136,10 @@ export const review = procedure
     const access = visibility([facts]);
     const scrub = fieldScrubberFor(site.privateValues);
     const selected = Object.assign(next, { suppressed: checked.suppressed });
-    const before = await inspectRules(current?.rules, live.cr.entries, facts, access, scrub);
-    const after = await inspectRules(selected, entries, facts, access, scrub);
+    const inspect = coverageFor(access, site.privateValues);
+    const content = fingerprint([live.sr.content_release, preview.sr.content_release, key]);
+    const before = await inspect(current?.rules, live.cr.entries, facts, live.sr.content_release);
+    const after = await inspect(selected, entries, facts, content);
     const changes = differences(before, after);
     const retained = input.pages.length ? retainedSources(current?.rules, paths) : null;
     const redirectReview = confirmation(key, checked.omitted, restored?.build?.manifest.digest);

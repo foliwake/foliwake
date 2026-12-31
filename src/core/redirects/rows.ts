@@ -9,9 +9,9 @@ export const matchSchema = z.object({
   source: z.string(),
   at: position,
   pattern: z.string().optional(),
-  coverage: coverage.optional(),
 });
 export const rowSchema = matchSchema.extend({
+  coverage: coverage.optional(),
   destination: z.string().nullable(),
   status: z.number(),
   exactOnly: z.boolean(),
@@ -23,15 +23,16 @@ export const changeSchema = z.object({
   withheld: z.boolean(),
 });
 
-export function matchOf({ source, at, pattern, coverage }: Inspected, scrub: Scrub) {
+export function matchOf({ source, at, pattern }: Inspected, scrub: Scrub) {
   const origin = pattern ?? (isPattern(source) ? source : undefined);
   const row = { source: scrub(source), at: safePosition(at, scrub) };
-  return origin ? { ...row, pattern: scrub(origin), coverage } : row;
+  return origin ? { ...row, pattern: scrub(origin) } : row;
 }
 
 export function rowOf(rule: Inspected, scrub: Scrub) {
   const destination = rule.destination && scrub(rule.destination);
-  return { ...matchOf(rule, scrub), destination, status: rule.status, exactOnly: !!rule.exactOnly };
+  const row = { ...matchOf(rule, scrub), destination, status: rule.status, exactOnly: !!rule.exactOnly };
+  return rule.coverage ? { ...row, coverage: rule.coverage } : row;
 }
 
 export type Rules = ReadonlyMap<string, Inspected>;

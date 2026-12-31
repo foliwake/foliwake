@@ -51,6 +51,7 @@ Keep the exceptions in the same table as the folder moves.
 ```csv
 Source,Destination,Status
 /library,/guides,301
+/library/index.html,/guides,301
 /library/*,/guides/*,301
 /library/*.html,/guides/*,301
 /library/*/index.html,/guides/*,301
@@ -63,6 +64,8 @@ Source,Destination,Status
 - Both `/library/Maps/City.html` and `/library/Maps/City/index.html` go to `/guides/maps/city` if that page
   is available to the reader. The folder and fixed ending are case sensitive. Only captured letters A to Z
   become lower case. The star needs at least one segment, so the first row handles the folder itself.
+- Give `/library/index.html` its own row too. Without it, `/library/*.html` captures `index` and looks for
+  `/guides/index`. If that page is missing, the reader gets a 404.
 - `/library/map.html` goes to `/contact`. A missing destination on that exact row leaves the address
   unanswered, even when a folder rule could have taken it. A page still at an old address wins over any row.
 - For a site moving under `/en`, use `/*` to `/en/*`. Give `/` its own row if needed. To drop a final
@@ -72,7 +75,10 @@ Source,Destination,Status
   A winning rule whose target is unavailable ends the search. It can start working when the page appears.
 - Look at `coverage` on the check notes and stored rows. It shows how many public pages the sample old
   spellings reach, up to five verified pairs, pages staying in place, exact rows that win and omitted
-  exceptions. Test your own old addresses too, especially when changing case. Review the selection again
+  exceptions. When `pagesAtLeast` is true, read `pages` as “at least this many”. The server checked
+  `candidatesChecked` possible pairs for this rule. An inspection checks up to 32,000 pairs individually
+  across all rules. A partial count of zero can still leave working addresses.
+- Test your own old addresses too, especially when changing case. Review the selection again
   when taking pages off live. A page removal can expose a rule or remove a destination in the same release.
 
 ## Review and publish
@@ -123,7 +129,8 @@ and 1,000,000 bytes, including the JSON around the paths. The server does not sa
 
 `answers` follows the input order. With the example table, the first answer is 302. Its `match.at` names
 row 4 and its `destination` is `/news/new-bridge?lang=en#opening`. The second is 410. Check the `release`
-ID before combining batches. These tests cannot see emergency restrictions on a running listener.
+ID before combining batches. A prefix match names its rule in `match.pattern`. Use the list or check for
+coverage. Address tests cannot see emergency restrictions on a running listener.
 
 ## Check the selected pages
 
@@ -197,6 +204,10 @@ For example, this adds a live Worker for the site `paper`.
 
 Use `{"url":"http://reserve.example.com","host":"paper.example.com"}` for a shared listener. Use the
 `preview` list for preview reserves. Allow HEAD requests to `/.well-known/foliwake-redirects`.
+
+The server checks readers separately for preview and live when a table needs a newer format or adds or changes
+an answer. A stopped reserve does not block publishing pages with the same rules or taking a page off live,
+even if some rows lose their target. A full rollback can restore earlier answers within the active format.
 
 ### Upgrades and recovery
 

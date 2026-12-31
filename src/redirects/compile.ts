@@ -2,6 +2,7 @@ import {
   exactRule,
   isPattern,
   PREFIX_LIMIT,
+  prefixWinner,
   otherSlash,
   parts,
   redirectDestination,
@@ -120,13 +121,19 @@ function resolve(
   }
 }
 
-function checkTarget(rule: LocatedRule, paths: PagePaths, review: RedirectReview) {
+function checkTarget(
+  rule: LocatedRule,
+  paths: PagePaths,
+  review: RedirectReview,
+  rules: ReadonlyMap<string, LocatedRule>,
+) {
   const { at, destination } = rule;
   if (destination && !isPattern(parts(destination).path)) {
     const { path, fragment } = parts(destination);
     if (!paths.pages.has(path) || paths.fragments?.has(path)) {
       review.suppressed.add(rule.source);
-      const fix = 'Point directly to a published page. A prefix cannot complete a chain.';
+      const advice = prefixWinner(rules, path) ? ' A prefix cannot complete a chain.' : '';
+      const fix = 'Point directly to a published page.' + advice;
       review.omitted.push({ code: 'REDIRECT_TARGET_MISSING', at, column: 'Destination', fix });
       return;
     }
@@ -153,7 +160,7 @@ export function recheckRedirects(
     suppressed: new Set(suppressed),
   };
   const active = uniqueRows({ rows: [...rules], errors: [] }, review, paths);
-  for (const rule of active.values()) checkTarget(rule, paths, review);
+  for (const rule of active.values()) checkTarget(rule, paths, review, active);
   return review;
 }
 
@@ -186,7 +193,7 @@ export function compileRedirects(
   for (const rule of resolved.values()) {
     const sibling = otherSlash(rule.source);
     const exact = sibling !== rule.source && rules.has(sibling);
-    checkTarget(exact ? { ...rule, exactOnly: true } : rule, paths, review);
+    checkTarget(exact ? { ...rule, exactOnly: true } : rule, paths, review, rules);
   }
   review.rules.sort((a, b) => (a.source < b.source ? -1 : 1));
   review.accepted = true;

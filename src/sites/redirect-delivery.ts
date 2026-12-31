@@ -132,7 +132,7 @@ export function redirectDelivery(site: Site) {
       const endpoints = [...localEndpoints(site, channel), ...extras(site, channel)];
       const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint, required)));
       if (required > 1 && kinds.includes(null)) {
-        explain('Update every origin, Worker and broker for prefix redirects, then check the listener list.');
+        explain('Check listener availability and prefix support on every origin, Worker and broker.');
         return false;
       }
       const { provider, several } = site.cache;

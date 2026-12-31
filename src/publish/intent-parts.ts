@@ -35,7 +35,13 @@ export interface SkippedPage {
   title: string | null;
   lang: string | null;
   path: string | null;
-  diagnostics: Array<{ code: string; severity: 'error' | 'warning'; line: number; message: string; fix: string | null }>;
+  diagnostics: Array<{
+    code: string;
+    severity: 'error' | 'warning';
+    line: number;
+    message: string;
+    fix: string | null;
+  }>;
 }
 
 /** What an operation records of the redirects it prepares; PublishIntent has these fields. */
@@ -45,7 +51,7 @@ export interface RedirectIntent {
   /** Live operation: the prepared release has other redirects than the live one it replaces (`true` only). */
   changes_redirects?: true;
   previous_redirects?: string;
-  /** Required reader version for a retry. Older intents used true for version 1. */
+  /** Prepared table version for recovery verification. Older intents used true. */
   redirect_activation?: true | number;
   redirect_urls?: string[];
   redirect_base?: string | null;

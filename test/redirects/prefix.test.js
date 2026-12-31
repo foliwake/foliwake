@@ -148,3 +148,13 @@ test('readers bind schema to digest, reject malformed exceptions and distinguish
   const redirects = { ...manifest, format: 'foliwake-redirects/3' };
   await assert.rejects(readReleaseRedirects({}, '', { redirects }), { code: 'PUBLISH_REDIRECTS_UNSUPPORTED' });
 });
+
+test('destination advice identifies the invalid pattern and mentions chains only for matching prefixes', () => {
+  assert.match(compile(['/old/*,/New/*,']).errors[0].fix, /lower-case/);
+  assert.match(compile(['/old,/new/*,']).errors[0].fix, /source with a star/);
+  assert.match(compile(['/old/*,/old/*,']).errors[0].fix, /different/);
+  const missing = '/old,/new/page,';
+  assert.doesNotMatch(compile([missing]).omitted[0].fix, /prefix/);
+  assert.doesNotMatch(compile([missing, '/else/*,/fixed,']).omitted[0].fix, /prefix/);
+  assert.match(compile([missing, '/new/*,/fixed,']).omitted[0].fix, /prefix/);
+});

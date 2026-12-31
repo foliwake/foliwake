@@ -7,7 +7,6 @@ import { siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { type CoreContext, procedure } from '../trpc.js';
 import { channel, type Input, pinned } from './read.js';
-import { inspectRules } from './coverage.js';
 import { visibility } from './access.js';
 import { matchOf, matchSchema } from './rows.js';
 
@@ -35,7 +34,6 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
   const { store, site, release, pages, fragments, facts } = reads;
   const access = visibility([facts]);
   const { open, visible, pause } = access;
-  let summaries: ReturnType<typeof inspectRules> | undefined;
   const base = { release: release.id, source: null, destination: null };
   const absent = { ...base, reason: 'absent' as const, status: 404 };
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
@@ -57,11 +55,7 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
     if (!rule || !(await visible(rule))) return absent;
     const target = rule.destination && parts(rule.destination).path;
     if (target && (!pages.has(target) || fragments.has(target))) return absent;
-    if (rule.pattern) {
-      summaries ??= inspectRules(object.rules, release.cr.entries, facts, access, scrub);
-    }
-    const coverage = rule.pattern && (await summaries)?.get(rule.pattern)?.coverage;
-    const match = matchOf(coverage ? { ...rule, coverage } : rule, scrub);
+    const match = matchOf(rule, scrub);
     const matched = { ...base, match, source: match.source };
     if (!rule.destination) return { ...matched, reason: 'gone', status: 410 };
     const destination = scrub(redirectLocation(rule.destination, value));
