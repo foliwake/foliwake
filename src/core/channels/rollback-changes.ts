@@ -5,7 +5,6 @@ import type { z } from 'zod';
 import { rollbackChanges } from '../../operations/rollback-changes.js';
 import { openStoreToRead } from '../../store/index.js';
 import { compareRollback } from '../redirects/rollback.js';
-import { fieldScrubberFor } from '../scrub.js';
 import { mayDo } from './detail-rights.js';
 import { refusal } from '../errors.js';
 import { type Grant, requireGrant, requireSiteAccess } from '../grants.js';
@@ -37,7 +36,7 @@ export async function readRollbackChanges(
     openStoreToRead(config.store),
     changes,
     input,
-    fieldScrubberFor(site.privateValues),
+    site.privateValues,
     mayDo(requireGrant(ctx.grant), site, 'preview'),
   );
   return rollbackChangesSchema.parse({ ...changes, ...details });

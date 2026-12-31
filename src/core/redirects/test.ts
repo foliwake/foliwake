@@ -32,7 +32,8 @@ async function resolver(ctx: CoreContext, input: Input) {
 
 export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input['channel']) {
   const { store, site, release, pages, fragments, facts } = reads;
-  const { open, visible, pause } = visibility([facts]);
+  const access = visibility([facts]);
+  const { open, visible, pause } = access;
   const base = { release: release.id, source: null, destination: null };
   const absent = { ...base, reason: 'absent' as const, status: 404 };
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
@@ -52,11 +53,11 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
     const object = await table;
     const rule = object && matchingRule(object.rules, normalized);
     if (!rule || !(await visible(rule))) return absent;
+    const target = rule.destination && parts(rule.destination).path;
+    if (target && (!pages.has(target) || fragments.has(target))) return absent;
     const match = matchOf(rule, scrub);
     const matched = { ...base, match, source: match.source };
     if (!rule.destination) return { ...matched, reason: 'gone', status: 410 };
-    const target = parts(rule.destination).path;
-    if (!pages.has(target) || fragments.has(target)) return absent;
     const destination = scrub(redirectLocation(rule.destination, value));
     return { ...matched, reason: 'redirect', destination, status: rule.status };
   }
@@ -81,7 +82,8 @@ export const testBatch = procedure
       try {
         return await resolve(value);
       } catch (error) {
-        if (!(error instanceof PublishError) || error.code !== 'PUBLISH_REDIRECTS_INVALID') throw error;
+        if (!(error instanceof PublishError)) throw error;
+        if (error.code !== 'PUBLISH_REDIRECTS_INVALID' && error.code !== 'PUBLISH_REDIRECTS_UNSUPPORTED') throw error;
         return { release, reason: 'unavailable', status: 503, source: null, destination: null };
       }
     }

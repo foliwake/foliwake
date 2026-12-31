@@ -9,11 +9,14 @@ import { accessConfigOf, bearerTokenOf, emergencyRestriction, tokenAccepted } fr
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import { allowedRedirect, lookupRule } from './redirect-lookup.js';
+import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
+import { readShell } from './release-reads.js';
 import { type Exchange, send } from './responses.js';
 
 interface RedirectPage {
   siteRelease: SiteReleaseRecord;
   contentRelease: ContentReleaseRecord;
+  codeRelease: { shell: string };
   shell?: { chrome?: SiteChrome | null };
 }
 
@@ -23,7 +26,7 @@ export async function answerRedirect(
   exchange: Exchange,
   path: string,
   ref: SiteRefRecord,
-  { siteRelease, contentRelease, shell }: RedirectPage,
+  { siteRelease, contentRelease, codeRelease, shell }: RedirectPage,
   extraHeaders: Record<string, string> = {},
 ): Promise<boolean> {
   const { redirects, code_release } = siteRelease;
@@ -59,7 +62,10 @@ export async function answerRedirect(
   if (rule.destination !== null) {
     const target = parts(rule.destination).path;
     // Never chase a second rule. A branch's shell can hide a page the reviewed shell showed.
-    if (!Object.hasOwn(entries, target) || isFragmentPage(shell?.chrome, entries, target)) return false;
+    if (!Object.hasOwn(entries, target)) return false;
+    const actual =
+      shell ?? (redirects.format === PREFIX_SCHEMA && (await readShell(state, code_release, codeRelease.shell)));
+    if (actual && isFragmentPage(actual.chrome, entries, target)) return false;
   }
   if (usedToken) state.closedResponses.add(exchange.res);
   const location = rule.destination ? { Location: redirectLocation(rule.destination, req.url ?? '') } : {};

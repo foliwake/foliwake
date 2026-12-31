@@ -6,7 +6,7 @@ import { open } from '../publish/helpers.js';
 const [cwd, preview, event] = process.argv.slice(2);
 const store = createFilesystemStore({ root: path.join(cwd, 'objects') });
 const publisher = await open(cwd, store, {
-  redirects: { delivery: async () => true },
+  redirects: { supportsFormat: async () => true },
   purger: { kind: 'cloudflare', target: 'cloudflare zone test', singlePurge: true, purge: async () => {} },
   hooks: { [event]: () => process.exit(78) },
 });

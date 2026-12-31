@@ -16,8 +16,9 @@ import { position, safePosition } from '../redirect-report.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
-import { paging, totals, windowOf } from './page.js';
+import { fingerprint, paging, totals, windowOf } from './page.js';
 import { head, inspection } from './read.js';
+import { coverageFor } from './coverage.js';
 import { visibility } from './access.js';
 import { changeSchema, differences, type Rules, showChange } from './rows.js';
 
@@ -125,22 +126,27 @@ export const review = procedure
     const current = await readReleaseRedirects(store, '', live.sr);
     const table = await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr);
     const rules = table?.rules.values() ?? [];
-    const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths);
+    const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths, table?.rules.suppressed);
     if (restored && !restored.build) {
       const fix = restored.review.errors[0].fix;
       throw refusal('PUBLISH_BAD_REQUEST', 'refused', 'The table cannot replace these pages. ' + fix);
     }
-    const checked = restored?.review ?? recheckRedirects(rules, paths);
+    const checked = restored?.review ?? recheckRedirects(rules, paths, table?.rules.suppressed);
     const next = new Map(checked.rules.map((rule) => [rule.source, rule]));
-    const changes = differences(current?.rules ?? new Map(), next);
+    const access = visibility([facts]);
+    const scrub = fieldScrubberFor(site.privateValues);
+    const selected = Object.assign(next, { suppressed: checked.suppressed });
+    const inspect = coverageFor(access, site.privateValues);
+    const content = fingerprint([live.sr.content_release, preview.sr.content_release, key]);
+    const before = await inspect(current?.rules, live.cr.entries, facts, live.sr.content_release);
+    const after = await inspect(selected, entries, facts, content);
+    const changes = differences(before, after);
     const retained = input.pages.length ? retainedSources(current?.rules, paths) : null;
     const redirectReview = confirmation(key, checked.omitted, restored?.build?.manifest.digest);
     const remaining = restored ? prior.filter(restored.remains) : prior;
     const omissions = [...remaining, ...checked.omitted];
-    const scrub = fieldScrubberFor(site.privateValues);
     const items = [...omissions.map(({ at, code }) => ({ change: 'omitted' as const, at, code })), ...changes];
     const { page, ...counts } = windowOf(items, input, ['review', redirectReview]);
-    const access = visibility([facts]);
     const rows = [];
     for (const row of page) {
       if (row.change === 'omitted') {

@@ -776,6 +776,8 @@ Variant: an operation that never committed and whose base predates the rollback 
 `op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
 
 Full rollback also restores the verified [redirect table](redirects.md) and invalidates changed old addresses.
+A full rollback or its recovery checks readers when the target requires a higher format than live.
+If that check fails, rollback is refused in full. With prefixes, page, code or rule changes purge all mutable entries.
 A different table digest alone warrants a new release. [Rollback comparison](release-diff.md#redirects) shows
 which rules return and which disappear.
 

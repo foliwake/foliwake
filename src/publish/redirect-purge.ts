@@ -1,3 +1,4 @@
+import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { matchingRule, otherSlash, type RedirectRule } from '@foliwake/release-formats/redirects';
 import type { Store } from '../store/types.js';
 import { readReleaseRedirects } from '../redirects/object.js';
@@ -34,6 +35,12 @@ export async function purgeRedirects(
   next: SiteReleaseRecord,
   rules: Rules,
 ) {
+  if (live.redirects?.format === PREFIX_SCHEMA || next.redirects?.format === PREFIX_SCHEMA) {
+    // A new page, a new shell or a change of access can change an unbounded set of old addresses.
+    const changed = live.content_release !== next.content_release || live.code_release !== next.code_release;
+    if (changed || live.redirects?.digest !== next.redirects?.digest) scope.all_mutable = true;
+    return;
+  }
   if (live.redirects?.digest === next.redirects?.digest) return;
   const old = await readReleaseRedirects(store, '', live).catch(() => undefined);
   const paths = old === undefined ? null : changes(old?.rules ?? new Map(), rules);
