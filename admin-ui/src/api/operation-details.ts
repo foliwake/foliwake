@@ -54,9 +54,9 @@ export type DetailsChoice = 'remove' | 'keep';
 
 /** A decision that the server carries out, or how the last one ended. */
 export interface DetailsDecision {
+  /** The submission: the page made it when the button was pressed. */
+  id: string;
   choice: DetailsChoice;
-  /** The numbers it was about. */
-  seen: string;
   since: string;
   /** `asked`: nothing is approved yet. `approved`: the choice holds, and the lists go now. */
   step: 'asked' | 'approved' | 'ended';
@@ -65,6 +65,8 @@ export interface DetailsDecision {
 }
 
 export interface OperationDetailsView {
+  /** The site, its setting and its approval in one: another one than the numbers have means that they are old. */
+  basis: string | null;
   keepDays: { value: KeepDays };
   approval: DetailsApproval | null;
   lastCleaning: DetailsCleaning | null;
@@ -77,6 +79,7 @@ export interface OperationDetailsView {
 /** What the dialog shows; `seen` names it for the decision. */
 export interface DetailsNumbers {
   seen: string;
+  basis: string;
   /** False: nothing can be decided, for the database is missing or may be another site's. */
   isOwnDatabase: boolean;
   report: {
@@ -93,10 +96,24 @@ export const readDetails = (api: AdminApi, site: string) => api.operationDetails
 
 export const readNumbers = (api: AdminApi, site: string) => api.operationDetails<DetailsNumbers>(site, '/numbers', {});
 
-/** Approves what `numbers` showed; refused when anything changed since. */
-export const decide = (api: AdminApi, site: string, choice: DetailsChoice, numbers: DetailsNumbers) =>
+/** What the server knows of one submission; null: nothing. */
+export const readDecision = (api: AdminApi, site: string, id: string) =>
+  api.operationDetails<{ decision: DetailsDecision | null }>(site, `/decisions/${id}`);
+
+/** A choice, with a name of its own: the same one, sent again, is not carried out again. */
+export type Submission = Pick<DetailsDecision, 'id' | 'choice'>;
+
+/** 32 hexadecimal digits. (`crypto.randomUUID` is missing on an address without https.) */
+export const newSubmission = (choice: DetailsChoice): Submission => {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return { id: Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''), choice };
+};
+
+/** Approves the choice about `numbers`; refused when what it rests on changed since. */
+export const decide = (api: AdminApi, site: string, submission: Submission, numbers: DetailsNumbers) =>
   api.operationDetails<{ approved: true }>(site, '/decision', {
-    choice,
+    ...submission,
     seen: numbers.seen,
+    basis: numbers.basis,
     scannedAt: numbers.report.scannedAt,
   });

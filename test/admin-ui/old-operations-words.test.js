@@ -10,7 +10,7 @@ process.env.TZ = 'Europe/Berlin';
 const words = await importSource('screens/activity/old-operations/words.ts');
 const { decisionText, dueText, problemText, settingText, sizeText } = words;
 const dialog = await importSource('screens/activity/old-operations/dialog-words.ts');
-const { byText, clockText, countText, meaningText, obstacleText } = dialog;
+const { byText, clockText, countText, meaningText, obstacleText, standingText } = dialog;
 
 const AT = '2025-01-20T09:31:00.000Z';
 const VIEW = {
@@ -81,7 +81,7 @@ test('the last removal says how it ended, and promises the rest only when the se
 });
 
 test('a decision that runs, and one that was not carried out; the lines below say what an approved one did', () => {
-  const decision = { choice: 'remove', seen: 'abc', since: AT, step: 'asked', end: null };
+  const decision = { id: 'abc', choice: 'remove', since: AT, step: 'asked', end: null };
   assert.equal(decisionText(null), null);
   assert.match(decisionText(decision), /^The choice of 20 Jan 2025 10:31 to remove old details is being carried out/);
   assert.match(decisionText(decision), /Nothing is approved yet\.$/);
@@ -145,6 +145,20 @@ test('the dialog: what is in the way of a removal, and what of any decision', ()
   assert.equal(obstacleText(blocked), 'Nothing can be removed now: operation co_1: sync is not finished.');
   assert.match(obstacleText({ ...blocked, isOwnDatabase: false }), /^Nothing can be decided here: operation co_1/);
   assert.match(obstacleText({ ...numbersWith(), isOwnDatabase: false }), /this website has no operations\.$/);
+});
+
+test('the dialog: what is approved, and what the setting makes of it', () => {
+  const standing = (setting, keepDays) => standingText(setting, { keepDays });
+  assert.match(
+    standing(30, 90),
+    /never before they are 90 days old\. The setting of this website is 30 days, .* 90 days\.$/,
+  );
+  assert.match(
+    standing(120, 90),
+    /never before they are 90 days old\. The setting .* is 120 days, .* stay 120 days\.$/,
+  );
+  assert.match(standing('forever', 90), /The setting of this website keeps everything, so none goes\.$/);
+  assert.match(standing(90, 'forever'), /“keep everything”, whatever the setting of this website says\.$/);
 });
 
 test('who decided, without an ID', () => {

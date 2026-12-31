@@ -6,12 +6,15 @@ import { ApiError } from '../../../api/client';
 import {
   type DetailsChoice,
   type DetailsNumbers,
+  type OperationDetailsView,
+  type Submission,
   decide,
-  readDetails,
+  newSubmission,
+  readDecision,
   readNumbers,
 } from '../../../api/operation-details';
 import { useApp } from '../../../app-context';
-import { type Sent, followDecision } from './follow-decision';
+import { followDecision, isRunning } from './follow-decision';
 
 /** While a decision runs, the numbers cannot be read. */
 const READ_AGAIN_MS = 2000;
@@ -24,7 +27,9 @@ export interface DialogState {
   problem: string | null;
 }
 
-export type SentChoice = Sent & { isAnswerLost: boolean };
+export type SentChoice = Submission & { isAnswerLost: boolean };
+
+const BASIS_CHANGED = 'The setting of this website, or what is approved for it, changed while this dialog was open.';
 
 const CLOSED: DialogState = { isOpen: false, numbers: null, problem: null };
 
@@ -90,21 +95,21 @@ export function useDecision(siteId: string, reload: () => void, onSent: (sent: S
   }, []);
 
   /** Why the choice was not approved; null: it was. */
-  const send = async (sent: Sent, numbers: DetailsNumbers): Promise<string | null> => {
+  const send = async (sent: Submission, numbers: DetailsNumbers): Promise<string | null> => {
     try {
-      await decide(api, siteId, sent.choice, numbers);
+      await decide(api, siteId, sent, numbers);
       return null;
     } catch (error) {
       if (!isUnclear(error)) return messageOf(error);
     }
     if (isMounted.current) onSent({ ...sent, isAnswerLost: true });
-    return followDecision({ sent, read: () => readDetails(api, siteId), isWanted: () => isMounted.current });
+    return followDecision({ read: () => readDecision(api, siteId, sent.id), isWanted: () => isMounted.current });
   };
 
   const choose = async (choice: DetailsChoice) => {
     const { numbers } = dialog;
     if (numbers === null) return;
-    const sent = { choice, seen: numbers.seen };
+    const sent = newSubmission(choice);
     onSent({ ...sent, isAnswerLost: false });
     const refusal = await send(sent, numbers);
     if (!isMounted.current) return;
@@ -113,5 +118,23 @@ export function useDecision(siteId: string, reload: () => void, onSent: (sent: S
     if (refusal !== null && isOpen.current) await read(refusal);
     else close(refusal);
   };
-  return { dialog, open: () => void read(null), close: () => close(), choose };
+  const open = () => {
+    reload();
+    void read(null);
+  };
+  return { dialog, open, close: () => close(), choose, readAgain: read };
+}
+
+/** Reads the numbers again as soon as the screen knows that somebody decided otherwise since they were read. */
+export function useChangedBasis(
+  view: OperationDetailsView | null,
+  { numbers }: DialogState,
+  isBusy: boolean,
+  readAgain: (problem: string) => Promise<void>,
+): void {
+  useEffect(() => {
+    if (view === null || view.basis === null || numbers === null || isBusy || isRunning(view.decision)) return;
+    if (view.basis !== numbers.basis) void readAgain(BASIS_CHANGED);
+    // Only a newer view says anything about the numbers: one from before them may be older than they are.
+  }, [view]);
 }

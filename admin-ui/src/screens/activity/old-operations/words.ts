@@ -88,8 +88,10 @@ const CHOICES = { remove: 'to remove old details', keep: 'to keep everything' } 
 
 function runningText({ choice, since, step }: DetailsDecision): string {
   const chosen = `The choice of ${when(since)} ${CHOICES[choice]}`;
-  if (step === 'asked')
-    return `${chosen} is being carried out: the operations are read again. Nothing is approved yet.`;
+  if (step === 'asked') {
+    const work = choice === 'remove' ? ': the operations are read again' : '';
+    return `${chosen} is being carried out${work}. Nothing is approved yet.`;
+  }
   return choice === 'remove' ? `${chosen} is approved. Removing now…` : `${chosen} is approved.`;
 }
 

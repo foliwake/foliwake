@@ -9,7 +9,7 @@ import type { RecoveryTarget } from '../../../recovery/target';
 import { isRunning } from './follow-decision';
 import { OldOperationsDialog } from './OldOperationsDialog';
 import { useFocusAfterDialog } from './use-after-dialog';
-import { type SentChoice, useDecision } from './use-decision';
+import { type SentChoice, useChangedBasis, useDecision } from './use-decision';
 import { useOldOperations } from './use-old-operations';
 import { useRemovalEnd } from './use-removal-end';
 import { decisionText, dueText, problemText, settingText } from './words';
@@ -108,13 +108,14 @@ export interface OldOperationsProps {
 export function OldOperations({ siteId, onRemoved, children }: OldOperationsProps) {
   const [sent, setSent] = useState<SentChoice | null>(null);
   const { view, reload } = useOldOperations(siteId, sent !== null);
-  const { dialog, open, close, choose } = useDecision(siteId, reload, setSent);
+  const { dialog, open, close, choose, readAgain } = useDecision(siteId, reload, setSent);
   const decisionLine = useRef<HTMLDivElement>(null);
   const settingLine = useRef<HTMLDivElement>(null);
   const runs = isRunning(view?.decision ?? null);
   const isBusy = runs || sent !== null;
   useFocusAfterDialog({ isOpen: dialog.isOpen, view, isBusy, lines: [decisionLine, settingLine] });
   useRemovalEnd(view, onRemoved);
+  useChangedBasis(view, dialog, isBusy, readAgain);
 
   const closeAndRead = () => {
     close();

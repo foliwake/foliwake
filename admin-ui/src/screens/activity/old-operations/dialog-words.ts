@@ -1,5 +1,5 @@
 // The words of the dialog about old operations. Pure: test/admin-ui/old-operations-words.test.js runs it in node.
-import type { DetailsNumbers } from '../../../api/operation-details';
+import type { DetailsApproval, DetailsNumbers, KeepDays } from '../../../api/operation-details';
 import { amountText, daysText, plural, withOperation } from './words';
 
 import { formatTime } from '@/lib/format';
@@ -56,6 +56,15 @@ export function meaningText(numbers: DetailsNumbers): string {
     `If you say yes, ${now}the server goes on by itself from then on. It removes such lists when they are as old as ` +
     `the setting of this website says then (${days} now), and never when they are younger than ${days}.`
   );
+}
+
+/** What is approved, and apart from it what that and the setting mean together: the longer time of the two. */
+export function standingText(setting: KeepDays, { keepDays }: Pick<DetailsApproval, 'keepDays'>): string {
+  if (keepDays === 'forever') return 'Approved now: “keep everything”, whatever the setting of this website says.';
+  const approved = `Approved now: lists are removed, but never before they are ${keepDays} days old.`;
+  if (setting === 'forever') return `${approved} The setting of this website keeps everything, so none goes.`;
+  const longer = Math.max(setting, keepDays);
+  return `${approved} The setting of this website is ${setting} days, so they stay ${longer} days.`;
 }
 
 /** How it was decided: the stored name is an ID, which tells nobody anything. */

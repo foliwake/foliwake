@@ -4,9 +4,8 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { DetailsChoice, DetailsNumbers } from '../../../api/operation-details';
-import { byText, clockText, countText, meaningText, obstacleText, removableTotal } from './dialog-words';
+import { byText, clockText, countText, meaningText, obstacleText, removableTotal, standingText } from './dialog-words';
 import type { DialogState, SentChoice } from './use-decision';
-import { daysText } from './words';
 
 import { CommandLine } from '@/components/command-line';
 import { Modal } from '@/components/modal';
@@ -14,6 +13,9 @@ import { Spinner } from '@/components/spinner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { formatTime } from '@/lib/format';
+
+const canRemove = ({ isOwnDatabase, report }: DetailsNumbers): boolean =>
+  isOwnDatabase && report.blocked === null && report.cutOff !== null;
 
 function WhatGoes() {
   return (
@@ -26,8 +28,11 @@ function WhatGoes() {
   );
 }
 
-/** It stands there also when nothing goes now: a yes lets lists go later, when nobody is asked again. */
-function Warning() {
+/**
+ * Only where a removal can be chosen. Then it stands there also when nothing goes now: a yes lets lists go later, when
+ * nobody is asked again.
+ */
+function Removal({ numbers }: { numbers: DetailsNumbers }) {
   return (
     <>
       <p data-testid="old-operations-warning">
@@ -35,6 +40,7 @@ function Warning() {
         Docker:
       </p>
       <CommandLine command="foliwake docker backup" />
+      <p>{meaningText(numbers)}</p>
     </>
   );
 }
@@ -44,8 +50,8 @@ function Standing({ numbers }: { numbers: DetailsNumbers }) {
   if (approval === null) return null;
   return (
     <p data-testid="old-operations-standing">
-      What holds now: {daysText(approval.keepDays)}, {byText(approval.by)} on {formatTime(approval.at)}. Your choice
-      replaces it.
+      {standingText(numbers.report.keepDays.value, approval)} It was {byText(approval.by)} on {formatTime(approval.at)}.
+      Your choice replaces it.
     </p>
   );
 }
@@ -61,8 +67,7 @@ function Numbers({ numbers }: { numbers: DetailsNumbers }) {
       ) : null}
       <p data-testid="old-operations-numbers">{countText(numbers)}</p>
       <p data-testid="old-operations-clock">{clockText(numbers)}</p>
-      <Warning />
-      <p>{meaningText(numbers)}</p>
+      {canRemove(numbers) ? <Removal numbers={numbers} /> : null}
       <Standing numbers={numbers} />
     </>
   );
@@ -116,8 +121,6 @@ const removeLabel = (numbers: DetailsNumbers | null): string =>
   numbers !== null && removableTotal(numbers).operations === 0
     ? 'Remove by itself from now on'
     : 'Remove them, and from now on by itself';
-
-const canRemove = ({ report }: DetailsNumbers): boolean => report.blocked === null && report.cutOff !== null;
 
 export interface OldOperationsDialogProps extends StatusProps {
   onChoose: (choice: DetailsChoice) => void;

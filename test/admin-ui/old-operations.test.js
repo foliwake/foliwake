@@ -157,7 +157,7 @@ describe('with a real server', T, () => {
     await dialog.getByTestId('old-operations-standing').waitFor();
     assert.match(
       await textOf(dialog),
-      /What holds now: “keep everything”, decided here on .*Your choice replaces it\./,
+      /Approved now: “keep everything”.*It was decided here on .*Your choice replaces it\./,
     );
   });
 });
@@ -238,6 +238,53 @@ describe('a decision that takes its time, with a real server', T, () => {
     assert.deepEqual(records(site).approvals, []);
   });
 
+  test('the right is lost with the answer: the page says that it cannot be read, and asks no more', async () => {
+    const { page, site, dialog, remove, decision } = await openDialog();
+    let asked = 0;
+    await page.route(/operation-details/, async (route) => {
+      if (route.request().url().endsWith('/decision')) return route.abort();
+      asked += 1;
+      return route.fulfill({
+        status: 403,
+        json: { error: { code: 'INSTALLATION_REQUIRED', message: 'No authority.' } },
+      });
+    });
+    await remove.click();
+    await page
+      .getByTestId('old-operations-refused')
+      .getByText(/cannot be read any more/)
+      .waitFor();
+    await assertChoicesOff(dialog);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    const askedThen = asked;
+    await page.waitForTimeout(4500); // more than two of its turns
+    assert.equal(asked, askedThen);
+    assert.equal(await decision.count(), 0);
+    assert.deepEqual(records(site).approvals, []);
+  });
+
+  test('two dialogs that were opened before either decides: the second says so before anybody presses', async () => {
+    const { page, dialog } = await openDialog();
+    release();
+    const other = await context.newPage();
+    await other.goto(page.url());
+    const second = partsOf(other);
+    await second.open.click();
+    await other.getByTestId('old-operations-numbers').waitFor();
+    await dialog.getByRole('button', { name: 'Keep everything' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await other.evaluate(() => window.dispatchEvent(new Event('focus'))); // somebody comes back to the page
+    await other
+      .getByTestId('old-operations-refused')
+      .getByText(/changed while this dialog was open.*These are the numbers now/)
+      .waitFor();
+    assert.match(await textOf(second.dialog), /Approved now: “keep everything”/);
+    await other.keyboard.press('Escape');
+    await second.setting.getByText(/The details of all operations are kept/).waitFor();
+  });
+
   test('a decision from elsewhere: both choices are off in a dialog that is opened then', async () => {
     const { page, dialog, remove, status, decision } = await openDialog();
     const other = await context.newPage();
@@ -266,6 +313,7 @@ describe('other states', T, () => {
     startsAt: null,
     problem: null,
     decision: null,
+    basis: 'same',
   };
   const AT = '2026-01-20T09:31:00.000Z';
   const APPROVED = { keepDays: 90, by: 'user:owner', at: AT };
@@ -281,7 +329,9 @@ describe('other states', T, () => {
   };
   const answerNumbers = (page, report, more = {}) =>
     page.route('**/operation-details/numbers', (route) =>
-      route.fulfill({ json: { seen: 'a', isOwnDatabase: true, ...more, report: { ...REPORT, ...report } } }),
+      route.fulfill({
+        json: { seen: 'a', basis: 'same', isOwnDatabase: true, ...more, report: { ...REPORT, ...report } },
+      }),
     );
   let server;
   before(async () => {
@@ -338,7 +388,7 @@ describe('other states', T, () => {
   });
 
   test('a removal that runs is read again until it ends', async () => {
-    const running = { choice: 'remove', seen: 'a', since: AT, step: 'approved', end: null };
+    const running = { id: 'a', choice: 'remove', since: AT, step: 'approved', end: null };
     const view = { approval: APPROVED, decision: running };
     const { decision, open } = await openWith(view);
     await decision.getByText('Removing now…').waitFor();
@@ -359,6 +409,30 @@ describe('other states', T, () => {
     await shoot(page, 'ended-early');
   });
 
+  test('an open page asks again after a minute, and a page that nobody sees does not', async () => {
+    const view = {};
+    context = await browser.newContext({ viewport: DESKTOP });
+    const page = await context.newPage();
+    await page.clock.install();
+    let asked = 0;
+    await page.route('**/operation-details', (route) => {
+      asked += 1;
+      return route.fulfill({ json: { ...QUIET, ...view } });
+    });
+    await page.goto(server.loginUrl);
+    await page.getByTestId('account-button').waitFor();
+    await page.goto(`${server.origin}/#/sites/learn/history/activity`);
+    await waitFor(() => asked > 0, 'the first reading');
+    await page.waitForTimeout(200);
+    view.approval = { ...APPROVED, keepDays: 'forever' };
+    await page.clock.runFor(61_000);
+    await page.getByText(/The details of all operations are kept/).waitFor();
+    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }));
+    const askedThen = asked;
+    await page.clock.runFor(180_000);
+    assert.equal(asked, askedThen);
+  });
+
   test('nothing is due: the dialog warns all the same, for a yes lets lists go later', async () => {
     const { page, dialog, open } = await openWith({ approval: APPROVED });
     await answerNumbers(page, { approval: { ...APPROVED, by: 'account:acc_1' } });
@@ -376,6 +450,7 @@ describe('other states', T, () => {
     await answerNumbers(page, { blocked }, { isOwnDatabase: false });
     await open.click();
     await dialog.getByText(/^Nothing can be decided here: operation co_1/).waitFor();
+    assert.doesNotMatch(await textOf(dialog), /If you say yes/);
     await assertChoicesOff(dialog);
   });
 
@@ -423,6 +498,7 @@ describe('other states', T, () => {
     await answerNumbers(shown.page, report);
     await shown.open.click();
     await shown.page.getByTestId('old-operations-blocked').waitFor();
+    assert.doesNotMatch(await textOf(shown.dialog), /If you say yes|go now/);
     const [scroll, width] = await shown.dialog.evaluate((element) => [element.scrollWidth, element.clientWidth]);
     assert.ok(scroll <= width, `${scroll} in ${width}`);
     assert.equal(await shown.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
