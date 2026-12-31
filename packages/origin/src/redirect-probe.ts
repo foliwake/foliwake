@@ -1,4 +1,4 @@
-import { REDIRECT_SCHEMA } from '@foliwake/release-formats/redirect-object';
+import { PREFIX_SCHEMA, REDIRECT_SCHEMA, redirectVersion } from '@foliwake/release-formats/redirect-object';
 import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
 import type { HandlerState } from './handler-state.js';
 import { type Exchange, send } from './responses.js';
@@ -9,13 +9,18 @@ export async function redirectProbe(state: HandlerState, exchange: Exchange, pat
   const nonce = exchange.req.headers['x-foliwake-probe'];
   if (typeof nonce !== 'string' || !/^[0-9a-f]{32}$/.test(nonce)) return false;
   const broker = state.access?.redirect;
-  const ready = broker ? await state.access?.redirectReady?.().catch(() => false) : state.boundedRedirectReads;
+  const maximum = redirectVersion(PREFIX_SCHEMA);
+  const brokerVersion = broker && (await state.access?.redirectReady?.().catch(() => false));
+  const ready = broker ? brokerVersion : state.boundedRedirectReads && maximum;
   if (!ready) {
     send(state, exchange, 503, { 'Cache-Control': 'no-store' }, '');
     return true;
   }
   const kind = broker ? 'worker' : 'origin';
-  const value = [REDIRECT_SCHEMA, state.site, state.channel, nonce, kind].join(' ');
+  const negotiated = exchange.req.headers['x-foliwake-redirect-formats'] === 'max';
+  const supportsPrefixes = typeof ready === 'number' && Number.isSafeInteger(ready) && ready >= maximum;
+  const format = negotiated && supportsPrefixes ? PREFIX_SCHEMA : REDIRECT_SCHEMA;
+  const value = [format, state.site, state.channel, nonce, kind].join(' ');
   exchange.res.setHeader('X-Foliwake-Redirects', value);
   if (state.authToken !== null) return false;
   send(state, exchange, 204, { 'Cache-Control': 'no-store' }, '');

@@ -58,8 +58,8 @@ export interface SitemapIntent {
    */
   live_origin?: string;
   /**
-   * The manifest the prepared release names (null: its sitemap has no files), looked at before the commit is sent.
-   * Absent: its code asks for no sitemap, or the rollback goes without.
+   * The manifest the prepared release names (null: it has no files), looked at before the commit is sent with the
+   * rules of its code. Absent: its code asks for no sitemap.
    */
   sitemap_manifest?: Digest | null;
   /** A rollback that went on without its sitemap: why. */
@@ -73,7 +73,8 @@ export interface RedirectIntent {
   /** Live operation: the prepared release has other redirects than the live one it replaces (`true` only). */
   changes_redirects?: true;
   previous_redirects?: string;
-  redirect_activation?: true;
+  /** Prepared table version for recovery verification. Older intents used true. */
+  redirect_activation?: true | number;
   redirect_urls?: string[];
   redirect_base?: string | null;
   redirect_requested?: true;

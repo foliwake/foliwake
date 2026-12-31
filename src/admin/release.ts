@@ -203,6 +203,10 @@ function omittedPages(pages: readonly SkippedPage[], site: Site): OmittedPage[] 
   });
 }
 
+// The engine records only which pages it omitted (`intent.skipped`, src/publish/pin-prepare.ts: no id, no rendered
+// body, or an error diagnostic) — not why, so no reason is claimed here.
+const LEFT_OUT = 'This page was omitted from the latest preview update.';
+
 const FAILED_STATES = new Set(['failed', 'conflict', 'superseded']);
 
 function lastAttempt(jobs: readonly Job[], recorded: Awaited<ReturnType<typeof latestRecordedAttempt>>, site: Site): PreviewAttempt | null {
@@ -271,9 +275,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   // once, above the list. The current preview's attempt may have left pages out (content errors).
   const lastIsCurrent = attempt === null || (attempt.outcome === 'succeeded' && (attempt.release === null || attempt.release === preview?.release));
   const skipped = new Set(lastIsCurrent ? (recorded?.skipped ?? []) : []);
-  // The engine records only which pages it omitted (`intent.skipped`, src/publish/index.ts pinAndPrepare: no id,
-  // no rendered body, or an error diagnostic) — not why, so no reason is claimed here.
-  const LEFT_OUT = 'This page was omitted from the latest preview update.';
+  const previewed = recorded && new Set(recorded.pages);
   const pageLink = (base: string | null, pagePath: string | null): string | null => (base && pagePath ? joinPageUrl(base, pagePath) : null);
   // New code waits in preview (src/publish/pending-code.ts): its pages render with code live does not
   // run, so a page differs from live by its path and by what it is made from (its source, the collections and
@@ -299,7 +301,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
       state,
       selectable: state !== 'same',
       source: sourceOf.get(entry.page_id) ?? single,
-      previewed: recorded ? recorded.pages.includes(entry.page_id) : null,
+      previewed: previewed && previewed.has(entry.page_id),
       links: linksOf(entry.page_id, { preview: path, live: current?.path ?? null }),
       problem: skipped.has(entry.page_id) ? LEFT_OUT : null,
       shared: shared.get(entry.page_id) ?? null,

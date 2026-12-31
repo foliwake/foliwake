@@ -19,11 +19,23 @@ export interface ChromeSide {
   entries: Entries;
 }
 
+type SlotPaths = Record<ChromeSlot, ReadonlySet<string>>;
+
+const slotPaths = new WeakMap<ChromeSide, SlotPaths>();
+
+/** What the pages of a side show in each slot; told once per side. */
+function pathsInSlots(side: ChromeSide, chrome: SiteChrome): SlotPaths {
+  const known = slotPaths.get(side);
+  if (known) return known;
+  const shown = Object.values(side.entries).map((entry) => pageChromePaths(chrome, entry.metadata?.fields));
+  const inSlot = (slot: ChromeSlot) => new Set([chrome, ...shown].flatMap((paths) => paths[slot] ?? []));
+  const paths: SlotPaths = { header: inSlot('header'), footer: inSlot('footer') };
+  slotPaths.set(side, paths);
+  return paths;
+}
+
 function usedIn(side: ChromeSide, slot: ChromeSlot, path: string): boolean {
-  const { chrome, entries } = side;
-  if (!chrome) return false;
-  if (chrome[slot] === path) return true;
-  return Object.values(entries).some((entry) => pageChromePaths(chrome, entry.metadata?.fields)[slot] === path);
+  return side.chrome !== null && pathsInSlots(side, side.chrome)[slot].has(path);
 }
 
 /** The slot `path` fills on one side; null when it is an ordinary page there. */

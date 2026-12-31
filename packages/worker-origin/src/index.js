@@ -38,7 +38,7 @@ function startOriginOnce() {
     access: {
       verifyToken,
       emergencyDeny,
-      redirectReady: () => env.READ_BROKER.redirectReady(BROKER_CONTRACT, env.SITE, env.EMERGENCY_DENY ?? '[]'),
+      redirectReady: () => env.READ_BROKER.redirectReady(BROKER_CONTRACT, env.SITE, env.EMERGENCY_DENY ?? '[]', 'max'),
       redirect: (release, path, token) => env.READ_BROKER.redirect(BROKER_CONTRACT, release, path, token),
     },
     responseCache: edgeCache,

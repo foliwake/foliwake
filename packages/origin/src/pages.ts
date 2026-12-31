@@ -8,6 +8,7 @@ import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
 import { NotFound } from './errors.js';
+import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { answerRedirect } from './redirect-route.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
@@ -237,7 +238,8 @@ export async function servePage(
       : undefined;
     if (await answerRedirect(state, exchange, pathname, siteRef, releases, previewHeaders)) return;
     if (pathname.includes('%')) throw new NotFound();
-    return answerPageNotFound(state, exchange, pathname, siteRef);
+    const prefixes = releases.siteRelease.redirects?.format === PREFIX_SCHEMA;
+    return answerPageNotFound(state, exchange, pathname, siteRef, prefixes);
   }
   return serveEntry(state, exchange, siteRef, releases, pathname, entry);
 }
@@ -247,9 +249,12 @@ export function answerPageNotFound(
   exchange: Exchange,
   pathname: string,
   siteRef: SiteRefRecord,
+  prefixes = false,
 ): void {
-  const tags = cacheTagHeader(state.site, pathname);
-  const headers = { ...HTML_404_HEADERS, ...tags, 'X-Site-Generation': String(siteRef.generation) };
+  const tags = prefixes ? {} : cacheTagHeader(state.site, pathname);
+  // No lookup result, permission or target existence influences the cache policy.
+  const cache = prefixes ? { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'no-store' } : {};
+  const headers = { ...HTML_404_HEADERS, ...tags, ...cache, 'X-Site-Generation': String(siteRef.generation) };
   send(state, exchange, 404, headers, NOT_FOUND_PAGE);
 }
 

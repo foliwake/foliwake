@@ -49,8 +49,8 @@ async function serveFile(state: HandlerState, exchange: Exchange, digest: Digest
 }
 
 /**
- * GET/HEAD on live of any address that a sitemap could have (`isSitemapShaped`), whatever the release declares: the file,
- * a 404 or a 503, and nothing else answers. `broken` is thrown, and answered as every 503.
+ * GET/HEAD on live of any address that a sitemap could have (`isSitemapShaped`), whatever the release declares: the
+ * file, a 404 or a 503, and nothing else answers. `broken` is thrown, and answered as every 503.
  */
 export async function serveSitemapAddress(state: HandlerState, exchange: Exchange, route: string): Promise<void> {
   const siteRef = await readChannelRef(state);
