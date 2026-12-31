@@ -1,6 +1,8 @@
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
-export default class AccountInvite extends Command {
+import { DirectCommand } from '../../DirectCommand.js';
+
+export default class AccountInvite extends DirectCommand {
   static description = 'Invite an e-mail address into an organisation with a role (accepted when it signs in, within 7 days)';
 
   static examples = [

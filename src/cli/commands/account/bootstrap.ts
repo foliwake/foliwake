@@ -1,6 +1,8 @@
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
-export default class AccountBootstrap extends Command {
+import { DirectCommand } from '../../DirectCommand.js';
+
+export default class AccountBootstrap extends DirectCommand {
   static description = 'Create the first account of this server (admin of the default organisation) and print its sign-in link';
 
   static examples = ['<%= config.bin %> account bootstrap --email owner@example.com --public-origin https://foliwake.example'];
