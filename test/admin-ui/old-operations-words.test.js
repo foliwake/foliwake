@@ -14,7 +14,12 @@ const approved = (keepDays) => ({ keepDays, by: 'account:acc_1', at: '2026-01-20
 const CLEANING = { startedAt: '2025-01-20T09:31:00.000Z', previews: 1, publications: 0, syncs: 0, bytes: 2e6 };
 
 test('sizes: small, usual and large ones', () => {
-  assert.deepEqual([0, 5e4, 1.55e6, 1.804e8].map(sizeText), ['less than 0.1 MB', 'less than 0.1 MB', '1.6 MB', '180 MB']);
+  assert.deepEqual([0, 5e4, 1.55e6, 1.804e8].map(sizeText), [
+    'less than 0.1 MB',
+    'less than 0.1 MB',
+    '1.6 MB',
+    '180 MB',
+  ]);
 });
 
 test('the line, for one operation and for many', () => {
