@@ -180,16 +180,20 @@ function expand(address: string, capture: string) {
 }
 
 /** Only after a page miss, on an eligible normalized path. Never continue past a winning pattern. */
-export function matchingRule<T extends RedirectRule>(rules: RuleIndex<T>, path: string): T | undefined {
+export function matchingRule<T extends RedirectRule>(
+  rules: RuleIndex<T>,
+  path: string,
+  prefixes: RuleIndex<T> = rules,
+): T | undefined {
   if (rules.suppressed?.has(path)) return;
   const exact = exactRule(rules, path);
   if (exact) return exact;
   const sibling = otherSlash(path);
   if (rules.has(sibling) || rules.suppressed?.has(sibling)) return;
-  const winner = prefixWinner(rules, path);
+  const winner = prefixWinner(prefixes, path);
   if (!winner) return;
   const { key, capture } = winner;
-  const rule = rules.get(key)!;
+  const rule = prefixes.get(key)!;
   const destination = rule.destination === null ? null : expand(rule.destination, capture);
   if (destination === undefined) return;
   return { ...rule, source: path, pattern: key, destination };

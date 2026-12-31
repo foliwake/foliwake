@@ -102,6 +102,8 @@ When either release has a [redirect table](redirects.md), `detail.redirects` giv
 in `live` and `preview`, plus `added`, `removed` and `changed` counts by source path. A new destination, status
 or slash policy counts as a change. Moving a row to another line alone does not. These are site-wide counts
 even for a page selection. Publishing selected pages alone does not include table edits.
+Both comparisons use the full verified redirect table, including all parts. The storage graph also compares
+the private root and part keys when the site releases have the same content release.
 
 Use [redirects.list](redirects.md#paging) with `channel: "changes"` to inspect the stored rows.
 For the actual selection, [redirects.review](redirects.md#publication-and-rollback) also shows which rules

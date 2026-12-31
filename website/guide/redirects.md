@@ -43,6 +43,24 @@ Source,Destination,Status
 - Keep credentials and private data out of the table. Service tokens must allow both addresses. A reader without
   access to the destination gets the same answer as if the source had no row.
 
+## Split a large import
+
+A site can use up to 100,000 nonempty rows across all languages and up to 32 files or tabs. Up to 1,000
+rows can be prefix rules. Keep the combined compiled table within 24 MiB. Splitting an input helps with
+source limits. To reduce compiled size, shorten addresses or replace repeated moves with a folder rule.
+
+- In a project folder, put `moves.csv` under the content source root. One CSV can hold 100,000 short moves.
+  A file and its stored columns each have a 20 MiB limit. For a larger input, repeat the headings in
+  `moves-1.csv`, `moves-2.csv` and so on and list each path under `redirects.from`.
+- In a Google Sheet, a tab allows 100,000 cells in the columns read, including the header and unused grid
+  rows. With three columns, keep at most 33,332 data rows per tab. For 100,000 moves use four tabs of
+  25,000, delete unused grid rows and list each tab separately with the same source and path. Sync the
+  source before preview. A folder push has its own small upload limit. Use a synced folder or Sheets
+  if the files together exceed that limit.
+
+Keep each source address unique across the whole import. To update a move, edit its destination in place.
+Reordering the file changes the row numbers that the server saves for review.
+
 ## Move a section or add a language
 
 Suppose you moved a library into `/guides`, renamed the German folder and retired a campaign.
@@ -211,13 +229,15 @@ even if some rows lose their target. A full rollback can restore earlier answers
 
 ### Upgrades and recovery
 
-Update the broker, delivery Worker and every origin before publishing prefixes. Update the server and finish
-pending publications with compatible readers. Keep all replicas on compatible versions. An older reader can
+Update the broker, delivery Worker and every origin before publishing prefixes or an exact table above
+20,000 active rows or 4 MiB compiled. Update the server and finish pending publications with compatible
+readers. Keep all replicas on compatible versions. An older reader can
 return 503 on an eligible uncached redirect lookup while ordinary pages still work. A failed check can leave
 the previous table in place even when the pages publish. Check both acceptance flags.
 
-Before downgrading, publish an exact-only table or clear it, refresh preview to the same compatible format,
-and resolve all pending operations, including migrations and recovery. Keep prefix source rows out of the
-older server's inputs. Avoid rolling back to a release with prefixes on the old installation. If interrupted,
+Before downgrading, clear the table or publish only exact rows within both older thresholds.
+Refresh preview to the same compatible format and resolve all pending operations, including migrations
+and recovery. Keep prefixes and oversized tables out of the older server's inputs.
+Avoid rolling back to a partitioned table on the old installation. If interrupted,
 restore compatible readers and the newer server first, run recovery, then check both channels before retrying.
 An older publisher can mistake an unsupported table for damage and omit it during a page change.

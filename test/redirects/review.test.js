@@ -1,8 +1,9 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { redirectKey } from '@foliwake/release-formats/redirect-object';
 import { coreErrorOf } from '../core/helpers.js';
-import { cleanupAll } from '../publish/helpers.js';
+import { cleanupAll, readJson } from '../publish/helpers.js';
 import { writePage } from '../sources/helpers.js';
 import { configured, publishFirst, state } from './site.js';
 
@@ -21,6 +22,43 @@ async function refresh({ author, table, live, preview, wait }, text, pages = [])
 async function addPage({ config }, id) {
   await writePage(config.contentRoot, id + '.md', { id, title: id, pagePath: '/' + id });
 }
+
+async function damagePart(store, prefix, id) {
+  const release = await readJson(store, prefix + 'site-releases/' + id + '.json');
+  const root = await readJson(store, redirectKey(release.redirects.digest, prefix));
+  assert.equal(root.parts.length, 2);
+  const key = redirectKey(root.parts[0].digest, prefix);
+  const { token } = await store.get(key);
+  await store.putIfMatch(key, Buffer.from('broken'), token);
+}
+
+const repair = /redirect table.*damaged.*sync.*preview.*again/i;
+
+test('review and preview explain how to rebuild a table with one damaged part', async (t) => {
+  const context = await publishFirst(t, '/a,/new,\n/b,,410\n/archive/*,,410');
+  const { store, author, wait, live, preview } = context;
+  await damagePart(store, 'preview/', preview);
+  const review = (id) => author.redirects.review({ site, pages: [], expect: { live, preview: id } });
+  assert.match((await coreErrorOf(review(preview))).coreError.message, repair);
+  await addPage(context, 'second');
+  const result = await wait(await author.channels.preview({ site, pages: null, expect: { preview } }));
+  assert.equal(result.redirects.accepted, false);
+  assert.match(result.redirects.message, repair);
+  assert.match((await coreErrorOf(review(result.siteRelease))).coreError.message, repair);
+});
+
+test('one damaged live part blocks review and a full recheck leaves out all redirects', async (t) => {
+  const { store, author, wait, live, preview } = await publishFirst(t, '/a,/new,\n/b,,410\n/archive/*,,410');
+  await damagePart(store, '', live);
+  const request = { site, pages: [], expect: { live, preview } };
+  const { coreError } = await coreErrorOf(author.redirects.review(request));
+  assert.equal(coreError.code, 'PUBLISH_REDIRECTS_INVALID');
+  assert.match(coreError.message, repair);
+  const result = await wait(await author.channels.unpublish({ site, pages: ['new'], expect: { live } }));
+  assert.match(result.redirects.message, repair);
+  const release = await readJson(store, 'site-releases/' + result.siteRelease + '.json');
+  assert.equal(release.redirects, undefined);
+});
 
 test('rollback compares the previous table and restores it even when pages and code match', async (t) => {
   const context = await publishFirst(t, '/old,/new,\n/gone,,410');

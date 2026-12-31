@@ -1,5 +1,11 @@
 import { isOpenPath, type AccessConfig } from '@foliwake/release-formats/access';
-import { parseRedirectObject, redirectKey, validRedirectManifest } from '@foliwake/release-formats/redirect-object';
+import {
+  parseRedirectObject,
+  redirectKey,
+  redirectSlot,
+  type RedirectPart,
+  validRedirectManifest,
+} from '@foliwake/release-formats/redirect-object';
 import {
   matchingRule,
   otherSlash,
@@ -16,7 +22,8 @@ import { Unavailable } from './errors.js';
 
 export type RedirectLookup = (release: string, path: string, token: string | null) => Promise<RedirectRule | null>;
 
-type Table = ReadonlyMap<string, RedirectRule>;
+type Table = ReadonlyMap<string, RedirectRule> & { parts: ReadonlyMap<number, RedirectPart> };
+type Reference = RedirectManifest | RedirectPart;
 
 /** Charge parsed rows to the same budget as release records. Concurrent misses share just the table, never a grant. */
 export function redirectTables(
@@ -27,7 +34,7 @@ export function redirectTables(
 ) {
   const pending = new Map<string, Promise<Table>>();
 
-  async function read(key: string, id: string, manifest: RedirectManifest) {
+  async function read(key: string, id: string, manifest: Reference) {
     const object = await readBounded(store, key, manifest.bytes);
     const rules = object.status === 'ok' && parseRedirectObject(object.body, manifest);
     if (!rules) throw new Unavailable('Missing or invalid redirect object');
@@ -37,16 +44,16 @@ export function redirectTables(
     for (const { source, status, destination, exactOnly } of rules.values()) {
       answers.set(source, { source, status, destination, exactOnly });
     }
-    const table = Object.assign(answers, { suppressed: rules.suppressed });
-    const cost = manifest.bytes + (answers.size + rules.suppressed.size) * 240;
+    const table = Object.assign(answers, { suppressed: rules.suppressed, parts: rules.parts });
+    const cost = manifest.bytes + (answers.size + rules.suppressed.size + rules.parts.size) * 240;
     cache.set(id, table, limited ? cost : 1);
     return table;
   }
 
-  return async (manifest: RedirectManifest): Promise<Table> => {
-    if (!validRedirectManifest(manifest)) throw new Unavailable('Invalid redirect manifest');
+  async function load(manifest: Reference): Promise<Table> {
     const key = redirectKey(manifest.digest, prefix);
-    const id = key + ':' + manifest.format + ':' + manifest.bytes + ':' + manifest.rows;
+    const kind = 'slot' in manifest ? [manifest.slot, manifest.omitted] : manifest.format;
+    const id = [key, kind, manifest.bytes, manifest.rows].join(':');
     const cached = cache.get(id) as Table | undefined;
     if (cached) return cached;
     const running = pending.get(id);
@@ -54,13 +61,25 @@ export function redirectTables(
     const loading = read(key, id, manifest).finally(() => pending.delete(id));
     pending.set(id, loading);
     return loading;
+  }
+
+  return async (manifest: RedirectManifest, path: string) => {
+    if (!validRedirectManifest(manifest)) throw new Unavailable('Invalid redirect manifest');
+    const root = await load(manifest);
+    if (!root.parts.size) return matchingRule(root, path);
+    const part = root.parts.get(redirectSlot(path));
+    if (part) return matchingRule(await load(part), path, root);
+    // Match the cold read count of a hidden row. An unrelated part cannot affect this slot, even if missing.
+    const first = root.parts.values().next().value!;
+    await load(first).catch(() => undefined);
+    return matchingRule(root, path);
   };
 }
 
 export async function lookupRule(table: ReturnType<typeof redirectTables>, manifest: RedirectManifest, path: string) {
   const normalized = requestRedirectPath(path);
   if (!normalized) return null;
-  const rule = matchingRule(await table(manifest), normalized);
+  const rule = await table(manifest, normalized);
   if (!rule) return null;
   const { source, status, destination } = rule;
   return { source, status, destination };
