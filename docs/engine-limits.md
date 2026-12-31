@@ -1343,13 +1343,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   records of an origin and its query indexes, the history of a site, the review pages, the author views and their
   reference tables; 256 MiB for the dashboard of all sites; 128 MiB of parsed records and 64 MiB of bytes for each
   running publication. The sum is not bounded, and what does not fit is read again.
-- Callers who ask for the same release record at the same time share one read and one parsed result
-  (`record-reads.ts`, `share-read.ts`). Not shared: the release view of the dashboard on S3, which reads under a
-  deadline of its own.
-- Not bounded: different large records read at the same moment. A site of 20,000 pages has a content release near the
-  limit of 12 MiB: about 52 MiB of memory while it is parsed and 21 MiB after. Ten versions of it asked for at once,
-  in the history or by an old address, take about 520 MiB, and one search for an old file reads eight versions at a
-  time, about 420 MiB. Many visitors who ask for different old versions of a large site can exhaust a small server.
+- Not bounded: release records that are being read at the same moment, different ones, and on most paths the same one
+  asked for by many callers at once (the history, the review pages, the comparison of releases, author views). Only an
+  origin reads a record once for all who wait. A site of 20,000 pages has a content release near the limit of 12 MiB:
+  about 52 MiB of memory while it is parsed and 21 MiB after. Ten such reads at once take about 520 MiB, and one search
+  of an origin for an old file reads eight versions at a time, about 420 MiB. Many visitors who ask for versions of a
+  large site that are not in a cache can exhaust a small server.
 - Not bounded on a server: the files a live history has listed, the declared files of its code releases, and the site
   release records of the history pages. They grow with the number of publications. Verified code releases are bounded
   by number (64) and not by bytes, and used again for ten minutes.

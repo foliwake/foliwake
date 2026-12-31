@@ -13,9 +13,7 @@ import {
   type SiteReleaseId as RawSiteReleaseId,
   type SiteRefRecord,
   type SiteReleaseRecord,
-  type ReadsUnderWay,
   type createRawReader,
-  shareRead,
   trustRecord,
 } from '@foliwake/versioned-repository/foliwake-records';
 import { type GetResult, StoreError } from '@foliwake/versioned-repository/store';
@@ -56,7 +54,7 @@ export interface ReadState {
    * Reads under way, so that a burst of misses makes one read and holds one copy, not one each: the
    * requests that reach a cold origin together prove eligibility from the same few records.
    */
-  readsInProgress: ReadsUnderWay;
+  readsInProgress: Map<string, Promise<unknown>>;
   limits: ReadLimits | null;
   /** Descriptors already reported as unreadable, each logged once. */
   descriptorProblems: Set<string>;
@@ -81,9 +79,12 @@ export function readObject(state: ReadState, key: string): Promise<GetResult> {
   return translated(key, () => state.reader.readObjectRaw(key));
 }
 
-/** One read at a time per name: a burst of misses makes one, and gets its one result. */
-export function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
-  return shareRead(state.readsInProgress, key, read);
+function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
+  const reading = state.readsInProgress.get(key);
+  if (reading) return reading as Promise<T>;
+  const newRead = read().finally(() => state.readsInProgress.delete(key));
+  state.readsInProgress.set(key, newRead);
+  return newRead;
 }
 
 async function readAndKeepRecord(state: ReadState, key: string, read: RecordRead): Promise<unknown> {

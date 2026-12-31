@@ -5,6 +5,7 @@ import { asLiveEntry } from '../publish/preview-entries.js';
 import {
   PREVIEW_PREFIX,
   contentReleaseKey,
+  createRecordReader,
   entryDigest,
   pagesById as pagesOfContent,
   refKey,
@@ -19,7 +20,6 @@ import type {
   SiteReleaseId,
   SiteReleaseRecord,
 } from '../publish/records.js';
-import { createSharedRecordReader } from '../shared/record-reads.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { openStore } from '../store/index.js';
 import type { Store } from '../store/types.js';
@@ -58,7 +58,7 @@ export async function readChannelRef(store: Reads, channel: Channel): Promise<Si
 
 export async function readChannelRelease(store: Reads, channel: Channel, id: SiteReleaseId): Promise<ChannelRelease> {
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
-  const read = createSharedRecordReader(store);
+  const read = createRecordReader(store);
   const sr = (await read(siteReleaseKey(id, prefix))) as SiteReleaseRecord;
   const cr = (await read(contentReleaseKey(sr.content_release, prefix))) as ContentReleaseRecord;
   return { id, sr, cr };

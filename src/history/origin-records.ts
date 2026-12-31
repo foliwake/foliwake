@@ -2,7 +2,7 @@
 // its raw reader, verified against their recorded digests, the release view, the page list of a
 // version and the availability check of a release.
 
-import type { RawRecordResult } from '@foliwake/versioned-repository/foliwake-records';
+import { type RawRecordResult, memoryOfRecord } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
 import type {
@@ -54,11 +54,8 @@ export function refusalToShow(state: SiteState, key: string): Promise<string | n
 
 // A retained release record through the raw reader, with this origin's policy: cached by key once
 // valid (records are immutable), missing → 404, not JSON or not an object → 500 integrity.
-export function readRecord<T>(state: SiteState, key: string, read: () => Promise<RawRecordResult>): Promise<T> {
-  return state.records.valueOf(key, () => validRecord<T>(key, read));
-}
-
-async function validRecord<T>(key: string, read: () => Promise<RawRecordResult>): Promise<T> {
+export async function readRecord<T>(state: SiteState, key: string, read: () => Promise<RawRecordResult>): Promise<T> {
+  if (state.records.has(key)) return state.records.get(key) as T;
   let got: RawRecordResult;
   try {
     got = await read();
@@ -74,6 +71,7 @@ async function validRecord<T>(key: string, read: () => Promise<RawRecordResult>)
   const value = got.value;
   if (!value || typeof value !== 'object')
     throw new HistoryProblem(500, 'integrity', `The retained record ${key} is not a record.`);
+  state.records.set(key, value, memoryOfRecord(got.body.length));
   return value as T;
 }
 
@@ -83,12 +81,9 @@ async function validRecord<T>(key: string, read: () => Promise<RawRecordResult>)
  * absent or mismatched digest makes the version unavailable; current code
  * is never substituted.
  */
-export function readShell(state: SiteState, view: ReleaseView): Promise<ShellRecord> {
+export async function readShell(state: SiteState, view: ReleaseView): Promise<ShellRecord> {
   const key = `code/${view.sr.code_release}/${view.cd.shell}`;
-  return state.records.valueOf(key, () => verifiedShell(state, view, key));
-}
-
-async function verifiedShell(state: SiteState, view: ReleaseView, key: string): Promise<ShellRecord> {
+  if (state.records.has(key)) return state.records.get(key) as ShellRecord;
   const digest =
     typeof view.cd.shell === 'string' && Object.hasOwn(view.cd.files, view.cd.shell)
       ? view.cd.files[view.cd.shell]
@@ -112,6 +107,7 @@ async function verifiedShell(state: SiteState, view: ReleaseView, key: string): 
   }
   if (!value || typeof value !== 'object')
     throw new HistoryProblem(500, 'integrity', `The retained page shell ${key} is not a record.`);
+  state.records.set(key, value, memoryOfRecord(bytes.length));
   return value as ShellRecord;
 }
 
@@ -123,10 +119,7 @@ async function verifiedShell(state: SiteState, view: ReleaseView, key: string): 
 export async function readTemplates(state: SiteState, view: ReleaseView): Promise<unknown> {
   if (!Object.hasOwn(view.cd.files, TEMPLATES_FILE)) return null;
   const key = `code/${view.sr.code_release}/${TEMPLATES_FILE}`;
-  return state.records.valueOf(key, () => verifiedTemplates(state, view, key));
-}
-
-async function verifiedTemplates(state: SiteState, view: ReleaseView, key: string): Promise<unknown> {
+  if (state.records.has(key)) return state.records.get(key);
   const bytes = await readObject(state, key);
   if (!bytes)
     throw new HistoryProblem(404, 'missing-record', `The retained template registry ${key} is missing from storage.`);
@@ -134,6 +127,7 @@ async function verifiedTemplates(state: SiteState, view: ReleaseView, key: strin
     throw new HistoryProblem(500, 'integrity', `The retained template registry ${key} failed its digest check.`);
   const { registry } = parseTemplateRegistry(bytes.toString('utf8'));
   if (!registry) throw new HistoryProblem(500, 'integrity', `The retained template registry ${key} is not valid.`);
+  state.records.set(key, registry, memoryOfRecord(bytes.length));
   return registry;
 }
 
@@ -148,18 +142,23 @@ export async function readDescriptor(state: SiteState, view: ReleaseView): Promi
   const file = view.cd.component_assets;
   if (typeof file !== 'string' || !Object.hasOwn(view.cd.files, file)) return null;
   const key = `code/${view.sr.code_release}/${file}`;
+  if (state.records.has(key)) return state.records.get(key);
+  let bytes: Buffer | null;
   try {
-    return await state.records.valueOf(key, () => verifiedDescriptor(state, key, view.cd.files[file]));
+    bytes = await readObject(state, key);
   } catch (error) {
-    if (error instanceof HistoryProblem || error instanceof SyntaxError) return null;
+    if (error instanceof HistoryProblem) return null; // the storage did not answer
     throw error;
   }
-}
-
-async function verifiedDescriptor(state: SiteState, key: string, digest: string | undefined): Promise<unknown> {
-  const bytes = await readObject(state, key);
-  if (!bytes || digestBytes(bytes) !== digest) throw new HistoryProblem(500, 'integrity', `${key} is not as declared`);
-  return JSON.parse(bytes.toString('utf8'));
+  if (!bytes || digestBytes(bytes) !== view.cd.files[file]) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return null;
+  }
+  state.records.set(key, value, memoryOfRecord(bytes.length));
+  return value;
 }
 
 export async function readView(state: SiteState, release: string): Promise<ReleaseView | null> {

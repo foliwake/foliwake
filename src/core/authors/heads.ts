@@ -1,20 +1,19 @@
 // The preview and live heads of a site as `authors.locate` reads them: each channel's ref and the content
 // release it names (the pages, by path). Read-only. Content releases are immutable, so they are kept in this
-// process's memory by key, for all sites together (bounded by bytes); refs are read on every call.
+// process's memory by key (bounded by bytes); refs are read on every call.
 import {
   type ContentReleaseRecord,
   type KeyPrefix,
   PREVIEW_PREFIX,
   type SiteRefRecord,
-  type SiteReleaseId,
   type SiteReleaseRecord,
   contentReleaseKey,
+  createRecordReader,
   refKey,
   siteReleaseKey,
 } from '../../publish/records.js';
 import type { CredentialedSite } from '../../sites/config.js';
-import { KeptValues } from '../../shared/kept-values.js';
-import { createSharedRecordReader } from '../../shared/record-reads.js';
+import { createRecordCache } from '@foliwake/versioned-repository/foliwake-records';
 import { openStore } from '../../store/index.js';
 
 export interface ChannelHead {
@@ -29,20 +28,13 @@ export interface SiteHeads {
   live: ChannelHead | null;
 }
 
-const kept = new KeptValues<ContentReleaseRecord>();
+const kept = createRecordCache<ContentReleaseRecord>();
 
 type Store = ReturnType<typeof openStore>;
 
 async function readRef(store: Store, channel: 'preview' | 'live'): Promise<SiteRefRecord | null> {
   const got = await store.get(refKey(channel));
   return got.status === 'ok' ? (JSON.parse(got.body.toString('utf8')) as SiteRefRecord) : null;
-}
-
-/** The content release that a site release of the store names. */
-async function readContent(store: Store, release: SiteReleaseId, prefix: KeyPrefix): Promise<ContentReleaseRecord> {
-  const read = createSharedRecordReader(store);
-  const { content_release: id } = (await read(siteReleaseKey(release, prefix))) as SiteReleaseRecord;
-  return (await read(contentReleaseKey(id, prefix))) as ContentReleaseRecord;
 }
 
 async function readHead(
@@ -54,7 +46,13 @@ async function readHead(
   if (ref === null) return null;
   const prefix: KeyPrefix = channel === 'preview' ? PREVIEW_PREFIX : '';
   const cacheKey = `${site.id}\0${prefix}${ref.site_release}`;
-  const content = await kept.valueOf(cacheKey, () => readContent(store, ref.site_release, prefix));
+  let content = kept.get(cacheKey);
+  if (content === undefined) {
+    const read = createRecordReader(store);
+    const release = (await read(siteReleaseKey(ref.site_release, prefix))) as SiteReleaseRecord;
+    content = (await read(contentReleaseKey(release.content_release, prefix))) as ContentReleaseRecord;
+    kept.set(cacheKey, content);
+  }
   return { release: ref.site_release, generation: ref.generation, at: ref.committed_at, content };
 }
 

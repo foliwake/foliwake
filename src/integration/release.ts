@@ -16,7 +16,6 @@ import {
   trustRecord,
 } from '../publish/records.js';
 import { type Digest, digestBytes, hexOf } from '../shared/canonical.js';
-import { createSharedReader } from '../shared/record-reads.js';
 import type { Store } from '../store/types.js';
 import { type RawRecordResult, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 
@@ -48,7 +47,7 @@ export interface PreviewRelease {
 /** The records of one committed preview site release (immutable keys only). */
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
   if (!SITE_RELEASE.test(siteRelease)) throw new ReleaseReadError(`${siteRelease} is not a site release ID`);
-  const reader = createSharedReader(store);
+  const reader = createRawReader(store);
   const sr = trustRecord(
     'site-release',
     await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)),
@@ -72,7 +71,7 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
   return (await readJson(
-    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
+    createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
   )) as ShellRecord;
 }
 
@@ -97,15 +96,13 @@ export async function readReviewFrame(
 /** The code release's component descriptor as stored (unchecked), or null when it names none. */
 export async function readDescriptor(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!release.cd.component_assets) return null;
-  return readJson(
-    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`),
-  );
+  return readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`));
 }
 
 /** The code release's template registry as stored (unchecked), or null when its record lists none. */
 export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!Object.hasOwn(release.cd.files, TEMPLATES_FILE)) return null;
-  return readJson(createSharedReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`));
+  return readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`));
 }
 
 /** The page entry of `pageId` in the release, or null. */
@@ -133,7 +130,7 @@ export async function readChannel(
   store: Pick<Store, 'get'>,
   channel: 'live' | 'preview',
 ): Promise<ChannelRelease | null> {
-  const reader = createSharedReader(store);
+  const reader = createRawReader(store);
   const ref = await reader.readRefRecord(channel);
   if (ref.status === 'missing') return null;
   // The ref's SyntaxError propagates unchanged (records translate it; the ref never did).

@@ -1,9 +1,8 @@
 // The `chrome` of a code release's shell (release-formats site-chrome.ts): the page paths its header and
 // footer come from. Read from the release records alone: the code release record, then its shell file.
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
-import { type CodeReleaseId, codeFileKey } from '@foliwake/versioned-repository/foliwake-records';
+import { type CodeReleaseId, codeFileKey, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 
-import { createSharedReader } from '../shared/record-reads.js';
 import type { Store } from '../store/types.js';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -16,7 +15,7 @@ const unreadable = (what: string) => new ChromeUnreadable(`the ${what} of the co
 
 /** The record of a code release and its shell, as they are stored. Rejects when one of the two cannot be read. */
 export async function requireShell(store: Pick<Store, 'get'>, code: string) {
-  const reader = createSharedReader(store);
+  const reader = createRawReader(store);
   const release = await reader.readCodeReleaseRecord(code as CodeReleaseId);
   if (release.status !== 'ok' || !isObject(release.value)) throw unreadable('record');
   const { shell: file } = release.value;

@@ -4,6 +4,7 @@
 // the pages it marks. Used by the Pages answers and by `foliwake collection status` and `diff`.
 import {
   type ContentReleaseId,
+  createRawReader,
   type RawRecordResult,
   type SiteReleaseId,
 } from '@foliwake/versioned-repository/foliwake-records';
@@ -12,7 +13,6 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { UsageIndex } from '../bindings/usage.js';
 import { type UsageOrigin, usageIndexOf } from '../bindings/usage-cache.js';
 import { type CodeReleaseId, codeReleaseKey } from '../publish/records.js';
-import { createSharedReader } from '../shared/record-reads.js';
 import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
 import { releasePictures } from './code-pictures.js';
@@ -62,7 +62,7 @@ function entriesOf(all: unknown): ChannelEntry[] {
 
 /** The entries of the release `channel`'s ref names; null when the channel has none. */
 export async function readChannelEntries(store: Pick<Store, 'get'>, channel: Channel): Promise<ChannelEntries | null> {
-  const reader = createSharedReader(store);
+  const reader = createRawReader(store);
   const ref = await valueOf(reader.readRefRecord(channel));
   const siteRelease = isObject(ref) && typeof ref.site_release === 'string' ? ref.site_release : null;
   if (siteRelease === null) return null;

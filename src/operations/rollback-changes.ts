@@ -6,6 +6,7 @@ import type { ChromeSlot } from '@foliwake/release-formats/site-chrome';
 import {
   type PlacedEntry,
   contentReleaseKey,
+  createRecordReader,
   entryDigest,
   pagesById,
   refKey,
@@ -18,7 +19,6 @@ import type {
   SiteReleaseId,
   SiteReleaseRecord,
 } from '../publish/records.js';
-import { createSharedRecordReader } from '../shared/record-reads.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
@@ -102,7 +102,7 @@ export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRe
 async function sideOf(store: Pick<Store, 'get'>, id: string): Promise<Side | null> {
   const sr = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(id as SiteReleaseId));
   if (!sr) return null;
-  const cr = (await createSharedRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
+  const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
   const chrome = await readChrome(store, sr.code_release).catch(() => null);
   return { sr, cr, chrome: { chrome, entries: cr.entries } };
 }

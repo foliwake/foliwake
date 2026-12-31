@@ -20,11 +20,11 @@ import { tokenMatches } from '../admin/auth.js';
 import { composeReleasePage, insertAfterBodyStart } from '@foliwake/origin/server';
 import { canonicalJson } from '../shared/canonical.js';
 import { escapeHtml } from '../server/html.js';
-import { KeptValues } from '../shared/kept-values.js';
 import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
-import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
+import { type PreviewRelease, readChannel, readPreviewBody, readReviewFrame, readTemplates } from './release.js';
+import { createReviewRecords } from './review-records.js';
 import { pageInChannel, pinnedEntry, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
@@ -372,9 +372,10 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
 
   // ---------------------------------------------------------------- review route
 
-  const releases = new KeptValues<PreviewRelease>(); // immutable per site release
-  const descriptors = new KeptValues(); // code release ID -> its component descriptor (immutable)
+  const records = createReviewRecords();
   const descriptorProblems = new Set<string>(); // code release IDs whose descriptor failed (logged once)
+
+  const reviewSource = (rt: ServerRuntime) => ({ id: rt.config.id, store: rt.engine.store });
 
   // The descriptor for the shell's component stylesheet links only: when it cannot be read
   // or parsed the page is reviewed without the links (logged once; not cached, so it is
@@ -382,7 +383,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
   async function reviewDescriptor(rt: ServerRuntime, release: PreviewRelease): Promise<unknown> {
     const cd = release.sr.code_release;
     try {
-      return await descriptors.valueOf(cd, () => readDescriptor(rt.engine.store, release));
+      return await records.descriptorOf(reviewSource(rt), release);
     } catch (error) {
       if (!descriptorProblems.has(cd)) {
         descriptorProblems.add(cd);
@@ -423,8 +424,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const { rt, target } = found;
     if (!basicMatches(req, rt.secrets.reviewUser, rt.secrets.reviewPassword)) return challenge(res, method);
     const rest = match?.[2] ?? '/';
-    const readRelease = () => readPreviewRelease(rt.engine.store, target.previewRelease);
-    const release = await releases.valueOf(target.previewRelease, readRelease);
+    const release = await records.releaseOf(reviewSource(rt), target.previewRelease);
     const code = /^\/code\/(cd_[0-9a-f]{32,64})\/(.+)$/.exec(rest);
     if (code) {
       if (code[1] !== target.codeRelease || !Object.hasOwn(release.cd.files, code[2])) return sendText(res, 404, 'Not found\n', method);

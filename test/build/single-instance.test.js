@@ -47,8 +47,7 @@ test('StoreError and the moved functions are the package\'s own (same identity t
   assert.equal(viaRecords.LIVE_KEY, 'refs/live.json');
 });
 
-// The additions: the raw reader, the write helpers, the ref write, the mutable-key rules, and the memory and the shared
-// reads of records.
+// The additions: the raw reader, the write helpers, the ref write, the mutable-key rules and the memory of records.
 test('every name the old records module exported is exported by the package, and only known names besides', () => {
   const old = Object.keys(viaRecords).sort();
   assert.deepEqual(old.filter((name) => !(name in viaPackageLegacy)), [], 'nothing the engine imported is lost');
@@ -71,7 +70,6 @@ test('every name the old records module exported is exported by the package, and
     'putRecordAt',
     'putSiteRelease',
     'restoreRefWrite',
-    'shareRead',
     'writeRefOnce',
   ]);
 });

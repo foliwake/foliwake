@@ -73,7 +73,6 @@ export {
   memoryOfRecord,
   memoryOfValue,
 } from './record-memory.js';
-export { shareRead, type ReadsUnderWay } from './share-read.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
 export {
