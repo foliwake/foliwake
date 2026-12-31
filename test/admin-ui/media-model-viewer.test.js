@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, newRequest, placed } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
+import { looksSame } from '../helpers/looks.js';
 import { boxModel, boxParts, glb, packedBoxModel, picturedBox } from '../helpers/model.js';
 
 const SHOTS = process.env.FOLIWAKE_SHOTS;
@@ -208,13 +209,13 @@ describe('Media, models', { timeout: 200_000 }, () => {
     const changes = async (act, what) => {
       const earlier = await seen(2);
       await act();
-      assert.ok(!earlier.equals(await seen(2)), what);
+      assert.ok(!(await looksSame(earlier, await seen(2))), what);
     };
     for (const key of ['ArrowRight', 'ArrowUp', '+', '-', 'ArrowLeft']) {
       await changes(() => page.keyboard.press(key), key);
     }
     await page.keyboard.press('0');
-    assert.ok(first.equals(await seen(2)), '0 is the first view');
+    assert.ok(await looksSame(first, await seen(2)), '0 is the first view');
     await changes(() => button(drawer(), 'Zoom in').click(), 'the button');
     const { x, y } = await stage(2).boundingBox();
     await page.mouse.move(x + 100, y + 100);
@@ -225,7 +226,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
     }, 'a drag');
     await changes(() => page.mouse.wheel(0, -200), 'the wheel');
     await button(drawer(), 'Reset view').click();
-    assert.ok(first.equals(await seen(2)), 'the button is the first view');
+    assert.ok(await looksSame(first, await seen(2)), 'the button is the first view');
 
     const drawn = await draws();
     await page.waitForTimeout(600);
@@ -247,7 +248,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
     for (const apart of [50, 70, 90]) await touch('touchMove', apart);
     await touch('touchEnd', null);
     const nearer = await seen(2);
-    assert.ok(!before.equals(nearer));
+    assert.ok(!(await looksSame(before, nearer)));
     await shot('model-pinched');
     assert.deepEqual(problems, []);
   });
@@ -267,7 +268,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
       .evaluate((el) => el.scrollTop);
     assert.ok(scrolled > 0);
     await stage(2).scrollIntoViewIfNeeded();
-    assert.ok(before.equals(await seen(2)));
+    assert.ok(await looksSame(before, await seen(2)));
   });
 
   test('another version takes the place of the first, looked at from the same side', async () => {
@@ -283,7 +284,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
     const kept = await seen(1);
     await shot('model-version');
     await page.keyboard.press('0');
-    assert.ok(!kept.equals(await seen(1)), 'the view was that of the other version');
+    assert.ok(!(await looksSame(kept, await seen(1))), 'the view was that of the other version');
     await button(versions(), 'Close the model').click();
     assert.ok(await hasFocus(lookAt(1)), 'the focus is back');
     await nothingIsLeft();

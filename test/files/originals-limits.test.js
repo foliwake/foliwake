@@ -20,8 +20,8 @@ const BUDGET_BYTES = 100_000;
 const SHA = 'ab'.repeat(32);
 
 /** A PUT whose headers are sent at once and whose body is written only by `send()`; `answer` settles with it. */
-function heldPut(t, { sha256 = SHA, bytes }) {
-  const url = new URL(`${t.api.base}/api/sites/acme/files/${sha256}.png`);
+function heldPut(t, { sha256 = SHA, bytes, files = 'files', ext = 'png' }) {
+  const url = new URL(`${t.api.base}/api/sites/acme/${files}/${sha256}.${ext}`);
   const headers = { authorization: `Bearer ${t.ownerKey}`, 'content-length': String(bytes) };
   const req = http.request({ host: url.hostname, port: url.port, path: url.pathname, method: 'PUT', headers });
   const answer = new Promise((resolve) => {
@@ -99,6 +99,28 @@ describe('limits of image originals', { timeout: 120_000 }, () => {
     assert.equal((await put(t, png, 'png')).status, 200, 'the budget is free again');
     assert.equal(budget.heldBytes, 0, 'a stored original gives its bytes back');
   });
+
+  const ANY_FILE = [
+    { files: 'media/files', ext: 'fwdl' },
+    { files: 'media/files', ext: 'csv' },
+    { files: 'media/files', ext: 'png' },
+    { files: 'files', ext: 'mp3' },
+  ];
+  for (const kind of ANY_FILE) {
+    test(`the same budget holds a whole .${kind.ext} sent to ${kind.files}, with a sign-in key`, async () => {
+      const first = heldPut(t, { bytes: 60_000, ...kind });
+      await until(() => budget.heldBytes === 60_000, 'the body to be admitted');
+      for (const other of ANY_FILE) {
+        const next = heldPut(t, { sha256: 'cd'.repeat(32), bytes: 60_000, ...other });
+        const refused = await next.answer;
+        next.cut();
+        assert.deepEqual([refused.status, refused.headers['retry-after']], [503, '5'], other.ext);
+        assert.equal(JSON.parse(refused.body).error.code, 'FILE_UPLOADS_BUSY');
+      }
+      first.cut();
+      await until(() => budget.heldBytes === 0, 'the cut request to give its bytes back');
+    });
+  }
 
   test('a refused original gives its bytes back too', async () => {
     assert.equal((await put(t, Buffer.from('not an image at all'), 'png')).status, 422);

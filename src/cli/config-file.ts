@@ -1,5 +1,5 @@
 // Which project configuration a command uses:
-//   1. --config <file>
+//   1. --config <file>; refused when it is empty
 //   2. FOLIWAKE_CONFIG, which an installation may fill with its default (default-config.ts: source `default`)
 //   3. ./foliwake.config.json in the current folder, only when this computer
 //      trusts it as it is now (src/shared/config-trust.ts), or when it names no
@@ -15,6 +15,7 @@ import { envName, setting } from '@foliwake/release-formats/brand';
 
 import { CONFIG_FILE_NAME, type ProjectConfig } from '../sites/config.js';
 import {
+  ConfigEmptyError,
   ConfigRequiredError,
   ConfigUnreadableError,
   ConfigUntrustedError,
@@ -79,6 +80,8 @@ function trustOf(found: string, env: NodeJS.ProcessEnv): string | null {
  * A found file that is not trusted throws CONFIG_UNTRUSTED.
  */
 export function chooseConfig(flag: string | undefined, { env = process.env, cwd = process.cwd(), announce = true }: { env?: NodeJS.ProcessEnv; cwd?: string; announce?: boolean } = {}): ConfigChoice | null {
+  // An unset variable in `--config "$FILE"`: never the same as not naming one, which would take another installation.
+  if (flag?.trim() === '') throw new ConfigEmptyError();
   if (flag) return { file: path.resolve(cwd, flag), source: 'flag' };
   const fromEnv = setting('CONFIG', env);
   if (fromEnv) return { file: path.resolve(cwd, fromEnv), source: isDefaultConfig(env) ? 'default' : 'env' };

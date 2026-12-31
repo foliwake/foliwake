@@ -19,6 +19,7 @@ import { limitRequestTimes } from '../../shared/request-times.js';
 import type { CoreRuntime } from '../../core/index.js';
 import { startEngineUpdates } from '../../engine-updates/index.js';
 import { newFilesLimits } from '../../http/files-limits.js';
+import { openLargeChecks } from '../../http/open-large-checks.js';
 import { startApiServer } from '../../http/server.js';
 import { closeLocalStores } from '../../store/index.js';
 import { registerRedirectListener, startingRedirectListener } from '../../sites/redirect-delivery.js';
@@ -68,7 +69,8 @@ function adminSettings(settings: ServerSettings) {
 
 /**
  * The dashboard's and the API's listeners, each closed by `parts`. Both take files, so one set of limits is behind them:
- * the requests of one account and the memory of this process count once.
+ * the requests of one account and the memory of this process count once. So do the checks of large files, which end
+ * after both listeners.
  */
 async function startListeners(
   { settings, configFile, runtime, log }: Required<OnePortOptions>,
@@ -77,6 +79,8 @@ async function startListeners(
 ) {
   const { publicOrigin, trustProxy } = settings;
   const limits = newFilesLimits();
+  const largeChecks = openLargeChecks(runtime);
+  parts.push(() => largeChecks.close());
   const common = { openAuth, port: 0, publicOrigin, trustProxy };
   const engineUpdates = startEngineUpdates({ log, dataDir: settings.dataDir });
   parts.push(async () => engineUpdates.stop());
@@ -86,10 +90,11 @@ async function startListeners(
     configFile,
     create: true,
     filesLimits: limits,
+    largeChecks,
     engineUpdates,
   });
   parts.push(() => admin.close());
-  const api = await startApiServer({ ...common, runtime, files: { limits } });
+  const api = await startApiServer({ ...common, runtime, files: { limits, largeChecks } });
   parts.push(() => api.close());
   return { admin, api };
 }

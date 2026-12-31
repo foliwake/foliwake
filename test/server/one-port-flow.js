@@ -76,7 +76,7 @@ export async function assertDashboard(target, session) {
 }
 
 /** The dashboard's headers for core calls: the session cookie, its CSRF value and a same-origin fetch. */
-async function dashboardHeaders(target, session) {
+export async function dashboardHeaders(target, session) {
   const who = await request(target.port, `${target.origin}/api/session`, { headers: { cookie: session } });
   const csrf = JSON.parse(who.body).csrf;
   return { cookie: session, 'x-foliwake-csrf': csrf, 'sec-fetch-site': 'same-origin' };

@@ -6,6 +6,7 @@ import type { ServerAuth } from '../auth/server-auth.js';
 import type { EngineUpdates } from '../engine-updates/index.js';
 import type { AdminHistory } from '../history/admin.js';
 import type { AdminRuntimeOptions } from './code-rollout.js';
+import type { LargeChecks } from '../files/upload/large-checks.js';
 import type { FilesLimits } from '../http/files-limits.js';
 import type { HistoryListenerOptions } from './history-start.js';
 
@@ -48,6 +49,8 @@ export interface AdminOptions {
   draftsDir?: string;
   /** The files limits of this server process, when its API listener shares it (src/server/one-port). */
   filesLimits?: FilesLimits;
+  /** The checks of large files, when the API listener shares them; whoever passes them closes them. */
+  largeChecks?: LargeChecks;
   /** The installation's storage on its own disk (`file:` endpoint; the one-port server's data folder), if any. */
   localStorageRoot?: string | null;
   /** The data folder of `foliwake server`: the code checkouts in it are its own, and it cleans them. */

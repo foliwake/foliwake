@@ -13,7 +13,7 @@ import { CheckUnfinished } from '../check-pool/unfinished.js';
 import type { FileSite } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
-import { type KnownBytes, checkLarge, inCheckTime } from './stored.js';
+import { type KnownBytes, type LargeProblem, checkLarge, inCheckTime } from './stored.js';
 
 /** How many ended checks are remembered, and for how long. */
 const RESULTS_KEPT = 100;
@@ -22,9 +22,14 @@ const RESULT_KEPT_MS = 10 * 60 * 1000;
 /** The code of a check that ended without a verdict: it says nothing about the file. */
 export const CHECK_UNFINISHED = 'CHECK_UNFINISHED';
 
-/** What this process knows of a file's check: it runs, it refused the file, or it ended without a verdict. */
+/**
+ * What this process knows of a file's check: it runs, it refused the file, or it ended without a verdict. A refusal is
+ * of the object that was stored then (`revision`).
+ */
 export type KnownCheck =
-  { status: 'verifying' } | { status: 'refused'; refusal: Refusal } | ({ status: 'unverified' } & Refusal);
+  | { status: 'verifying' }
+  | { status: 'refused'; refusal: Refusal; revision: string | null }
+  | ({ status: 'unverified' } & Refusal);
 
 type CheckedSite = Pick<FileSite, 'store' | 'storage'>;
 
@@ -58,14 +63,19 @@ function unfinished(error: unknown): KnownCheck {
 }
 
 /**
- * The object checked and its receipt written and read back; the problem that refuses the file, or null. All of it has
+ * The object checked and its receipt written and read back; why the file is refused, or null. All of it has
  * one time. What was given up may still end later: it begins nothing more, and a receipt that arrives then is a true
  * one, since it is written after a check that passed.
  */
 const verify = (site: CheckedSite, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) =>
   inCheckTime(file, run, (signal) => verifyUntil(site, file, { ...run, signal }, bytes));
 
-async function verifyUntil({ store }: CheckedSite, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
+async function verifyUntil(
+  { store }: CheckedSite,
+  file: DeclaredFile,
+  run: CheckRun,
+  bytes: KnownBytes,
+): Promise<LargeProblem | null> {
   const problem = await checkLarge(store, file, run, bytes);
   run.signal?.throwIfAborted();
   if (problem) return problem;
@@ -97,6 +107,8 @@ export class LargeChecks implements LargeChecking {
   start(site: CheckedSite, file: DeclaredFile, bytes: KnownBytes): 'verifying' | 'busy' {
     const key = keyOf(site, file);
     if (this.#running === key) return 'verifying';
+    // What was found of an object that is gone says nothing of the one that was written now.
+    if (bytes === 'written-now') this.#ended.delete(key);
     if (this.#running !== null || this.#stop.signal.aborted) return 'busy';
     this.#running = key;
     this.#ended.delete(key);
@@ -122,9 +134,8 @@ export class LargeChecks implements LargeChecking {
     const { signal } = this.#stop;
     const run: CheckRun = { pool: this.#pool, whenBusy: 'wait', signal, deadlineMs: this.#deadlineMs };
     try {
-      const problem = await verify(site, file, run, bytes);
-      if (problem)
-        this.#remember(key, { status: 'refused', refusal: { code: problem.code, message: problem.message } });
+      const refused = await verify(site, file, run, bytes);
+      if (refused) this.#remember(key, { status: 'refused', ...refused });
     } catch (error) {
       this.#remember(key, unfinished(error));
       this.#onUnfinished(error);
