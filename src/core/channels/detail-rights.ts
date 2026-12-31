@@ -12,7 +12,7 @@ export interface DetailRights {
   files: boolean;
 }
 
-function mayDo(grant: Grant, site: CoreSite, action: Action): boolean {
+export function mayDo(grant: Grant, site: CoreSite, action: Action): boolean {
   if (grant.installation) return true;
   const membership = membershipFor(grant, site);
   return membership !== null && roleAllows(membership.role, membership.live, action);

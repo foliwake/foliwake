@@ -67,6 +67,8 @@ export const publishHandler: Handler = async (work) => {
   const scrub = scrubberFor(work.site.privateValues);
   const outcome = await work.runtime.runContent!(work.site.id, {
     kind: 'publish',
+    ...(expect.live ? { expectLive: expect.live } : {}),
+    ...(options.redirectReview ? { redirectReview: options.redirectReview } : {}),
     ...(options.includeRedirects ? { includeRedirects: true } : {}),
     ...(options.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
     pages,

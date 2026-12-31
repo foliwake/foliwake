@@ -180,6 +180,7 @@ export interface PublisherOptions {
  * release; failures carry `code` (and `diagnostics` for content errors).
  */
 export interface PublishResult {
+  accepted?: { pages: boolean; redirects: boolean };
   redirects?: import('./redirect-steps.js').RedirectReport;
   operationId: OperationId;
   kind: OperationKind;

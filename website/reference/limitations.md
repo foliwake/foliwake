@@ -531,7 +531,13 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 
 - [Redirects](/guide/redirects) are exact paths, at most 20,000 rows and 4 MiB in 32 tables. There are no patterns, no
   targets on other sites, and none is made by itself when a page moves.
-- The command line and the dashboard have no control for checking or publishing them: use the server's API.
+- The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
+  a table and to compare redirects before rolling back.
+- Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
+  listener restrictions. Verify the result on the site as well.
+- Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the
+  table in preview before confirming publication. A preview on different code needs a code release first.
+- The server keeps the line numbers of omitted rows for good, each different set once.
 - The server checks only its own listeners. List Workers and reserves in `FOLIWAKE_REDIRECT_ORIGINS`, and test the real
   address.
 

@@ -8,6 +8,8 @@ import { CHROME_SLOTS } from '@foliwake/release-formats/site-chrome';
 import { z } from 'zod';
 
 import { isValidId } from '../../content/paths.js';
+import { paging } from '../redirects/page.js';
+import { rollbackRedirects } from '../redirects/rollback.js';
 import { operationResultSchema } from '../operation-result.js';
 import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
@@ -17,6 +19,10 @@ import { DETAIL_PAGES_MAX, changeDetailSchema } from './change-detail-schema.js'
 const expectLive = z.strictObject({ live: siteReleaseId });
 
 const tableOptions = {
+  redirectReview: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   includeRedirects: z.boolean().optional(),
   acceptRedirectOmissions: z.boolean().optional(),
 };
@@ -30,6 +36,7 @@ export const unpublishInput = z
     idempotencyKey: idempotencyKeySchema.optional(),
   })
   .refine((input) => !input.includeRedirects || !!input.expect.preview)
+  .refine((input) => !input.redirectReview || (input.includeRedirects && !!input.expect.live))
   .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects);
 
 /** `channels.unpreview`: one page leaves the preview (by its path), live is unchanged. `expect.preview`: the preview the caller saw. */
@@ -124,8 +131,8 @@ export const changesSchema = z.object({
  * `to` names it; `before` names a release whose parent it is (the one live before a publication).
  */
 export const rollbackChangesInput = z.union([
-  z.strictObject({ site: siteId, to: siteReleaseId }),
-  z.strictObject({ site: siteId, before: siteReleaseId }),
+  z.strictObject({ site: siteId, to: siteReleaseId, ...paging }),
+  z.strictObject({ site: siteId, before: siteReleaseId, ...paging }),
 ]);
 const rollbackPage = z.object({
   id: z.string(),
@@ -137,12 +144,13 @@ const rollbackPage = z.object({
   shared: z.enum(CHROME_SLOTS).nullable(),
 });
 export const rollbackChangesSchema = z.object({
+  redirects: rollbackRedirects.optional(),
   /** The live release this was compared with: the `expect.live` of the rollback. */
   live: z.string(),
   to: z.string(),
   /** The target's code: `changes` when it is not live's (every page then renders with it). */
   code: z.object({ changes: z.boolean(), live: z.string(), to: z.string() }),
-  /** Pages that differ, by address; none (and no code change): live already is that release. */
+  /** Pages that differ, by address. Code and redirects can change independently. */
   pages: z.array(rollbackPage),
   /** The pages of their own live serves after the rollback (the header and footer are not counted). */
   pagesAfter: z.number().int().nonnegative(),
@@ -158,9 +166,10 @@ export const publishInput = z
     ...tableOptions,
     pages: z.array(z.string().refine(isValidId)).optional(),
     select: selectSchema.optional(),
-    expect: z.strictObject({ preview: siteReleaseId }),
+    expect: z.strictObject({ preview: siteReleaseId, live: siteReleaseId.optional() }),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
+  .refine((input) => !input.redirectReview || (input.includeRedirects && !!input.expect.live))
   .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects)
   .refine((input) => input.pages?.length !== 0 || input.includeRedirects)
   .refine((input) => (input.pages === undefined) !== (input.select === undefined), {
@@ -175,7 +184,7 @@ export const publishWork = z
     site: siteId,
     ...tableOptions,
     pages: z.array(z.string()),
-    expect: z.strictObject({ preview: siteReleaseId }),
+    expect: z.strictObject({ preview: siteReleaseId, live: siteReleaseId.optional() }),
     selected: z.array(selectedPage).optional(),
   })
   .refine((input) => input.pages.length > 0 || input.includeRedirects);
