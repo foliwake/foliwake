@@ -5,6 +5,7 @@ import { type Digest, canonicalBytes, digestRecord, hexOf } from '../canonical.j
 import { count } from '../instrumentation.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { createRecordCache, memoryOfRecord } from './record-memory.js';
 import type { ContentEntryMetadata } from './entry-metadata.js';
 import type { OperationRecords } from './operation-records.js';
 import type { SiteReleaseEligibility, SiteReleaseFiles } from './release-fields.js';
@@ -332,31 +333,37 @@ export function trustRecord<K extends keyof TrustedRecords>(_kind: K, value: unk
   return value as TrustedRecords[K]; // trusted store record of kind K (see TrustedRecords)
 }
 
+/** Parsed records of one reader: every release one operation compares, at the largest size. */
+const READER_CACHE_BYTES = 128 * 1024 * 1024;
+
 /** Reads an immutable record; the parsed JSON is `unknown` until a caller narrows or trusts it. */
 export type RecordReader = (key: string) => Promise<unknown>;
 
 /**
- * Immutable-record reader with an in-memory cache by key (records never change).
- * Missing records are not cached. With `shared` (one operation's records,
+ * Immutable-record reader with an in-memory cache by key (records never change),
+ * bounded by the memory the parsed records hold (record-memory.ts): one dropped is
+ * read again. Missing records are not cached. With `shared` (one operation's records,
  * createOperationRecords()), exact bytes another reader of the SAME operation
  * already read are parsed instead of read again, and bytes read here are
  * offered to it.
  */
 export function createRecordReader(store: Pick<Store, 'get'>, shared: OperationRecords | null = null): RecordReader {
-  const cache = new Map<string, unknown>();
+  const cache = createRecordCache(READER_CACHE_BYTES);
+  const keep = (key: string, bytes: Buffer): unknown => {
+    const value: unknown = JSON.parse(bytes.toString('utf8'));
+    cache.set(key, value, memoryOfRecord(bytes.byteLength));
+    return value;
+  };
   return async function readRecord(key: string): Promise<unknown> {
     if (cache.has(key)) return cache.get(key);
     const known = shared?.get(key);
     if (known) {
       count('records.shared');
-      const value: unknown = JSON.parse(known.toString('utf8'));
-      cache.set(key, value);
-      return value;
+      return keep(key, known);
     }
     const result = await store.get(key);
     if (result.status !== 'ok') throw new StoreError('integrity', `Record ${key} is missing from the store`);
-    const value: unknown = JSON.parse(result.body.toString('utf8'));
-    cache.set(key, value);
+    const value = keep(key, result.body);
     shared?.offer(key, result.body);
     return value;
   };

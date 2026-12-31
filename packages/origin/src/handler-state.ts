@@ -14,7 +14,7 @@ import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { redirectTables } from './redirect-lookup.js';
-import { BoundedMap } from './bounded-map.js';
+import { BoundedMap, createRecordCache } from './bounded-map.js';
 import { liveUrlOrigin } from './live-delivery.js';
 import type { IndexReadState } from './index-reads.js';
 import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
@@ -25,7 +25,6 @@ import type { ResponseCache } from './response-cache.js';
 import type { SliceSize } from './slices.js';
 import { type WalkPlaces, createWalkPlaces } from './walk-places.js';
 
-const RECORD_CACHE_ENTRIES = 2000;
 const BODY_CACHE_BYTES = 32 * 1024 * 1024;
 const ASSET_SIZE_ENTRIES = 2000;
 
@@ -188,7 +187,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
   // Without limits one walk learns media and code together. With them a code file's walk reads no
   // content release, so the two walks keep separate places.
   const liveCommitted = channel === 'live' && !readLimits ? committed : new Set<string>();
-  const records = new BoundedMap<unknown>(readLimits?.recordCacheBytes ?? RECORD_CACHE_ENTRIES, () => 1);
+  const records = createRecordCache(readLimits?.recordCacheBytes);
   return {
     site,
     channel,
@@ -206,16 +205,15 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     limits: readLimits,
     log,
     reader: createRawReader(store),
-    // Bounded: see bounded-map.ts. Without limits, a parsed record counts as one entry of
-    // RECORD_CACHE_ENTRIES; with them, as the memory it holds (recordCost in release-reads.ts).
+    // Bounded, with limits or without, by the memory the parsed records hold: see bounded-map.ts.
     records,
     boundedRedirectReads: !!(store.getStream || store.readBounded),
-    redirectTables: redirectTables(store, records, !!readLimits, channel === 'preview' ? 'preview/' : ''),
+    redirectTables: redirectTables(store, records, channel === 'preview' ? 'preview/' : ''),
     bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
     readsInProgress: new Map(),
     descriptorProblems: new Set(),
     sitemaps: { isOn: sitemaps, refused: null },
-    indexCache: { entries: new Map(), bytes: 0, limitBytes: readLimits?.indexCacheBytes ?? null },
+    indexCache: createRecordCache(readLimits?.indexCacheBytes),
     committed,
     liveCommitted,
     committedLearned: new Map(),

@@ -1358,6 +1358,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages), always: a site's first release under the gate gets no warning
   instead (a warning is intentionally not built). The budget is not a site setting yet, so a site
   served only by Docker origins cannot raise it, and there is no early warning at 80% of the budget.
+- What a server process holds of release records is bounded cache by cache, by an estimate: 1.75 times the bytes of
+  their JSON (`record-memory.ts` of `packages/versioned-repository`; measured at 1.6 to 1.73). 64 MiB each for the
+  records of an origin and its query indexes, the history of a site, the review pages, the author views and their
+  reference tables; 256 MiB for the dashboard of all sites; 128 MiB of parsed records and 64 MiB of bytes for each
+  running publication. The sum is not bounded, and what does not fit is read again.
+- Not bounded: release records that are being read at the same moment, different ones, and on most paths the same one
+  asked for by many callers at once (the history, the review pages, the comparison of releases, author views). Only an
+  origin reads a record once for all who wait. A site of 20,000 pages has a content release near the limit of 12 MiB:
+  about 52 MiB of memory while it is parsed and 21 MiB after. Ten such reads at once take about 520 MiB, and one search
+  of an origin for an old file reads eight versions at a time, about 420 MiB. Many visitors who ask for versions of a
+  large site that are not in a cache can exhaust a small server.
+- Not bounded on a server: the files a live history has listed, the declared files of its code releases, and the site
+  release records of the history pages. They grow with the number of publications. Verified code releases are bounded
+  by number (64) and not by bytes, and used again for ten minutes.
 - Checking a picture or a data file that a page names lists the folder it is in, once for each such file, for its exact
   letter case (`src/content/local-path.ts`). In one flat folder of many thousands of files a full preview does that for
   every picture, so its time grows faster than the site; folders of a few hundred files do not show it.

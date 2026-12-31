@@ -18,6 +18,13 @@ const VERIFIED_TTL_MS = 10 * 60 * 1000;
 const MAX_VERIFIED = 64;
 const verifiedArtifacts = new Map<string, { at: number; artifact: Promise<CodeArtifact> }>();
 
+/** Keeps a verification as the newest; over MAX_VERIFIED the oldest goes. */
+function keepVerified(key: string, artifact: Promise<CodeArtifact>): void {
+  verifiedArtifacts.delete(key);
+  verifiedArtifacts.set(key, { at: Date.now(), artifact });
+  if (verifiedArtifacts.size > MAX_VERIFIED) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value as string);
+}
+
 // Integrity failures seen per store configuration (or, for a store without one, per store object):
 // a remembering that began before one of them (rememberStoredArtifact from upload to remember, a
 // live code check of an operation: live-code.ts) is not kept.
@@ -98,8 +105,7 @@ export async function verifyCodeArtifact(
     return known.artifact;
   }
   const artifact = phase('code.verify', () => readCodeArtifact(store, cdId));
-  if (verifiedArtifacts.size >= MAX_VERIFIED) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value as string);
-  verifiedArtifacts.set(key, { at: Date.now(), artifact });
+  keepVerified(key, artifact);
   // A failed verification: nothing of this store is trusted from memory.
   artifact.catch(() => forgetArtifactsOf(identity));
   return artifact;
@@ -135,5 +141,5 @@ export async function rememberStoredArtifact(
   await artifact;
   // A failure since the upload began: verify from the store later.
   if (storeIntegrityGeneration(store) !== sinceGeneration) return;
-  verifiedArtifacts.set(`${identity}\0${cdId}`, { at: Date.now(), artifact });
+  keepVerified(`${identity}\0${cdId}`, artifact);
 }
