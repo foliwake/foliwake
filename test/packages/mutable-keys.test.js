@@ -50,10 +50,7 @@ const BACKUP_CALL_SITES = [
   [`${BACKUP_FOLDER}conditions.ts`, 'small'], // the marker of a check, under a version that no object has: to be refused
 ];
 // The two objects that BackupBucket.replace writes over: the record of the last good copy, and the marker of a check.
-const BACKUP_REPLACED = [
-  `${BACKUP_FOLDER}backup-bucket.ts RECORD_NAME`,
-  `${BACKUP_FOLDER}check.ts MARKER`,
-];
+const BACKUP_REPLACED = [`${BACKUP_FOLDER}backup-bucket.ts RECORD_NAME`, `${BACKUP_FOLDER}check.ts MARKER`];
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
 
 async function sources() {
