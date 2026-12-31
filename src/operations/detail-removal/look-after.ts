@@ -8,7 +8,7 @@ import type { Site } from '../../sites/config.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
 import { type CleaningResult, type Removed, cleanSite } from './cleaning.js';
 import { type LookNote, type Observation, noteResult, noteSeen, openForNotes } from './looks.js';
-import { type Blocker, isUncertain } from './rule.js';
+import type { Blocker } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
 
 /** Who removes, in the journal. */
@@ -55,10 +55,6 @@ const blockedBy = (blocked: SiteDetailReport['blocked'], removed: Removed | null
   const blocker = blocked?.first[0] ?? null;
   return outcome('blocked', { blocker, reason: blocker?.detail ?? null, removed });
 };
-
-/** Whether the state may be another site's, or cannot be read as a whole: nothing is written into it then. */
-const isForeignOrUnclear = ({ blocked }: SiteDetailReport): boolean =>
-  blocked?.first.some((blocker) => isUncertain(blocker) && blocker.operation === null) ?? false;
 
 const RESULTS: Record<CleaningResult['ended'], LookResult> = {
   done: 'good',
@@ -120,9 +116,8 @@ async function lookWithNotes(request: LookRequest, found: InspectedSite): Promis
 }
 
 async function lookOutcome(request: LookRequest, found: InspectedSite): Promise<Outcome> {
-  const { report } = found;
-  if (isForeignOrUnclear(report)) return blockedBy(report.blocked);
-  if (report.database === null) return outcome('empty');
+  const { blocked } = found.report;
+  if (!found.isOwnDatabase) return blocked === null ? outcome('empty') : blockedBy(blocked);
   try {
     return await lookWithNotes(request, found);
   } catch (error) {

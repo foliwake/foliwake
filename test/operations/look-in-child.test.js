@@ -88,7 +88,10 @@ describe('a look in a process of its own', T, () => {
     assert.ok(count > 0 && count < 200, String(count));
     assertWholeBatches(site);
     assert.equal(records(site).runs[0].ended, 'stopped');
-    assert.equal(withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n), 0);
+    assert.equal(
+      withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n),
+      0,
+    );
     assert.equal(noted(site).good_at, null);
   });
 

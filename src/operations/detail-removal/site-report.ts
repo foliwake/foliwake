@@ -162,6 +162,8 @@ export interface InspectedSite {
   candidates: Candidate[];
   /** What may go without asking anybody, by the setting and the approval together; null: nothing ever does. */
   automatic: { keepDays: number; candidates: Candidate[] } | null;
+  /** Whether the database can be read and nothing says that it may be another site's: only then notes belong in it. */
+  isOwnDatabase: boolean;
 }
 
 export const reportSite = async (site: Site, now?: () => Date): Promise<SiteDetailReport> =>
@@ -174,12 +176,8 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
   const folder = await readStateFolder(site);
   const { read, blockers } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames });
   const found = read?.scan ?? EMPTY_SCAN;
-  const all = [
-    ...blockers,
-    ...folder.blockersWith(hasPublications(found.facts)),
-    ...found.blockers,
-    ...blockersOf(found.facts),
-  ];
+  const ofFolder = folder.blockersWith(hasPublications(found.facts));
+  const all = [...blockers, ...ofFolder, ...found.blockers, ...blockersOf(found.facts)];
   const { numbers, candidates } = numbersOf(found, scannedAt.getTime(), keepDays.value);
   const report = {
     site: site.id,
@@ -193,5 +191,6 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
     scannedAt: scannedAt.toISOString(),
     scanMs: Math.round(performance.now() - started),
   };
-  return { report, candidates, automatic: automaticOf(read, scannedAt.getTime(), keepDays.value) };
+  const automatic = automaticOf(read, scannedAt.getTime(), keepDays.value);
+  return { report, candidates, automatic, isOwnDatabase: read !== null && !ofFolder.some(isUncertain) };
 }

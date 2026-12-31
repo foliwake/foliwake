@@ -230,6 +230,14 @@ describe('a state that is not clear', T, () => {
     assert.deepEqual([result, blocker.reason, blocker.operation], ['blocked', 'unreadable', 'co_broken']);
   });
 
+  test('a schema that proves nothing is noted: the database is the site’s own', async () => {
+    const { site } = await readySite();
+    withDatabase(site, (db) => db.exec('ALTER TABLE invalidations RENAME COLUMN state TO other'));
+    const { result, blocker } = await look(site);
+    assert.deepEqual([result, blocker.reason, blocker.operation], ['blocked', 'missing-evidence', null]);
+    assert.equal(JSON.parse(noted(site).blocker).reason, 'missing-evidence');
+  });
+
   test('the folder of another site: nothing is written into its database', async () => {
     const { site } = await readySite({ approved: null });
     const before_ = noted(site);
