@@ -11,6 +11,8 @@ import { after, afterEach, before, beforeEach, describe, mock, test } from 'node
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
+import { checkPool } from '../../dist/files/check-pool/pool.js';
+import { answerBatch } from '../../dist/files/upload/batch.js';
 import { BodyBudget, holdingBody } from '../../dist/files/upload/body-budget.js';
 import { claimUpload } from '../../dist/files/upload/claims.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
@@ -78,7 +80,7 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
   });
   const fileOf = (of) =>
     declareForCatalog({ settings: null }, { sha256: sha256Of(of), bytes: of.length, ext: 'png' }).file;
-  const send = (context, of) => holdingBody(bodies, fileOf(of), () => storeSingle(context, fileOf(of), of));
+  const send = (context, of) => holdingBody(bodies, of.length, () => storeSingle(context, fileOf(of), of));
 
   /** A session with every part of the picture; its id. */
   async function sessionOf(of) {
@@ -128,6 +130,136 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
       assert.equal((await send(contextOf(store), other)).status, 'present');
     });
   }
+
+  /** The pool of the process, and the bytes in the budget at each check that begins. */
+  function watchedPool() {
+    const held = [];
+    const check = (job) => {
+      held.push(bodies.heldBytes);
+      return checkPool().check(job);
+    };
+    return { held, check };
+  }
+
+  test('a picture that came in parts is in the budget while it is decoded, and refused without room', async () => {
+    bodies = new BodyBudget(bytes.length + 10);
+    const id = await sessionOf(bytes);
+    const release = bodies.reserve(11);
+    await assert.rejects(completeUpload(contextOf(store), id), { code: 'FILE_UPLOADS_BUSY' });
+    release();
+    const pool = watchedPool();
+    assert.equal((await completeUpload(contextOf(store, { pool }), id)).status, 'present');
+    assert.deepEqual(pool.held, [bytes.length]);
+    assert.equal(bodies.heldBytes, 0);
+  });
+
+  test('stored pictures without receipts are checked as the budget has room, all of one batch', async () => {
+    const pictures = [bytes, other, await noisy(200, 202).png().toBuffer()];
+    for (const each of pictures) await store.putCreateOnly(fileOf(each).key, each);
+    const largest = Math.max(...pictures.map((each) => each.length));
+    bodies = new BodyBudget(largest);
+    const pool = watchedPool();
+    const objects = pictures.map((each) => ({ sha256: sha256Of(each), bytes: each.length, ext: 'png' }));
+    const answer = await answerBatch(contextOf(store, { pool }), {}, objects, 'check');
+    assert.deepEqual(
+      answer.objects.map(({ status }) => status),
+      ['present', 'present', 'present'],
+    );
+    const sizes = pictures.map((each) => each.length);
+    assert.deepEqual([...pool.held].sort(), sizes.sort(), 'one at a time');
+    assert.equal(bodies.heldBytes, 0);
+  });
+
+  /** The store as one that holds an object whole while it sends any part of it; `held`: the budget at each read. */
+  function holdingWhole(over) {
+    const held = [];
+    const heldByStream = async (key) => {
+      const found = await over.head(key);
+      return found.status === 'ok' ? found.size : 0;
+    };
+    const getStream = (key, options) => {
+      if (key.startsWith('media/') || key.startsWith('private/')) held.push(bodies.heldBytes);
+      return over.getStream(key, options);
+    };
+    return { held, store: { ...over, heldByStream, getStream } };
+  }
+
+  test('what the store holds whole for a read is in the budget, also when the check needs none of it', async () => {
+    const file = declareForCatalog(
+      { settings: null },
+      { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'fwdl' },
+    ).file;
+    await store.putCreateOnly(file.key, bytes);
+    const whole = holdingWhole(store);
+    bodies = new BodyBudget(bytes.length + 10);
+    const objects = [{ sha256: file.sha256, bytes: file.bytes, ext: 'fwdl' }];
+    const release = bodies.reserve(11);
+    const asking = answerBatch(contextOf(whole.store), {}, objects, 'check');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(whole.held, [], 'it waits for room');
+    release();
+    assert.equal((await asking).objects[0].status, 'present');
+    assert.ok(whole.held.length > 0 && whole.held.every((held) => held === bytes.length));
+    assert.equal(bodies.heldBytes, 0);
+  });
+
+  test('a whole file sent again counts beside the one that is stored, and is refused without room for both', async () => {
+    const whole = holdingWhole(store);
+    bodies = new BodyBudget(2 * bytes.length);
+    assert.equal((await send(contextOf(whole.store), bytes)).created, true);
+    assert.deepEqual(await send(contextOf(whole.store), bytes), { status: 'present', created: false });
+    assert.deepEqual([...new Set(whole.held)], [2 * bytes.length]);
+    const release = bodies.reserve(1);
+    await assert.rejects(send(contextOf(whole.store), bytes), { code: 'FILE_UPLOADS_BUSY' });
+    release();
+    assert.equal(bodies.heldBytes, 0);
+  });
+
+  test('a wait that is given up in the moment there is room holds nothing', async () => {
+    await store.putCreateOnly(fileOf(bytes).key, bytes);
+    const objects = [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'png' }];
+    for (let turns = 0; turns < 30; turns += 1) {
+      const release = bodies.reserve(1);
+      const gone = new AbortController();
+      const asking = answerBatch(contextOf(store, { signal: gone.signal }), {}, objects, 'check').catch(() => null);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      release();
+      for (let turn = 0; turn < turns; turn += 1) await null;
+      gone.abort(new Error('left'));
+      await asking;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      assert.equal(bodies.heldBytes, 0, `aborted after ${turns} turns`);
+    }
+  });
+
+  test('a store that never says which object it has ends the question about a refused one in its time', async () => {
+    const file = { sha256: sha256Of(bytes), bytes: bytes.length, ext: 'fwdl' };
+    const { key } = declareForCatalog({ settings: null }, file).file;
+    await store.putCreateOnly(key, bytes);
+    const silent = { ...store, getStream: never };
+    const refusal = { code: 'FILE_STORED_DIFFERENT', message: 'other bytes' };
+    const largeChecks = { start: () => 'busy', known: () => ({ status: 'refused', refusal, revision: 'before' }) };
+    const gone = new AbortController();
+    const asked = (run) => {
+      const context = { ...contextOf(silent, { largeOver: 1, ...run }), largeChecks };
+      return answerBatch(context, {}, [file], 'check');
+    };
+    await assert.rejects(asked({ deadlineMs: 100 }), { code: 'FILE_CHECK_TIMEOUT' });
+    const left = asked({ signal: gone.signal });
+    setTimeout(() => gone.abort(new Error('left')), 20);
+    await assert.rejects(left, /left/);
+    assert.equal(bodies.heldBytes, 0);
+  });
+
+  test('a check that finds no room in its time ends without a verdict, and holds nothing', async () => {
+    await store.putCreateOnly(fileOf(bytes).key, bytes);
+    const release = bodies.reserve(1);
+    const objects = [{ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'png' }];
+    const asking = answerBatch(contextOf(store, { deadlineMs: 200 }), {}, objects, 'check');
+    await assert.rejects(asking, { code: 'FILE_CHECK_TIMEOUT' });
+    release();
+    assert.equal(bodies.heldBytes, 0);
+  });
 
   test('requests that wait for the folder of a session are bounded, and one that leaves holds nothing', async () => {
     const { use } = await claimUpload(contextOf(store), fileOf(bytes));

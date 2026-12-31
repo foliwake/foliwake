@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { after, before, describe, test } from 'node:test';
 
 import { uploadFile } from '../../dist/files/upload/client.js';
+import { BodyBudget } from '../../dist/files/upload/body-budget.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
@@ -106,6 +107,7 @@ describe('upload routes over SeaweedFS', { skip: env.skip, timeout: 240_000 }, (
       purpose: 'sources',
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: 5 * MiB, verifyExisting: false, now: Date.now },
+      bodies: new BodyBudget(),
       principal,
     });
     const run = async (principal) => {

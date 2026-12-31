@@ -24,8 +24,9 @@ import { CheckLimit } from '../check-pool/limit.js';
 import type { FileFacts } from '../facts.js';
 import type { FileCheck } from '../kinds.js';
 import { largeCheckDeadlineMs } from '../limits.js';
+import { type BodyBudget, heldByCheck } from './body-budget.js';
 import { withWayOut } from './catalog-files.js';
-import { isReadApart } from './context.js';
+import { type UploadContext, isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
 
@@ -189,13 +190,41 @@ async function checkNow(store: Store, file: DeclaredFile, run: CheckRun = {}): P
   return checked.problem ? { problem: { ...checked.problem, ...withWayOut(file, checked.problem) } } : checked;
 }
 
-/** The same: null when the bytes and the format's check pass. */
-export const checkStored = async (store: Store, file: DeclaredFile, run?: CheckRun): Promise<StoredProblem | null> =>
-  (await checkNow(store, file, run)).problem;
+/** Why a large object is refused, and the mark of that object: another one under its key has another mark. */
+export type LargeProblem = { refusal: Refusal; revision: string | null };
 
-/** The same for a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
-export async function checkLarge(store: Store, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
-  return (await outcomeOf(checkObject(store, file, run, bytes))).problem;
+/** The check of a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
+export async function checkLarge(
+  store: Store,
+  file: DeclaredFile,
+  run: CheckRun,
+  bytes: KnownBytes,
+): Promise<LargeProblem | null> {
+  const noted = notingRevision(store);
+  const { problem } = await outcomeOf(checkObject(noted.store, file, run, bytes));
+  if (problem === null) return null;
+  return { refusal: { code: problem.code, message: problem.message }, revision: noted.revision() };
+}
+
+/** The store, and the mark of the object that the first read of it found. */
+function notingRevision(store: Store) {
+  let revision: string | null = null;
+  const { getStream } = store;
+  if (!getStream) return { store, revision: () => revision };
+  const noting: NonNullable<Store['getStream']> = async (key, options) => {
+    const found = await getStream.call(store, key, options);
+    if (found.status === 'ok') revision ??= found.token;
+    return found;
+  };
+  return { store: { ...store, getStream: noting }, revision: () => revision };
+}
+
+/** The mark of the object that is stored now; null when there is none, or the store gives none. */
+export async function revisionOf(store: Store, key: string, signal: AbortSignal): Promise<string | null> {
+  const found = await store.getStream?.(key, { range: 'bytes=0-0', signal });
+  if (found?.status !== 'ok') return null;
+  void found.stream.cancel().catch(() => {});
+  return found.token;
 }
 
 async function outcomeOf(checking: Promise<FileCheck>): Promise<StoredCheck> {
@@ -209,12 +238,56 @@ async function outcomeOf(checking: Promise<FileCheck>): Promise<StoredCheck> {
   }
 }
 
+/** What the store keeps in memory of an object while it sends it, or any range of it: nothing, or the whole object. */
+export async function heldByRead(store: Store, file: DeclaredFile): Promise<number> {
+  if (store.heldByStream) return store.heldByStream(file.key);
+  return store.getStream ? 0 : file.bytes;
+}
+
+/** What a read of a stored object holds beside what its store does, and how long it may wait for room. */
+interface StoredReading {
+  more?: number;
+  run?: CheckRun | undefined;
+}
+
+/**
+ * Runs `work`, which reads the stored object, with what the store holds of it and `more` bytes in the budget. It waits
+ * for room as long as a check of the file may take.
+ */
+export async function readingStored<T>(
+  { store, bodies }: { store: Store; bodies: BodyBudget },
+  file: DeclaredFile,
+  { more = 0, run = {} }: StoredReading,
+  work: () => Promise<T>,
+): Promise<T> {
+  let release = () => {};
+  let isOver = false;
+  const take = async (signal: AbortSignal): Promise<void> => {
+    const taken = await bodies.reserveWhenFree(more + (await heldByRead(store, file)), signal);
+    // The wait may have been given up in the moment there was room.
+    if (isOver) taken();
+    else release = taken;
+  };
+  try {
+    await inCheckTime(file, run, take);
+    return await work();
+  } finally {
+    isOver = true;
+    release();
+  }
+}
+
+/** What the store of a request has of `file` (storedState), its check within the budget of the process. */
+export const storedOf = ({ site, settings, run, bodies }: UploadContext, file: DeclaredFile): Promise<StoredState> =>
+  storedState(site.store, file, settings.verifyExisting, run, bodies);
+
 /** What the store has of `file`; a stored object checked now gets its receipt. A large one only has it or not. */
 export async function storedState(
   store: Store,
   file: DeclaredFile,
   verifyExisting: boolean,
   run?: CheckRun,
+  bodies?: BodyBudget,
 ): Promise<StoredState> {
   const size = await inCheckTime(file, run ?? {}, () => storedSize(store, file.key));
   if (size === null) return { status: 'missing' };
@@ -222,7 +295,9 @@ export async function storedState(
   const isApart = isReadApart(file, run);
   if ((isApart || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
   if (isApart) return { status: 'unverified' };
-  const checked = await checkNow(store, file, run);
+  const check = () => checkNow(store, file, run);
+  const reading = { more: heldByCheck(file), run };
+  const checked = await (bodies ? readingStored({ store, bodies }, file, reading, check) : check());
   if (checked.problem) {
     const { code, message, fix } = checked.problem;
     return { status: 'refused', refusal: { code, message }, fix };

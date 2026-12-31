@@ -184,7 +184,7 @@ async function filesApiResponder() {
   return { answer: 'sendsWhole', reads, ask, close: () => api.close() };
 }
 
-/** The same address with a dashboard session: none of the files API but the upload of an original answers one. */
+/** The same address with a dashboard session: only uploads of the files API answer one, never a download. */
 async function dashboardResponder() {
   const handle = sessionMediaRoutes({ runtime: { logDetail: quiet } });
   const server = http.createServer((req, res) =>
