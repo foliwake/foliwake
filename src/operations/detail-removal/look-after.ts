@@ -4,11 +4,12 @@
 // an approval it only counts.
 //
 // Others come first. It gives up at once when somebody works on the site, and is tried again later.
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 
 import type { Site } from '../../sites/config.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
 import { type CleaningResult, type Removed, cleanSite, foreignHolder } from './cleaning.js';
+import { doesExist } from './folder.js';
 import { type LookNote, type Observation, noteResult, noteSeen, openForNotes } from './looks.js';
 import type { Blocker } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
@@ -168,6 +169,26 @@ async function lookWithNotes(request: LookRequest, found: InspectedSite): Promis
   }
 }
 
+/**
+ * Adds who holds the site from another host name, when the look has to end before it may write anything. It only
+ * reads. What cannot be read has been told by the look.
+ */
+function withHolder({ dbPath }: Site, done: Outcome): Outcome {
+  if (!doesExist(dbPath)) return done;
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const holder = foreignHolder(db);
+      if (holder === null) return done;
+      return { ...done, reason: [done.reason, holder].filter(Boolean).join('; '), isLockForeign: true };
+    } finally {
+      db.close();
+    }
+  } catch {
+    return done;
+  }
+}
+
 /** A table without a column that the scan needs was not read: whose it is has to be looked up apart. */
 const isUnprovenOwner = async (site: Site, blocked: SiteDetailReport['blocked']): Promise<boolean> =>
   (blocked?.first.some(({ reason }) => reason === 'missing-evidence') ?? false) && (await mayBeOthers(site));
@@ -175,7 +196,7 @@ const isUnprovenOwner = async (site: Site, blocked: SiteDetailReport['blocked'])
 async function lookOutcome(request: LookRequest, found: InspectedSite): Promise<Outcome> {
   const { blocked } = found.report;
   if (!found.isOwnDatabase || (await isUnprovenOwner(request.site, blocked))) {
-    return blocked === null ? outcome('empty') : blockedBy(blocked);
+    return withHolder(request.site, blocked === null ? outcome('empty') : blockedBy(blocked));
   }
   try {
     return await lookWithNotes(request, found);
@@ -192,7 +213,8 @@ export async function lookAfterSite(request: LookRequest): Promise<Look> {
     const { blocker = null } = 'blocker' in ready ? ready : {};
     const at = (request.now?.() ?? new Date()).toISOString();
     const reason = blocker?.detail ?? 'the database of the site is in use, and has no write-ahead log yet';
-    return { site: request.site.id, at, ...outcome(ready.state, { blocker, reason }) };
+    const done = outcome(ready.state, { blocker, reason });
+    return { site: request.site.id, at, ...withHolder(request.site, done) };
   }
   const found = await inspectSite(request.site, request.now);
   const { site, scannedAt: at } = found.report;

@@ -151,6 +151,12 @@ test('a period that begins again and again is in the log once, with what to do',
   assert.match(lines[0], /began again\. To remove what is due, run `x`$/);
 });
 
+test('the lock of another site is told without the advice to take it away', async () => {
+  start(() => ({ ...blockedBy('other-site', null), reason: 'it belongs to another site', isLockForeign: true }));
+  await pass(10 * MINUTE);
+  assert.match(lines[0], /it belongs to another site$/);
+});
+
 test('a look that fails does not keep the next site from its turn', async () => {
   start((site) => (site === 'one' ? new Error('no process') : GOOD), { sites: ['one', 'two'] });
   await pass(10 * MINUTE);

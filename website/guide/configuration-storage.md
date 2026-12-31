@@ -196,8 +196,8 @@ setting says then, and never when they are younger than this.
 - The command shows beside its question what is approved now, and that a yes replaces it.
 - When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
-**Every site is asked about once.** Nothing is approved without a person, not even for a new site. A new site has
-nothing that is old enough for months, so the question matters only then.
+**Every site is asked about once.** Nothing is approved without a person, not even for a new site. With the
+default setting a new site has nothing that is old enough for 90 days, so the question matters only then.
 
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
@@ -225,9 +225,9 @@ the last removal.
   says which operation it is, and so does `foliwake operation gc --site <id>`.
 - **A server that was killed** at the wrong moment can leave the site locked. On the same computer the next command,
   or the server, goes on by itself. In a new container or on another computer nobody can tell whether the old process is
-  gone, so the log names it at the next look. When you are sure that it is, run
-  `foliwake operation recover --site <id> --break-lock`. That also finishes what was interrupted, and
-  can bring a publication live.
+  gone, so the log names it at the next look, once for as long as the same process has the lock. When you are sure that
+  it is, run `foliwake operation recover --site <id> --break-lock`. That also finishes what was interrupted, and can
+  bring a publication live.
 
 ## Data files {#data-files}
 

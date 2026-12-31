@@ -88,7 +88,7 @@ function placeOf(db: DatabaseSync): string {
 
 /** Whether it is the state of a site at all: any file can have the name of one. */
 const hasOperations = (db: DatabaseSync): boolean =>
-  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('core_operations', 'operations')").get() !==
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('core_operations', 'state_lock')").get() !==
   undefined;
 
 /** Takes the notes out of a restored database: they tell of the clock and the operations of another time. */

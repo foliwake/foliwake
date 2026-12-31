@@ -291,6 +291,27 @@ test('a lock of another computer is told also when nothing is due, or something 
   }
 });
 
+test('a lock of another computer is told also when the look may write nothing', T, async () => {
+  const lock = (db) => {
+    createStateLock(db).dispose();
+    const sql = 'INSERT INTO state_lock (id, owner, pid, host, command, acquired_at) VALUES (1, ?, 1, ?, ?, ?)';
+    db.prepare(sql).run('gone', 'the-old-container', 'site reset', NOW.toISOString());
+  };
+  const unbind = (site) => rmSync(path.join(site.stateDir, 'site-binding.json')); // as a stopped storage reset does
+  const turnLogOff = (site) => withDatabase(site, (db) => db.exec('PRAGMA journal_mode = DELETE'));
+  for (const spoils of [[unbind], [turnLogOff, unbind]]) {
+    const { site } = await filledSite(root, (db) => {
+      lock(db);
+      addIntent(db, { id: 'op_1' });
+    });
+    for (const spoil of spoils) spoil(site);
+    const { result, blocker, isLockForeign, reason } = await look(site);
+    assert.deepEqual([result, blocker.reason, isLockForeign], ['blocked', 'missing-evidence', true]);
+    assert.match(reason, /no record of the site it belongs to; .*site reset works on it .* on the-old-container$/);
+    assert.equal(noted(site), undefined);
+  }
+});
+
 test('a lock of another computer: only a person can free the site, and then the look goes on', T, async () => {
   const { site } = await readySite();
   withDatabase(site, (db) => {

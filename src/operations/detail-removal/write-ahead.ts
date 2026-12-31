@@ -32,7 +32,8 @@ const otherSite = (operation: unknown, site: unknown): Blocker => ({
   detail: `it belongs to the site ${shown(site)}`,
 });
 
-function otherInCore(db: DatabaseSync, site: string): Blocker | null {
+/** An operation of core that is another site's; null: there is none. Quick, for it reads an index. */
+export function otherInCore(db: DatabaseSync, site: string): Blocker | null {
   if (!hasTable(db, 'core_operations')) return null;
   const row = db.prepare('SELECT id, site FROM core_operations WHERE site < ? OR site > ? LIMIT 1').get(site, site);
   return row === undefined ? null : otherSite(row.id, row.site);
