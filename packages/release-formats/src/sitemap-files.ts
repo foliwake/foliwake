@@ -1,10 +1,11 @@
 // The stored files of the sitemap that `sitemap` in site.yaml asks for (docs/contracts/releases-delivery.md §3.7):
 // numbered parts, the index that names them, and the manifest that lists them all. A site release names the manifest
-// (`sitemap_files`). Building them is the publisher's (src/publish/sitemap-build.ts); no route serves them yet.
+// (`sitemap_files`). Building them is the publisher's (src/publish/sitemap-build.ts), showing them the delivery's
+// (packages/origin/src/public-sitemap.ts).
 import { type Digest, hexOf } from '@foliwake/versioned-repository/canonical';
 
 import { publicOrigin } from './discovery.js';
-import { SITEMAP_PARTS_LIMIT, sitemapSettingTargetProblem } from './sitemap-setting.js';
+import { SITEMAP_PARTS_LIMIT, sitemapPartPath, sitemapSettingTargetProblem } from './sitemap-setting.js';
 
 export const SITEMAP_FILES_SCHEMA = 'sitemap/1';
 
@@ -27,6 +28,34 @@ export interface SitemapManifest {
   /** In path order. */
   parts: SitemapPart[];
 }
+
+/** The addresses the index and `parts` parts are served at. */
+export const sitemapRoutes = (target: string, parts: number): string[] => [
+  target,
+  ...Array.from({ length: parts }, (_, i) => sitemapPartPath(target, i + 1)),
+];
+
+/** The number of the part that `route` is of the sitemap at `target`; null: it is no part of it. */
+export function sitemapPartNumber(target: string, route: string): number | null {
+  const found = /-([1-9][0-9]{0,4})\.xml$/.exec(route);
+  if (!found) return null;
+  const number = Number(found[1]);
+  return number <= SITEMAP_PARTS_LIMIT && sitemapPartPath(target, number) === route ? number : null;
+}
+
+/** The digest of the file that is served at `route`; null: none is. */
+export function sitemapFileAt({ target, index, parts }: SitemapManifest, route: string): Digest | null {
+  if (route === target) return index;
+  const number = sitemapPartNumber(target, route);
+  return number === null ? null : (parts[number - 1]?.[1] ?? null);
+}
+
+/**
+ * Whether `route` could name a file of the sitemap at `target` in some release: the target itself, or any part. So a
+ * part that is gone, or not there yet, is answered like the others.
+ */
+export const isSitemapAddress = (target: string, route: string): boolean =>
+  route === target || sitemapPartNumber(target, route) !== null;
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const FIELDS = ['access', 'index', 'origin', 'parts', 'schema', 'target', 'urls'];

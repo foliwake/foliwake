@@ -45,6 +45,7 @@ export function createOrigin({
   readLimits = null,
   slices = null,
   liveUrl = null,
+  sitemaps = false,
   discovery = null,
   log = logToStderr,
 }: OriginOptions): OriginServer {
@@ -61,6 +62,7 @@ export function createOrigin({
     readLimits,
     slices,
     liveUrl,
+    sitemaps,
     discovery,
     log,
   };
