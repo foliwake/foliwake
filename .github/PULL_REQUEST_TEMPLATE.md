@@ -22,6 +22,8 @@
 - [ ] **Update order** says whether servers, preview services or Workers must be updated first, or nothing needs it
 - [ ] Every security fix since the last release is under **Security**
 - [ ] The full test suite ran on this commit (`pnpm test`); date and result:
+- [ ] `pnpm test:old-engine` passed with the engine of the last release (for the first one, the commit that
+      `tools/release/old-engine.mjs` names); the release run does it again and stops when it fails
 - [ ] The environment `engine-release` and the rules for tags are set up as RELEASING.md says
 
 The release tries its image with the published command line: `docker install`, `page check` of a new project, `create`,

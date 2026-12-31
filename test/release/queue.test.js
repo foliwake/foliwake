@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 
 import { review } from '../../tools/release.mjs';
+import { BEFORE_THE_FIRST_RELEASE } from '../../tools/release/old-engine.mjs';
 import { Run, Services } from './world.js';
 
 const FIRST = '## 9.8.0 (2027-01-12)\n\n### Security\n\n- A fix.\n';
@@ -49,7 +50,7 @@ function merge(branch) {
   git('switch', '--quiet', 'main');
   git('merge', '--quiet', '--no-ff', '-m', `Merge ${branch}`, branch);
   const commits = git('rev-list', '--first-parent', '--reverse', 'main').split('\n');
-  services.main = { commits, changelog: readFileSync(changelogPath(), 'utf8') };
+  services.main = { commits: [BEFORE_THE_FIRST_RELEASE, ...commits], changelog: readFileSync(changelogPath(), 'utf8') };
   return new Run(services, commits.at(-1), services.main.changelog);
 }
 

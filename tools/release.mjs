@@ -6,6 +6,7 @@
 //
 //   node tools/release.mjs review                 a pull request: may CHANGELOG.md be merged as it is
 //   node tools/release.mjs check                  what this commit's CHANGELOG.md asks for, and whether it may be done
+//   node tools/release.mjs old-engine <folder>    tests this checkout with the older engine that is built in the folder
 //   node tools/release.mjs read-image <folder>    checks an image that was built and prints its digest
 //   node tools/release.mjs send-image <folder>    puts it into the registry, without a name
 //   node tools/release.mjs publish-image          the tag and the exact image name
@@ -24,6 +25,7 @@ import { feedText } from './release/feed.mjs';
 import { GitHub } from './release/github.mjs';
 import { mainIdentity, releaseIdentity } from './release/identity.mjs';
 import { readImageFolder, sendImageFolder } from './release/image-folder.mjs';
+import { olderCommit, testOldEngine } from './release/old-engine.mjs';
 import { moveMain, publishImage, publishRelease, readMovingName } from './release/publish.mjs';
 import { Registry } from './release/registry.mjs';
 import { positionOf, readUsed } from './release/state.mjs';
@@ -68,7 +70,7 @@ export async function check({ github, registry, checkout, log, output, summary }
   await checkSetup(github);
   const release = JSON.stringify({ number, date, commit, position, notes, feed: feedText(releases) });
   refuseUnless(Buffer.byteLength(release) <= MAX_HANDED_ON, `The notes of ${number} are too long.`);
-  output({ number, commit, release });
+  output({ number, commit, older: olderCommit(used, { commit, history }), release });
   summary(`# Engine ${number} (${date})\n\nCommit ${commit}, position ${position}.\n\n${notes}\n`);
   log(`Engine ${number} from ${commit}`);
 }
@@ -157,6 +159,11 @@ const READS = {
   // The commit that a merge would make has no place on main yet, and none is needed.
   review: (env) => review(worldOf(env, { checkout: () => ({ changelog: readFileSync(CHANGELOG, 'utf8') }) })),
   check: (env) => check(worldOf(env)),
+  'old-engine': (env, folder) => {
+    const commits = { candidate: env.COMMIT, older: env.OLDER };
+    const folders = { candidate: process.cwd(), older: path.resolve(folder) };
+    testOldEngine(folders, commits, { log: (line) => console.error(line) });
+  },
   published: async (env) => console.log(JSON.stringify(await published(worldOf(env)))),
   'read-image': (env, folder) => {
     const { digest } = readImageFolder(folder);

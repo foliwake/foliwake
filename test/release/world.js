@@ -8,10 +8,12 @@ import path from 'node:path';
 
 import { check, imageStep, releaseStep, sendStep } from '../../tools/release.mjs';
 import { GitHub } from '../../tools/release/github.mjs';
+import { BEFORE_THE_FIRST_RELEASE } from '../../tools/release/old-engine.mjs';
 import { Registry } from '../../tools/release/registry.mjs';
 import { makeImage, sha256, writeImage } from './image.js';
 
-export const commitOf = (position) => `${position}`.padStart(40, '0');
+/** The commits of main in these tests. The first one is the engine that the first release is tested with. */
+export const commitOf = (position) => (position === 1 ? BEFORE_THE_FIRST_RELEASE : `${position}`.padStart(40, '0'));
 
 /** What GitHub and the registry hold. */
 export class Services {

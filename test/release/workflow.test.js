@@ -28,8 +28,8 @@ describe('release.yml', () => {
   });
 
   test('without a number everything after the check is skipped, and nothing is published without a person', () => {
-    const { tests, build, candidate, try: tried, publish } = release.jobs;
-    for (const job of [tests, build]) {
+    const { tests, 'old-engine': oldEngine, build, candidate, try: tried, publish } = release.jobs;
+    for (const job of [tests, oldEngine, build]) {
       assert.deepEqual([job.needs, job.if], ['check', "needs.check.outputs.number != ''"]);
     }
     // No condition of their own: a job that was skipped or failed before them skips them.
@@ -37,7 +37,7 @@ describe('release.yml', () => {
     assert.deepEqual(
       [candidate.needs, tried.needs, publish.needs],
       [
-        ['check', 'tests', 'build'],
+        ['check', 'tests', 'old-engine', 'build'],
         ['build', 'candidate'],
         ['check', 'build', 'try'],
       ],
@@ -68,6 +68,25 @@ describe('release.yml', () => {
     assert.match(steps[1].uses, /^actions\/attest@/);
     assert.equal(steps[1].if, undefined);
     assert.equal(steps[2].run, 'node tools/release.mjs publish-release');
+  });
+
+  test('the older engine is checked out, built and tested in a job that may only read', () => {
+    const { permissions, steps, 'continue-on-error': mayFail } = release.jobs['old-engine'];
+    assert.deepEqual([permissions, mayFail], [{ contents: 'read' }, undefined]);
+    const [candidate, older] = steps.filter(({ uses = '' }) => uses.startsWith('actions/checkout@'));
+    assert.deepEqual([candidate.with.path, candidate.with.ref], ['candidate', undefined]);
+    assert.deepEqual([older.with.path, older.with.ref], ['older', '${{ needs.check.outputs.older }}']);
+    assert.equal(release.jobs.check.outputs.older, '${{ steps.check.outputs.older }}');
+    const last = steps.at(-1);
+    assert.deepEqual(
+      [last.run, last['working-directory']],
+      ['node tools/release.mjs old-engine ../older', 'candidate'],
+    );
+    assert.deepEqual(last.env, {
+      COMMIT: '${{ needs.check.outputs.commit }}',
+      OLDER: '${{ needs.check.outputs.older }}',
+    });
+    for (const step of steps) assert.deepEqual([step.if, step['continue-on-error']], [undefined, undefined]);
   });
 
   test('the image is tried with the command line of this checkout and with the published one', () => {

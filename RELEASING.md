@@ -80,10 +80,15 @@ end may have moved the name. Otherwise `:main` is the image from before.
 2. **One section at a time.** While the newest section is not released, the check *hygiene* of a pull request refuses a
    further one. Wait for the release, then run the check again.
 3. **Go through the checklist** for a release in the pull request template. The full test suite does not run on GitHub.
+   Run `pnpm test:old-engine` ([docs/development.md](docs/development.md)) before the merge too: when it fails in the
+   release run, only another commit helps.
 4. **Merge it**, and then **merge no change of `.github/workflows/` until the release is out**: GitHub does not let a
    workflow make a release from a commit whose workflow files differ from those on `main`.
-5. The workflow *Engine release* checks the section, runs the tests on that commit, builds the image for both platforms
-   once, sends it to the registry without a name, and tries it by its digest:
+5. The workflow *Engine release* checks the section and runs the tests on that commit. It builds the engine of the
+   newest release and runs `pnpm test:old-engine` with it: that engine must work on what the new one writes, or nobody
+   could go back. Before the first release it takes the commit that `tools/release/old-engine.mjs` names, the newest
+   engine that servers ran. A test that was skipped, or that had the same commit on both sides, stops the release. Then
+   it builds the image for both platforms once, sends it to the registry without a name, and tries it by its digest:
    - with the command line of this checkout: the owner's flow, with a restart;
    - with the newest published command line: `foliwake docker install`, `page check` of a new project, `create`,
      `preview`, `publish`.

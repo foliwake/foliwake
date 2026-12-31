@@ -93,11 +93,13 @@ describe('what a run may do', () => {
       /^# Engine 9\.8\.0 \(2027-01-12\)\n\nCommit 0+4, position 4\.\n\n### Fixed\n\n- A fix\./,
     );
     assertReleased('9.8.0');
+    assert.equal(first.handedOn.check.older, commitOf(1), 'the engine to go back to');
     assert.equal(tagOf('9.8.0').object.sha, commitOf(4));
     assert.equal(digestIn('9.8.0'), readImageFolder(first.handedOn.build.folder).digest);
 
-    await release(`${SECOND}\n${FIRST}`);
+    const second = await release(`${SECOND}\n${FIRST}`);
     assertReleased('9.8.1');
+    assert.equal(second.handedOn.check.older, commitOf(4));
     await release(`${THIRD}\n${SECOND}\n${FIRST}`);
     assertReleased('9.9.0');
     assert.equal(nameOf('9.8'), digestIn('9.8.1'), 'the older line stays at its newest patch');
