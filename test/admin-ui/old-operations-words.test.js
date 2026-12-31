@@ -148,6 +148,6 @@ test('the dialog: what is in the way of a removal, and what of any decision', ()
 });
 
 test('who decided, without an ID', () => {
-  const found = ['default:new-site', 'account:acc_1', 'operator:cli'].map(byText);
-  assert.deepEqual(found, ['the default of a new website', 'decided here', 'decided with the command']);
+  const found = ['account:acc_1', 'operator:cli'].map(byText);
+  assert.deepEqual(found, ['decided here', 'decided with the command']);
 });

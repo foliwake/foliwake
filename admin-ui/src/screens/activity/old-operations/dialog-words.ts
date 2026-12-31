@@ -59,7 +59,4 @@ export function meaningText(numbers: DetailsNumbers): string {
 }
 
 /** How it was decided: the stored name is an ID, which tells nobody anything. */
-export function byText(by: string): string {
-  if (by === 'default:new-site') return 'the default of a new website';
-  return by.startsWith('account:') ? 'decided here' : 'decided with the command';
-}
+export const byText = (by: string): string => (by.startsWith('account:') ? 'decided here' : 'decided with the command');
