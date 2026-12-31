@@ -10,7 +10,14 @@ import { describe, test } from 'node:test';
 
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
-import { EPOCH_KEY, entryKey, newRequestId, payloadOf, requestTime } from '../../dist/catalog/index.js';
+import {
+  EPOCH_KEY,
+  entryKey,
+  newRequestId,
+  payloadOf,
+  requestTime,
+  timeOfRequestId,
+} from '../../dist/catalog/index.js';
 import { ENTRIES, genesisOf } from './helpers.js';
 import { createPicture, request, writeCandidate } from './journal-helpers.js';
 import { GENESIS, QUICK, ROOT, Scenario, assertError, entryAt } from './scenario.js';
@@ -48,7 +55,7 @@ describe('a first record found by readiness', () => {
 describe('a reuse is a committed fact', () => {
   /** A store whose bootstrap stopped after genesis, its opening of request `id`. */
   async function stopped(scene, id) {
-    const at = requestTime(new Date());
+    const at = timeOfRequestId(id); // not the clock again: a second may have passed since
     const changes = [{ op: 'epoch.open', previous: null, last_seq: 0, last_entry: null }];
     const opening = {
       ...ENTRIES[0],
