@@ -9,7 +9,7 @@ import type { PublishIntent, RetainedEntry, SnapshotEntry } from './db.js';
 import type { IntentFacts } from './intent-facts.js';
 import { PublishError } from './errors.js';
 import type { reviewedPreviews } from './expected-version.js';
-import { required, snapshotsById } from './facts.js';
+import { firstById, required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import { type PreviewComposition, preparedByOf, reconcile } from './preview-compose.js';
 import { asLiveEntry } from './preview-entries.js';
@@ -53,7 +53,7 @@ type KnownAtPin = (entryPath: string, entry: ContentEntry) => boolean;
 // On a rebase (`recheck`) every prepared page must still be as this operation found it in the
 // preview (or already be its new version), else PUBLISH_CONFLICT: another update changed it.
 function recheckSelected(intent: PublishIntent, base: BasePreview, snapshot: readonly SnapshotEntry[]): void {
-  const snapshotOf = snapshotsById(snapshot);
+  const snapshotOf = firstById(snapshot);
   for (const selected of required(intent.preview_selected, 'preview_selected', intent)) {
     const found = findEntry(base.cr, selected.page_id);
     const current = found ? entryDigest(asLiveEntry(found.entry), base.cr.html_contract) : 'absent';

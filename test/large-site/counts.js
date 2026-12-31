@@ -3,6 +3,9 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 
+import { entryOf } from '../../tools/large-site/releases.mjs';
+import { largeSite } from '../../tools/large-site/site.mjs';
+
 /** How many times larger the large site is. */
 const TIMES = 3;
 
@@ -10,16 +13,20 @@ const TIMES = 3;
 export const LARGE = Number(process.env.FOLIWAKE_LARGE_SITE_PAGES ?? 360);
 export const SMALL = Math.floor(LARGE / TIMES);
 
-/** What may grow only as the site does. */
-const COUNTED = ['visited', 'rows', 'parsed', 'serialized', 'requests', 'bytesUp', 'bytesDown'];
+/** What a process does by itself. */
+export const LOCAL_WORK = ['visited', 'rows', 'parsed', 'serialized'];
+
+/** What it asks of the store it was given. A reader that opens the store by its settings does not show here. */
+const STORE_WORK = ['requests', 'bytesUp', 'bytesDown'];
 
 /** The numbers in IDs and counts have more digits on a larger site. */
 const LONGER_NUMBERS = 1.03;
 
-/** Fails when one of the counts grew faster than the number of pages. */
-export function assertLinear(what, small, large) {
-  for (const name of COUNTED) {
+/** Fails when one of the counts named grew faster than the number of pages, or counted nothing. */
+export function assertLinear(what, small, large, counted = [...LOCAL_WORK, ...STORE_WORK]) {
+  for (const name of counted) {
     const told = `${what}, ${name}: ${small[name]} at ${SMALL} pages, ${large[name]} at ${LARGE}`;
+    assert.ok(small[name] > 0, `${told}: nothing was counted`);
     assert.ok(large[name] <= small[name] * TIMES * LONGER_NUMBERS, told);
   }
 }
@@ -32,3 +39,10 @@ export function assertVisitsPerPage(what, small, large, atMost) {
 
 /** Every tenth page: a share of the site that grows with it. */
 export const shareOf = ({ pages }) => pages.filter((page, n) => n % 10 === 0);
+
+/** A release of `pages` generated pages, as an object. */
+export function releaseOf(pages) {
+  const site = largeSite({ pages });
+  const entries = Object.fromEntries(site.pages.map((page) => [page.path, entryOf(site, page).entry]));
+  return { schema: 'content-release/1', html_contract: 2, entries };
+}

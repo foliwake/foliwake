@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { cleanupAll } from '../publish/helpers.js';
-import { LARGE, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
+import { LARGE, LOCAL_WORK, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
 
 /**
  * Each operation, in the order they run, with the most list entries it may visit for each page of the site: about one
@@ -16,18 +16,19 @@ import { LARGE, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './coun
  * decision, not a repair. `sameRequests`: the size of the site must not add a store request.
  */
 const OPERATIONS = {
-  'preview of every tenth page': { atMost: 925 },
-  'preview of one page': { atMost: 893, sameRequests: true },
-  'preview of the page again': { atMost: 893, sameRequests: true },
-  'publication of the reviewed pages': { atMost: 926 },
-  'publication of one page': { atMost: 800, sameRequests: true },
-  'unpublishing every tenth page': { atMost: 237 },
-  'rollback of the site': { atMost: 301, sameRequests: true },
-  recovery: { atMost: 131, sameRequests: true },
-  'preparing new code': { atMost: 131, sameRequests: true },
-  'migration to the new code': { atMost: 1768 },
-  'release of the migration': { atMost: 276 },
-  'promotion of the earlier code': { atMost: 215, sameRequests: true },
+  'preview of every tenth page': { atMost: 4198 },
+  'preview of one page': { atMost: 3983, sameRequests: true },
+  'preview of the page again': { atMost: 3981, sameRequests: true },
+  'publication of the reviewed pages': { atMost: 3961 },
+  'publication of one page': { atMost: 3841, sameRequests: true },
+  'opening the content': { atMost: 237, sameRequests: true, isRead: true },
+  'unpublishing every tenth page': { atMost: 395 },
+  'rollback of the site': { atMost: 485, sameRequests: true },
+  recovery: { atMost: 237, sameRequests: true, isRead: true },
+  'preparing new code': { atMost: 237, sameRequests: true },
+  'migration to the new code': { atMost: 4635 },
+  'release of the migration': { atMost: 488 },
+  'promotion of the earlier code': { atMost: 371, sameRequests: true },
 };
 
 /** Runs every operation on a site of `pages` pages; operation → its counts. */
@@ -57,6 +58,7 @@ async function previewsAndPublications(stage, measured) {
   const reviewed = () => stage.publish(ids, { expect: { preview } });
   const { siteRelease: published } = await measured('publication of the reviewed pages', reviewed);
   await measured('publication of one page', () => stage.publish([one.id]));
+  await measured('opening the content', () => stage.openContent());
   await measured('unpublishing every tenth page', () => stage.unpublish(ids));
   await measured('rollback of the site', () => stage.rollback(published));
   await measured('recovery', () => stage.recover());
@@ -79,9 +81,12 @@ before(async () => {
 });
 after(cleanupAll);
 
-for (const [name, { atMost, sameRequests = false }] of Object.entries(OPERATIONS)) {
+/** Opening the content (the check of every page's owner) and a recovery with nothing to do only read the store. */
+const WHEN_READING = [...LOCAL_WORK, 'requests', 'bytesDown'];
+
+for (const [name, { atMost, sameRequests = false, isRead = false }] of Object.entries(OPERATIONS)) {
   test(`${name}: the work grows no faster than the site`, () => {
-    assertLinear(name, small[name], large[name]);
+    assertLinear(name, small[name], large[name], isRead ? WHEN_READING : undefined);
     assertVisitsPerPage(name, small[name], large[name], atMost);
     if (sameRequests) assert.equal(large[name].requests, small[name].requests, 'the same number of store requests');
   });

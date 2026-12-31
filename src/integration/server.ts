@@ -24,7 +24,7 @@ import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
-import { pageOf, reviewMediaKey } from './release.js';
+import { pageInChannel, pinnedEntry, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
@@ -208,11 +208,6 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
   async function pageState(rt: ServerRuntime, page: PageRef, live: Awaited<ReturnType<typeof readChannel>>, preview: Awaited<ReturnType<typeof readChannel>>, selected: Awaited<ReturnType<ServerRuntime['engine']['selected']>>) {
     const item = selected?.items.find((i) => i.native_id === `${page.uuid}:${page.lang}`) ?? null;
     const pageId = item?.page_id ?? null;
-    const where = (channel: typeof live) => {
-      if (!channel) return null;
-      const entry = pageId ? pageOf(channel, pageId) : null;
-      return { siteRelease: channel.siteRelease, generation: channel.generation, contains: Boolean(entry), path: entry?.path ?? null, bodySha256: entry ? entry.entry.body.slice('sha256:'.length) : null };
-    };
     const target = rt.store.latestTargetFor(rt.config.id, page);
     const proof = target?.freshness.find((f) => f.uuid === page.uuid && f.lang === page.lang)?.proof ?? null;
     const targetPage = target?.pages.find((p) => p.uuid === page.uuid && p.lang === page.lang) ?? null;
@@ -224,8 +219,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
       path: item?.path ?? targetPage?.path ?? null,
       nid: proof?.nid ?? targetPage?.nid ?? null,
       selectedSnapshot: selected?.snapshot ?? null,
-      live: where(live),
-      preview: where(preview),
+      live: pageInChannel(live, pageId),
+      preview: pageInChannel(preview, pageId),
       reviewTarget: target ? { targetId: target.targetId, previewRelease: target.previewRelease, createdAt: target.createdAt, current: preview?.siteRelease === target.previewRelease, bodySha256: targetPage?.bodySha256 ?? null, proof, reviewUrl: `${reviewBase()}/${target.targetId}${targetPage?.path ?? '/'}` } : null,
       activeCommand: active ? { commandId: active.commandId, kind: active.kind, state: active.state, stage: active.stage } : null,
     };
@@ -448,7 +443,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const page = target.pages.find((p) => p.path === rest);
     const related = page ? null : target.related.find((r) => r.path === rest);
     const pageId = page?.pageId ?? related?.pageId;
-    const entry = pageId && pageOf(release, pageId)?.path === rest ? release.cr.entries[rest] : undefined;
+    const entry = pinnedEntry(release, rest, pageId);
     if (!entry) return sendText(res, 404, 'Not found\n', method);
     const body = await readPreviewBody(rt.engine.store, entry.body);
     const { shell, chrome } = await readReviewFrame(rt.engine.store, release, entry);
