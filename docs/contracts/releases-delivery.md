@@ -461,6 +461,8 @@ Moved to [plain-html-urls.md](plain-html-urls.md) §1 (2026-11-10), with the pla
 
 Query index amendment (§3.7): `invalidation.urls` also lists the changed index targets and `/sitemap.xml` (logical paths, saved with the target before `commit_pending`); `invalidation.all_mutable: true` marks the §11 recovery scope (absent = false); `sitemap_origin` is the canonical sitemap origin read once when the operation was created (null: none; absent in older intents: none).
 
+`live_origin` (2026-12-31): the origin of the site's live address (`liveUrl`, http or https), read once when the operation was created, by the rule of the canonical link. Absent: no address is configured, or the intent is older. Nothing reads it yet; it is not written to any stored record.
+
 `base_entry` is the live entry digest for that page when the request was accepted (`"absent"` for a new page). `snapshot_entry` is the entry generated from the pinned source snapshot. For `code_release` the intent instead carries `target.code_release` and `base.code_release`; for rollbacks, `rollback_to`.
 
 State transitions:
@@ -530,6 +532,16 @@ Additive: no migration of stored records.
   with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
 - **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
+- **`sitemap` in `site.yaml` (2026-12-31, not active).** `sitemap: true` (the target is `/sitemap.xml`) or
+  `sitemap: { target: /<…>.xml }`. The target follows the rules above, and its longest part name,
+  `<target without .xml>-50000.xml`, must be a served path too (at most 200 characters). Readers of a stored code
+  release accept the line and do nothing with it; preparing a code release that has it is refused
+  (`SITE_CONFIG_INVALID`), the first release of a site too. The `sitemap` above is not affected.
+- **What may be advertised (2026-12-31, not active; `@foliwake/release-formats/advertised`).** A page of the release
+  that is no header or footer, has no `robots: noindex` page field, and that anybody may read: by `access.yaml` when
+  the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
+  `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
+  no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the

@@ -269,6 +269,11 @@ export interface PublishIntent {
    */
   sitemap_origin?: string | null;
   /**
+   * The origin of the site's live address (`liveUrl`), read once when the operation was created, for the sitemap that
+   * site.yaml asks for. Nothing reads it yet. Absent: none was configured, or an intent from before it.
+   */
+  live_origin?: string;
+  /**
    * The request carried a precommit check. Every CAS of this intent needs it:
    * a commit attempt without the check (recovery rebuilding the target after
    * a lost CAS) is rejected instead of committing unchecked.

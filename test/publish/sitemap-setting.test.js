@@ -1,0 +1,171 @@
+// `sitemap` in site.yaml: the line and the names of its parts are checked, a stored code release that has it is read,
+// and preparing one is refused, since nothing builds that sitemap yet. The live origin is pinned on every operation.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { publicOrigin } from '@foliwake/release-formats/discovery';
+import { isSitemapShaped } from '@foliwake/release-formats/query';
+import { DEFAULT_SITE_CONFIG, SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import {
+  SITEMAP_PARTS_LIMIT,
+  sitemapPartPath,
+  sitemapSettingTargetProblem,
+} from '@foliwake/release-formats/sitemap-setting';
+import { readSiteCode } from '../../dist/content/site-code.js';
+import { readCodeSiteConfig, verifyCodeArtifact } from '../../dist/publish/code.js';
+import { codeFileKey, codeReleaseId, codeReleaseKey } from '../../dist/publish/records.js';
+import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
+import { createSiteContext } from '../../dist/sites/context.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
+import { liveUrlOrigin } from '../../packages/origin/dist/live-delivery.js';
+import { cleanupAll, commitCode, git, live, makeWorkspace, open, readJson } from './helpers.js';
+import { makeProject } from './sites-helpers.js';
+
+after(cleanupAll);
+
+const parse = (text) => parseSiteConfig(Buffer.from(`version: 1\n${text}`));
+
+async function siteWorkspace(text) {
+  const ws = await makeWorkspace();
+  await writeFile(path.join(ws, SITE_FILE), text);
+  git(ws, 'add', SITE_FILE);
+  commitCode(ws, 'site settings');
+  return ws;
+}
+
+test('`sitemap: true` means /sitemap.xml, a target names another path, no line leaves the settings as they were', () => {
+  assert.deepEqual(parse('sitemap: true\n').config.sitemap, { target: '/sitemap.xml' });
+  assert.deepEqual(parse('sitemap: { target: /news/sitemap.xml }\n').config.sitemap, { target: '/news/sitemap.xml' });
+  assert.deepEqual(parse('').config, DEFAULT_SITE_CONFIG);
+  assert.equal(Object.hasOwn(parse('').config, 'sitemap'), false);
+});
+
+test('any other value is refused with its position and what is allowed', () => {
+  for (const [line, expected] of [
+    ['sitemap: false', /line 2, column 10: sitemap must be `true` or a mapping with `target`/],
+    ['sitemap: "true"', /sitemap must be `true`/],
+    ['sitemap:', /sitemap must be `true`/],
+    ['sitemap: /sitemap.xml', /sitemap must be `true`/],
+    ['sitemap: [/sitemap.xml]', /sitemap must be `true`/],
+    ['sitemap: {}', /names no `target`; write `sitemap: true`/],
+    ['sitemap: { source: default }', /sitemap: unknown key "source"; allowed: target/],
+    ['sitemap: { target: 5 }', /sitemap\.target 5 must be a path ending in \.xml/],
+    ['sitemap: { target: }', /sitemap\.target null must be a path/],
+    ['sitemap: { target: /sitemap.json }', /must end in \.xml/],
+    ['sitemap: { target: sitemap.xml }', /absolute path/],
+    ['sitemap: { target: /News/sitemap.xml }', /normalised path/],
+    ['sitemap: { target: /media/sitemap.xml }', /reserved prefix \/media/],
+  ]) {
+    const { config, problems } = parse(`${line}\n`);
+    assert.equal(config, undefined, line);
+    assert.equal(problems.length, 1, `${line}: ${problems.join('; ')}`);
+    assert.match(problems[0], expected, line);
+  }
+});
+
+test('parts are numbered beside the target, and every part of an accepted target is a served address', () => {
+  assert.equal(sitemapPartPath('/sitemap.xml', 1), '/sitemap-1.xml');
+  assert.equal(sitemapPartPath('/news/map.xml', 12), '/news/map-12.xml');
+  for (const number of [0, -1, 1.5, SITEMAP_PARTS_LIMIT + 1]) {
+    assert.throws(() => sitemapPartPath('/sitemap.xml', number), RangeError);
+  }
+  const ofLength = (length) => `/${'a'.repeat(length - '/.xml'.length)}.xml`;
+  const longest = ofLength(194);
+  assert.equal(sitemapSettingTargetProblem(longest), null);
+  for (const number of [1, 9999, SITEMAP_PARTS_LIMIT]) {
+    assert.ok(isSitemapShaped(sitemapPartPath(longest, number)), String(number));
+  }
+  assert.match(sitemapSettingTargetProblem(ofLength(195)), /is too long: its part .*-50000\.xml" is longer than 200/);
+  assert.match(sitemapSettingTargetProblem(ofLength(201)), /^is longer than 200 characters$/);
+});
+
+test('the site code reader reports the line as not available yet', async () => {
+  const ws = await makeWorkspace({ git: false, content: false });
+  await writeFile(path.join(ws, SITE_FILE), 'version: 1\nsitemap: true\n');
+  const { issues } = await readSiteCode(ws);
+  assert.deepEqual(issues.map(({ code, file }) => [code, file]), [['SITE_CONFIG_INVALID', SITE_FILE]]);
+  assert.match(issues[0].message, /^sitemap: not available yet, .*remove the line/);
+});
+
+test('a code release with the line is refused, the first one of a site too, and nothing goes live', async (t) => {
+  const ws = await siteWorkspace('version: 1\nsitemap: true\n');
+  const store = createMemoryStore();
+  const publisher = await open(ws, store);
+  t.after(() => publisher.close());
+  const first = await publisher.init({ requestedBy: 'test' });
+  const prepared = await publisher.prepareCode({ requestedBy: 'test' });
+  for (const refused of [first, prepared]) {
+    assert.equal(refused.code, 'CODE_RELEASE_INVALID');
+    assert.match(refused.message, /SITE_CONFIG_INVALID site\.yaml: sitemap: not available yet/);
+  }
+  assert.deepEqual(store.keys(), []);
+});
+
+// The code release `cdId` with another site.yaml, as a later engine could have stored it.
+async function storeWithSiteFile(store, cdId, text) {
+  const record = await readJson(store, codeReleaseKey(cdId));
+  const bytes = Buffer.from(text);
+  record.files[SITE_FILE] = digestBytes(bytes);
+  const id = codeReleaseId(record);
+  for (const file of Object.keys(record.files)) {
+    const body = file === SITE_FILE ? bytes : (await store.get(codeFileKey(cdId, file))).body;
+    await store.putCreateOnly(codeFileKey(id, file), body);
+  }
+  await store.putCreateOnly(codeReleaseKey(id), canonicalBytes(record), 'application/json');
+  return id;
+}
+
+test('a stored code release that has the line is read, with its other settings', async (t) => {
+  const ws = await siteWorkspace('version: 1\nauthoring: blocks-v3\n');
+  const store = createMemoryStore();
+  const publisher = await open(ws, store);
+  t.after(() => publisher.close());
+  const { codeRelease } = await publisher.prepareCode({ requestedBy: 'test' });
+  const id = await storeWithSiteFile(store, codeRelease, 'version: 1\nauthoring: blocks-v3\nsitemap: true\n');
+  assert.equal((await verifyCodeArtifact(store, id)).authoring, 'blocks-v3');
+  assert.deepEqual((await readCodeSiteConfig(store, id)).sitemap, { target: '/sitemap.xml' });
+});
+
+test('the live origin follows the rule of the canonical link', () => {
+  for (const address of ['https://Www.Example.com/', 'http://example.com:80', 'http://demo.localhost:8080']) {
+    assert.equal(publicOrigin(address), liveUrlOrigin(address));
+  }
+  assert.equal(publicOrigin('https://Www.Example.com:443/'), 'https://www.example.com');
+});
+
+async function pinnedOrigins(options) {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const intents = [];
+  const publisher = await open(ws, store, { ...options, hooks: { beforeCas: (intent) => intents.push(intent) } });
+  await publisher.init({ requestedBy: 'test' });
+  publisher.close();
+  assert.equal(intents.length, 1);
+  return { intent: intents[0], sr: (await live(store)).sr };
+}
+
+test('an operation pins the live origin, http too; without an address it has no such field', async () => {
+  const pinned = await pinnedOrigins({ liveUrl: 'http://Example.com:80/' });
+  assert.equal(pinned.intent.live_origin, 'http://example.com');
+  assert.equal(pinned.intent.sitemap_origin, null, 'the sitemap of query.yaml keeps its own setting');
+  assert.equal(JSON.stringify(pinned.sr).includes('example.com'), false, 'no stored record has it');
+
+  const none = await pinnedOrigins({});
+  assert.equal(Object.hasOwn(none.intent, 'live_origin'), false);
+});
+
+test('a site gives its publisher the address of its own configuration', async (t) => {
+  const project = await makeProject({ ids: ['a'] });
+  t.after(() => project.cleanup());
+  const site = { ...project.site('a'), liveUrl: 'https://www.example.com' };
+  const context = await createSiteContext(site, { store: createMemoryStore() });
+  t.after(() => context.close());
+  await context.checkBinding({ intent: 'init' });
+  const intents = [];
+  const publisher = await context.openPublisher({ hooks: { beforeCas: (intent) => intents.push(intent) } });
+  await publisher.init({ requestedBy: 'test' });
+  assert.equal(intents[0].live_origin, 'https://www.example.com');
+});
