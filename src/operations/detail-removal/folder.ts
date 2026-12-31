@@ -34,7 +34,7 @@ async function readBinding({ id, stateDir, storageTarget }: Site): Promise<Bindi
   }
 }
 
-/** A state folder without a record is the site's until something was published from it: then nothing says whose it is. */
+/** Without a record the state folder is the site's until something was published from it: then nothing says whose. */
 function unboundBlockers(binding: Binding, facts: readonly OperationFact[]): Blocker[] {
   const isExplained = binding.record !== null || binding.blockers.length > 0;
   if (isExplained || !facts.some(({ table }) => table === 'operations')) return [];

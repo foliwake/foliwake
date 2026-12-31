@@ -155,14 +155,14 @@ export function beforeApplyLines(report: SiteDetailReport): string[] {
     ];
   }
   return [
-    `The time of this computer is ${scannedAt}. With keepDays ${keepDays.value}, the lists of operations of site ${site}`,
-    `that ended before ${cutOff} go: ${goingText(report)}.`,
+    `The time of this computer is ${scannedAt}. With keepDays ${keepDays.value}, the lists of operations`,
+    `of site ${site} that ended before ${cutOff} go: ${goingText(report)}.`,
     'No others go in this run. One of them that is needed when its turn comes keeps its lists, and what becomes old',
     'enough later waits for the next run.',
     'THIS CANNOT BE UNDONE. Make a backup first: `foliwake docker backup` for a server in Docker, or',
     '`foliwake data backup --data <data folder> --out <file>` where the engine itself runs.',
-    `A yes also approves ${keepDays.value} days as the shortest time for this site: the server may later remove such lists by`,
-    'itself, once it can do that, when they are as old as the setting says then, and never younger than this.',
+    `A yes also approves ${keepDays.value} days as the shortest time for this site: later the server may remove such`,
+    'lists by itself, once it can do that, when they are as old as the setting says then, and never younger than this.',
     ...HOLDS,
   ];
 }

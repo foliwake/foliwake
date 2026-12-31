@@ -29,7 +29,9 @@ const fieldsOf = (table: LargeTable): string[] => COMPARED[table].map((_, i) => 
 function makeTables(db: DatabaseSync): void {
   db.exec('PRAGMA temp_store = MEMORY');
   for (const table of TABLES) {
-    db.exec(`CREATE TABLE IF NOT EXISTS ${knownTable(table)} (place INTEGER PRIMARY KEY, ${fieldsOf(table).join(', ')})`);
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS ${knownTable(table)} (place INTEGER PRIMARY KEY, ${fieldsOf(table).join(', ')})`,
+    );
   }
 }
 
@@ -57,9 +59,7 @@ export class KnownRows {
   othersIn(table: LargeTable): string {
     const fields = fieldsOf(table);
     const differences = COMPARED[table].map((column, i) => {
-      const own = column.startsWith('octet_length(')
-        ? column.replace('(', `(${table}.`)
-        : `${table}.${column}`;
+      const own = column.startsWith('octet_length(') ? column.replace('(', `(${table}.`) : `${table}.${column}`;
       return `known.${fields[i]} IS NOT ${own}`;
     });
     return `LEFT JOIN ${knownTable(table)} AS known ON known.place = ${table}.rowid WHERE ${differences.join(' OR ')}`;

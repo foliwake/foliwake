@@ -302,7 +302,7 @@ describe('others at work', T, () => {
     });
   }
 
-  test('busy after some batches: the reason does not say that nothing was changed, and the approval is told', async () => {
+  test('busy after some batches: it does not say that nothing was changed, and tells the approval', async () => {
     const { site } = await filled();
     const db = new DatabaseSync(site.dbPath);
     const { promise, resolve } = Promise.withResolvers();
@@ -443,9 +443,10 @@ describe('the setting and the approval', T, () => {
     }
   });
 
-  test('a decision that somebody made since it was shown is not overwritten; the same one again is harmless', async () => {
+  test('a decision made since it was shown is not overwritten; the same one again is harmless', async () => {
     const decide = (site, days) => {
-      const sql = `INSERT OR REPLACE INTO operation_retention VALUES ('docs', '${days}', 'operator:other', '2026-06-30')`;
+      const values = `'docs', '${days}', 'operator:other', '2026-06-30'`;
+      const sql = `INSERT OR REPLACE INTO operation_retention VALUES (${values})`;
       withDatabase(site, (db) => {
         makeCleaningTables(db);
         db.exec(sql);
@@ -564,7 +565,7 @@ describe('a state folder that is not as it was', T, () => {
     assert.equal((await apply(site)).ended, 'done');
   });
 
-  test('a backup from before brings the lists back, and no approval; one from after has the approval, and no lists', async () => {
+  test('a backup from before brings back the lists, one from after the approval', async () => {
     const { dir, site } = await filled();
     const archives = ['before', 'after'].map((name) => path.join(tmp, `${path.basename(dir)}-${name}.tar.gz`));
     const whole = operationRows(site);
@@ -589,7 +590,7 @@ describe('a state folder that is not as it was', T, () => {
     assert.equal((await apply(newer)).removed.batches, 0);
   });
 
-  test('a backup while the lists go: whole batches, a true journal, and a restored site where the rest goes', async () => {
+  test('a backup while the lists go: whole batches, a true journal, and the rest goes once restored', async () => {
     const { dir, file, site } = await filled();
     const seen = await seenOf(site);
     const archive = path.join(tmp, `${path.basename(dir)}-during.tar.gz`);

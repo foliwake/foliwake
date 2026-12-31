@@ -72,10 +72,10 @@ describe('without somebody to ask', T, () => {
     const parts = [
       /keepDays 90 \(the default\); not approved yet\./,
       /With 90 days: \d+ previews \(0\.0 MB\)/,
-      /The time of this computer is 2\d{3}-.* the lists of operations of site docs\nthat ended before 2\d{3}-.* go: \d+ op/,
+      /The time of this computer is 2\d{3}-.* the lists of operations\nof site docs that ended before 2.* go: \d+ op/,
       /No others go in this run\./,
       /THIS CANNOT BE UNDONE\. Make a backup first: `foliwake docker backup`/,
-      /A yes also approves 90 days as the shortest time for this site: the server may later remove such lists/,
+      /A yes also approves 90 days as the shortest time for this site: later the server may remove such/,
       /That holds until somebody approves another time for the site, also after a storage reset\. A restored backup/,
       /Approved for this site: 90 days, as the shortest time\./,
       /Removed the lists of \d+ previews, 1 publication, \d syncs: 0\.0 MB\.\nDatabase: .* free inside for new rows\./,

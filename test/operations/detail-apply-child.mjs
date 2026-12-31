@@ -1,6 +1,6 @@
 // One cleaning in a process of its own, for tests that stop it, run two at once, or take the disk away.
-// The argument is JSON: `file` (the configuration), `site`, `shown`, `candidates`, and optionally `limits`, `pauseMs`, and
-// `kill: { commit, when }`: the process ends itself right before or after that commit, counted from 0.
+// The argument is JSON: `file` (the configuration), `site`, `shown`, `candidates`, and optionally `limits`, `pauseMs`,
+// and `kill: { commit, when }`: the process ends itself right before or after that commit, counted from 0.
 import { cleanSite } from '../../dist/operations/detail-removal/cleaning.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 

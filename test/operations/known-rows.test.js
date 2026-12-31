@@ -1,5 +1,5 @@
-// What a cleaning knows of the rows (src/operations/detail-removal/known-rows.ts) is always what a full read says, after
-// any change that another connection commits. And on a long history the database is held only for a short time.
+// What a cleaning knows of the rows (src/operations/detail-removal/known-rows.ts) is always what a full read says,
+// after any change that another connection commits. And on a long history the database is held only for a short time.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -43,7 +43,7 @@ const rewrite = (db, id, change) => {
 };
 
 const CHANGES = {
-  'nothing': () => {},
+  nothing: () => {},
   'new rows': (db) => {
     addIntent(db, { id: 'op_new', days: 1, intent: intentOf({ generation: 7 }) });
     addCore(db, { id: 'co_new', state: 'running', finishedAt: null });
@@ -62,7 +62,8 @@ const CHANGES = {
   'the newest release rewritten in the same length': (db) =>
     rewrite(db, 'op_p4', (intent) => ({ ...intent, target: { ...intent.target, generation: 0 } })),
   'a record of another site': (db) => db.exec("UPDATE core_operations SET site = 'other' WHERE id = 'co_old'"),
-  'a record that cannot be read': (db) => db.exec("UPDATE operations SET updated_at = '?' WHERE operation_id = 'op_p3'"),
+  'a record that cannot be read': (db) =>
+    db.exec("UPDATE operations SET updated_at = '?' WHERE operation_id = 'op_p3'"),
   'a row that is gone': (db) => db.exec("DELETE FROM operations WHERE operation_id = 'op_p3'"),
   'a row that took the place of another': (db) =>
     db.exec("UPDATE core_operations SET id = 'co_other' WHERE id = 'co_older'"),
