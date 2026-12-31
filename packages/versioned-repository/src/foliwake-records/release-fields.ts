@@ -43,6 +43,20 @@ export interface SitemapManifestEntry {
   target?: string;
 }
 
+/** What a site release serves beside its pages: files of their own, named here by their digests. */
+export interface SiteReleaseFiles {
+  /** Private exact redirects. An older release with no manifest has no redirects. */
+  redirects?: RedirectManifest;
+  /**
+   * Query indexes by target path (query-index.md §2), built with the release
+   * (a full rollback copies them). Absent: the code release has no query.yaml,
+   * or the release predates query indexes; its index routes answer 404.
+   */
+  indexes?: Record<string, IndexManifestEntry>;
+  /** The sitemap (query-index.md §3); absent: none was built (no sitemap configured, no origin, or an older release). */
+  sitemap?: SitemapManifestEntry;
+}
+
 /**
  * The eligibility field of a site release: exactly one of its two forms, a root or the reason there is none.
  * Declared here by shape, because this package cannot import `@foliwake/eligibility`, which depends on it.

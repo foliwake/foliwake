@@ -23,7 +23,6 @@ export {
   contentReleaseId,
   contentReleaseKey,
   contentReleaseRecord,
-  createOperationRecords,
   createRecordReader,
   entryDigest,
   entryObjectKeys,
@@ -56,7 +55,6 @@ export {
   type SitemapManifestEntry,
   type KeyPrefix,
   type OperationId,
-  type OperationRecords,
   type RecordReader,
   type SiteRefRecord,
   type SiteReleaseId,
@@ -66,8 +64,25 @@ export {
   type TrustedRecords,
 } from './records.js';
 export type { RedirectManifest } from './release-fields.js';
+export { type OperationRecords, createOperationRecords } from './operation-records.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
-export { type ImmutableWrite, putCodeRelease, putContentRelease, putEntryObject, putRecordAt, putSiteRelease } from './writes.js';
-export { type RefWrite, type RefPrecondition, type RefWriteIntentFields, type RefWriteOutcome, RefWriteIntegrityError, prepareRefWrite, restoreRefWrite, writeRefOnce } from './ref-write.js';
+export {
+  type ImmutableWrite,
+  putCodeRelease,
+  putContentRelease,
+  putEntryObject,
+  putRecordAt,
+  putSiteRelease,
+} from './writes.js';
+export {
+  type RefWrite,
+  type RefPrecondition,
+  type RefWriteIntentFields,
+  type RefWriteOutcome,
+  RefWriteIntegrityError,
+  prepareRefWrite,
+  restoreRefWrite,
+  writeRefOnce,
+} from './ref-write.js';
 export { NAMED_VERSIONS_KEY, isMutableKey } from './mutable-keys.js';

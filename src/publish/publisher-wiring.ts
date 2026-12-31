@@ -5,7 +5,8 @@
 import { catalogFileChecks } from './catalog-file-checks.js';
 import { codeCapture, codeProvenance, codeRules, codeUpload, initOp, prepareCodeOp } from './code-capture.js';
 import { codeTarget, promoteOp, promotionOrder, provenanceResolution } from './code-promote.js';
-import { rebaseCodeOp, rollbackCodeOp } from './code-promote.js';
+import { rebaseCodeOp } from './code-promote.js';
+import { rollbackCodeOp } from './code-rollback.js';
 import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
