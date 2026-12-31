@@ -166,7 +166,7 @@ async function renderSource(
       }
     }
     for (const id of report?.removed ?? []) {
-      const before = plan.baseline.manifest.items.find((i) => i.native_id === id);
+      const before = baseByNative.get(id);
       if (before) changedPaths.add(before.path);
     }
     const linkers: string[] = [];

@@ -50,10 +50,10 @@ const LARGE_FILES = {
   'src/sources/approved-fetch.ts': 494,
   'src/sources/conformance.ts': 266,
   'src/sources/coordinator.ts': 452,
-  'src/sources/identity.ts': 287,
+  'src/sources/identity.ts': 283,
   'src/sources/provenance.ts': 390,
   'src/sources/registry.ts': 307,
-  'src/sources/snapshots.ts': 246,
+  'src/sources/snapshots.ts': 217,
 };
 
 // Files whose longest function is above MAX_FUNCTION_LINES: that function's exact length. Only down.
@@ -102,7 +102,7 @@ const LONGEST_FUNCTIONS = {
   'src/sources/config.ts': 96,
   'src/sources/conformance.ts': 130,
   'src/sources/coordinator.ts': 171,
-  'src/sources/identity.ts': 73,
+  'src/sources/identity.ts': 71,
   'src/sources/item-cache.ts': 117,
   'src/sources/local-markdown/index.ts': 157,
   'src/sources/provenance.ts': 90,

@@ -13,6 +13,7 @@
 // A real `P` beside a pointer is never what a release records: sources hand over the pointer, not the file.
 import { findExactFile } from '../content/local-path.js';
 import { fileDigest } from '../shared/file-digest.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type CheckRun, checkHead, checkPageFile, isLargeStream, limitProblem } from './check-format.js';
 import type { DataSettings, FileFormat, FileKind } from './kinds.js';
 import { POINTER_SUFFIX, type Pointer, type PointerProblem, readPointerFor, pointerPathOf } from './pointer.js';
@@ -53,9 +54,14 @@ export type PointedFile =
     }
   | PointedProblem;
 
-/** Where a pointed file is and how it is checked. */
-export interface PointedRequest {
+/** The folder a file is looked for in, and the folders that the build that asks has listed already. */
+export interface FilePlace {
   contentRoot: string;
+  names?: FolderNames | undefined;
+}
+
+/** Where a pointed file is and how it is checked. */
+export interface PointedRequest extends FilePlace {
   settings: DataSettings;
   relativePath: string;
   label: string;
@@ -78,8 +84,8 @@ const problem = (code: string, message: string, fix: string): PointedProblem => 
 const fromPointerProblem = (found: PointerProblem): PointedProblem => problem(found.code, found.message, found.fix);
 
 /** The pointer file of a data path, when there is one (exact name and case, a regular file). */
-export async function findPointerFile(contentRoot: string, relativePath: string) {
-  const found = await findExactFile(contentRoot, pointerPathOf(relativePath).split('/'));
+export async function findPointerFile({ contentRoot, names }: FilePlace, relativePath: string) {
+  const found = await findExactFile(contentRoot, pointerPathOf(relativePath).split('/'), names);
   return found.ok ? found : null;
 }
 
@@ -153,7 +159,7 @@ async function localCopy(request: PointedRequest, pointer: Pointer, real: { real
 
 // Without a store: a local copy beside the pointer when there is one, else the pointer alone.
 async function withoutStore(request: PointedRequest, pointer: Pointer): Promise<PointedFile> {
-  const real = await findExactFile(request.contentRoot, request.relativePath.split('/'));
+  const real = await findExactFile(request.contentRoot, request.relativePath.split('/'), request.names);
   return real.ok ? localCopy(request, pointer, real) : { ok: true, pointer };
 }
 

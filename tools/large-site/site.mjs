@@ -14,11 +14,11 @@ const TEXTS_PER_FOLDER = 20;
 const PICTURES_PER_PAGE = 2;
 
 /** One page of the site. Pages next to each other are the translations of one text. */
-function pageOf(seed, languages, number) {
+function pageOf({ seed, languages, textsPerFolder }, number) {
   const random = randomOf(`${seed}/page/${number}`);
   const lang = languages[number % languages.length];
   const text = Math.floor(number / languages.length);
-  const folder = `part-${Math.floor(text / TEXTS_PER_FOLDER)}`;
+  const folder = `part-${Math.floor(text / textsPerFolder)}`;
   const id = `page-${number}`;
   return {
     id,
@@ -31,8 +31,9 @@ function pageOf(seed, languages, number) {
   };
 }
 
-export function largeSite({ pages, seed = 'large-site', languages = LANGUAGES }) {
-  const list = Array.from({ length: pages }, (_, number) => pageOf(seed, languages, number));
+/** `textsPerFolder`: Infinity puts all pages of a language, and their pictures, into one folder. */
+export function largeSite({ pages, seed = 'large-site', languages = LANGUAGES, textsPerFolder = TEXTS_PER_FOLDER }) {
+  const list = Array.from({ length: pages }, (_, number) => pageOf({ seed, languages, textsPerFolder }, number));
   return { seed, languages, pages: list };
 }
 

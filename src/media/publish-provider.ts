@@ -6,6 +6,7 @@ import { cdnImageUrl } from '@foliwake/release-formats/media-urls';
 
 import { count, phase } from '../observability/timings.js';
 import { sha256Hex } from '../shared/canonical.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type SourceImage, variantOf } from './encode.js';
 import { checkLimits, checkRelativePath, inspect, inspectBytes, sharpFailure } from './inspect.js';
 import type { BoundOriginal, MediaArtifact, PublishMediaOptions, PublishMediaProvider } from './publish-types.js';
@@ -83,12 +84,12 @@ export function createPublishMediaProvider({
   const work: VariantWork = { cache, limits: activeLimits, resize, artifacts };
 
   // Opt-in timings: one `media.variants` phase per source image (counts and sizes only).
-  function generate(relativePath: string): Promise<MediaDescription> {
-    return phase('media.variants', () => generateVariants(relativePath));
+  function generate(relativePath: string, names?: FolderNames): Promise<MediaDescription> {
+    return phase('media.variants', () => generateVariants(relativePath, names));
   }
 
-  async function generateVariants(relativePath: string): Promise<MediaDescription> {
-    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits });
+  async function generateVariants(relativePath: string, names?: FolderNames): Promise<MediaDescription> {
+    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits, names });
     if (typeof onRead === 'function') onRead(relativePath);
     return variantsOf(work, source, JSON.stringify(relativePath));
   }
@@ -103,11 +104,11 @@ export function createPublishMediaProvider({
   return {
     kind: 'publish',
     limits: activeLimits,
-    describe(relativePath: string): Promise<MediaDescription> {
+    describe(relativePath: string, names?: FolderNames): Promise<MediaDescription> {
       checkRelativePath(relativePath);
       let pending = described.get(relativePath);
       if (!pending) {
-        pending = generate(relativePath);
+        pending = generate(relativePath, names);
         described.set(relativePath, pending);
       }
       return pending.then((value) => structuredClone(value));

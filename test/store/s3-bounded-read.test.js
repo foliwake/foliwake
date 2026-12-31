@@ -96,12 +96,6 @@ function pendingUntilAborted(request) {
   });
 }
 
-/** Waits, a turn at a time, until `holds()` (at most 1,000 turns). */
-async function until(holds) {
-  for (let turn = 0; turn < 1000 && !holds(); turn += 1) await nextTurn();
-  assert.ok(holds(), 'the condition came to hold');
-}
-
 describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up answers)', () => {
   test('an error answer whose body stalls: the deadline aborts the request and cancels the body', async () => {
     const meter = { cancels: 0, pulled: null };
@@ -177,8 +171,12 @@ describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up an
     ['a chunked 200', 200, { etag: '"t"' }],
     ['a 416 without a total', 416, {}],
   ]) {
-    test(`${what}: the deadline aborts the HEAD it waits for`, async () => {
+    test(`${what}: the deadline aborts the HEAD it waits for`, { timeout: 5000 }, async () => {
       const heads = [];
+      let sent;
+      const headSent = new Promise((resolve) => {
+        sent = resolve;
+      });
       const answer = (request) => {
         if (request.method !== 'HEAD')
           return new Response(
@@ -186,14 +184,16 @@ describe('S3 bounded reads: deadlines, cancellations, contradictions (made-up an
             { status, headers },
           );
         heads.push(request);
+        sent();
         return pendingUntilAborted(request);
       };
       const { store } = madeUpStore(answer);
       const deadline = new AbortController();
       const reading = readBounded(store, 'k', 64, { signal: deadline.signal });
-      await until(() => heads.length === 1);
+      await headSent; // however long the signing takes
       deadline.abort();
       await assert.rejects(reading, { name: 'StoreError', kind: 'unavailable' });
+      assert.equal(heads.length, 1);
       assert.equal(heads[0].signal.aborted, true, 'the HEAD request was aborted');
     });
   }
