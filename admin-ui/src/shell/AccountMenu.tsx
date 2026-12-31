@@ -1,10 +1,12 @@
 // The account in the topbar: who is signed in and their role (said once, here), the theme, this account's
-// signed-in computers (each with Sign out) and Sign out.
+// signed-in computers (each with Sign out), Sign out and which engine the server runs.
 import { ChevronDown, Laptop, LogOut } from 'lucide-react';
 
+import type { AdminApi } from '../api/client';
 import type { CoreClient } from '../api/core';
 import { ACCOUNT_HASH } from '../routes';
 import { AccountComputers } from './AccountComputers';
+import { EngineLine } from './EngineLine';
 import { popoverItem, popoverPanel, topbarTrigger } from './shell-classes';
 import { useTheme, type ThemeChoice } from './theme';
 import { usePopover } from './use-popover';
@@ -59,6 +61,8 @@ function Who({ email, role }: { email: string; role: string }) {
 }
 
 interface AccountMenuProps {
+  /** Reads which engine the server runs, each time the menu opens. */
+  api: AdminApi;
   email: string;
   role: string;
   onSignOut: () => void;
@@ -66,7 +70,7 @@ interface AccountMenuProps {
   core?: CoreClient;
 }
 
-export function AccountMenu({ email, role, onSignOut, core }: AccountMenuProps) {
+export function AccountMenu({ api, email, role, onSignOut, core }: AccountMenuProps) {
   const popover = usePopover();
   return (
     <div className="relative ml-auto" onKeyDown={popover.onKeyDown} data-testid="session-account">
@@ -111,6 +115,7 @@ export function AccountMenu({ email, role, onSignOut, core }: AccountMenuProps) 
               Sign out
             </button>
           </div>
+          <EngineLine api={api} />
         </div>
       ) : null}
     </div>

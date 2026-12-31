@@ -17,6 +17,7 @@ import { createMemoryStore, putImmutable } from '@foliwake/versioned-repository/
 import { answerBatch } from '../../dist/files/upload/batch.js';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { endUnfinished } from '../../dist/files/upload/claims.js';
+import { BodyBudget } from '../../dist/files/upload/body-budget.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
@@ -231,6 +232,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
   const contextOf = (site, principal = 'account:a') => ({
     site,
     settings: { partBytes: MiB, verifyExisting: false, now: Date.now },
+    bodies: new BodyBudget(),
     principal,
     purpose: 'sources',
   });

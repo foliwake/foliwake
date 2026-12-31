@@ -8,7 +8,7 @@ import type { CommitAnswer } from './answers.js';
 import type { Invocation } from './commit.js';
 import { Halt, evidence, storeUnsupported, unknownRead } from './halt.js';
 import { getWithin } from './io.js';
-import { observeAbsent, observeRoot } from './reader.js';
+import { observeAbsent, syncTo } from './reader.js';
 import type { ObservedRoot } from './scope.js';
 import type { Replay } from './replay.js';
 import { classify, entryCheck } from './stored.js';
@@ -49,7 +49,7 @@ async function pendingOf(invocation: Invocation, replay: Replay, root: RootRecor
  * that stopped before its founding root.
  */
 async function rootToReconcile(invocation: Invocation, until: number): Promise<ObservedRoot | null> {
-  const seen = await observeRoot(invocation.context, until);
+  const seen = await invocation.observe(until);
   if (seen.kind === 'root') return seen.root;
   const absent = await observeAbsent(invocation.context, until);
   return absent.kind === 'present' ? absent.root : null;
@@ -61,7 +61,7 @@ async function rows(invocation: Invocation, until: number): Promise<CommitAnswer
   if (known !== null) return known;
   const root = await rootToReconcile(invocation, until);
   if (root === null) throw busy(invocation);
-  const replay = await invocation.syncTo(root, until);
+  const replay = await syncTo(invocation.context, root, until);
   const answer = invocation.knownAnswer();
   if (answer !== null) return answer;
   throw busy(invocation, await pendingOf(invocation, replay, root.root, until));

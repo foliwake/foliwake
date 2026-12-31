@@ -1,13 +1,15 @@
-// Pictures for a browser signed in to the dashboard (docs/contracts/media-catalog.md §12), outside the 1 MB RPC:
+// The files of Media for a browser signed in to the dashboard (docs/contracts/media-catalog.md §12), outside the 1 MB
+// RPC:
 //
 //   PUT …/api/sites/<site>/files/<sha256>.<ext>                                  an original, as with a sign-in key
+//   *   …/api/sites/<site>/media/files/…                                         each step of an upload for Media
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>/thumb/<grid|detail>     a small picture of a version
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>                         the file of a version, to keep
 //
 // The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before. Only
 // the file of a version may be asked for without that header, by a player of the dashboard (player-request.ts). Core
-// checks the role: `files.write` for the upload, `media.read` for a thumbnail and an original. Nothing else of the
-// files API answers a session.
+// checks the role: `files.write` for an original, `media.write` for the uploads of the catalog, `media.read` for a
+// thumbnail and the file of a version. Nothing else of the files API answers a session.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
@@ -41,17 +43,32 @@ export function needsCsrf(req: IncomingMessage, pathname: string): boolean {
   return isSessionMediaPath(pathname) && !isPlaying;
 }
 
-/** An original is never checked as a large file. */
-const NO_LARGE_CHECKS: LargeChecking = { start: () => 'busy', known: () => null };
-
 const noRoute = () => new UploadProblem(404, 'NOT_FOUND', 'There is no such route.');
 
-/** The original a request sends; null for any other request of the files API. */
-function originalSent(method: string, pathname: string): FilesRequest | null {
+/** The steps of an upload. A download is none of them, nor is an address without a route. */
+const UPLOAD_STEPS: ReadonlySet<FilesRequest['kind']> = new Set([
+  'batch',
+  'single',
+  'status',
+  'part',
+  'complete',
+  'abort',
+]);
+
+const isOriginal = (request: FilesRequest): boolean =>
+  request.kind === 'single' && originalKindFor(request.ext) !== null;
+
+/** The upload a request is a step of: of an original, or of any file for the catalog; null for any other request. */
+function uploadAsked(method: string, pathname: string): FilesRequest | null {
   const request = filesRequestOf(method, pathname);
-  if (request?.kind !== 'single' || request.purpose !== 'sources') return null;
-  return originalKindFor(request.ext) !== null ? request : null;
+  if (request === null) return null;
+  const isOffered = request.purpose === 'catalog' ? UPLOAD_STEPS.has(request.kind) : isOriginal(request);
+  return isOffered ? request : null;
 }
+
+/** Whether a request cancels an upload: the one `DELETE` the dashboard's listener takes. */
+export const isUploadCancel = (method: string, pathname: string): boolean =>
+  method === 'DELETE' && uploadAsked(method, pathname)?.kind === 'abort';
 
 function decoded(segment: string): string | null {
   try {
@@ -77,14 +94,16 @@ export interface SessionMediaOptions {
   runtime: CoreRuntime;
   /** The limits of this server process, when another listener of it serves files too. */
   limits?: FilesLimits | undefined;
+  /** The checks of large files; whoever opened them closes them. */
+  largeChecks: LargeChecking;
   /** Originals one account may ask for in a minute. */
   originalsPerMinute?: number;
 }
 
 export function sessionMediaRoutes(options: SessionMediaOptions) {
-  const { runtime, limits, originalsPerMinute = ORIGINALS_PER_MINUTE } = options;
+  const { runtime, limits, largeChecks, originalsPerMinute = ORIGINALS_PER_MINUTE } = options;
   const originals = new RateLimit(originalsPerMinute, 60_000);
-  const files = filesHandler({ runtime, largeChecks: NO_LARGE_CHECKS, ...(limits ? { limits } : {}) });
+  const files = filesHandler({ runtime, largeChecks, ...(limits ? { limits } : {}) });
 
   async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
     const signal = goneSignal(res);
@@ -118,9 +137,9 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
 
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {
     const method = req.method ?? 'GET';
-    const sent = originalSent(method, pathname);
-    // No answer to an original names an address.
-    if (sent !== null) return files(req, res, sent, { grantFor: () => grant, origin: '' });
+    const upload = uploadAsked(method, pathname);
+    // Without an origin an answer names a path: the page may be open at another name of this server.
+    if (upload !== null) return files(req, res, upload, { grantFor: () => grant, origin: '' });
     try {
       await picture(req, res, pathname, grant);
     } catch (error) {

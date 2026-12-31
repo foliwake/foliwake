@@ -183,6 +183,40 @@ test("Dockerfile: the server's configuration is a default; an empty /data can be
   assert.match(dockerfile, /chmod 0711 \/data/);
 });
 
+test('Dockerfile: version.json and the same labels come last; a development build by default', async () => {
+  const dockerfile = await read('deploy/docker/Dockerfile');
+  const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
+  const given = [...dockerfile.matchAll(/^ARG (ENGINE_\w+)=(.*)$/gm)].map(([, name, value]) => [name, value]);
+  const names = ['ENGINE_KIND', 'ENGINE_COMMIT', 'ENGINE_POSITION', 'ENGINE_RELEASE', 'ENGINE_RELEASE_POSITION'];
+  assert.deepEqual(given, [['ENGINE_KIND', 'development'], ...names.slice(1).map((name) => [name, ''])]);
+  const labels = [...runtime.matchAll(/dev\.foliwake\.engine\.([\w-]+)="\$\{(ENGINE_\w+)\}"/g)];
+  assert.deepEqual(labels.map(([, , name]) => name), names);
+  assert.deepEqual(
+    labels.map(([, label]) => label),
+    names.map((name) => name.replace('ENGINE_', '').toLowerCase().replace('_', '-')),
+  );
+  // A layer above them is the same for every commit: a cache keeps it.
+  const first = runtime.indexOf('ARG ENGINE_KIND');
+  assert.ok(runtime.lastIndexOf('\nCOPY ') < first, 'every copy comes before the arguments');
+  assert.deepEqual(runtime.slice(first).match(/^RUN .*$/gm), [
+    'RUN --mount=type=bind,source=deploy/docker/write-version.mjs,target=/tmp/write-version.mjs \\',
+  ]);
+  assert.match(runtime, /^ {4}node \/tmp\/write-version\.mjs \/app && foliwake --version$/m);
+});
+
+test('image workflow: a published image gets its identity from the full history; others claim none', async () => {
+  const { build, publish } = YAML.parse(await read('.github/workflows/docker-image.yml')).jobs;
+  const stepOf = (job, action) => job.steps.find((step) => step.uses?.startsWith(`${action}@`));
+  assert.equal(stepOf(publish, 'actions/checkout').with['fetch-depth'], 0);
+  const engine = publish.steps.find((step) => step.id === 'engine');
+  assert.match(engine.run, /node tools\/engine-identity\.mjs "\$BUILD" "\$REF_NAME"/);
+  assert.equal(engine.env.BUILD, "${{ steps.ref.outputs.kind == 'main' && 'main' || 'release' }}");
+  const push = stepOf(publish, 'docker/build-push-action');
+  assert.equal(push.with['build-args'], '${{ steps.engine.outputs.arguments }}');
+  assert.ok(publish.steps.indexOf(engine) < publish.steps.indexOf(push));
+  assert.equal(stepOf(build, 'docker/build-push-action').with['build-args'], undefined);
+});
+
 test('compose: a thin optional example around the same image, loopback by default', async () => {
   const compose = YAML.parse(await read('deploy/docker/compose.yaml'), { merge: true });
   // The server, and Jaeger only in the optional `observability` profile (next test).

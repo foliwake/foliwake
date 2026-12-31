@@ -8,7 +8,7 @@ Every `foliwake` command. Most are thin wrappers over one `foliwake-core` operat
 
 **Server.** Commands with a `--server` flag can run against a Foliwake server instead. They go to `--server`, or to the local configuration named by `--config` (not both), else to the one named by `FOLIWAKE_CONFIG` unless `FOLIWAKE_SERVER` is set too, else to `foliwake.config.json` in the current folder when you give `--content`, else to the server of the folder's `.foliwake/connection.json`, else to `FOLIWAKE_SERVER`, else to `foliwake.config.json` in the current folder, else to your default server: the first one you signed in to, unless you chose another. So a server named in CI or inside the Docker image is reached, although the image offers its own configuration to its commands. In CI, set `FOLIWAKE_SERVER` and `FOLIWAKE_TOKEN`. See [accounts, roles and sign-in](/guide/accounts#sign-in-from-the-cli).
 
-**`--site <id>`.** The site, from the configuration. It can be left out when the file lists one site.
+**`--site <id>`.** The site, from the configuration. It can be left out when the file lists one site. An empty `--site` or `--config`, as an unset variable in a script gives, is refused with exit code 2 (only for `create`, an empty `--site` means that there is none).
 
 **`--json`.** Prints the operation's answer as JSON instead of text. An error is JSON too: `{"error": {"code", "message", "category", "retryable"}}`.
 
@@ -49,6 +49,7 @@ foliwake account bootstrap [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--email <value>` | e-mail address of the owner |
 | `--json` | Format output as json. |
 | `--public-origin <value>` | where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN) |
@@ -68,6 +69,7 @@ foliwake account invite [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--email <value>` | e-mail address to invite |
 | `--json` | Format output as json. |
 | `--live` | a developer may also release to live |
@@ -155,6 +157,7 @@ foliwake account link [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--email <value>` | e-mail address of the account, or one with an open invitation |
 | `--json` | Format output as json. |
 | `--public-origin <value>` | where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN) |
@@ -1189,6 +1192,7 @@ foliwake data backup [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--image <value>` | the image the server runs, for the manifest |
 | `--image-digest <value>` | that image's digest, for the manifest |
 | `--include <value>` | a file to archive too, for example a proxy configuration or a dump of a CMS (repeatable) |
@@ -1212,6 +1216,7 @@ foliwake data backup-check [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder whose storages the bucket must not be (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--settings <value>` | backup.env: the bucket, its key, the public keys (0600) |
 
@@ -1229,6 +1234,7 @@ foliwake data backup-fetch [OBJECT] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--identity <value>` | the file of the private key; only the program age reads it |
 | `--json` | Format output as json. |
 | `--out <value>` | the new file |
@@ -1249,6 +1255,7 @@ foliwake data backup-send [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--from <value>` | the archive that `data backup --instance` wrote |
 | `--json` | Format output as json. |
 | `--settings <value>` | backup.env: the bucket, its key, the public keys (0600) |
@@ -1268,6 +1275,7 @@ foliwake data backup-status [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--max-age <value>` | the hours after which a copy is too old |
 | `--settings <value>` | backup.env: ask the bucket |
@@ -1289,6 +1297,7 @@ foliwake data compare [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 
 ```bash
@@ -1306,6 +1315,7 @@ foliwake data refresh-caches [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 
 ```bash
@@ -1323,6 +1333,7 @@ foliwake data restore [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder, empty (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--from <value>` | the archive `data backup` wrote |
 | `--json` | Format output as json. |
 | `--replace` | delete what the data folder holds first (cannot be undone) |
@@ -1723,6 +1734,7 @@ foliwake drive check [flags]
 | Flag | Description |
 | --- | --- |
 | `--code <value>` | the site's code folder (the one with components/) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--diff-against <value>` | a snapshot (--save) to compare with: prints the line diff |
 | `--doc <value>` | the document to read now (its Drive file ID) |
 | `--help` | Show CLI help. |
@@ -1851,6 +1863,7 @@ foliwake index build [INPUT] [flags]
 | `--block-size <value>` | uncompressed block size: 4k to 1m, a power of two |
 | `--config <value>` | the site configuration whose credential values rows are checked against |
 | `--dataset <value>` | the dataset document (tabular-dataset/1) |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--delimiter <value>` | CSV delimiter |
 | `--file <value>` | the file entry of the document to build |
 | `--format <value>` | input format when the names do not tell |
@@ -1874,6 +1887,7 @@ foliwake index verify [FILE] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 
 ```bash

@@ -89,7 +89,7 @@ async function contextFor(
   };
   const { largeChecks } = options;
   const who = { principal: grant.principal, purpose: request.purpose };
-  return { site: fileSite, settings, ...who, run, largeChecks, bodies: limits.originalBodies } satisfies UploadContext;
+  return { site: fileSite, settings, ...who, run, largeChecks, bodies: limits.bodies } satisfies UploadContext;
 }
 
 const STORAGE_MOVED = new UploadProblem(

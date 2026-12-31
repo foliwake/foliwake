@@ -9,6 +9,7 @@ One container, one port, one volume. The user guide is [website/guide/docker-ins
 | `Dockerfile` | The image: engine, dashboard, connectors (Drupal, Git Markdown, Google Docs, Google Drive Markdown; all on by default). Entry point `foliwake server`. Build context: the repository root. |
 | `bin/foliwake` | The CLI in the image, with the generated `/data/foliwake.env` loaded (the container environment wins). |
 | `compose.yaml` | Optional: the same image under Compose, by hand (Jaeger in the `observability` profile, with `compose.observability.yaml`); for maintainers and as the fallback. `config/docker/compose.yaml` of `@foliwake/cli`, the template of `foliwake docker`, keeps its image, ports, hardening and Jaeger configurations (test/docker/compose-template.test.js). |
+| `write-version.mjs` | Build step: writes `/app/version.json` ([below](#which-build-an-image-is)). |
 | `jaeger/` | The Jaeger configurations of the profile (memory, Badger); in the template of `foliwake docker` as environment variables (`--config=env:…`). |
 | `smoke-test.mjs` | The owner's flow against a real container (below). |
 | `../../.github/workflows/docker-image.yml` | Builds amd64 + arm64. Job `build` (pull requests, forks): no registry rights. Job `publish` (this repository only; the only job with `packages: write`): `main` → `:main`, `:sha-<short>`; `vX.Y.Z` → `:X.Y.Z`, `:X.Y`, `:latest`; `vX.Y.Z-pre` → `:X.Y.Z-pre` only; other tags nothing. |
@@ -55,6 +56,17 @@ pnpm build && node deploy/docker/smoke-test.mjs foliwake:test 18480
 The build needs BuildKit (`docker buildx build`, the default builder of Docker 23 and later and of Docker Desktop): the runtime stage runs `check-engine-files.mjs` with `RUN --mount=type=bind`. That step fails the build when a file a code release takes from the engine (`site-kit/`: the block kit, lit-html) is not in the image. With the legacy builder, set `DOCKER_BUILDKIT=1`.
 
 The smoke test starts a container on `127.0.0.1:18480`, signs in with the logged link, runs `foliwake login` from this checkout (isolated `FOLIWAKE_CONFIG_DIR`, file token store), runs `foliwake create mytest --create-site` from this checkout (sites.create on the container: a folder of the default storage, release 1 from the commit), previews and publishes its pages with `foliwake preview` and `foliwake publish --yes` from the project folder, checks `mytest.live.localhost:18480` and the preview hand-over, restarts the container and checks again, then removes the container and its volume.
+
+## Which build an image is
+
+`/app/version.json` and the labels `dev.foliwake.engine.*` name the kind of build, its commit, its position on `main`
+and its release. The official workflow finds them (`tools/engine-identity.mjs`) and gives them as the build arguments
+`ENGINE_*`. Without these arguments an image is a "development build" and has no commit and no position.
+
+They are what the builder says, not a proof. Anybody can build an image with the same values, and an image made `FROM`
+an official one inherits them. Only the registry and the digest say where an image comes from.
+
+`:main` is moved by every run of the workflow on `main`. An old run that is started again puts its older image there.
 
 ## Pulling the private image
 

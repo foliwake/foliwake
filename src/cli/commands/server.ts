@@ -16,6 +16,9 @@ export default class Server extends Command {
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Server);
+    // First, so that the log of a start that fails names the engine too.
+    const { engineIdentity } = await import('../../shared/engine-identity.js');
+    this.log(`Foliwake engine ${engineIdentity().version}`);
     const { SettingsError, localStorageEndpoint, publicPortOf, serverSettings } =
       await import('../../server/one-port/settings.js');
     const { ownerSignIn, prepareDataDir } = await import('../../server/one-port/first-start.js');

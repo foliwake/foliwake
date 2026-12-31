@@ -109,6 +109,26 @@ test('a root write adopting an unrelated candidate abandoned at the deadline: su
   assertError(await scene.commit(process, scene.version(1)), 'CATALOG_BUSY', false);
 });
 
+test(
+  'a root this call proposed, read as its deadline passes, is its answer though every later read fails',
+  T,
+  async () => {
+    const { scene, process } = await warm();
+    const mine = scene.version(1);
+    const standStill = () => scene.store.standStill(QUICK.commitMs - QUICK.reserveMs);
+    const written = () => scene.rules[0].taken === 1;
+    scene.fault(
+      // Another call with the same request adopts the candidate and commits it: the very root this call proposed.
+      { op: 'putIfMatch', key: ROOT, invocation: 'A', fault: 'unavailable', onCall: () => scene.clean().commit(mine) },
+      { op: 'get', key: (key) => ROOT.test(key) && written(), invocation: 'A', afterApply: standStill },
+      { op: 'get', key: (key) => ROOT.test(key) && written(), invocation: 'A', fault: 'unavailable', times: Infinity },
+    );
+    const outcome = await scene.commit(process, mine, 'A');
+    assert.equal(scene.rules[1].taken, 1, 'the proposed root was read back once');
+    assert.deepEqual(outcome.answer, { result: 'applied', seq: 3 }, outcome.error?.code);
+  },
+);
+
 test('the retry bound of a root read exhausted: the round starts again, not counted as a lost round', T, async () => {
   const { scene } = await warm();
   const process = scene.process({ ...QUICK, lostRounds: 1 });

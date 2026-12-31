@@ -1,11 +1,12 @@
 // `foliwake drive check`: would one Google Docs lesson break a sync, and what did an edit change in it
 // (src/sources/docs-migration/check.ts). Read-only: it reads the document (or a file) and the site's code folder;
 // it writes only the --save file on this computer, never to Drive, a server, the store or a snapshot.
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
 import type { CheckReport } from '../../../sources/docs-migration/check.js';
+import { DirectCommand } from '../../DirectCommand.js';
 
-export default class DriveCheck extends Command {
+export default class DriveCheck extends DirectCommand {
   static summary = 'Check one Google Docs lesson as a sync would; with a saved snapshot, show what changed';
 
   static description = `\

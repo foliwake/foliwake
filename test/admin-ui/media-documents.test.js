@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, newRequest, placed } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
+import { hasFrame } from '../helpers/frames.js';
 import { bombSvg, hostileSvg, pdfOf } from '../helpers/documents.js';
 
 const SHOTS = process.env.FOLIWAKE_SHOTS;
@@ -417,13 +418,37 @@ describe('Media, documents', { timeout: 300_000 }, () => {
   }
 });
 
+const FRAMES = {
+  'an element': 'const a = <iframe src={at} />;',
+  'an element right after a text': 'const a = <div>Preview<object data={at} /></div>;',
+  'an element with an end': 'const a = <p>Look at<embed src={at}></embed></p>;',
+  'one a script makes': "document.createElement('object');",
+  'one of a namespace': "document.createElementNS(HTML, 'embed');",
+  'one React makes': "createElement('object', { data: at });",
+  'a name for later': "const tag = 'iframe';",
+  'a text of HTML': 'const html = `<b>${title}</b><iframe src="${at}">`;',
+  'a name chosen in the call': "document.createElement(isShown ? 'object' : 'div')",
+};
+const NO_FRAMES = {
+  'a type argument': 'const known = new WeakMap<object, string>();',
+  'the only type argument': 'const all = new Set<object>();',
+  'a question about a type': "const is = typeof it === 'object';",
+  'a comment': '// Never an <iframe>.\nconst a = 1;',
+  'a typeof beside an element': "document.createElement(typeof a === 'object' ? 'p' : 'div')",
+};
+for (const [what, source] of Object.entries(FRAMES)) {
+  test(`a frame is found: ${what}`, () => assert.equal(hasFrame(source), true));
+}
+for (const [what, source] of Object.entries(NO_FRAMES)) {
+  test(`no frame: ${what}`, () => assert.equal(hasFrame(source), false));
+}
+
 test('only the PDF viewer has a frame, and no file is opened as a page', async () => {
   const root = fileURLToPath(new URL('../../admin-ui/src/', import.meta.url));
   const files = (await readdir(root, { recursive: true })).filter((file) => /\.tsx?$/.test(file));
-  const having = async (pattern) => {
-    const texts = await Promise.all(files.map(async (file) => [file, await readFile(path.join(root, file), 'utf8')]));
-    return texts.filter(([, text]) => pattern.test(text)).map(([file]) => file);
-  };
-  assert.deepEqual(await having(/<iframe|'iframe'|<object|<embed/), ['screens/media/viewers/pdf.tsx']);
-  assert.deepEqual(await having(/dangerouslySetInnerHTML|innerHTML|srcDoc/), []);
+  const texts = await Promise.all(files.map(async (file) => [file, await readFile(path.join(root, file), 'utf8')]));
+  const having = (isThere) => texts.filter(([file, text]) => isThere(text, file)).map(([file]) => file);
+  assert.deepEqual(having(hasFrame), ['screens/media/viewers/pdf.tsx']);
+  const isPage = (text) => /dangerouslySetInnerHTML|innerHTML|srcDoc/.test(text);
+  assert.deepEqual(having(isPage), []);
 });

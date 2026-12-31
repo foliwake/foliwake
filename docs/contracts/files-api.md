@@ -13,9 +13,13 @@ Every request needs a sign-in key as `Authorization: Bearer …` whose grant has
 `files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
 `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
-listener; without one it reaches the dashboard, where a signed-in browser may use one of these routes: the whole-file
-PUT of an [original](#originals), with the session's cookie, its CSRF header and the dashboard's own origin, and with
-the rights of its account. Every other route answers a session `404`, those of the catalog among them. The site's store
+listener; without one it reaches the dashboard, where a signed-in browser may use the whole-file PUT of an
+[original](#originals) and the uploads [of the catalog](#files-of-the-media-catalog), with the session's cookie, its
+CSRF header and the dashboard's own origin, and with the rights of its account. An `href` in an answer to a session is a
+path on that origin. Every other route answers a session `404`, downloads by hash among them. A session's `DELETE` of an
+upload of the catalog answers as with a key: `200` with the state of the upload, also when it was cancelled or had ended
+before, and `404 UPLOAD_UNKNOWN` for one that is not known or not the account's own. At any other address of the
+dashboard a `DELETE` is `405 METHOD_NOT_ALLOWED`. The site's store
 must be bound to the site and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`,
 `SITE_BINDING_CONFLICT`, `STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message",
 …}}` with its HTTP status. Rate limits per account (all keys and dashboard sessions of one person together) and server
@@ -34,7 +38,7 @@ sent again after so many seconds.
   written over the version that was read; and a part has a number of its own at the storage for each attempt, of which
   the session names one. The server sends its own small requests to the storage again by itself, and a file it spooled;
   the body of a part is read once and kept nowhere, so its client sends the part again.
-- `FILE_UPLOADS_BUSY`: refused before the body was read, because the memory for [originals](#originals) is taken or
+- `FILE_UPLOADS_BUSY`: refused before the body was read, because the memory for [whole bodies](#whole-file) is taken or
   because too many requests wait: 64 uploads to be judged for [room on the disk](#how-a-session-travels), or 32
   requests for their turn at one spooled session. In a batch, sessions of other files may have begun; the same request
   goes on with them.
@@ -133,6 +137,16 @@ PUT /api/sites/<site>/files/<sha256>.<ext>
 Content-Length: <bytes>            (required; at most partBytes, else 413 UPLOAD_USE_PARTS)
 ```
 
+A server process holds at most 128 MiB of whole bodies at once, of files of every kind, from sign-in keys and dashboard
+sessions together, counted by their declared size before a byte is read and given back when the request ends, however it
+ends (one body larger than that is taken alone). Over it the request is refused at once: `503 FILE_UPLOADS_BUSY`,
+`Retry-After: 5` and `retryAfter` in the answer. The completion of an upload session counts what its check holds of the
+file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a
+stored object without a receipt. What a store itself keeps in memory for a read counts too (a local folder reads an
+object it keeps in one row whole): in that check, and when a file is sent whole that is stored already. The check of a
+stored object waits for room, as long as a check may take, since a batch may name many of them; then the request fails
+without a verdict ([below](#a-whole-check-without-a-verdict)).
+
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
 "created": true|false}`; `422` `UPLOAD_SIZE_MISMATCH`, `UPLOAD_HASH_MISMATCH` or the format's code; nothing stored.
@@ -148,10 +162,7 @@ never at `media/`. No origin, read broker or public address reads that key.
   when an installation's image ceiling is higher for the image pipeline (`422 CONTENT_DATA_TOO_LARGE` before the body
   is read). It needs no `files` setting: an original is no data file. So a site without `files` still takes
   originals from its members with `files.write`; nothing of them is delivered.
-- A server process holds at most 128 MiB of originals' bodies at once, counted by their declared size before a byte is read
-  and given back when the request ends, however it ends (one original larger than that is taken alone). Over it the
-  request is refused at once: `503 FILE_UPLOADS_BUSY`, `Retry-After: 5` and `retryAfter` in the answer. Data files
-  are not counted here: they are held to `partBytes`.
+- Its body counts in the 128 MiB of [whole bodies](#whole-file) a server process holds.
 - An original is a **still image**. Its container is walked over all its bytes before anything is decoded, never a
   partial decode, and one rule holds for every format: a container that does not end exactly at its structural end (cut
   short, bytes after the end, a malformed size, length or CRC) is `422 CONTENT_DATA_INVALID`, animated or not. A GIF is
@@ -217,7 +228,7 @@ What else is different here:
 - **Pictures** travel as every other file: whole up to `partBytes`, in a session above, within the limits of an
   [original](#originals). They are of the `private` class and get the facts of an original. `present` tells whoever may
   change the catalog that the store has the picture, never a byte of it. The completion decodes the picture, and holds
-  it in memory within the 128 MiB of originals' bodies.
+  it in memory within the 128 MiB of whole bodies.
 - **Sessions and claims of their own.** A session begun here is unknown below `/files/`, and the other way round. The
   two do not wait for each other: the later one finds the object stored. A session is judged by the rules it began under
   at every part and at its completion, with the settings of that moment.
@@ -275,7 +286,11 @@ into a release. The kind's limit on the site still holds before any byte.
 - **Its only lasting result is the receipt**, read back before any answer says `present`. No progress and no refusal is
   stored. The process that ran the check remembers the last 100 that ended without a receipt, for 10 minutes: it answers
   `refused` with the code and message, or `CHECK_UNFINISHED`. Another process, or the same one after a restart, answers
-  `unverified`. A receipt always wins, whoever wrote it.
+  `unverified`. A receipt always wins, whoever wrote it. While a refusal is remembered and the object it was found of
+  is still the one that is stored, no upload of the file starts its check again: a batch with `operation: "upload"`
+  answers `refused` too, and a completion that finds the file stored `409` with the code. So asking again does not
+  keep other files waiting. A check without a verdict is started again by the next upload, and so is that of an object
+  that was written anew or replaced. On a store that gives its objects no mark (`ETag`) every upload starts it again.
 - Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
   parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
