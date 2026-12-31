@@ -1,4 +1,5 @@
 // The files of a private database: 0600 whatever they were, and those that are not there are no error.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -15,7 +16,10 @@ test('a new database is private, and nothing is made beside it', () => {
   const file = path.join(dir, 'new.sqlite');
   makePrivateDatabase(file);
   assert.equal(modeOf(file), 0o600);
-  assert.deepEqual(['-wal', '-shm', '-journal'].filter((name) => existsSync(`${file}${name}`)), []);
+  assert.deepEqual(
+    ['-wal', '-shm', '-journal'].filter((name) => existsSync(`${file}${name}`)),
+    [],
+  );
 });
 
 test('files from another umask are repaired, those that are there', () => {
