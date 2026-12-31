@@ -2,10 +2,15 @@
 
 /**
  * What the server can say of newer engines. `none`: this process never checks. The times are those of GitHub's last
- * good answer; `since` null: there was none yet.
+ * good answer; `since` null: there was none yet. `unreadable` is the dashboard's own word, never the server's: it could
+ * not read any of this.
  */
 export type EngineStatus =
-  { state: 'none' } | { state: 'off' } | { state: 'known'; asOf: string } | { state: 'unknown'; since: string | null };
+  | { state: 'none' }
+  | { state: 'off' }
+  | { state: 'known'; asOf: string }
+  | { state: 'unknown'; since: string | null }
+  | { state: 'unreadable' };
 
 export interface EngineRelease {
   number: string;

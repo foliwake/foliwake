@@ -1,7 +1,7 @@
 // When a server checks, what it keeps, and what turns the check off. The clock is the test's.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
@@ -229,7 +229,7 @@ describe('the file in the data folder', () => {
     assert.deepEqual(said(), ['unknown', at(10 * MINUTE), undefined]);
   });
 
-  test('a damaged answer does not lose the time of the request; a file that is no file of ours is nothing', async () => {
+  test('a damaged answer does not lose the time of the request; a file that is not ours is nothing', async () => {
     writeFileSync(
       fileIn(dataDir),
       JSON.stringify({ askedAt: START - MINUTE, answer: { at: START, feed: { version: 1 } } }),
@@ -249,15 +249,104 @@ describe('the file in the data folder', () => {
     }
   });
 
-  test('that cannot be written: one request in the whole run, and the log says why', async () => {
+  const CANNOT_WRITE = /^The check for a newer engine cannot write \.engine-updates\.json in the data folder\./;
+  const CLEAN = JSON.stringify(feedOf([release('9.8.0', 40)]));
+  /** Answers with `text`, and from then on nothing can be written: the folder is away until `back` is called. */
+  const answerWithoutFolder = (text) => async () => {
+    asked.push({ at: Date.now() - START });
+    folders.push(`${dataDir}-away`);
+    renameSync(dataDir, `${dataDir}-away`);
+    return text;
+  };
+  const back = () => renameSync(`${dataDir}-away`, dataDir);
+
+  test('that cannot be written: one request per start and one a day, and the log says so once', async () => {
     dataDir = path.join(dataDir, 'missing');
+    for (let run = 1; run <= 2; run++) {
+      start();
+      assert.equal(said()[0], 'unknown');
+      assert.equal(await asksIn(10 * MINUTE), 1);
+      for (let day = 0; day < 3; day++) assert.equal(await asksIn(DAY), 1);
+      assert.equal(said()[0], 'known');
+      assert.equal(lines.length, run);
+      assert.match(lines.at(-1), CANNOT_WRITE);
+      updates.stop();
+    }
+  });
+
+  test('that can be written again takes all that is known, and the next trouble is said again', async () => {
+    dataDir = path.join(dataDir, 'late');
     start();
-    for (let day = 0; day < 4; day++) await pass(DAY);
-    assert.equal(asked.length, 1);
-    assert.equal(said()[0], 'known');
-    assert.deepEqual(lines, [
-      'The check for a newer engine cannot remember when it ran: it runs once now, and not again.',
-    ]);
+    await pass(10 * MINUTE);
+    mkdirSync(dataDir);
+    assert.equal(await asksIn(DAY), 1);
+    assert.equal(lines.length, 1);
+    rmSync(dataDir, { recursive: true });
+    assert.equal(await asksIn(DAY), 1);
+    assert.equal(lines.length, 2);
+  });
+
+  test('an answer that could not be kept: a restart does not repeat that there is no newer release', async () => {
+    answers = [CLEAN];
+    start();
+    await pass(10 * MINUTE);
+    assert.deepEqual(said(), ['known', at(10 * MINUTE), undefined]);
+    updates.stop();
+
+    start({ request: answerWithoutFolder(FEED) });
+    await pass(DAY);
+    assert.equal(said()[2], '9.9.0', 'the server that runs knows it');
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], CANNOT_WRITE);
+    updates.stop();
+    back();
+
+    answers = [failure, FEED];
+    start();
+    assert.deepEqual(said(), ['unknown', at(10 * MINUTE), undefined]);
+    assert.equal(await asksIn(DAY - MINUTE), 0);
+    assert.equal(await asksIn(MINUTE), 1);
+    assert.deepEqual(said(), ['unknown', at(10 * MINUTE), undefined], 'a failure does not bring it back');
+    await pass(DAY);
+    assert.equal(said()[2], '9.9.0');
+  });
+
+  test('a request that was cut off takes no known release away, and a failed one changes nothing', async () => {
+    start();
+    await pass(10 * MINUTE);
+    updates.stop();
+    const kept = JSON.parse(readFileSync(fileIn(dataDir), 'utf8'));
+    writeFileSync(fileIn(dataDir), JSON.stringify({ ...kept, isUnfinished: true }));
+    start();
+    assert.deepEqual(said(), ['known', at(10 * MINUTE), '9.9.0']);
+    updates.stop();
+
+    dataDir = newFolder();
+    answers = [CLEAN, failure];
+    start();
+    await pass(10 * MINUTE);
+    const before = said();
+    await pass(DAY);
+    updates.stop();
+    start();
+    assert.equal(before[0], 'known');
+    assert.deepEqual(said(), before);
+  });
+
+  test('a request that could not be noted is noted with its answer', async () => {
+    dataDir = path.join(dataDir, 'late');
+    start({
+      request: async () => {
+        mkdirSync(dataDir);
+        return FEED;
+      },
+    });
+    await pass(10 * MINUTE);
+    updates.stop();
+    start();
+    assert.equal(said()[2], '9.9.0');
+    assert.equal(await asksIn(DAY - MINUTE), 0);
+    assert.equal(await asksIn(MINUTE), 1);
   });
 
   test('of two servers: one asks for both, and the failure of one loses nothing of the other', async () => {
