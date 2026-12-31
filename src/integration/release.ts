@@ -110,7 +110,7 @@ export function pageOf(release: PreviewRelease, pageId: string): PlacedEntry | n
   return findEntry(release.cr, pageId);
 }
 
-/** The entry a review target pinned: the one at `path`, when it is the page's. A path it pinned no page for has none. */
+/** The entry a review target pinned: the one at `path`, when it is the page's; none where no page was pinned. */
 export function pinnedEntry(release: PreviewRelease, path: string, pageId: string | undefined): ContentEntry | null {
   if (pageId === undefined) return null;
   const { entries } = release.cr;
