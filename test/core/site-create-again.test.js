@@ -38,7 +38,11 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
   before(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-create-again-'));
     file = path.join(dir, 'foliwake.config.json');
-    const storage = { endpoint: pathToFileURL(path.join(dir, 'storage')).href, bucket: 'fw-{site}', createBucket: true };
+    const storage = {
+      endpoint: pathToFileURL(path.join(dir, 'storage')).href,
+      bucket: 'fw-{site}',
+      createBucket: true,
+    };
     const addresses = { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' };
     const provisioning = { sitesDir: 'sites', stateDir: 'state', storage };
     await writeFile(file, JSON.stringify({ version: 1, addresses, sites: [], provisioning }, null, 2) + '\n');
