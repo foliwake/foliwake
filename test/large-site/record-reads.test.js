@@ -116,7 +116,7 @@ test('a read that fails gives its room back, and a store that tells no size wait
   const admission = createRecordAdmission({ bytesAtOnce: 1.5 * MIB, waitMs: 20 });
   const failing = {
     readBounded: async (key, ceiling, { admit }) => {
-      admit(MIB);
+      admit(MIB); // the size was told: the answer broke off
       throw new Error('connection reset');
     },
   };
@@ -130,6 +130,24 @@ test('a read that fails gives its room back, and a store that tells no size wait
   await assert.rejects(plain.get(contentKey(1)), { name: 'RecordReadsBusy' });
   held.release();
   assert.equal((await plain.get(contentKey(1))).body, body);
+});
+
+test('a store whose answers tell no size is read as before; one that is down fails in its own words', async () => {
+  const body = recordOf(1000);
+  const asked = [];
+  const silent = {
+    readBounded: async () => {
+      asked.push('readBounded');
+      throw new Error('no size');
+    },
+    get: async () => (asked.push('get'), { status: 'ok', body, token: 't' }),
+  };
+  const reads = admittedReads(silent, createRecordAdmission({ bytesAtOnce: MIB, waitMs: 20 }));
+  assert.equal((await reads.get(contentKey(0))).body, body);
+  assert.equal((await reads.get(contentKey(1))).body, body);
+  assert.deepEqual(asked, ['readBounded', 'get', 'get']);
+  const down = { ...silent, get: () => Promise.reject(new Error('store is down')) };
+  await assert.rejects(admittedReads(down).get(contentKey(0)), /store is down/);
 });
 
 test('history: a hundred requests for one record read and parse it once; a failure is asked again', async () => {

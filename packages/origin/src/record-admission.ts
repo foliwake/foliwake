@@ -4,10 +4,10 @@
 // is refused when none came: the caller answers 503, and the process lives.
 //
 // The size is asked of the store before the bytes are read (readBounded). Only a read that has to wait asks the store
-// twice. A store that cannot tell a size first is read, and waits before the bytes are parsed.
+// twice. A store that cannot tell a size first, or whose answers do not, is read as before, and waits before the bytes
+// are parsed.
 //
 // The Worker does not come here: its broker and its delivery have limits of their own (read-limits.ts).
-import { type Reservation, type WorkShare, createWorkGate } from '@foliwake/eligibility/reader';
 import {
   type BoundedReads,
   type GetResult,
@@ -30,9 +30,6 @@ export interface AdmissionLimits {
 /** Four records of the largest size at once, about 210 MiB while they are parsed. */
 export const RECORD_ADMISSION: AdmissionLimits = { bytesAtOnce: 48 * MEBIBYTE, waitMs: 10_000 };
 
-/** Reads at once; the bytes are the bound that counts. */
-const READS_AT_ONCE = 1024;
-
 /** A smaller object needs no room: every record of a small site. */
 const SMALL_BYTES = 256 * 1024;
 
@@ -50,42 +47,77 @@ export class RecordReadsBusy extends StoreError {
   }
 }
 
+/** Room held by one read; `release` gives it back, once. */
+export interface Room {
+  readonly bytes: number;
+  release(): void;
+}
+
 export interface RecordAdmission {
-  /** Room for `bytes` now, or null. */
-  take(bytes: number): Reservation | null;
+  /** Room for `bytes` now, or null: none is free, or others wait for it. */
+  take(bytes: number): Room | null;
   /** Room for `bytes` when there is some; null when none came in time. */
-  wait(bytes: number): Promise<Reservation | null>;
+  wait(bytes: number): Promise<Room | null>;
 }
 
-function takeNow(share: WorkShare, bytes: number): Reservation | null {
-  let room: Reservation | null = null;
-  const admission = share.request(bytes, (reservation) => (room = reservation));
-  if (room === null) admission.withdraw();
-  return room;
-}
-
-function waitFor(share: WorkShare, bytes: number, waitMs: number): Promise<Reservation | null> {
-  return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let isAdmitted = false;
-    const admission = share.request(bytes, (reservation) => {
-      isAdmitted = true;
-      if (timer !== null) clearTimeout(timer);
-      resolve(reservation);
-    });
-    if (isAdmitted) return; // at once: nothing to wait for
-    timer = setTimeout(() => {
-      if (admission.withdraw()) resolve(null);
-    }, waitMs);
-  });
+interface Waiting {
+  bytes: number;
+  admitted: (room: Room) => void;
 }
 
 export function createRecordAdmission({ bytesAtOnce, waitMs }: AdmissionLimits = RECORD_ADMISSION): RecordAdmission {
-  const share = createWorkGate({ piecesAtOnce: READS_AT_ONCE, bytesAtOnce }).share();
-  return {
-    take: (bytes) => takeNow(share, bytes),
-    wait: (bytes) => waitFor(share, bytes, waitMs),
-  };
+  const queue: Waiting[] = [];
+  let held = 0;
+  let rooms = 0;
+
+  const isFree = (bytes: number): boolean => rooms === 0 || held + bytes <= bytesAtOnce;
+
+  function hold(bytes: number): Room {
+    held += bytes;
+    rooms += 1;
+    let isHeld = true;
+    const release = () => {
+      if (!isHeld) return;
+      isHeld = false;
+      held -= bytes;
+      rooms -= 1;
+      admitWaiting();
+    };
+    return { bytes, release };
+  }
+
+  // In order of arrival: a large record is not overtaken by small ones that keep coming.
+  function admitWaiting(): void {
+    while (queue.length > 0 && isFree(queue[0].bytes)) {
+      const { bytes, admitted } = queue.shift()!;
+      admitted(hold(bytes));
+    }
+  }
+
+  const take = (bytes: number): Room | null => (queue.length === 0 && isFree(bytes) ? hold(bytes) : null);
+
+  function wait(bytes: number): Promise<Room | null> {
+    const room = take(bytes);
+    if (room !== null) return Promise.resolve(room);
+    return new Promise((resolve) => {
+      const waiting: Waiting = {
+        bytes,
+        admitted: (found) => {
+          clearTimeout(timer);
+          resolve(found);
+        },
+      };
+      const leave = () => {
+        queue.splice(queue.indexOf(waiting), 1);
+        admitWaiting(); // the next one may need less
+        resolve(null);
+      };
+      const timer = setTimeout(leave, waitMs);
+      queue.push(waiting);
+    });
+  }
+
+  return { take, wait };
 }
 
 const ofThisProcess = createRecordAdmission();
@@ -98,7 +130,7 @@ const canTellSize = (store: Reads): boolean => store.readBounded !== undefined |
  * Gives the room back after the caller has worked with the bytes: it parses them, or compares their digest, in the
  * same turn of the event loop in which it gets them.
  */
-function holdForThisTurn(room: Reservation | null): void {
+function holdForThisTurn(room: Room | null): void {
   if (room !== null) setImmediate(() => room.release());
 }
 
@@ -116,7 +148,7 @@ async function readIf(store: Reads, key: string, admit: (size: number) => boolea
   return wholeObjectOf(read, (size) => new StoreError('unavailable', `${key} is ${size} bytes, too large to read`));
 }
 
-async function readWithRoom(store: Reads, key: string, room: Reservation): Promise<GetResult> {
+async function readWithRoom(store: Reads, key: string, room: Room): Promise<GetResult> {
   try {
     const read = await readIf(store, key, (size) => size <= room.bytes);
     if (read === null) throw new StoreError('integrity', `${key} is not the size it was a moment ago`);
@@ -126,26 +158,44 @@ async function readWithRoom(store: Reads, key: string, room: Reservation): Promi
   }
 }
 
-async function readBySize(store: Reads, key: string, admission: RecordAdmission): Promise<GetResult> {
-  let room: Reservation | null = null;
-  let needed = 0;
+/** Stores whose answers did not tell a size, seen so far: they are not asked for it again. */
+const tellNoSize = new WeakSet<Reads>();
+
+/** One read by its size; `silent`: the store failed before it told one. */
+async function readOnce(store: Reads, key: string, admission: RecordAdmission) {
+  const asked: { size: number | null; room: Room | null } = { size: null, room: null };
   const admit = (size: number) => {
-    needed = size;
+    asked.size = size;
     if (size <= SMALL_BYTES) return true;
-    room = admission.take(size);
-    return room !== null;
+    asked.room = admission.take(size);
+    return asked.room !== null;
   };
-  let read: GetResult | null;
   try {
-    read = await readIf(store, key, admit);
+    return { read: await readIf(store, key, admit), size: asked.size ?? 0 };
+  } catch (error) {
+    if (asked.size === null) return 'silent' as const;
+    throw error;
   } finally {
-    holdForThisTurn(room);
+    holdForThisTurn(asked.room);
   }
-  if (read !== null) return read;
-  return readWithRoom(store, key, await roomFor(key, needed, admission));
 }
 
-async function roomFor(key: string, bytes: number, admission: RecordAdmission): Promise<Reservation> {
+async function readBySize(store: Reads, key: string, admission: RecordAdmission): Promise<GetResult> {
+  if (tellNoSize.has(store)) return readThenAdmit(store, key, admission);
+  const once = await readOnce(store, key, admission);
+  if (once === 'silent') return readAsBefore(store, key, admission);
+  if (once.read !== null) return once.read;
+  return readWithRoom(store, key, await roomFor(key, once.size, admission));
+}
+
+/** The store is down, or tells no size: a plain read says which, in its own words. */
+async function readAsBefore(store: Reads, key: string, admission: RecordAdmission): Promise<GetResult> {
+  const read = await readThenAdmit(store, key, admission);
+  tellNoSize.add(store);
+  return read;
+}
+
+async function roomFor(key: string, bytes: number, admission: RecordAdmission): Promise<Room> {
   const room = await admission.wait(bytes);
   if (room === null) throw new RecordReadsBusy(key);
   return room;
