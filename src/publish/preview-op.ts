@@ -36,6 +36,7 @@ import {
   siteReleaseKey,
 } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
+import { compiledBy } from './compilation-policy.js';
 import type { PublisherSteps } from './step-types.js';
 import { putUpload, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';

@@ -628,11 +628,12 @@ Additive: no migration of stored records.
   - **Refresh.** A commit that brings the first sitemap, takes it away or moves its target refreshes everything that can
     change (`all_mutable`), because a cache may still have what those addresses answered before. Another number of parts
     refreshes the target and the parts that come or go; more than 100 of them, everything that can change.
-  - **The first start.** The first time a server with this delivery runs on a site that has a cache and a live release,
-    it queues one refresh of everything that can change (`recovery_purge`, `all_mutable`), so that no old sitemap stays,
-    at whatever address it was. It is a durable refresh like that of a publication: sent again until every cache has
-    acknowledged it. `meta.sitemap_refresh` names the operation. `data refresh-caches`, which an update with
-    `foliwake docker` runs, does the same at once.
+  - **Caches.** No cache of the engine's keeps such an address, whatever an engine before it stored there. A Worker
+    decides before it looks into its cache. Both Varnish configurations pass every address that ends in `.xml`, whatever
+    its query string, unless it is code, media or below another reserved prefix. The server writes its configuration at
+    each start, and the Varnish of `foliwake docker` loads it within seconds. So neither an update nor a way back and
+    forth needs a purge. A cache that is not the engine's, such as a CDN in front, follows `no-store` from then on; what
+    it kept before has to be purged there once.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
   allowed names (`QUERY_CONFIG_INVALID`).
@@ -1105,7 +1106,7 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
   template); the Varnish purger sends it first, then the request's other scopes. Durable: `invalidation.all_mutable`
   on the intent, `invalidations.all_mutable` (forward-only `ALTER TABLE … DEFAULT 0`) and `purge_log.all_mutable`
   (NULL for older rows); a retry keeps the row and so the scope. The §11 recovery queues it, a redirect table that
-  cannot be compared, a sitemap that comes, goes or moves (§3.7), and once the first server with this delivery (§3.7).
+  cannot be compared, and a sitemap that comes, goes or moves (§3.7).
   Index responses (200, 304 and 404) carry `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path
   hash>,fw:<site>:index:<target>`.
 - **Worker cache (amended 2026-11-07):** see §8.6.4 for tags, the single purge and rate limits, and §8.6.5 for several caches on one site.

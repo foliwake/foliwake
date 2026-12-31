@@ -3,7 +3,7 @@
 // links, after the publisher's own recovery settled its intents.
 import type { DatabaseSync } from 'node:sqlite';
 
-import { acceptance } from '../../publish/intent-lifecycle.js';
+import { COMMITTED_STATES, acceptance } from '../../publish/intent-lifecycle.js';
 import { safeReport } from '../redirect-report.js';
 import type { PublishIntent } from '../../publish/db.js';
 import type { IntentFacts } from '../../publish/intent-facts.js';

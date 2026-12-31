@@ -2,14 +2,16 @@
 // without one.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { operationResult, operationResultSchema } from '../../dist/core/operation-result.js';
 import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { cleanupAll, live, open } from './helpers.js';
-import { ASKS, sitemapSite } from './sitemap-site.js';
+import { cleanupAll, commitCode, git, live, makeWorkspace, open, writeContent } from './helpers.js';
+import { ASKS, sitemapSite, storeCode } from './sitemap-site.js';
 
 after(cleanupAll);
 
@@ -67,12 +69,77 @@ test('a preview says what would come and go, and changes nothing', async (t) => 
   assert.deepEqual((await live(store)).ref, before);
 });
 
-test('the status says when the files are for an address the site has no more', async (t) => {
-  const { ws, store, release } = await sitemapSite(t);
+test('a preview with new code is told by that code: a sitemap that comes, one that goes, another target', async (t) => {
+  const { store, publisher, plain, release } = await sitemapSite(t);
+  const previewed = async (files) => {
+    const compilationCode = files === null ? plain : await storeCode(store, plain, files);
+    return told(await publisher.preview({ compilationCode, requestedBy: 'test' })).sitemap;
+  };
+  const comes = await previewed({ [SITE_FILE]: ASKS });
+  assert.deepEqual([comes.target, comes.none, comes.changes], ['/sitemap.xml', null, { added: 2, removed: 0 }]);
   committed(await release());
-  const moved = await open(ws, store, { liveUrl: 'https://new.example.com' });
-  t.after(() => moved.close());
-  assert.equal((await moved.status()).live.sitemap.none, 'address-changed');
+  assert.equal(await previewed(null), undefined, 'the code that goes live asks for none');
+  const moved = await previewed({ [SITE_FILE]: 'version: 1\nsitemap: { target: /map.xml }\n' });
+  assert.equal(moved.target, '/map.xml');
+  const closing = await previewed(asking(`${OPEN}deny: ["/b"]\n`));
+  assert.deepEqual([closing.urls, closing.changes], [1, { added: 0, removed: 1 }]);
+});
+
+test('a preview says why there would be no sitemap beside what else there is to know', async (t) => {
+  const { ws, publisher, release } = await sitemapSite(t);
+  committed(await release(asking(`${OPEN}deny: ["/sitemap.xml"]\n`)));
+  await writeContent(ws, 'broken.md', '---\nid: broken\npath: /broken\n---\n\n# No title in the front matter\n');
+  const { message } = committed(await publisher.preview({ requestedBy: 'test' }));
+  assert.match(message, /Pages with errors were left out of the preview: broken/);
+  assert.match(message, /No sitemap: a deny of access\.yaml matches \/sitemap\.xml\./);
+});
+
+test('the first release of a site reports like any other', async (t) => {
+  const first = async (files, options) => {
+    const ws = await makeWorkspace();
+    for (const [file, text] of Object.entries(files)) await writeFile(path.join(ws, file), text);
+    git(ws, 'add', ...Object.keys(files));
+    commitCode(ws, 'settings');
+    const store = createMemoryStore();
+    const publisher = await open(ws, store, options);
+    t.after(() => publisher.close());
+    const result = told(committed(await publisher.init({ requestedBy: 'test' })));
+    return [result.sitemap?.none, (await publisher.status()).live.sitemap?.none, (await live(store)).sr.sitemap_files];
+  };
+  const liveUrl = LIVE_URL;
+  const recorded = { origin: LIVE_URL, target: '/sitemap.xml', parts: 0, urls: 0 };
+  assert.deepEqual(await first({ [SITE_FILE]: ASKS }, { liveUrl }), [
+    'no-pages',
+    'no-pages',
+    { ...recorded, none: 'no-pages' },
+  ]);
+  const closed = asking(`${OPEN}deny: ["/sitemap.xml"]\n`);
+  assert.deepEqual(await first(closed, { liveUrl }), ['closed', 'closed', { ...recorded, none: 'closed' }]);
+  const nowhere = { ...recorded, origin: null, none: 'no-address' };
+  assert.deepEqual(await first({ [SITE_FILE]: ASKS }, {}), ['no-address', 'no-address', nowhere]);
+  assert.deepEqual(await first({ [SITE_FILE]: 'version: 1\n' }, { liveUrl }), [undefined, undefined, undefined]);
+});
+
+test('the status gives the reason of now: from what the release recorded and the address the site has', async (t) => {
+  const { ws, store, publish, release } = await sitemapSite(t);
+  const noneWith = async (liveUrl) => {
+    const publisher = await open(ws, store, { liveUrl });
+    const { sitemap } = (await publisher.status()).live;
+    publisher.close();
+    return [sitemap.none, sitemap.urls];
+  };
+  committed(await release());
+  assert.deepEqual(await noneWith(LIVE_URL), [null, 2]);
+  assert.deepEqual(await noneWith('https://new.example.com'), ['address-changed', 0]);
+  assert.deepEqual(await noneWith(null), ['no-address', 0]);
+
+  const without = await open(ws, store, { liveUrl: null });
+  t.after(() => without.close());
+  committed(await without.publish({ pages: ['a'], requestedBy: 'test' }));
+  assert.deepEqual(await noneWith(null), ['no-address', 0]);
+  assert.deepEqual(await noneWith(LIVE_URL), ['address-changed', 0], 'it was set since: a publication is what it needs');
+  committed(await publish('a'));
+  assert.deepEqual(await noneWith(LIVE_URL), [null, 2]);
 });
 
 test('a rollback that goes on without its sitemap says so', async (t) => {

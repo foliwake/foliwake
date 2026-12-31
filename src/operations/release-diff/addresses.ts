@@ -6,6 +6,7 @@
 import { routeIsOpen } from '@foliwake/origin/route-access';
 import { indexFilter } from '@foliwake/release-formats/query';
 import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 
 import { pagesById as pagesOfContent } from '../../publish/records.js';
 import { planSitemap } from '../../publish/sitemap-build.js';
@@ -47,13 +48,16 @@ function besidesQueries({ hasIcon }: CodeFacts, entries: Entries): Array<[string
 
 /** What a sitemap depends on besides the release: the live origin, and what the delivery does without rules. */
 export interface SitemapFacts {
+  /** The `sitemap` line of each code; it matters only when live has a sitemap, and is absent otherwise. */
+  settings: ReadonlyMap<CodeFacts, SitemapSetting | null>;
   origin: string | null;
   closedWithoutRules: boolean;
 }
 
 /** Where a result has its sitemap; null: it has none. */
-function sitemapOfResult({ code, entries }: Outcome, { origin, closedWithoutRules }: SitemapFacts): string | null {
-  const { sitemap: setting, chrome, access: rules } = code;
+function sitemapOfResult({ code, entries }: Outcome, { settings, origin, closedWithoutRules }: SitemapFacts): string | null {
+  const { chrome, access: rules } = code;
+  const setting = settings.get(code) ?? null;
   if (setting === null) return null;
   const access = rules === null ? ({ state: 'none' } as const) : ({ state: 'rules', config: rules.config } as const);
   const accessDigest = (rules?.digest ?? null) as Digest | null;
@@ -61,11 +65,15 @@ function sitemapOfResult({ code, entries }: Outcome, { origin, closedWithoutRule
   return planSitemap(side, origin).build ? setting.target : null;
 }
 
+/** Where live has a sitemap that its delivery shows; null: it has none. */
+export function sitemapOfLive({ sitemap_files: files }: ChannelRelease['sr'], origin: string | null): string | null {
+  return files?.manifest !== undefined && files.origin === origin ? files.target : null;
+}
+
 /** Live, with the indexes and the sitemap that its release lists. */
 function answeringLive({ sr, cr: { entries } }: ChannelRelease, code: CodeFacts, facts: SitemapFacts): Answering {
   const indexes = Object.keys(sr.indexes ?? {}).map((path): [string, AddressKind] => [path, 'index']);
-  const files = sr.sitemap_files;
-  const sitemap = files?.manifest !== undefined && files.origin === facts.origin ? files.target : null;
+  const sitemap = sitemapOfLive(sr, facts.origin);
   const addresses = new Map([
     ...indexes,
     ...(sitemap === null ? [] : [[sitemap, 'sitemap'] as [string, AddressKind]]),
@@ -126,12 +134,13 @@ export interface AddressesFrom {
  */
 export async function addressesGone({ live, code, outcomes, sitemap }: AddressesFrom): Promise<AddressGone[]> {
   const now = answeringLive(live, code, sitemap);
+  const results = outcomes.map((outcome) => ({ name: outcome.name, result: answeringResult(outcome, sitemap) }));
   const gone: AddressGone[] = [];
   for (const [path, kind] of [...now.addresses].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const when: Record<AddressGone['how'], OutcomeName[]> = { removed: [], closed: [] };
-    for (const outcome of outcomes) {
-      const how = await wayGone(path, now, answeringResult(outcome, sitemap));
-      if (how !== null) when[how].push(outcome.name);
+    for (const { name, result } of results) {
+      const how = await wayGone(path, now, result);
+      if (how !== null) when[how].push(name);
     }
     for (const how of ['removed', 'closed'] as const)
       if (when[how].length > 0) gone.push({ path, kind, how, when: when[how] });

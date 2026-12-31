@@ -10,14 +10,13 @@ import type { Digest } from '../shared/canonical.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
-import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
 import { purgeSitemap } from './sitemap-purge.js';
 import { originOf, previewSitemap, reportOf, unusableRules } from './sitemap-report.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
-import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
+import { type Replaced, type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { storeFailure } from './told-failure.js';
 
 export type SitemapStepOptions = SideSteps & SitemapStoreSteps;
@@ -48,7 +47,7 @@ export function isSitemapDue(intent: PublishIntent, { sitemap_files: files }: Si
 }
 
 /** Every page names its canonical address: all are refreshed when it moved, or when nobody knows what it was. */
-function refreshMovedPages(intent: PublishIntent, before: SiteReleaseRecord, after: SiteReleaseRecord): void {
+function refreshMovedPages(intent: PublishIntent, before: Replaced['sr'], after: SiteReleaseRecord): void {
   const known = before.sitemap_files;
   if (known !== undefined && known.origin === after.sitemap_files?.origin) return;
   required(intent.invalidation, 'invalidation', intent).all_html = true;
@@ -65,7 +64,7 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     intent: PublishIntent,
     side: SitemapSide,
     origin: string | null,
-    live: LiveState,
+    live: Replaced,
   ): Promise<SitemapFilesEntry> {
     const plan = await timings.phase('sitemap.build', async () => planSitemap(side, origin));
     const { build } = plan;
@@ -85,7 +84,7 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   async function buildSitemap(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
-    live: LiveState,
+    live: Replaced,
     entries: ContentReleaseRecord['entries'],
   ): Promise<void> {
     delete intent.sitemap_manifest;

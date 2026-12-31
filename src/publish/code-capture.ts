@@ -250,7 +250,7 @@ export function codeUpload({ store, db, ts }: PublisherCore, steps: CodeUploadSt
 }
 
 export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'readLiveRef' | 'upload'> &
-  Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'commitLoop'> &
+  Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'commitLoop' | 'rememberSettings' | 'releaseSitemap'> &
   Pick<Capture, 'resolveRepository' | 'captureCode'> &
   Pick<ReturnType<typeof codeUpload>, 'uploadCode'>;
 

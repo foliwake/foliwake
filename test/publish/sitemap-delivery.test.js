@@ -6,7 +6,7 @@ import http from 'node:http';
 import { after, describe, test } from 'node:test';
 
 import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
-import { WORKER_READ_LIMITS, startOrigin } from '@foliwake/origin/server';
+import { WORKER_READ_LIMITS, startOrigin, startSitesOrigin } from '@foliwake/origin/server';
 import { sitemapKey } from '@foliwake/release-formats/indexes';
 import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
@@ -350,6 +350,21 @@ test('what a cache kept from an older engine is never used: the old sitemap, a m
   committed(await publisher.rollbackCode({ to: legacy, requestedBy: 'test' }));
   await assertNone();
   assert.equal(cache.calls, calls);
+});
+
+test('the listener of several sites compares each live address, also when one changes', async (t) => {
+  const { store, release } = await sitemapSite(t);
+  committed(await release(rules(OPEN)));
+  const site = (id, liveUrl) => ({ id, store, liveHosts: [`${id}.localhost`], liveUrl });
+  const OTHER = 'https://other.example.com';
+  const sites = [site('one', ORIGIN), site('other', OTHER)];
+  const server = await startSitesOrigin({ channel: 'live', port: 0, sites, log() {} });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const statusOf = async (id) =>
+    (await request(server.address().port, '/sitemap-1.xml', { headers: { Host: `${id}.localhost` } })).status;
+  assert.deepEqual([await statusOf('one'), await statusOf('other')], [200, 404]);
+  server.replaceSites([site('one', OTHER), site('other', ORIGIN)]);
+  assert.deepEqual([await statusOf('one'), await statusOf('other')], [404, 200]);
 });
 
 test('the broker decides on every sitemap for good: no older owner and no token open what it refuses', async (t) => {
