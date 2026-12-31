@@ -2,7 +2,7 @@
 // nothing at all.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -22,12 +22,14 @@ before(() => {
 });
 after(() => rmSync(root, { recursive: true, force: true }));
 
+const decideNow = (site, decision, more = {}) =>
+  decideAbout({ site, decision, now, mayApprove: async () => true, ...more });
+
 /** Decides about what `showSite` showed, after `meanwhile` happened. */
 async function decide(site, choice, { meanwhile = () => {}, ...more } = {}) {
   const { report, seen } = await showSite(site, now);
   await meanwhile();
-  const decision = { choice, seen, scannedAt: report.scannedAt, by: 'user:owner' };
-  return decideAbout({ site, decision, now, ...more });
+  return decideNow(site, { choice, seen, scannedAt: report.scannedAt, by: 'user:owner' }, more);
 }
 
 const assertUntouched = (site) => {
@@ -68,6 +70,34 @@ describe('a decision', T, () => {
   });
 });
 
+describe('the right of the account', T, () => {
+  test('it is asked for before the approval is written, with the site held', async () => {
+    const { site } = await filledSite(root);
+    const order = [];
+    const mayApprove = async () => {
+      const isHeld = withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n) === 1;
+      order.push(['asked', records(site).approvals.length, removedIds(site).length, isHeld]);
+      return true;
+    };
+    const onApproved = () => order.push(['approved', records(site).approvals.length, removedIds(site).length]);
+    await decide(site, 'remove', { mayApprove, onApproved });
+    assert.deepEqual(order, [
+      ['asked', 0, 0, true],
+      ['approved', 1, 0],
+    ]);
+    assert.deepEqual(removedIds(site), DUE);
+  });
+
+  test('without a clear yes neither choice is written', async () => {
+    const { site } = await filledSite(root);
+    for (const choice of ['remove', 'keep']) {
+      const { cleaning } = await decide(site, choice, { mayApprove: async () => false });
+      assert.deepEqual([cleaning.ended, cleaning.approved], ['not-allowed', null], choice);
+    }
+    assertUntouched(site);
+  });
+});
+
 describe('nothing is approved', T, () => {
   test('when the operations are not as they were shown', async () => {
     const { site } = await filledSite(root);
@@ -91,7 +121,7 @@ describe('nothing is approved', T, () => {
     const { report, seen } = await showSite(site, now);
     const again = (await loadProjectConfig({ file, env: {} })).sites.get('docs');
     const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
-    assert.equal((await decideAbout({ site: again, decision, now })).state, 'changed');
+    assert.equal((await decideNow(again, decision)).state, 'changed');
     assertUntouched(site);
   });
 
@@ -121,16 +151,52 @@ describe('nothing is approved', T, () => {
     reader.prepare('SELECT count(*) FROM operations').get();
     assert.match((await showSite(site, now)).obstacle.detail, /somebody uses the database/);
     const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
-    assert.equal((await decideAbout({ site, decision, now })).state, 'blocked');
+    assert.equal((await decideNow(site, decision)).state, 'blocked');
     reader.close();
     assertUntouched(site);
   });
 
-  test('in the folder of another site, also not that everything is kept', async () => {
+  test('in the folder of another site: neither choice', async () => {
     const { site } = await filledSite(root);
     bind(site, { site: 'other' });
-    const { cleaning } = await decide(site, 'keep');
-    assert.deepEqual([cleaning.ended, cleaning.approved], ['blocked', null]);
+    for (const choice of ['remove', 'keep']) {
+      const { state, blocker } = await decide(site, choice);
+      assert.deepEqual([state, blocker.reason], ['blocked', 'other-site'], choice);
+    }
+    assertUntouched(site);
+  });
+
+  test('in a folder without a record, with an operation of another site: neither choice', async () => {
+    const { site } = await filledSite(root, (db) => addCore(db, { id: 'co_foreign', site: 'other' }));
+    rmSync(path.join(site.stateDir, 'site-binding.json'));
+    assert.equal((await showSite(site, now)).isOwnDatabase, false);
+    for (const choice of ['remove', 'keep']) {
+      const { state, blocker } = await decide(site, choice);
+      assert.deepEqual([state, blocker.operation], ['blocked', 'co_foreign'], choice);
+    }
+    assertUntouched(site);
+  });
+
+  test('without a state database: none is made for the approval', async () => {
+    const { site } = await filledSite(root);
+    const empty = { ...site, dbPath: path.join(site.stateDir, 'none.sqlite') };
+    const { state, blocker } = await decide(empty, 'keep');
+    assert.deepEqual([state, blocker.reason, existsSync(empty.dbPath)], ['blocked', 'missing-evidence', false]);
+  });
+
+  test('when the same site has another folder or another storage by now, with the same operations in it', async () => {
+    const { site } = await filledSite(root);
+    const elsewhere = `${site.stateDir}-copy`;
+    withDatabase(site, (db) => db.exec('PRAGMA wal_checkpoint(TRUNCATE)'));
+    cpSync(site.stateDir, elsewhere, { recursive: true });
+    const { report, seen } = await showSite(site, now);
+    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    const copy = { ...site, stateDir: elsewhere, dbPath: path.join(elsewhere, path.basename(site.dbPath)) };
+    const moved = { ...site, storageTarget: `${site.storageTarget}-other` };
+    for (const other of [copy, moved]) assert.equal((await decideNow(other, decision)).state, 'changed');
+    renameSync(site.stateDir, `${site.stateDir}-before`);
+    renameSync(elsewhere, site.stateDir); // at the same path, and still not the folder that was shown
+    assert.equal((await decideNow(site, decision)).state, 'changed');
     assertUntouched(site);
   });
 

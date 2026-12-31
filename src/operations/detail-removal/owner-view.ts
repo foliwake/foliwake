@@ -1,12 +1,13 @@
 // What the owner sees of the old operations of a site under History › Activity. It is cheap: it reads the approval, the
-// journal and the notes of the server's last look, not the operations.
+// journal and the notes of the server's last look, not the operations. So each fact has its time: what the last look
+// counted or met is told as of then, and only what is read here is told as of now.
 import { DatabaseSync } from 'node:sqlite';
 
 import { rollBack } from '../../shared/sqlite-transaction.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
-import { type LastLook, readLook } from './looks.js';
+import { type DueCount, type LastLook, readLook } from './looks.js';
 import { type Approval, type Cleaning, automaticKeepDays, isApproved, lastCleaning, readApproval } from './records.js';
 import { type KeepDays, keepDaysInForce } from './retention.js';
 import { type Blocker, DAY_MS, isUncertain } from './rule.js';
@@ -21,18 +22,25 @@ export interface DetailsProblem {
   /** `unclear`: damaged, unknown or not provable, so waiting does not help. `waiting`: busy or unfinished for long. */
   kind: 'unclear' | 'waiting';
   since: string | null;
+  /** The look of the server that met it; null: it is so now. */
+  seenAt: string | null;
   operation: string | null;
   reason: string;
   /** Null: recovery has nothing to do here. */
   finish: Finishable | null;
 }
 
+export interface DueSince extends DueCount {
+  /** What kept the lists from going at that look; null: nothing did. */
+  obstacle: { operation: string | null; reason: string } | null;
+}
+
 export interface DetailsView {
   keepDays: InForce<KeepDays>;
   approval: Approval | null;
   lastCleaning: Cleaning | null;
-  /** What could go by the setting and is not approved; null: nothing, or nobody has to be asked. */
-  due: { operations: number; bytes: number } | null;
+  /** What the last look counted and nobody has approved; null: nothing, or nobody has to be asked. */
+  due: DueSince | null;
   /** From when on the server removes by itself, while its clock has not gone on for long enough; else null. */
   startsAt: string | null;
   problem: DetailsProblem | null;
@@ -83,21 +91,24 @@ function readStored({ dbPath, id }: Site, now: Date): Stored {
   }
 }
 
-const unclear = ({ operation, detail }: Blocker, since: string | null): DetailsProblem => ({
+type Seen = Pick<DetailsProblem, 'since' | 'seenAt'>;
+const NOW_SEEN: Seen = { since: null, seenAt: null };
+
+const unclear = ({ operation, detail }: Blocker, seen: Seen): DetailsProblem => ({
   kind: 'unclear',
-  since,
+  ...seen,
   operation,
   reason: detail,
   finish: null,
 });
 
 function problemOfLook({ look, finish }: Stored, now: Date): DetailsProblem | null {
-  const problem = look?.problem ?? null;
-  if (problem === null) return null;
-  const { reason, blocker, since } = problem;
-  if (blocker !== null && isUncertain(blocker)) return unclear(blocker, since);
+  if (look === null || look.problem === null) return null;
+  const { reason, blocker, since } = look.problem;
+  const seen = { since, seenAt: look.at };
+  if (blocker !== null && isUncertain(blocker)) return unclear(blocker, seen);
   if (now.getTime() - Date.parse(since) < PATIENCE_MS) return null;
-  return { kind: 'waiting', since, operation: blocker?.operation ?? null, reason, finish };
+  return { kind: 'waiting', ...seen, operation: blocker?.operation ?? null, reason, finish };
 }
 
 const isKept = (approval: Approval | null, setting: KeepDays): boolean =>
@@ -109,8 +120,12 @@ function startOf({ approval, look }: Stored, setting: KeepDays, now: Date): stri
 }
 
 function dueOf({ approval, look }: Stored, setting: KeepDays): DetailsView['due'] {
-  if (look === null || look.due.operations === 0 || isKept(approval, setting)) return null;
-  return isApproved(approval, setting) ? null : look.due;
+  const due = look?.due ?? null;
+  if (look === null || due === null || due.operations === 0) return null;
+  if (isKept(approval, setting) || isApproved(approval, setting)) return null;
+  const { problem } = look;
+  const obstacle = problem === null ? null : { operation: problem.blocker?.operation ?? null, reason: problem.reason };
+  return { ...due, obstacle };
 }
 
 /** While everything is kept, nothing can stand in the way of a removal. */
@@ -125,13 +140,14 @@ export async function detailsView(site: Site, now = new Date()): Promise<Details
     blocker = unreadable(`the state database cannot be read (${(error as Error).message})`);
   }
   blocker ??= folder.blockersWith(stored.hasPublications).find(isUncertain);
-  const problem = blocker === undefined ? problemOfLook(stored, now) : unclear(blocker, null);
+  const found = blocker === undefined ? problemOfLook(stored, now) : unclear(blocker, NOW_SEEN);
+  const problem = isKept(stored.approval, keepDays.value) ? null : found;
   return {
     keepDays,
     approval: stored.approval,
     lastCleaning: stored.lastCleaning,
-    due: blocker === undefined ? dueOf(stored, keepDays.value) : null,
+    due: found === null ? dueOf(stored, keepDays.value) : null, // else the problem says what there is to say
     startsAt: startOf(stored, keepDays.value, now),
-    problem: isKept(stored.approval, keepDays.value) ? null : problem,
+    problem,
   };
 }

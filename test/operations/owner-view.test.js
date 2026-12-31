@@ -37,6 +37,7 @@ describe('something to decide', T, () => {
     await look(site);
     const { due, problem, approval, startsAt } = await detailsView(site, NOW);
     assert.equal(due.operations, DUE.length);
+    assert.deepEqual([due.at, due.keepDays, due.obstacle], [NOW.toISOString(), 90, null]);
     assert.deepEqual([problem, approval, startsAt], [null, null, null]);
     for (const [approved, expected] of [
       [90, false],
@@ -47,6 +48,26 @@ describe('something to decide', T, () => {
       approve(site, approved);
       assert.equal((await detailsView(site, NOW)).due !== null, expected, String(approved));
     }
+  });
+
+  test('a setting that was changed since: the count keeps the one that it was made with', async () => {
+    const site = await siteWith();
+    await look(site);
+    const { due, keepDays } = await detailsView({ ...site, operationDetails: { keepDays: 30 } }, NOW);
+    assert.deepEqual([due.keepDays, keepDays.value], [90, 30]);
+  });
+
+  test('a count of an earlier version, without time and setting, is not told; the next look adds them', async () => {
+    const site = await siteWith();
+    await look(site);
+    withDatabase(site, (db) => {
+      for (const column of ['counted_at', 'counted_keep_days']) {
+        db.exec(`ALTER TABLE operation_looks DROP COLUMN ${column}`);
+      }
+    });
+    assert.equal((await detailsView(site, NOW)).due, null);
+    await look(site);
+    assert.equal((await detailsView(site, NOW)).due.at, NOW.toISOString());
   });
 
   test('nothing with the setting "forever", and nothing without a database', async () => {
@@ -73,8 +94,9 @@ describe('something in the way', T, () => {
     const site = await siteWith();
     withDatabase(site, (db) => addCore(db, { id: 'co_broken', result: '{' }));
     await look(site);
-    const { problem } = await detailsView(site, NOW);
+    const { problem, due } = await detailsView(site, NOW);
     assert.deepEqual([problem.kind, problem.operation, problem.finish], ['unclear', 'co_broken', null]);
+    assert.deepEqual([problem.seenAt, due], [NOW.toISOString(), null]);
   });
 
   test('the folder of another site and a file that is no database: without any look', async () => {
@@ -98,7 +120,9 @@ describe('something in the way', T, () => {
     const site = await siteWith();
     withDatabase(site, (db) => addCore(db, { id: 'co_now', state: 'running' })); // its lease has run out
     await look(site);
-    assert.equal((await detailsView(site, after_(6.9))).problem, null);
+    const early = await detailsView(site, after_(6.9));
+    assert.equal(early.problem, null);
+    assert.deepEqual([early.due.operations, early.due.obstacle.operation], [DUE.length, 'co_now']);
     const { problem } = await detailsView(site, after_(7));
     assert.deepEqual([problem.kind, problem.since], ['waiting', NOW.toISOString()]);
     assert.deepEqual(problem.finish, { kind: 'operation', id: 'co_now' });

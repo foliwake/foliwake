@@ -13,6 +13,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
 import { rollBack } from '../../shared/sqlite-transaction.js';
+import { storedKeepDays } from './records.js';
+import type { KeepDays } from './retention.js';
 import { type Blocker, DAY_MS } from './rule.js';
 
 export const LOOKS_TABLE = 'operation_looks';
@@ -30,8 +32,12 @@ CREATE TABLE IF NOT EXISTS ${LOOKS_TABLE} (
   reason TEXT,
   blocker TEXT,
   due_operations INTEGER NOT NULL DEFAULT 0,
-  due_bytes INTEGER NOT NULL DEFAULT 0
+  due_bytes INTEGER NOT NULL DEFAULT 0,
+  counted_at TEXT,
+  counted_keep_days TEXT
 );`;
+/** When the due operations were counted, and by which setting. A table of an earlier version does not have them. */
+const ADDED_COLUMNS = ['counted_at', 'counted_keep_days'] as const;
 
 const LONGEST_GAP_MS = 2 * DAY_MS;
 const OBSERVED_FOR_MS = 7 * DAY_MS;
@@ -48,11 +54,19 @@ export interface Observation {
   isSettled: boolean;
 }
 
-/** How a look ended. `due`: what the setting would let go, and has not gone. */
+/** What a setting would let go, and has not gone: as it was counted at one time, by the setting of that time. */
+export interface DueCount {
+  operations: number;
+  bytes: number;
+  at: string;
+  keepDays: KeepDays;
+}
+
+/** How a look ended. */
 export interface LookNote {
   /** Why it could not do its work; null: it could. */
   problem: { reason: string; blocker: Blocker | null } | null;
-  due: { operations: number; bytes: number };
+  due: DueCount;
 }
 
 /** The connection for the notes; null: there is no database, and none is made. */
@@ -82,10 +96,23 @@ export function forgetLooks(dbPath: string): void {
   }
 }
 
+function addMissingColumns(db: DatabaseSync): void {
+  const known = new Set(
+    db
+      .prepare('SELECT name FROM pragma_table_info(?)')
+      .all(LOOKS_TABLE)
+      .map(({ name }) => name),
+  );
+  for (const column of ADDED_COLUMNS) {
+    if (!known.has(column)) db.exec(`ALTER TABLE ${LOOKS_TABLE} ADD COLUMN ${column} TEXT`);
+  }
+}
+
 function inTransaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(SCHEMA);
+    addMissingColumns(db);
     const result = work();
     db.exec('COMMIT');
     return result;
@@ -154,29 +181,40 @@ export function isClockSteady(db: DatabaseSync, site: string, now: Date): boolea
 
 const GOOD = `UPDATE ${LOOKS_TABLE}
   SET good_at = seen_at, failing_since = NULL, failures = 0, reason = NULL, blocker = NULL,
-      due_operations = ?, due_bytes = ? WHERE site = ? AND look = ?`;
+      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ? WHERE site = ? AND look = ?`;
 // The start of the trouble never lies after the look: a clock that was ahead then would hide it for too long.
 const BAD = `UPDATE ${LOOKS_TABLE}
   SET failing_since = MIN(COALESCE(failing_since, seen_at), seen_at), failures = failures + 1, reason = ?, blocker = ?,
-      due_operations = ?, due_bytes = ? WHERE site = ? AND look = ?`;
+      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ? WHERE site = ? AND look = ?`;
 
 /** Notes how a look ended; nothing when another look at the site has begun since: that one says more. */
 export function noteResult(db: DatabaseSync, site: string, look: string, { problem, due }: LookNote): void {
+  const counted = [due.operations, due.bytes, due.at, String(due.keepDays)];
   inTransaction(db, () => {
     if (problem === null) {
-      db.prepare(GOOD).run(due.operations, due.bytes, site, look);
+      db.prepare(GOOD).run(...counted, site, look);
       return;
     }
     const blocker = problem.blocker === null ? null : JSON.stringify(problem.blocker);
-    db.prepare(BAD).run(problem.reason, blocker, due.operations, due.bytes, site, look);
+    db.prepare(BAD).run(problem.reason, blocker, ...counted, site, look);
   });
 }
 
 /** What the last look left. */
 export interface LastLook {
   settledAt: string;
-  due: LookNote['due'];
+  /** When it looked. */
+  at: string;
+  /** Null: it was counted by an earlier version, which did not note when and by which setting. */
+  due: DueCount | null;
   problem: (NonNullable<LookNote['problem']> & { since: string }) | null;
+}
+
+function dueIn(row: Row): DueCount | null {
+  const { counted_at: at, counted_keep_days: keepDays } = row;
+  if (typeof at !== 'string' || typeof keepDays !== 'string') return null;
+  const counts = { operations: Number(row.due_operations), bytes: Number(row.due_bytes) };
+  return { ...counts, at, keepDays: storedKeepDays(keepDays) };
 }
 
 /** Null: the server has not looked at the site yet. Throws when the row cannot be read. */
@@ -186,9 +224,11 @@ export function readLook(db: DatabaseSync, site: string): LastLook | null {
   if (!row) return null;
   const blocker = row.blocker === null ? null : (JSON.parse(String(row.blocker)) as Blocker);
   const problem = { reason: String(row.reason), blocker, since: String(row.failing_since) };
+  const due = dueIn(row);
   return {
     settledAt: new Date(timeIn(row.unbroken_since) + OBSERVED_FOR_MS).toISOString(),
-    due: { operations: Number(row.due_operations), bytes: Number(row.due_bytes) },
+    at: due?.at ?? String(row.seen_at),
+    due,
     problem: row.failing_since === null ? null : problem,
   };
 }

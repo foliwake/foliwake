@@ -170,7 +170,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   // ---- end Worker B
 
-  const details = new OperationDetails(configFile);
+  const details = new OperationDetails({ configFile, isOwner: accounts.alive });
   const runCheck = siteCheckRunner({ configFile, checkTimeoutMs, resolvedSite });
 
   async function api(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -249,7 +249,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       // Explicit Sync / Preview / Publish as jobs; progress and results by polling `…/operations`.
       if (rest.startsWith('/operation-details')) {
         const { site } = await resolvedSite(siteId);
-        const asked = { method, rest: rest.slice('/operation-details'.length), site, principal: ctx.actor };
+        const asked = { method, rest: rest.slice('/operation-details'.length), site, session: current };
         return send(res, ...(await details.api(asked, body)));
       }
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));

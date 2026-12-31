@@ -68,6 +68,11 @@ export interface CleaningRequest {
   clock?: () => Date;
   /** Set when the person keeps everything whatever the setting says: that is approved, and nothing goes. */
   approves?: typeof FOREVER;
+  /**
+   * Whether whoever said yes may still decide. It is asked as the last thing before the approval is written, with the
+   * site held; anything but a clear yes writes nothing.
+   */
+  mayApprove?: () => Promise<boolean>;
   /** Ends the run after the batch that is being done. */
   signal?: AbortSignal;
   limits?: BatchLimits;
@@ -148,11 +153,19 @@ function refuseOtherSetting({ request }: Run, keepDays: KeepDays): void {
   throw new Stop('setting-changed', `the setting keepDays is ${keepDays} now, not ${shown} as it was shown`);
 }
 
+/** Reading a long history and waiting for the site takes time, in which an account can lose its right. */
+async function refuseWithoutRight({ request: { mayApprove, signal } }: Run): Promise<void> {
+  if (mayApprove === undefined || (await mayApprove())) return;
+  if (signal?.aborted) throw new Stop('stopped', 'it was stopped');
+  throw new Stop('not-allowed', 'the account may not decide about this site any more');
+}
+
 /** `work` with everything held that it depends on: done at once, or refused when somebody else is at work. */
 async function holding<T>(run: Run, name: CommitName, work: (folder: StateFolder) => T): Promise<T> {
   const { site } = run.request;
   return run.lock.run('operation gc', async () => {
     const folder = await readStateFolder(site); // changed only under the lease
+    if (name === 'approval') await refuseWithoutRight(run);
     return withPolicy(site, (keepDays) =>
       inCommit(run, name, () => {
         refuseOtherSetting(run, keepDays);

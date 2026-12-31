@@ -70,6 +70,7 @@ const RESULTS: Record<CleaningResult['ended'], LookResult> = {
   'setting-changed': 'changed',
   'approval-changed': 'changed',
   'clock-changed': 'changed',
+  'not-allowed': 'changed', // only of a person's decision
   failed: 'failed',
 };
 
@@ -87,15 +88,17 @@ async function clean(request: LookRequest, found: InspectedSite, { isSettled }: 
 }
 
 /** What the setting would let go, without what has just gone: the setting is never longer than the time of the run. */
-function dueAfter({ removable }: SiteDetailReport, removed: Removed | null): LookNote['due'] {
-  const due = { operations: 0, bytes: 0 };
+function dueAfter(report: SiteDetailReport, removed: Removed | null): LookNote['due'] {
+  const { removable, scannedAt: at, keepDays } = report;
+  const due = { operations: 0, bytes: 0, at, keepDays: keepDays.value };
   for (const { operations, bytes } of Object.values(removable)) {
     due.operations += operations;
     due.bytes += bytes;
   }
   if (removed === null) return due;
   const gone = removed.previews + removed.publications + removed.syncs;
-  return { operations: Math.max(0, due.operations - gone), bytes: Math.max(0, due.bytes - removed.bytes) };
+  const operations = Math.max(0, due.operations - gone);
+  return { ...due, operations, bytes: Math.max(0, due.bytes - removed.bytes) };
 }
 
 /** What the table keeps of the look; null: it says nothing of the site. A run that removed something got its turn. */

@@ -27,15 +27,42 @@ export interface ChildRequest<T extends Task = Task> {
   task: T;
 }
 
-/** `answer` null: the configuration has no such site any more. */
-export type ChildMessage = { approved: true } | { answer: Answers[Task['kind']] | null } | { problem: string };
+/**
+ * `asks`: the account may have lost its right since the server looked, so the server says it again (ParentMessage).
+ * `answer` null: the configuration has no such site any more.
+ */
+export type ChildMessage =
+  { asks: 'may-approve' } | { approved: true } | { answer: Answers[Task['kind']] | null } | { problem: string };
+
+/** The answer of the server to `asks`. */
+export interface ParentMessage {
+  mayApprove: boolean;
+}
+
+/** What the process of a decision needs from the server while it works. */
+export interface DecisionParent {
+  /** Whether the account may still decide; one that fails is a no. */
+  mayApprove: () => Promise<boolean>;
+  /** The approval is written. */
+  onApproved: () => void;
+}
+
+/** Of a task that approves nothing. */
+const NO_DECISION: DecisionParent = { mayApprove: async () => false, onApproved: () => {} };
+
+async function answerWhether(child: ChildProcess, { mayApprove }: DecisionParent): Promise<void> {
+  const answer: ParentMessage = { mayApprove: await mayApprove().catch(() => false) };
+  if (child.connected) child.send(answer, () => {}); // a process that is gone by now says so with its end
+}
 
 /** Resolves when the process has ended, with its last message; null: it ended without one. */
-async function lastMessageOf(child: ChildProcess, onApproved: () => void): Promise<ChildMessage | null> {
+async function lastMessageOf(child: ChildProcess, parent: DecisionParent): Promise<ChildMessage | null> {
   let last: ChildMessage | null = null;
-  child.on('message', (message) => {
-    last = message as ChildMessage;
-    if ('approved' in last) onApproved();
+  child.on('message', (received) => {
+    const message = received as ChildMessage;
+    if ('asks' in message) void answerWhether(child, parent);
+    else if ('approved' in message) parent.onApproved();
+    else last = message;
   });
   await once(child, 'close');
   return last;
@@ -60,7 +87,7 @@ function childEnvironment(): NodeJS.ProcessEnv {
 export async function doInChild<T extends Task>(
   request: ChildRequest<T>,
   signal: AbortSignal,
-  onApproved: () => void = () => {},
+  parent: DecisionParent = NO_DECISION,
 ): Promise<Answers[T['kind']] | null> {
   if (signal.aborted) return null;
   const child = fork(CHILD, [], {
@@ -74,7 +101,7 @@ export async function doInChild<T extends Task>(
   };
   signal.addEventListener('abort', onStop, { once: true });
   try {
-    const ending = lastMessageOf(child, onApproved);
+    const ending = lastMessageOf(child, parent);
     child.send(request, () => {}); // a process that is gone by now says so with its end
     const last = await ending;
     // The child answers the task that it was given.

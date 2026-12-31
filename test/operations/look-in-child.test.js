@@ -89,21 +89,61 @@ describe('a look in a process of its own', T, () => {
     await assert.rejects(look(`${file}.not`, 'docs', signal), /cannot read the file/);
   });
 
-  test('the numbers, and a decision about them: the approval is told before the removal ends', async () => {
-    const { file, site } = await readySite();
+  test('the numbers, and a decision about them: the right, then the approval, then the removal', async () => {
+    const { file, site } = await readySite(longHistory);
     const { signal } = new AbortController();
     const request = (task) => ({ configFile: file, site: 'docs', task });
     const { report, seen } = await doInChild(request({ kind: 'show' }), signal);
     assert.equal(report.blocked, null);
     const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
-    let removedThen = null;
-    const onApproved = () => {
-      removedThen = removedIds(site).length;
+    const before_ = records(site).approvals;
+    const order = [];
+    const mayApprove = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200)); // the process waits for the answer
+      order.push(['asked', records(site).runs.length, removedIds(site).length]);
+      return true;
     };
-    const { cleaning } = await doInChild(request({ kind: 'decide', decision }), signal, onApproved);
-    assert.deepEqual([cleaning.ended, cleaning.approved], ['done', 90]);
-    assert.notEqual(removedThen, null);
-    for (const id of DUE) assert.ok(removedIds(site).includes(id), id);
+    const onApproved = () => order.push(['approved', records(site).approvals.length, removedIds(site).length < 200]);
+    const { cleaning } = await doInChild(request({ kind: 'decide', decision }), signal, { mayApprove, onApproved });
+    assert.deepEqual([cleaning.ended, cleaning.approved, before_.length], ['done', 90, 1]);
+    assert.deepEqual(order, [
+      ['asked', 0, 0],
+      ['approved', 1, true],
+    ]);
+    assert.equal(removedIds(site).length, 200);
+  });
+
+  test('a decision without a clear yes of the server writes nothing', async () => {
+    const { file, site } = await filledSite(root);
+    const { signal } = new AbortController();
+    const request = (task) => ({ configFile: file, site: 'docs', task });
+    const failing = async () => {
+      throw new Error('the accounts cannot be read');
+    };
+    for (const mayApprove of [undefined, async () => false, async () => 'yes', failing]) {
+      const { report, seen } = await doInChild(request({ kind: 'show' }), signal);
+      const decision = { choice: 'remove', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+      const onApproved = () => assert.fail('it was approved');
+      const parent = mayApprove && { mayApprove, onApproved };
+      const { cleaning } = await doInChild(request({ kind: 'decide', decision }), signal, parent);
+      assert.deepEqual([cleaning.ended, cleaning.approved], ['not-allowed', null]);
+    }
+    assert.deepEqual([records(site), removedIds(site)], [{ approvals: [], runs: [] }, []]);
+  });
+
+  test('the server is gone while the process waits for its answer: nothing is written', async () => {
+    const { file, site } = await filledSite(root);
+    const { signal } = new AbortController();
+    const { report, seen } = await doInChild({ configFile: file, site: 'docs', task: { kind: 'show' } }, signal);
+    const decision = { choice: 'keep', seen, scannedAt: report.scannedAt, by: 'user:owner' };
+    const child = fork(CHILD, [], { execArgv: ['--no-warnings'], timeout: 30_000 });
+    const ended = once(child, 'exit');
+    child.send({ configFile: file, site: 'docs', task: { kind: 'decide', decision } });
+    const [message] = await once(child, 'message');
+    assert.deepEqual(message, { asks: 'may-approve' });
+    child.disconnect();
+    assert.deepEqual(await ended, [0, null]);
+    assert.deepEqual(records(site).approvals, []);
   });
 
   test('the server ends: the process ends after its batch, and the journal says how it ended', async () => {

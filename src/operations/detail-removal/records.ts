@@ -51,7 +51,8 @@ export interface Approval {
   at: string;
 }
 
-function storedKeepDays(text: unknown): KeepDays {
+/** Throws when it is no time that lists can stay. */
+export function storedKeepDays(text: unknown): KeepDays {
   const value = text === FOREVER ? FOREVER : Number(text);
   if (!isKeepDays(value)) throw new Error('what was approved for the site cannot be read');
   return value;
@@ -87,9 +88,20 @@ export function automaticKeepDays(approval: Approval | null, setting: KeepDays):
 
 export type Counts = Record<Group, number>;
 
-/** Why a run ended; null: it has not, or its process stopped. What it removed until then is in its row all the same. */
+/**
+ * Why a run ended; null: it has not, or its process stopped. What it removed until then is in its row all the same.
+ * `not-allowed`: whoever said yes may not decide any more, so the run never began.
+ */
 export type Ending =
-  'done' | 'stopped' | 'busy' | 'blocked' | 'setting-changed' | 'approval-changed' | 'clock-changed' | 'failed';
+  | 'done'
+  | 'stopped'
+  | 'busy'
+  | 'blocked'
+  | 'setting-changed'
+  | 'approval-changed'
+  | 'clock-changed'
+  | 'not-allowed'
+  | 'failed';
 
 export interface Cleaning extends Counts {
   id: string;
