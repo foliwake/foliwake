@@ -164,8 +164,10 @@ function filesOf(side: SitemapSide, origin: string, cut: readonly Line[][], limi
     ),
   );
   const [, ...partRoutes] = sitemapRoutes(target, parts.length);
-  const names = partRoutes.map((route) => `<sitemap>${locOf(origin, route, limits)}</sitemap>
-`);
+  const names = partRoutes.map(
+    (route) => `<sitemap>${locOf(origin, route, limits)}</sitemap>
+`,
+  );
   const index = xmlFile(INDEX, names);
   refuseLarge('an index', index, limits);
   const paths = cut.flatMap((lines) => lines.map(({ path }) => path));
