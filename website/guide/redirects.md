@@ -163,7 +163,8 @@ The page still answers in preview, so the preview lists the row as occupied.
 2. Call `channels.unpublish` with the same site, release IDs and pages, `includeRedirects: true` and the
    returned `redirectReview`. Only rows still omitted in this review need `acceptRedirectOmissions: true`.
 3. Check both acceptance flags and try the old address on live. After a successful removal, delete or exclude
-   the retired page file before the next full preview so the page stays out.
+   the retired page file before the next full preview so the page stays out. A file that is still in the source
+   brings the page back into that preview, and the next table you publish drops its redirect.
 
 Only removing the page that owns the address on live can activate its saved row. Removing a draft from preview
 or publishing the table alone leaves that row out. For a page that moves, preview its new path and publish the
