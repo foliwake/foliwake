@@ -112,7 +112,10 @@ function dueAfter({ removable }: SiteDetailReport, removed: Removed | null): Loo
 }
 
 /** What the table keeps of the look; null: it says nothing of the site. A run that removed something got its turn. */
-function noteOf({ result, reason, blocker, removed, isLockForeign }: Outcome, report: SiteDetailReport): Omit<LookNote, 'isSettled'> | null {
+function noteOf(
+  { result, reason, blocker, removed, isLockForeign }: Outcome,
+  report: SiteDetailReport,
+): Omit<LookNote, 'isSettled'> | null {
   if (result === 'stopped' || result === 'changed' || result === 'empty') return null;
   const due = dueAfter(report, removed);
   const hadItsTurn = result === 'busy' && !isLockForeign && (removed?.batches ?? 0) > 0;

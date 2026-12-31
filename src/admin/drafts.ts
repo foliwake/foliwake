@@ -310,7 +310,8 @@ export class SetupDrafts {
       if (body.revision !== before) throw conflict(before);
       if (body.configRevision === undefined) throw new ApiError(400, 'BAD_REQUEST', 'The request needs "configRevision" (null when the configuration file does not exist yet).');
       const startedAt = new Date().toISOString();
-      const response = await this.#o.configLock.run(() => createNewSite(this.#o.ctx, { revision: body.configRevision, site: record.site }));
+      const request = { revision: body.configRevision, site: record.site };
+      const response = await this.#o.configLock.run(() => createNewSite(this.#o.ctx, request));
       const at = new Date().toISOString();
       record.finalized = { siteId: String(record.site.id), configRevision: response.revision, at, nextSteps: response.nextSteps };
       record.stage = 'preview';

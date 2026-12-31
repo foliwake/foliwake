@@ -16,7 +16,13 @@ import { FileLockBusy } from '../../shared/file-lock.js';
 import { sleep } from '../../shared/sleep.js';
 import { rollBack } from '../../shared/sqlite-transaction.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
-import { type LeaseHolder, type StateLock, StateLockedError, createStateLock, readStateLock } from '../../shared/state-lock.js';
+import {
+  type LeaseHolder,
+  type StateLock,
+  StateLockedError,
+  createStateLock,
+  readStateLock,
+} from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER } from '../../sources/snapshot-retention.js';
 import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';

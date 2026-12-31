@@ -99,7 +99,7 @@ describe('the seven days begin again and again', T, () => {
   const later = (days) => new Date(NOW.getTime() + days * DAY_MS);
   const lookOn = (site, days) => look(site, { now: () => later(days) });
 
-  test('the third time without a removal that is due, the look says why and what to do; a good week ends that', async () => {
+  test('the third time while lists are due, the look says why and what to do; a good week ends that', async () => {
     const { site } = await filledSite(root);
     approve(site, 90);
     const results = [];
@@ -107,7 +107,10 @@ describe('the seven days begin again and again', T, () => {
     assert.deepEqual([results, noted(site).restarts], [['good', 'good', 'good'], 2]);
     const { result, reason } = await lookOn(site, 9);
     assert.equal(result, 'held');
-    assert.match(reason, /did not look at the site for more than 48 hours\. .*`foliwake operation gc --site docs --apply`/);
+    assert.match(
+      reason,
+      /did not look at the site for more than 48 hours\. .*`foliwake operation gc --site docs --apply`/,
+    );
     const { problem, failures, restarts } = noted(site);
     assert.deepEqual([problem, failures, restarts], ['held', 1, 3]);
     for (let day = 10; day <= 16; day++) await lookOn(site, day);
@@ -268,7 +271,10 @@ test('a lock of another computer is told also when nothing is due, or something 
     const { result, isLockForeign, reason } = await look(site);
     assert.deepEqual([result, isLockForeign, noted(site).problem], ['busy', true, 'locked']);
     assert.match(reason, /publish works on it since .* on the-old-container$/);
-    assert.equal(withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n), 1);
+    assert.equal(
+      withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n),
+      1,
+    );
   }
 });
 

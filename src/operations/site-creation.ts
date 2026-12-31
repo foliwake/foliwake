@@ -69,7 +69,11 @@ export const clearBundles = (stateDir: string): Promise<void> => rm(path.join(st
  * the configuration was written. Then the mark (`registered`), and for `newSite`, the site that is created, the mark
  * that it has no time before (detail-removal/new-site-mark.ts).
  */
-export async function claimFolders({ stateDir, codeRoot }: { stateDir: string; codeRoot: string }, entry: string, newSite?: string): Promise<string> {
+export async function claimFolders(
+  { stateDir, codeRoot }: { stateDir: string; codeRoot: string },
+  entry: string,
+  newSite?: string,
+): Promise<string> {
   const list = (dir: string) => readdir(dir).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
   if ((await list(codeRoot)).length) throw new ProvisioningError('SITE_STATE_EXISTS', `${codeRoot} is not empty`);
   const held = (await list(stateDir)).filter((name) => !['creation', 'creation.lock', NEW_SITE_FILE].includes(name));

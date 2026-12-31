@@ -3,7 +3,16 @@
 // It names the site and the folder, so a copied or restored folder has no valid one, and it can be used once: whoever
 // uses it removes it first.
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 export const NEW_SITE_FILE = 'new-site.json';

@@ -54,8 +54,8 @@ export interface Observation {
 }
 
 /**
- * What stands in the way. `held`: lists are due and approved, but the period begins again and again. `locked`: a process
- * of another host name has the site, and only a person can tell whether it is gone.
+ * What stands in the way. `held`: lists are due and approved, but the period begins again and again. `locked`: a
+ * process of another host name has the site, and only a person can tell whether it is gone.
  */
 export type ProblemKind = 'blocked' | 'busy' | 'failed' | 'held' | 'locked';
 
@@ -183,9 +183,8 @@ export function noteSeen(db: DatabaseSync, site: string, scannedAt: string, cloc
  */
 function noteBreak(db: DatabaseSync, site: string, row: Row, now: number, reason: string): void {
   const latest = new Date(Math.max(now, timeIn(row.seen_at) || now)).toISOString();
-  db.prepare(
-    `UPDATE ${LOOKS_TABLE} SET seen_at = ?, unbroken_since = ?, restarts = restarts + 1, restart_reason = ? WHERE site = ?`,
-  ).run(latest, latest, reason, site);
+  const changes = 'seen_at = ?, unbroken_since = ?, restarts = restarts + 1, restart_reason = ?';
+  db.prepare(`UPDATE ${LOOKS_TABLE} SET ${changes} WHERE site = ?`).run(latest, latest, reason, site);
 }
 
 /**
