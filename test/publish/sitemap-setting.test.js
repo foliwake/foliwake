@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { publicOrigin } from '@foliwake/release-formats/discovery';
-import { isSitemapShaped } from '@foliwake/release-formats/query';
+import { isSitemapShaped, sitemapTargetProblem } from '@foliwake/release-formats/query';
 import { DEFAULT_SITE_CONFIG, SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import {
   SITEMAP_PARTS_LIMIT,
@@ -21,7 +21,17 @@ import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { createSiteContext } from '../../dist/sites/context.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { liveUrlOrigin } from '../../packages/origin/dist/live-delivery.js';
-import { cleanupAll, commitCode, git, live, makeWorkspace, open, readJson } from './helpers.js';
+import {
+  cleanupAll,
+  commitCode,
+  git,
+  helpPage,
+  live,
+  makeWorkspace,
+  open,
+  readJson,
+  writeContent,
+} from './helpers.js';
 import { makeProject } from './sites-helpers.js';
 
 after(cleanupAll);
@@ -80,6 +90,17 @@ test('parts are numbered beside the target, and every part of an accepted target
   }
   assert.match(sitemapSettingTargetProblem(ofLength(195)), /is too long: its part .*-50000\.xml" is longer than 200/);
   assert.match(sitemapSettingTargetProblem(ofLength(201)), /^is longer than 200 characters$/);
+});
+
+test('a target that delivery takes for a file under an asset prefix is refused, in site.yaml only', () => {
+  for (const target of ['/news/_fw/media/map.xml', '/_fw/code/v1/map.xml']) {
+    assert.match(sitemapSettingTargetProblem(target), /served under an asset prefix/, target);
+    assert.match(parse(`sitemap: { target: ${target} }\n`).problems[0], /served under an asset prefix/);
+    assert.equal(sitemapTargetProblem(target), null, 'the target of query.yaml is checked as before');
+  }
+  for (const target of ['/news/_fw/map.xml', '/news/media/map.xml', '/_fw/codes/map.xml']) {
+    assert.equal(sitemapSettingTargetProblem(target), null, target);
+  }
 });
 
 test('the site code reader reports the line as not available yet', async () => {
@@ -158,6 +179,38 @@ test('an operation pins the live origin, http too; without an address it has no 
 
   const none = await pinnedOrigins({});
   assert.equal(Object.hasOwn(none.intent, 'live_origin'), false);
+});
+
+test('a recovered operation keeps the live origin of its start, also when it is prepared again', async () => {
+  const store = createMemoryStore();
+  const ws = await makeWorkspace();
+  let isArmed = false;
+  const crash = () => {
+    if (isArmed) throw new Error('simulated crash');
+  };
+  const first = await open(ws, store, { liveUrl: 'https://old.example.com', hooks: { beforeCas: crash } });
+  await first.init({ requestedBy: 'test' });
+  await writeContent(ws, 'help.md', helpPage('Help, changed.'));
+  isArmed = true;
+  await assert.rejects(first.publish({ pages: ['help'] }), /simulated crash/);
+  first.close();
+
+  // Another state directory publishes meanwhile, so the recovered write is lost and prepared again.
+  const other = await makeWorkspace();
+  const second = await open(other, store, { dbPath: path.join(other, '.foliwake', 'other.sqlite') });
+  assert.equal((await second.publish({ pages: ['home'] })).state, 'committed');
+  second.close();
+
+  const intents = [];
+  const hooks = { beforeCas: (intent) => intents.push(intent) };
+  const restarted = await open(ws, store, { liveUrl: 'https://new.example.com', hooks });
+  const { operations } = await restarted.recover();
+  restarted.close();
+  assert.equal(operations.find(({ kind }) => kind === 'content_publish').state, 'committed');
+  assert.deepEqual(
+    intents.map(({ kind, live_origin: origin }) => [kind, origin]),
+    [['content_publish', 'https://old.example.com']],
+  );
 });
 
 test('a site gives its publisher the address of its own configuration', async (t) => {

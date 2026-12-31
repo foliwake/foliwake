@@ -6,6 +6,7 @@
 // The target is an index of numbered parts beside it: /sitemap.xml, /sitemap-1.xml, /sitemap-2.xml. The parser accepts
 // the line, and nothing is built from it yet: a code release that has it is refused when it is prepared
 // (SITEMAP_UNAVAILABLE). The `sitemap` of `query.yaml` is another setting (query.ts).
+import { unprefixedAssetPath } from './delivery-paths.js';
 import { sitemapTargetProblem } from './query.js';
 
 /** The parts one index may name (sitemaps.org). */
@@ -35,6 +36,8 @@ export function sitemapPartPath(target: string, number: number): string {
 export function sitemapSettingTargetProblem(target: string): string | null {
   const problem = sitemapTargetProblem(target);
   if (problem !== null) return problem;
+  // Delivery takes such a path for a code or media file under an asset prefix, the parts beside it too.
+  if (unprefixedAssetPath(target) !== target) return 'is where code and media files are served under an asset prefix';
   const lastPart = sitemapPartPath(target, SITEMAP_PARTS_LIMIT);
   const partProblem = sitemapTargetProblem(lastPart);
   return partProblem === null ? null : `is too long: its part ${JSON.stringify(lastPart)} ${partProblem}`;
