@@ -37,16 +37,10 @@ export interface DecisionOptions {
 
 const nowText = (): string => new Date().toISOString();
 
-function endOf(refusal: ApiError | null): DecisionRecord['end'] {
+/** How a decision ended; `refusal` null: it was approved. */
+export function endOf(refusal: ApiError | null): DecisionRecord['end'] {
   if (refusal === null) return { at: nowText(), isApproved: true, text: null };
   return { at: nowText(), isApproved: isUnknown(refusal) ? null : false, text: refusal.message };
-}
-
-/** A submission that uses its ticket up without beginning anything. */
-export function refusedAtOnce(choice: Decision['choice'], refusal: ApiError): Use {
-  const approved = Promise.reject(refusal);
-  approved.catch(() => {}); // whoever submitted it waits for it, or has gone
-  return { record: { choice, since: nowText(), step: 'ended', end: endOf(refusal) }, approved };
 }
 
 export class RunningDecision implements Use {

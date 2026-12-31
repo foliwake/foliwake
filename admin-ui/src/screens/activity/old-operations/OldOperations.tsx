@@ -12,7 +12,7 @@ import { useFocusAfterDialog } from './use-after-dialog';
 import { type SentChoice, useChangedBasis, useDecision } from './use-decision';
 import { useOldOperations } from './use-old-operations';
 import { useRemovalEnd } from './use-removal-end';
-import { decisionText, dueText, problemText, settingText } from './words';
+import { dueText, lineText, problemText, settingText } from './words';
 
 import { Spinner } from '@/components/spinner';
 import { textButtonClass } from '@/lib/classes';
@@ -79,12 +79,11 @@ function LiveLine({
   );
 }
 
-function DecisionText({ view, problem }: { view: OperationDetailsView | null; problem: string | null }) {
-  const runs = isRunning(view?.decision ?? null);
+function DecisionText({ runs, children }: { runs: boolean; children: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       {runs ? <Spinner /> : null}
-      <span>{decisionText(view?.decision ?? null) ?? problem}</span>
+      <span>{children}</span>
     </span>
   );
 }
@@ -122,12 +121,12 @@ export function OldOperations({ siteId, onRemoved, children }: OldOperationsProp
     reload();
   };
   const onOpen = isBusy ? null : open;
-  const decided = decisionText(view?.decision ?? null);
+  const decided = lineText(view?.decision ?? null, dialog);
   const hasSetting = view !== null && settingText(view) !== null;
   return (
     <div className="grid gap-3">
       <LiveLine line={decisionLine} testId="old-operations-decision" className="text-sm">
-        {(decided ?? dialog.problem) ? <DecisionText view={view} problem={dialog.problem} /> : null}
+        {decided ? <DecisionText runs={runs}>{decided}</DecisionText> : null}
       </LiveLine>
       {view?.problem ? <ProblemLine siteId={siteId} problem={view.problem} reload={reload} /> : null}
       {view ? <DueLine view={view} onOpen={onOpen} /> : null}

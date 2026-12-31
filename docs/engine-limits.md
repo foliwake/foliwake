@@ -1271,12 +1271,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   session still has authority over the installation. No answer within 10 seconds is a no. After that yes, the removal
   goes on also when the account loses its right: what was approved stays approved until somebody decides otherwise.
 - Every answer with the numbers has a random ID, which the server's process remembers for the account and the site. It
-  is good for an hour and for one decision: the first submission uses it up, also when it is refused. So a submission
-  that is sent again, or comes after a restart or to another server, begins nothing. It is answered by what is known: an
-  approval is in the site's database under that ID (`operation_decisions`, written with it), and the process knows for a
-  day what it saw itself. For everything else, as after a restart or when a backup from before the approval was
-  restored, the answer is that the outcome is not known. "Nothing was done" is said only of a refusal that the process
-  saw.
+  is good for an hour and for one decision. The first submission of that account, from a signed-in session with its CSRF
+  header, uses it up before anything else is looked at, also when it is refused, for example without authority or when
+  the site cannot be resolved. So a submission that is sent again, or comes after a restart or to another server, begins
+  nothing. It is answered by what is known: an approval is in the site's database under that ID (`operation_decisions`,
+  written with it), and the process remembers what it saw itself, until the numbers of any site are read more than a day
+  after those of the ID. For everything else, as after a restart or when a backup from before the approval was restored,
+  the answer is that the outcome is not known. "Nothing was done" is said only of a refusal that the process saw.
 - A process of the dashboard that hangs keeps its turn until the server ends: there is no time limit for it.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover

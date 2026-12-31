@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { setImmediate as soon } from 'node:timers/promises';
 
+import { ApiError } from '../../dist/admin/errors.js';
 import { OperationDetails } from '../../dist/admin/operation-details.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -17,17 +18,21 @@ const shownAs = (seen) => ({
 });
 const ended = (more = {}) => ({ state: 'ended', cleaning: { approved: 90, ended: 'done', reason: null, ...more } });
 const siteOf = (id) => ({ id, stateDir: '/nowhere', dbPath: '/nowhere/publisher.sqlite', storageTarget: null });
-const session = { id: 'session-1', grant: { principal: 'user:owner' } };
+const session = { id: 'session-1', grant: { principal: 'user:owner', installation: true } };
 
 let details;
 let asked;
 let answer;
 let isOwner;
+/** The site as it is configured at the moment. */
+let siteNow;
 beforeEach(() => {
   asked = [];
   isOwner = async () => true;
+  siteNow = siteOf;
   details = new OperationDetails({
     configFile: 'config.json',
+    siteOf: async (id) => siteNow(id),
     isOwner: (id) => isOwner(id),
     run: async (request, signal, parent) => {
       asked.push(request);
@@ -36,8 +41,7 @@ beforeEach(() => {
   });
 });
 
-const api = (method, rest, body = {}, site = 'docs') =>
-  details.api({ method, rest, site: siteOf(site), session }, body);
+const api = (method, rest, body = {}, site = 'docs') => details.api({ method, rest, site, session }, body);
 const numbers = (site) => api('POST', '/numbers', {}, site);
 const send = (body, site = 'docs') => api('POST', '/decision', body, site);
 
@@ -78,7 +82,7 @@ test('the numbers come from the process; a decision is about them and by the acc
   assert.deepEqual(asked[1].task, { kind: 'decide', decision });
 });
 
-test('several readings of a site at once are one process, each with its own ID; the next one is a new reading', async () => {
+test('several readings of a site at once are one process, each with its own ID; the next is a new one', async () => {
   const { finish } = held();
   const readings = [numbers(), numbers(), numbers()];
   await soon();
@@ -241,7 +245,7 @@ describe('an ID is good for one decision', () => {
     assert.equal(asked.length, 1);
   });
 
-  test('also the refusal while another decision runs, and that of numbers that are too old or of another place', async (t) => {
+  test('also the refusal while another decision runs, of numbers that are too old, or of another place', async (t) => {
     const [first, busy, old, moved] = [await shownId(), await shownId(), await shownId(), await shownId()];
     const { finish } = held();
     const running = send({ id: first, choice: 'remove' });
@@ -249,9 +253,9 @@ describe('an ID is good for one decision', () => {
     await soon();
     finish(ended());
     await running;
-    const elsewhere = { ...siteOf('docs'), storageTarget: 'another' };
-    const request = { method: 'POST', rest: '/decision', site: elsewhere, session };
-    await assert.rejects(details.api(request, { id: moved, choice: 'keep' }), codeOf('OPERATION_DETAILS_CHANGED'));
+    siteNow = (id) => ({ ...siteOf(id), storageTarget: 'another' });
+    await assert.rejects(send({ id: moved, choice: 'keep' }), codeOf('OPERATION_DETAILS_CHANGED'));
+    siteNow = siteOf;
     const now = Date.now();
     const clock = t.mock.method(Date, 'now', () => now + HOUR_MS + 1);
     await assert.rejects(send({ id: old, choice: 'keep' }), codeOf('OPERATION_DETAILS_CHANGED'));
@@ -261,12 +265,40 @@ describe('an ID is good for one decision', () => {
     assert.equal(asked.length, 1);
   });
 
-  test('of another account, another site, another choice or another process: nothing is begun, nothing is told', async () => {
+  test('an account without authority, a site that cannot be resolved: refused, and so for good', async (t) => {
+    const [first, second, third] = [await shownId(), await shownId(), await shownId()];
+    answer = () => ended();
+    session.grant.installation = false;
+    t.after(() => (session.grant.installation = true));
+    await assert.rejects(send({ id: first, choice: 'remove' }), codeOf('INSTALLATION_REQUIRED'));
+    session.grant.installation = true;
+    siteNow = () => {
+      throw new ApiError(422, 'SITE_UNRESOLVED', 'It cannot be resolved.');
+    };
+    await assert.rejects(send({ id: second, choice: 'remove' }), codeOf('SITE_UNRESOLVED'));
+    const log = t.mock.method(console, 'error', () => {});
+    siteNow = () => {
+      throw new Error('/secret/path');
+    };
+    await assert.rejects(send({ id: third, choice: 'remove' }), codeOf('INTERNAL'));
+    assert.match(log.mock.calls[0].arguments[0], /secret/);
+    siteNow = siteOf;
+    for (const [id, code] of [
+      [first, 'INSTALLATION_REQUIRED'],
+      [second, 'SITE_UNRESOLVED'],
+      [third, 'INTERNAL'],
+    ]) {
+      await assert.rejects(send({ id, choice: 'remove' }), codeOf(code));
+      assert.equal((await outcome(id)).end.isApproved, false);
+    }
+    assert.deepEqual(asked, []);
+  });
+
+  test('of another account, site, choice or process: nothing is begun, nothing is told', async () => {
     const id = await shownId();
     answer = () => ended();
-    const stranger = { id: 'session-2', grant: { principal: 'user:other' } };
-    const byStranger = (method, rest, body) =>
-      details.api({ method, rest, site: siteOf('docs'), session: stranger }, body);
+    const stranger = { id: 'session-2', grant: { principal: 'user:other', installation: true } };
+    const byStranger = (method, rest, body) => details.api({ method, rest, site: 'docs', session: stranger }, body);
     const unknown = codeOf('OPERATION_DETAILS_UNKNOWN');
     await assert.rejects(byStranger('POST', '/decision', { id, choice: 'remove' }), unknown);
     await assert.rejects(send({ id, choice: 'remove' }, 'other-site'), unknown);
@@ -294,14 +326,14 @@ test('a process that dies after the last yes: nobody claims that nothing was don
 
 test('a refusal after the last yes, and a database that cannot be read: not known either', async () => {
   const site = siteOf('docs');
+  siteNow = () => site;
   const id = await shownId();
   answer = async ({ mayApprove }) => {
     await mayApprove();
     site.dbPath = import.meta.filename; // no database
     return { state: 'changed' };
   };
-  const deciding = details.api({ method: 'POST', rest: '/decision', site, session }, { id, choice: 'remove' });
-  await assert.rejects(deciding, codeOf('OPERATION_DETAILS_UNKNOWN'));
+  await assert.rejects(send({ id, choice: 'remove' }), codeOf('OPERATION_DETAILS_UNKNOWN'));
 });
 
 test('how a decision ended is told for a day', async (t) => {

@@ -105,6 +105,22 @@ export function decisionText(decision: DetailsDecision | null): string | null {
   return `The choice of ${when(since)} ${CHOICES[choice]} ${ended}. ${end.text ?? ''}`.trim();
 }
 
+/** What the page itself knows of the choice that was sent from it last. */
+interface LastSent {
+  problem: string | null;
+  isOutcomeUnknown: boolean;
+}
+
+/**
+ * The line about decisions. One that runs comes first. That the outcome of the last choice is not known comes before
+ * the server's record of an earlier one, which would read as if it were about the last.
+ */
+export function lineText(decision: DetailsDecision | null, { problem, isOutcomeUnknown }: LastSent): string | null {
+  const recorded = decisionText(decision);
+  const isRunning = decision !== null && decision.end === null;
+  return isOutcomeUnknown && !isRunning ? problem : (recorded ?? problem);
+}
+
 function standingText({ approval, keepDays, startsAt }: OperationDetailsView): string | null {
   if (keepDays.value === 'forever') return 'The details of all operations are kept, by the setting of this website.';
   if (approval === null) return null;

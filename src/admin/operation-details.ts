@@ -1,5 +1,6 @@
 // `/api/sites/:id/operation-details`: what the owner sees and decides about the long lists of old operations, under
-// History › Activity. Only for accounts with authority over the installation; the router checks that before.
+// History › Activity. Only for accounts with authority over the installation. That is checked here, for a decision only
+// after its ID is used up; the router has checked the session, and for a POST the CSRF header and the origin.
 //
 //   GET  …            what is stored of the site, and the decision that runs or ran last: cheap, read with the screen
 //   GET  …/decisions/<id>/<choice>  what became of a submission, for the account that made it; null: not known
@@ -18,10 +19,12 @@ import { type DecisionParent, type Task, doInChild } from '../operations/detail-
 import { detailsView, storedDecision } from '../operations/detail-removal/owner-view.js';
 import type { StoredDecision } from '../operations/detail-removal/records.js';
 import type { AdminSession } from './account-session.js';
-import { type DecisionRecord, RunningDecision, refusedAtOnce } from './details-decision.js';
+import { Attempt } from './details-attempt.js';
+import { type DecisionRecord, RunningDecision } from './details-decision.js';
 import { blockedBy, decisionRuns, noAnswer, numbersOld, siteGone, unknownOutcome } from './details-refusals.js';
 import { type Submitted, type Ticket, Tickets, type Use, isValid } from './details-tickets.js';
 import { ApiError } from './errors.js';
+import { requireInstallation } from './installation.js';
 import { SiteTurns } from './site-turns.js';
 
 /** Each reads a whole history, which takes a processor and memory for seconds. */
@@ -31,13 +34,16 @@ export interface DetailsRequest {
   method: string;
   /** What follows `/operation-details`. */
   rest: string;
-  site: Site;
+  /** The ID of the site. */
+  site: string;
   /** The session of the signed-in account. */
   session: Pick<AdminSession, 'id' | 'grant'>;
 }
 
 export interface DetailsOptions {
   configFile: string;
+  /** The site as it is configured now; throws the refusal when there is none, or it cannot be resolved. */
+  siteOf: (id: string) => Promise<Site>;
   /** Whether a session still has authority over the installation, looked up now. */
   isOwner: (session: string) => Promise<boolean>;
   run?: typeof doInChild;
@@ -67,15 +73,22 @@ export class OperationDetails {
 
   constructor(private readonly options: DetailsOptions) {}
 
-  async api({ method, rest, site, session }: DetailsRequest, body: unknown): Promise<[number, unknown]> {
+  async api(request: DetailsRequest, body: unknown): Promise<[number, unknown]> {
+    const { method, rest, session } = request;
     const route = `${method} ${rest}`;
-    if (route === 'GET ') return [200, { ...(await detailsView(site)), decision: this.#told(site.id) }];
     const by = session.grant.principal;
+    if (route === 'POST /decision') return [200, await this.#decide(request, submittedIn(body, by))];
+    const site = await this.#allowedSite(request);
+    if (route === 'GET ') return [200, { ...(await detailsView(site)), decision: this.#told(site.id) }];
     if (route === 'POST /numbers') return [200, await this.#numbers(site, by)];
-    if (route === 'POST /decision') return [200, await this.#decide(site, session.id, submittedIn(body, by))];
     const [, id, choice] = /^GET \/decisions\/(\w+)\/(\w+)$/.exec(route) ?? [];
     if (id !== undefined) return [200, { decision: this.#outcomeOf(site, submittedIn({ id, choice }, by)) }];
     throw new ApiError(404, 'NOT_FOUND', 'No such API route.');
+  }
+
+  #allowedSite({ site, session }: DetailsRequest): Promise<Site> {
+    requireInstallation(session.grant);
+    return this.options.siteOf(site);
   }
 
   /** Ends a removal after its batch, and a reading; none starts afterwards. */
@@ -110,7 +123,7 @@ export class OperationDetails {
   }
 
   #useOf(site: Site, submitted: Submitted): Use | null {
-    const use = this.#tickets.of(site, submitted)?.use ?? null;
+    const use = this.#tickets.of(site.id, submitted)?.use ?? null;
     return use?.record.choice === submitted.choice ? use : null;
   }
 
@@ -142,13 +155,14 @@ export class OperationDetails {
     return reading;
   }
 
-  /** The ticket is used up before anything is waited for: the same submission twice at once is one. */
-  async #decide(site: Site, session: string, submitted: Submitted): Promise<{ approved: true }> {
-    const ticket = this.#tickets.of(site, submitted);
+  /** The ticket is used up before anything is looked up: whatever is refused then stays refused. */
+  async #decide(request: DetailsRequest, submitted: Submitted): Promise<{ approved: true }> {
+    const ticket = this.#tickets.of(request.site, submitted);
     if (ticket !== undefined && ticket.use === null) {
-      ticket.use = this.#begin(site, session, submitted, ticket);
+      const begin = () => this.#begin(request, submitted, ticket);
+      ticket.use = new Attempt(submitted.choice, begin, (error) => this.#logFailure(request.site, error));
       await ticket.use.approved;
-    } else await this.#answerAgain(site, submitted);
+    } else await this.#answerAgain(await this.#allowedSite(request), submitted);
     return { approved: true };
   }
 
@@ -161,21 +175,42 @@ export class OperationDetails {
     await use.approved;
   }
 
-  #begin(site: Site, session: string, { id, choice, by }: Submitted, ticket: Ticket): Use {
-    if (!isValid(ticket, site)) return refusedAtOnce(choice, numbersOld());
-    if (this.#isDeciding(site.id)) return refusedAtOnce(choice, decisionRuns());
+  /** Throws why nothing is begun. */
+  async #begin(request: DetailsRequest, { id, choice, by }: Submitted, ticket: Ticket): Promise<RunningDecision> {
+    const site = await this.#allowedSite(request);
+    if (!isValid(ticket, site)) throw numbersOld();
+    if (this.#isDeciding(site.id)) throw decisionRuns();
     const decision = { id, choice, by, ...ticket.shown };
     const running = new RunningDecision({
       decision,
-      isAllowed: () => this.options.isOwner(session),
+      isAllowed: () => this.options.isOwner(request.session.id),
       carryOut: (parent) => this.#do(site.id, { kind: 'decide', decision }, parent),
       isStored: () => storedDecision(site, id) !== null,
       stopping: this.#stopping.signal,
-      onFailure: (error) => {
-        console.error(`[operations] site ${site.id}: the decision about old operations failed: ${reasonOf(error)}`);
-      },
+      onFailure: (error) => this.#logFailure(site.id, error),
     });
     this.#decisions.set(site.id, running);
     return running;
+  }
+
+  #logFailure(site: string, error: unknown): void {
+    console.error(`[operations] site ${site}: the decision about old operations failed: ${reasonOf(error)}`);
+  }
+}
+
+const ADDRESS = /^\/api\/sites\/([^/]+)\/operation-details(\/.*)?$/;
+
+/** The request when it is for these addresses, else null. */
+export function detailsRequest(
+  method: string,
+  pathname: string,
+  session: DetailsRequest['session'],
+): DetailsRequest | null {
+  const [, site, rest = ''] = ADDRESS.exec(pathname) ?? [];
+  if (site === undefined) return null;
+  try {
+    return { method, rest, site: decodeURIComponent(site), session };
+  } catch {
+    throw new ApiError(400, 'BAD_REQUEST', 'Malformed site ID.');
   }
 }

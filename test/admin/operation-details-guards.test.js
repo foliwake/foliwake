@@ -3,9 +3,10 @@
 // while its decision is carried out.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 
 import { DUE, filledSite, holdSite, records, removedIds, withDatabase } from '../operations/detail-apply-site.js';
@@ -53,6 +54,17 @@ async function assertUnknown(client, choice) {
   assert.match(json.error.message, /not known whether .* read the numbers again/);
 }
 
+/** Gives or takes the authority over the installation, as an owner can at the server. */
+async function setAuthority(account, isOwner) {
+  const db = new DatabaseSync((await admin.openAuth()).accountsFile);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.prepare('UPDATE accounts SET installation_admin = ? WHERE id = ?').run(Number(isOwner), account);
+  } finally {
+    db.close();
+  }
+}
+
 /** Signed in as the owner again, after `meanwhile` happened to the stopped server. */
 async function restarted(meanwhile = () => {}) {
   await admin.stop();
@@ -82,6 +94,8 @@ describe('who may ask', T, () => {
       assert.equal(signedOut.status, 401, address);
     }
     assertUntouched();
+    // None of them used up the ID of the owner.
+    assert.equal((await owner.post(`${DETAILS}/decision`, choice)).status, 200);
   });
 
   test('numbers and decisions need the CSRF header and the own origin; a link starts neither', async () => {
@@ -100,6 +114,7 @@ describe('who may ask', T, () => {
       assert.equal((await owner.get(address)).status, 404, address);
     }
     assertUntouched();
+    assert.equal((await owner.post(`${DETAILS}/decision`, choice)).status, 200); // its ID was not used up
   });
 });
 
@@ -173,7 +188,31 @@ describe('a decision that is carried out', T, () => {
     assertUntouched();
   });
 
-  test('a backup from before the approval is restored: the outcome is not known, and nothing is done again', async () => {
+  test('refused by the router, and sent again when that is mended: nothing goes', async () => {
+    const watcher = await signIn(admin);
+    const second = accounts.store.createAccount({ email: SECOND_OWNER, installationAdmin: true });
+    accounts.store.setMembership('default', second.id, { role: 'admin', live: true });
+    const client = await signIn(admin, SECOND_OWNER);
+    const [withoutRight, unresolved] = [await choiceOf(client), await choiceOf(client)];
+    await setAuthority(second.id, false);
+    const refusedBy = async (choice, status, code) => {
+      const { status: found, json } = await client.post(`${DETAILS}/decision`, choice);
+      assert.deepEqual([found, json.error.code], [status, code]);
+    };
+    await refusedBy(withoutRight, 403, 'INSTALLATION_REQUIRED');
+    await setAuthority(second.id, true);
+    const config = readFileSync(file, 'utf8');
+    const { sites, ...rest } = JSON.parse(config);
+    writeFileSync(file, JSON.stringify({ ...rest, sites: [{ ...sites[0], stateDir: 7 }] }));
+    await refusedBy(unresolved, 422, 'SITE_UNRESOLVED');
+    writeFileSync(file, config);
+    await refusedBy(withoutRight, 403, 'INSTALLATION_REQUIRED');
+    await refusedBy(unresolved, 422, 'SITE_UNRESOLVED');
+    assert.equal((await watcher.get(DETAILS)).status, 200);
+    assertUntouched();
+  });
+
+  test('a backup from before the approval is restored: the outcome is not known, nothing is done again', async () => {
     const owner = await signIn(admin);
     const backup = path.join(root, 'backup.sqlite');
     withDatabase(site, (db) => db.prepare('VACUUM INTO ?').run(backup));

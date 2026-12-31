@@ -1,5 +1,6 @@
 // What became of a choice whose answer did not come: the server is asked by the ID of the submission until it says how
-// that one ended. That it does not know is no refusal: the choice can still arrive, or its record can be lost. Pure: test/admin-ui/follow-decision.test.js runs it in node.
+// that one ended. That it does not know is no refusal: the choice can still arrive, or its record can be lost.
+// Pure: test/admin-ui/follow-decision.test.js runs it in node.
 import type { DetailsDecision } from '../../../api/operation-details';
 
 const ASK_EVERY_MS = 2000;
@@ -22,13 +23,22 @@ export function isFinal(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500;
 }
 
-export type Fate = { state: 'open' } | { state: 'approved' } | { state: 'refused'; text: string };
+/** Why a choice was not approved; `isKnown` false: nobody can tell whether it was. */
+export interface Refusal {
+  text: string;
+  isKnown: boolean;
+}
+
+const NOT_KNOWN: Refusal = { text: UNKNOWN, isKnown: false };
+
+export type Fate = { state: 'open' } | { state: 'approved' } | { state: 'refused'; refusal: Refusal };
 
 /** What the server says of the choice. */
 export function fateOf(decision: DetailsDecision): Fate {
   if (decision.step === 'asked') return { state: 'open' };
   if (decision.step === 'approved' || decision.end?.isApproved === true) return { state: 'approved' };
-  return { state: 'refused', text: decision.end?.text ?? UNKNOWN };
+  const { text = null, isApproved = null } = decision.end ?? {};
+  return { state: 'refused', refusal: { text: text ?? UNKNOWN, isKnown: isApproved === false } };
 }
 
 /** What was read; `missing`: the server knows nothing of the choice. */
@@ -47,21 +57,22 @@ async function ask(read: Following['read']): Promise<Answer> {
     return decision === null ? { state: 'missing' } : fateOf(decision);
   } catch (error) {
     if (!isFinal(error)) return { state: 'open' }; // out of reach for now
-    return { state: 'refused', text: unreadable(error instanceof Error ? error.message : String(error)) };
+    const text = unreadable(error instanceof Error ? error.message : String(error));
+    return { state: 'refused', refusal: { text, isKnown: false } };
   }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Why the choice was not approved, or that nobody knows; null: it was, or nobody waits any more. */
-export async function followDecision({ read, isWanted, pause = sleep }: Following): Promise<string | null> {
+export async function followDecision({ read, isWanted, pause = sleep }: Following): Promise<Refusal | null> {
   let inVain = 0;
   while (isWanted()) {
     const answer = await ask(read);
     if (answer.state === 'approved') return null;
-    if (answer.state === 'refused') return answer.text;
+    if (answer.state === 'refused') return answer.refusal;
     inVain = answer.state === 'missing' ? inVain + 1 : 0;
-    if (inVain === ASKED_IN_VAIN) return UNKNOWN;
+    if (inVain === ASKED_IN_VAIN) return NOT_KNOWN;
     await pause(ASK_EVERY_MS);
   }
   return null;

@@ -238,30 +238,48 @@ describe('a decision that takes its time, with a real server', T, () => {
     assert.deepEqual(records(site).approvals, []);
   });
 
-  test('the site cannot be resolved any more: the page says that it cannot be read, and asks no more', async () => {
-    const { page, site, dialog, remove, decision } = await openDialog();
-    let asked = 0;
-    await page.route(/operation-details/, async (route) => {
-      if (route.request().url().endsWith('/decision')) return route.abort();
-      asked += 1;
-      return route.fulfill({
-        status: 422,
-        json: { error: { code: 'SITE_UNRESOLVED', message: 'Not resolved.' } },
+  for (const [what, status, code, message] of [
+    ['the right is lost with the answer', 403, 'INSTALLATION_REQUIRED', 'No authority.'],
+    ['the site cannot be resolved any more', 422, 'SITE_UNRESOLVED', 'Not resolved.'],
+  ]) {
+    test(`${what}: the page says that the outcome cannot be read, and asks no more`, async () => {
+      const { page, site, dialog, remove, decision } = await openDialog();
+      let asked = 0;
+      await page.route(/operation-details/, async (route) => {
+        if (route.request().url().endsWith('/decision')) return route.abort();
+        asked += 1;
+        return route.fulfill({ status, json: { error: { code, message } } });
       });
+      await remove.click();
+      const refused = page.getByTestId('old-operations-refused');
+      await refused.getByText(`cannot be read any more: ${message}`).waitFor();
+      await assertChoicesOff(dialog);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await decision.getByText(/cannot be read any more/).waitFor();
+      await page.waitForTimeout(500);
+      const askedThen = asked;
+      await page.waitForTimeout(4500); // more than two of its turns
+      assert.equal(asked, askedThen);
+      assert.deepEqual(records(site).approvals, []);
     });
+  }
+
+  test('a refusal, then a choice whose outcome is not known: the closed dialog leaves the later one', async () => {
+    const { page, site, dialog, remove, decision } = await openDialog();
+    release();
+    withDatabase(site, (db) => addCore(db, { id: 'co_other', days: 300 }));
     await remove.click();
-    await page
-      .getByTestId('old-operations-refused')
-      .getByText(/cannot be read any more: Not resolved\./)
-      .waitFor();
-    await assertChoicesOff(dialog);
-    await page.keyboard.press('Escape');
+    const refused = page.getByTestId('old-operations-refused');
+    await refused.getByText(/Something changed.*These are the numbers now/).waitFor();
+    await page.route('**/operation-details/decision', (route) => route.abort());
+    await remove.click();
+    await page.keyboard.press('Escape'); // while the page still asks what became of it
     await dialog.waitFor({ state: 'detached' });
-    await page.waitForTimeout(500);
-    const askedThen = asked;
-    await page.waitForTimeout(4500); // more than two of its turns
-    assert.equal(asked, askedThen);
-    assert.equal(await decision.count(), 0);
+    await decision.getByText(/It is not known whether this decision was carried out/).waitFor();
+    assert.doesNotMatch(await textOf(decision), /Nothing was done/);
+    await page.waitForTimeout(500); // also after the state was read again
+    assert.match(await textOf(decision), /It is not known/);
     assert.deepEqual(records(site).approvals, []);
   });
 

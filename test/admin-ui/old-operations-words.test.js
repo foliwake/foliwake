@@ -8,7 +8,7 @@ import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
 const words = await importSource('screens/activity/old-operations/words.ts');
-const { decisionText, dueText, problemText, settingText, sizeText } = words;
+const { decisionText, dueText, lineText, problemText, settingText, sizeText } = words;
 const dialog = await importSource('screens/activity/old-operations/dialog-words.ts');
 const { byText, clockText, countText, meaningText, obstacleText, standingText } = dialog;
 
@@ -93,6 +93,17 @@ test('a decision that runs, and one that was not carried out; the lines below sa
   assert.match(decisionText(ended(null, 'Look at what holds now.')), /has no clear end\. Look at what holds now\.$/);
   const removing = { ...VIEW, approval: approved(90), lastCleaning: { ...CLEANING, ended: null } };
   assert.doesNotMatch(settingText({ ...removing, decision: { ...decision, step: 'approved' } }), /Last removal/);
+});
+
+test('the line: what runs, then that the last choice is not known, then the record of an earlier one', () => {
+  const refused = { choice: 'remove', since: AT, step: 'ended', end: { isApproved: false, text: 'Nothing was done.' } };
+  const unknown = { problem: 'It is not known.', isOutcomeUnknown: true };
+  const nothing = { problem: null, isOutcomeUnknown: false };
+  assert.equal(lineText(refused, unknown), 'It is not known.');
+  assert.match(lineText({ ...refused, step: 'asked', end: null }, unknown), /is being carried out/);
+  assert.match(lineText(refused, { problem: 'Busy.', isOutcomeUnknown: false }), /Nothing was done\.$/);
+  assert.match(lineText(refused, nothing), /Nothing was done\.$/);
+  assert.deepEqual([lineText(null, unknown), lineText(null, nothing)], ['It is not known.', null]);
 });
 
 test('problems: what is so now, and what the last look met, with the operation when there is one', () => {

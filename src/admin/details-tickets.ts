@@ -1,7 +1,7 @@
-// What makes a decision about old operations possible once, and only once. Every answer with the numbers has a ticket: a
-// random ID that this process made and remembers, for one account and one site as they were shown. The first
-// submission uses it up, whatever comes of it. So a submission that is sent again, after a restart or to another server
-// finds no ticket to use, and is never carried out: it can only ask what became of the first.
+// What makes a decision about old operations possible once, and only once. Every answer with the numbers has a ticket:
+// a random ID that this process made and remembers, for one account and one site as they were shown. The first
+// submission uses it up, whatever comes of it (details-attempt.ts). So a submission that is sent again, after a restart
+// or to another server finds no ticket to use, and is never carried out: it can only ask what became of the first.
 import { randomBytes } from 'node:crypto';
 
 import type { ShownSite } from '../operations/detail-removal/decide.js';
@@ -10,7 +10,7 @@ import type { Site } from '../sites/config.js';
 import type { DecisionRecord } from './details-decision.js';
 
 const VALID_FOR_MS = 60 * 60 * 1000;
-/** A used or an old one is known for longer, to say what became of it. */
+/** A used or an old one is known for longer, to say what became of it; it is forgotten with a later reading. */
 const KNOWN_FOR_MS = 24 * 60 * 60 * 1000;
 
 /** What a submission began, or why it began nothing. */
@@ -45,9 +45,9 @@ export class Tickets {
   }
 
   /** Undefined: this process made none with this ID for this account and site. */
-  of(site: Site, { id, by }: Submitted): Ticket | undefined {
+  of(site: string, { id, by }: Submitted): Ticket | undefined {
     const ticket = this.#tickets.get(id);
-    return ticket?.by === by && ticket.site.id === site.id ? ticket : undefined;
+    return ticket?.by === by && ticket.site.id === site ? ticket : undefined;
   }
 
   #forgetOld(): void {
