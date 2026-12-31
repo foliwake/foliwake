@@ -136,7 +136,13 @@ test('a yes to one rollback is none to another that has the same addresses for o
 
   const back = (to, more) => publisher.rollback({ to, requestedBy: 'test', ...more });
   const [first, second] = [await back(one), await back(other)];
-  assert.deepEqual([first.widerSitemap.examples, second.widerSitemap.examples], [['/a', '/b'], ['/a', '/b']]);
+  assert.deepEqual(
+    [first.widerSitemap.examples, second.widerSitemap.examples],
+    [
+      ['/a', '/b'],
+      ['/a', '/b'],
+    ],
+  );
   const wrong = await back(other, { acceptWiderSitemap: first.widerSitemap.accept });
   assert.equal(wrong.code, 'SITEMAP_WIDER');
   committed(await back(other, { acceptWiderSitemap: second.widerSitemap.accept }));
@@ -149,7 +155,9 @@ test('damaged code of live does not hold up a rollback: it goes without a sitema
     const site = await sitemapSite(t, { store });
     committed(await site.release({ [SITE_FILE]: ASKS, 'access.yaml': OPEN }));
     const healthy = (await live(store)).ref.site_release;
-    const { codeRelease } = committed(await site.release({ [SITE_FILE]: `${ASKS}# later\n`, 'access.yaml': `${OPEN}# later\n` }));
+    const { codeRelease } = committed(
+      await site.release({ [SITE_FILE]: `${ASKS}# later\n`, 'access.yaml': `${OPEN}# later\n` }),
+    );
     gone.add(codeFileKey(codeRelease, file));
     const fresh = await reopened(t, site, { liveUrl: OLD });
     const done = committed(await fresh.publisher.rollback({ to: healthy, requestedBy: 'test' }));

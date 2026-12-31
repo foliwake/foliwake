@@ -1,7 +1,11 @@
 // The files of a release's sitemap in the store: sent before the site release that names them, and looked at again
 // before an interrupted commit is sent once more.
 import { SITEMAP_TYPE, sitemapKey } from '@foliwake/release-formats/indexes';
-import { type SitemapManifest, parseSitemapManifest, sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
+import {
+  type SitemapManifest,
+  parseSitemapManifest,
+  sitemapManifestKey,
+} from '@foliwake/release-formats/sitemap-files';
 import { checkStoredBytes } from '@foliwake/versioned-repository/store';
 
 import { type Digest, digestBytes } from '../shared/canonical.js';
@@ -22,7 +26,10 @@ export interface SitemapStoreSteps {
 const digestsOf = ({ index, parts }: SitemapManifest): Digest[] => [index, ...parts.map(([, digest]) => digest)];
 
 const lost = (what: string): PublishError =>
-  new PublishError('PUBLISH_INDEX_INVALID', `The prepared release lost ${what} of its sitemap. Run the operation again.`);
+  new PublishError(
+    'PUBLISH_INDEX_INVALID',
+    `The prepared release lost ${what} of its sitemap. Run the operation again.`,
+  );
 
 export function sitemapStore({ store }: PublisherCore, { uploadSession, forEachBounded }: SitemapStoreSteps) {
   /** A stored manifest whose bytes match its digest; null: there is none. */
