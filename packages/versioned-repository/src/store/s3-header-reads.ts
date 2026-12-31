@@ -76,13 +76,15 @@ const timedOut = (ms: number) => new DOMException(`timed out after ${ms} ms`, 'T
 /** One try. The request's signal: the adapter's timeout until the headers come, and the caller's throughout. */
 async function sendOnce(context: HeaderReadContext, read: HeaderRead): Promise<Response> {
   const { op, key, method, headers } = read;
+  // Called without an object before it: the Workers runtime refuses its own fetch as a method of another object.
+  const { fetch: send } = context;
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(timedOut(context.timeoutMs)), context.timeoutMs);
   const signal = read.signal ? AbortSignal.any([timeout.signal, read.signal]) : timeout.signal;
   const sentAt = performance.now();
   try {
     const request = await context.sign(op, key, context.objectUrl(key), { method, headers, body: undefined, signal });
-    const response = await context.fetch(request);
+    const response = await send(request);
     const down = Number(response.headers.get('content-length') ?? 0);
     const ms = performance.now() - sentAt;
     recordPhysical({ op, key, status: response.status, ms, up: 0, down }, context.metrics);
