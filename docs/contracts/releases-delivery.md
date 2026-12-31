@@ -712,6 +712,11 @@ Unless a scenario says otherwise, it starts from the state right after 6.1 (gen 
 
 **Selected-page publish rule.** The new content release starts from the **current live entries**, then replaces only the selected pages with entries generated from their **pinned immutable source snapshots**. The publisher never builds a release from "everything in the working directory". A missing or unreadable source never removes a live entry; only an explicit `unpublish` removes one. A page that is live does not keep its snapshot: once published, it is served, kept and rolled back from the store alone ([content-source-plugins.md](content-source-plugins.md), retention of snapshots).
 
+An unpublish with a [reviewed redirect table](redirects.md#publication-and-rollback) can replace the selected
+page at its old path in that same release. A rebase checks which selected live owners it actually removes and
+rebuilds the rules from the saved preview. Recovery of a pending write uses the prepared object and purge scope.
+Removing the page alone creates no redirect.
+
 ### 6.1 Publish draft A while B also has edits
 
 1. `op_example_02` (`content_publish`, pages `[questions]`): read live gen 1. Pin `questions.md` → `sha256:EXAMPLE_SRC_Q_2`, render, entry `sha256:EXAMPLE_ENTRY_Q_2`.
