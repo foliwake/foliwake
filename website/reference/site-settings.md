@@ -57,7 +57,17 @@ sitemap: true
 | `sitemap` | none | `true`: a [sitemap](/guide/sitemap) of the pages that anybody may read, at `/sitemap.xml`. `target` names another path: it ends in `.xml`, is lower case, has at most 194 characters and is outside the reserved prefixes. It needs the site's `liveUrl`. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
-Any other key refuses the code release.
+Any other key refuses the code release. So does `languages`, which is known but [not available
+yet](/reference/limitations#delivery):
+
+```yaml
+languages:
+  default: en                              # optional: the folder for readers of no listed language
+  folders: { /: en, /de: de, /uk: en-GB }  # 2 to 100 folders, and whom each is for
+```
+
+A folder is `/` or a page path. Its tag is a language (ISO 639-1), with an optional script (ISO 15924) and an optional
+country (ISO 3166-1): `de`, `zh-Hant`, `en-GB`. No folder and no tag is named twice, and `default` is one of the tags.
 
 ### `pageImage` {#page-image}
 

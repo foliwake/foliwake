@@ -77,6 +77,22 @@
       "types": "./dist/indexes.d.ts",
       "default": "./dist/indexes.js"
     },
+    "./language-changes": {
+      "types": "./dist/language-changes.d.ts",
+      "default": "./dist/language-changes.js"
+    },
+    "./language-groups": {
+      "types": "./dist/language-groups.d.ts",
+      "default": "./dist/language-groups.js"
+    },
+    "./language-settings": {
+      "types": "./dist/language-settings.d.ts",
+      "default": "./dist/language-settings.js"
+    },
+    "./language-tags": {
+      "types": "./dist/language-tags.d.ts",
+      "default": "./dist/language-tags.js"
+    },
     "./media-urls": {
       "types": "./dist/media-urls.d.ts",
       "default": "./dist/media-urls.js"

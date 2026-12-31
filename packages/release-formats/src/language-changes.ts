@@ -1,0 +1,92 @@
+// What a publication changes for the pages that are one page in several languages (language-groups.ts): whose links
+// are other ones afterwards, and which of its pages are left out. Both go by the paths that changed, with a lookup
+// for each folder: the size of the site adds nothing.
+import {
+  type GroupReads,
+  type LanguageGroup,
+  type LeftOutReason,
+  groupAt,
+  headLinks,
+  placeOf,
+  readerFacts,
+} from './language-groups.js';
+import type { LanguageFolder, LanguageSettings } from './language-settings.js';
+
+/** What the page at `path` is sent with for this group: its links and what its code is told, as one text. */
+function sentWith(settings: LanguageSettings, group: LanguageGroup, path: string): string {
+  return JSON.stringify([headLinks(settings, group, path), readerFacts(group, path)]);
+}
+
+function pathsWithOtherLinks(settings: LanguageSettings, before: LanguageGroup, after: LanguageGroup): string[] {
+  const paths = new Set([...before.members, ...after.members].map((member) => member.path));
+  return [...paths].filter((path) => sentWith(settings, before, path) !== sentWith(settings, after, path));
+}
+
+/** The groups that the paths are in, each once, by what names them. */
+function groupsOf(settings: LanguageSettings, paths: Iterable<string>): Set<string> {
+  const rests = new Set<string>();
+  for (const path of paths) {
+    const place = placeOf(settings, path);
+    if (place !== null) rests.add(place.rest);
+  }
+  return rests;
+}
+
+/**
+ * The pages that are sent with other links or other facts after a change than before it, in path order: exactly the
+ * ones a cache has to give up. `changed`: every path whose page came, went or is another one. Each of their groups is
+ * worked out once before and once after. Both sides have the same settings: other code refreshes every page anyway.
+ */
+export function pagesWithOtherLinks(
+  settings: LanguageSettings,
+  before: GroupReads,
+  after: GroupReads,
+  changed: Iterable<string>,
+): string[] {
+  const paths = new Set<string>();
+  for (const rest of groupsOf(settings, changed)) {
+    const differing = pathsWithOtherLinks(settings, groupAt(settings, rest, before), groupAt(settings, rest, after));
+    for (const path of differing) paths.add(path);
+  }
+  return [...paths].sort();
+}
+
+/** The pages of one folder that are left out for one reason. */
+export interface LeftOutPages {
+  folder: LanguageFolder;
+  why: LeftOutReason;
+  pages: number;
+  /** The first of them, in the order they were given. */
+  examples: string[];
+}
+
+const EXAMPLES = 3;
+
+/**
+ * Which of the pages at `paths` are in a folder of `languages` and left out of its groups, by folder and reason: one
+ * line for a person to act on, however many pages it is about.
+ */
+export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, paths: Iterable<string>): LeftOutPages[] {
+  const found = new Map<string, LeftOutPages>();
+  for (const path of paths) {
+    const place = placeOf(settings, path);
+    const group = place === null ? null : groupAt(settings, place.rest, reads);
+    const mine = group?.leftOut.find((page) => page.path === path);
+    if (mine === undefined) continue;
+    const key = `${mine.folder.folder} ${mine.why}`;
+    const known = found.get(key) ?? { folder: mine.folder, why: mine.why, pages: 0, examples: [] };
+    known.pages += 1;
+    if (known.examples.length < EXAMPLES) known.examples.push(path);
+    found.set(key, known);
+  }
+  return [...found.values()];
+}
+
+/** The line that tells a person of them, and what to write. */
+export function leftOutMessage({ folder, why, pages, examples }: LeftOutPages): string {
+  const { tag } = folder.audience;
+  const which = `${pages} ${pages === 1 ? 'page' : 'pages'} below ${folder.folder} (${examples.join(', ')})`;
+  const fix = `Write \`lang: ${tag}\` in the front matter, or in a path mapping rule of the source.`;
+  if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links here. ${fix}`;
+  return `${which}: \`lang\` is another language than ${tag}, so no page in another language links here. ${fix}`;
+}
