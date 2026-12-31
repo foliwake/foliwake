@@ -44,9 +44,11 @@ export function brokerRedirects(
     const release = await records.readImmutable<SiteReleaseRecord>(`site-releases/${id}.json`);
     if (!release.redirects) return null;
     const rule = await lookupRule(records.table, release.redirects, path);
-    if (!rule) return null;
+    // A cold /2 miss must pay the same access reads as a denied rule.
+    if (!rule && release.redirects.format !== PREFIX_SCHEMA) return null;
     const code = release.code_release;
     if (cached?.code !== code) cached = { code, config: await readAccess(release) };
+    if (!rule) return null;
     const allowed = await allowedRedirect(path, rule, {
       config: cached.config,
       denied: (address) => emergencyDeny.some((glob) => globMatches(glob, address)),

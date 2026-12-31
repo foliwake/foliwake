@@ -1,6 +1,8 @@
 // Expands the asked pages into the graph of what their records name: a worklist over the sources. Each node ID is
 // expanded once, so a cycle ends; each new node and edge is charged to the request budget by the sink, and every
 // emission passes the work meter, so a limit, the deadline or a client that left ends it inside one large page.
+import { drawRedirects } from './redirects.js';
+import type { InspectStorage } from './boundary.js';
 import type { RequestBudget } from './budget.js';
 import { type GraphEdge, type GraphNode, mergeEdge, mergeNode } from './graph-model.js';
 import { GRAPH_SOURCES, type GraphSource } from './graph-sources.js';
@@ -51,6 +53,14 @@ export class ReleaseGraph {
   markUnreadable(): void {
     this.#unreadable = true;
     this.budget.unusable();
+  }
+
+  async redirects({ records }: InspectStorage, manifest: unknown) {
+    if (manifest === undefined || !this.complete) return;
+    const prefix = this.release.channel === 'live' ? '' : 'preview/';
+    this.#expanded = false;
+    this.#expanded = await drawRedirects(records, prefix, manifest, this.#sink);
+    if (!this.#expanded) this.markUnreadable();
   }
 
   /** Draws `seeds` and what they lead to. It may be called again with more seeds. */
