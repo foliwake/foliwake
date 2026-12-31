@@ -5,7 +5,8 @@
 import { Command, Errors, Flags } from '@oclif/core';
 
 import { UsageError, describeError } from './describe-error.js';
-import { errorJson, refusalJson } from './error-json.js';
+import { optionsPart } from './empty-names.js';
+import { type ErrorJson, errorJson, refusalJson } from './error-json.js';
 import { type StopListeners, flushTraces, stopOnSignals } from './signal-stop.js';
 
 /** Not `logToStderr`: with --json that says nothing, and a refused script would not learn why. */
@@ -46,12 +47,14 @@ export abstract class DirectCommand extends Command {
 
   /** Also for `preview` and `publish`, whose --json is a flag of their own that oclif does not know as such. */
   private answersJson(): boolean {
-    const beforeWords = this.argv.includes('--') ? this.argv.slice(0, this.argv.indexOf('--')) : this.argv;
-    return this.jsonEnabled() || ('json' in (this.ctor.flags ?? {}) && beforeWords.includes('--json'));
+    return this.jsonEnabled() || ('json' in (this.ctor.flags ?? {}) && optionsPart(this.argv).includes('--json'));
   }
 
-  // For what oclif prints itself: a wrong command line, and this.error().
+  /** The answer for an error that is not oclif's. */
+  private failure: ErrorJson | null = null;
+
   protected override toErrorJson(error: unknown): unknown {
+    if (this.failure !== null) return this.failure;
     if (!(error instanceof Errors.CLIError) || error instanceof Errors.ExitError) return super.toErrorJson(error);
     return refusalJson(error.message, error.oclif.exit);
   }
@@ -68,7 +71,10 @@ export abstract class DirectCommand extends Command {
   protected async catch(error: Error & { exitCode?: number }): Promise<unknown> {
     if (error instanceof Errors.CLIError) this.tellRefusal(error);
     if (error instanceof Errors.CLIError || error instanceof Errors.ExitError) return super.catch(error);
-    if (this.answersJson()) this.logJson(await errorJson(error));
+    if (this.answersJson()) {
+      this.failure = await errorJson(error);
+      this.logJson(this.toErrorJson(error));
+    }
     if (error instanceof UsageError) {
       printError(error.message);
       return this.exit(2);

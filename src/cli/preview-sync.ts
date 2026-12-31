@@ -21,7 +21,11 @@ async function itemsBySource(config: CredentialedSite, pages: readonly string[])
 }
 
 function report(result: SyncResult, json: boolean | undefined): void {
-  if (json) return;
+  if (json) {
+    // An accepted sync is followed by the preview, whose result is the answer; without one this is.
+    if (!result.accepted) console.log(JSON.stringify(result, null, 2));
+    return;
+  }
   const read = result.scope?.read.length ?? 0;
   const kept = result.scope?.retained.length ?? 0;
   if (result.accepted) console.log(`Synced ${result.source}: ${read} file(s) read, ${kept} kept unchanged.`);

@@ -1,8 +1,10 @@
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
-export default class DataRefreshCaches extends Command {
+import { DirectCommand } from '../../DirectCommand.js';
+
+export default class DataRefreshCaches extends DirectCommand {
   static description =
     'Drop all cached HTML of every site of this server from its caches (Varnish, Cloudflare), as after an ' +
     'engine update; publishes nothing (`foliwake docker update` runs this)';

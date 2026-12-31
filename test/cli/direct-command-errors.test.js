@@ -10,10 +10,13 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { chooseConfig, chooseOptionalConfig, requireConfigChoice } from '../../dist/cli/config-file.js';
+import { emptyNameIn } from '../../dist/cli/empty-names.js';
 import { errorJson, refusalJson } from '../../dist/cli/error-json.js';
 import { siteOnServer } from '../../dist/cli/site-on-server.js';
 import { chooseSite, loadProjectConfig, selectSite } from '../../dist/sites/config.js';
 import { StoreError } from '../../dist/store/errors.js';
+import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
+import { installPlugins, writeFixturePages } from '../sources/helpers.js';
 
 const T = { timeout: 180_000 };
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
@@ -63,8 +66,8 @@ describe('an empty site', T, () => {
     const { sites } = await loadProjectConfig({ file: configOf(['docs', 'blog']), env: {} });
     for (const choose of [chooseSite, selectSite, siteOnServer]) {
       for (const empty of ['', ' ', '\t']) {
-        assert.throws(() => choose(project, empty), { code: 'SITE_ID_EMPTY' });
-        assert.throws(() => choose({ ...project, sites }, empty), { code: 'SITE_ID_EMPTY' });
+        assert.throws(() => choose(project, empty), { code: 'EMPTY_NAME' });
+        assert.throws(() => choose({ ...project, sites }, empty), { code: 'EMPTY_NAME' });
       }
     }
     for (const absent of [undefined, null]) assert.equal(chooseSite(project, absent).id, 'docs');
@@ -74,16 +77,47 @@ describe('an empty site', T, () => {
   for (const words of WITH_SITE) {
     test(`foliwake ${words.join(' ')}`, () => {
       const file = configOf(['docs']);
-      for (const empty of [['--site='], ['--site', '']]) {
-        const { status, stdout, stderr } = run(file, ...words, ...empty, '--json');
-        assert.equal(status, 1, stdout + stderr);
-        const { error } = JSON.parse(stdout);
-        assert.deepEqual([error.code, error.category, error.retryable], ['SITE_ID_EMPTY', 'invalid', false]);
-        assert.match(stderr, /The site is empty\./);
-      }
+      const { status, stdout, stderr } = run(file, ...words, '--site', '');
+      assert.deepEqual([status, stdout, stderr], [2, '', '--site is empty: name the site.\n']);
       assert.deepEqual(readdirSync(path.dirname(file)).sort(), ['content', 'foliwake.config.json']);
     });
   }
+});
+
+describe('the entrance of the command line', T, () => {
+  test('reads the names as the parser does', () => {
+    const [site, config] = ['--site is empty: name the site.', '--config is empty: name the configuration file.'];
+    const refused = [
+      [['source', 'gc', '--site='], site],
+      [['source', 'gc', '--site', ''], site],
+      [['--site', ' ', 'source', 'gc'], site],
+      [['page', 'check', '--json', '--config', '\t'], config],
+      [['asset', 'add', 'a.png', '--config='], config],
+      [['create', 'x', '--config='], config],
+      [['site', 'create', 'x', '--site='], site],
+    ];
+    for (const [argv, message] of refused) assert.equal(emptyNameIn(argv), message, argv.join(' '));
+    const accepted = [
+      ['source', 'gc'],
+      ['source', 'gc', '--site', 'docs', '--config=a=b.json'],
+      ['source', 'gc', '--site'], // the parser says that the value is missing
+      ['page', 'check', '--', '--site='],
+      ['site', 'set', 'title', ''],
+      ['create', 'x', '--site', ''],
+      ['--site=', 'create'],
+    ];
+    for (const argv of accepted) assert.equal(emptyNameIn(argv), null, argv.join(' '));
+  });
+
+  test('with --json: the documented object, with a code of its own', () => {
+    const { status, stdout, stderr } = run(configOf(['docs']), 'asset', 'usage', '--site=', '--json');
+    assert.equal(status, 2);
+    const message = '--site is empty: name the site.';
+    assert.deepEqual(JSON.parse(stdout), {
+      error: { code: 'EMPTY_NAME', message, category: 'invalid', retryable: false },
+    });
+    assert.equal(stderr, `${message}\n`);
+  });
 });
 
 describe('an empty --config', T, () => {
@@ -100,7 +134,7 @@ describe('an empty --config', T, () => {
     for (const absent of [undefined, null]) assert.equal(chooseConfig(absent, { env }).file, file);
     for (const empty of ['', ' ']) {
       for (const choose of [chooseConfig, chooseOptionalConfig, requireConfigChoice]) {
-        assert.throws(() => choose(empty), { code: 'CONFIG_REQUIRED', message: /--config is empty/ });
+        assert.throws(() => choose(empty), { code: 'EMPTY_NAME', message: /--config is empty/ });
       }
     }
   });
@@ -114,11 +148,13 @@ describe('an empty --config', T, () => {
       ['site', 'status'],
       ['source', 'sync', '--source', 'content'],
       ['page', 'check'],
+      ['asset', 'add', 'picture.png'],
+      ['asset', 'usage'],
     ]) {
       for (const empty of [['--config='], ['--config', '']]) {
         const { status, stdout, stderr } = runBeside(file, ...words, ...empty);
-        assert.notEqual(status, 0, stdout);
-        assert.match(stderr, /--config is empty/, words.join(' '));
+        const refusal = '--config is empty: name the configuration file.\n';
+        assert.deepEqual([status, stdout, stderr], [2, '', refusal], words.join(' '));
       }
     }
   });
@@ -135,8 +171,80 @@ describe('an error with --json', T, () => {
       const { status, error, stderr } = inJson(configOf(['docs']), ...words, '--site', 'nobody');
       assert.equal(status, 1);
       assert.deepEqual([error.code, error.category, error.retryable], ['SITE_CONFIG_INVALID', 'invalid', false]);
-      assert.match(error.message, /unknown site "nobody"/);
-      assert.ok(stderr.includes(error.message), stderr);
+      assert.equal(error.message, 'The project configuration has problems.');
+      assert.match(stderr, /unknown site "nobody"/);
+    }
+  });
+
+  test('no path of this computer is in it; stderr has the whole text', () => {
+    const file = configOf(['docs']);
+    const folder = path.dirname(file);
+    const missing = path.join(folder, 'missing.json');
+    const { status, error, stderr } = inJson(missing, 'preview');
+    assert.equal(status, 1);
+    assert.ok(!JSON.stringify(error).includes(folder), JSON.stringify(error));
+    assert.ok(stderr.includes(missing), stderr);
+    const refused = refusalJson(`/srv/data is not a data folder; ${folder}/x neither`, 1).error.message;
+    assert.doesNotMatch(refused, /\/srv\/data/);
+    assert.ok(!refused.includes(folder), refused);
+  });
+
+  test('a preview whose sync did not succeed answers with the result of that sync', async () => {
+    const dir = mkdtempSync(path.join(tmp, 'sync-'));
+    const plugins = await installPlugins(dir);
+    const item = { nativeId: 'doc:a', path: '/docs/a', title: 'Doc A', body: 'Text.' };
+    await writeFixturePages(path.join(dir, 'up'), { revision: 'r1', token: 'example', items: [item] });
+    const file = path.join(dir, 'foliwake.config.json');
+    const settings = { file: './up/pages.json' };
+    const credentials = { token: 'DOCS_TOKEN' };
+    const docs = { id: 'docs', plugin: 'fixture-pages', owns: ['/docs'], settings, credentials };
+    const storage = { endpoint: `file://${path.join(dir, 'storage')}`, bucket: 'example' };
+    writeFileSync(file, JSON.stringify({ version: 1, sites: [{ ...entry('docs'), sources: [docs], storage }] }));
+    const env = {
+      ...process.env,
+      NODE_NO_WARNINGS: '1',
+      NO_COLOR: '1',
+      FOLIWAKE_PLUGINS: plugins,
+      DOCS_TOKEN: 'example',
+    };
+    const cli = (...args) => {
+      const command = [CLI, ...args, '--json', '--config', file];
+      return spawnSync(process.execPath, command, { cwd: dir, encoding: 'utf8', timeout: 60_000, env });
+    };
+    const store = openStore({ ...storage, region: 'us-east-1', accessKeyId: '', secretAccessKey: '' });
+    await ensureBucket(store, { create: true });
+    closeLocalStores();
+    const synced = cli('source', 'sync');
+    assert.equal(synced.status, 0, synced.stdout + synced.stderr);
+    const page = JSON.parse(synced.stdout).result.results[0].items[0].page_id;
+    rmSync(path.join(dir, 'up', 'pages.json'));
+    const { status, stdout, stderr } = cli('preview', page, '--sync');
+    assert.equal(status, 1, stderr);
+    const result = JSON.parse(stdout);
+    assert.deepEqual([result.source, result.accepted], ['docs', false]);
+    assert.ok(result.code && result.message, stdout);
+  });
+
+  test('every command with --json: a wrong command line is INVALID_INPUT', () => {
+    const commands = [
+      ['account', 'link'],
+      ['account', 'invite'],
+      ['account', 'bootstrap'],
+      ['index', 'verify'],
+      ['index', 'build'],
+      ['data', 'backup'],
+      ['data', 'backup-check'],
+      ['data', 'restore'],
+      ['data', 'compare'],
+      ['data', 'refresh-caches'],
+      ['drive', 'check'],
+    ];
+    for (const words of commands) {
+      const env = { ...process.env, NODE_NO_WARNINGS: '1', NO_COLOR: '1' };
+      const args = [CLI, ...words, '--no-such-flag', '--json'];
+      const { status, stdout } = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000, env });
+      const { error } = JSON.parse(stdout);
+      assert.deepEqual([status, error.code, error.category], [2, 'INVALID_INPUT', 'invalid'], words.join(' '));
     }
   });
 
@@ -159,18 +267,12 @@ describe('an error with --json', T, () => {
     assert.match(stderr, /^Error: .*[^]*unknown site "nobody"/);
   });
 
-  test('codes and categories: core’s where it has them, a stable code of the error, else INTERNAL', async () => {
-    const codeOf = async (error) => {
-      const { code, category, retryable, message } = (await errorJson(error)).error;
-      return [code, category, retryable, message];
-    };
-    const [code, category, , message] = await codeOf(new StoreError('unavailable', 'no answer'));
-    assert.deepEqual([code, category], ['STORE_UNAVAILABLE', 'unavailable']);
-    assert.match(message, /Cannot reach the store/);
-    const coded = Object.assign(new Error('not that one'), { code: 'ART_FOLDER_MISSING' });
-    assert.deepEqual(await codeOf(coded), ['ART_FOLDER_MISSING', 'refused', false, 'not that one']);
-    assert.deepEqual(await codeOf(new Error('what?')), ['INTERNAL', 'internal', false, 'what?']);
-    assert.deepEqual(refusalJson('SOME_CODE: a reason', 1).error.code, 'SOME_CODE');
-    assert.deepEqual(refusalJson('a reason', 1).error.code, 'COMMAND_REFUSED');
+  test('codes and categories: core’s; of what the command refuses itself, the code that its text begins with', async () => {
+    const { error } = await errorJson(new StoreError('unavailable', 'no answer from /srv/store'));
+    assert.deepEqual([error.code, error.category, error.retryable], ['STORE_UNAVAILABLE', 'unavailable', true]);
+    assert.doesNotMatch(error.message, /srv/);
+    assert.equal((await errorJson(new Error('what? /srv/x'))).error.code, 'INTERNAL');
+    assert.equal(refusalJson('SOME_CODE: a reason', 1).error.code, 'SOME_CODE');
+    assert.equal(refusalJson('a reason', 1).error.code, 'COMMAND_REFUSED');
   });
 });
