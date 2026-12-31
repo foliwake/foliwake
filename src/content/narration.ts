@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Nodes, Root, RootContent } from 'mdast';
 
+import type { FolderNames } from '../shared/folder-names.js';
 import { findExactFile } from './local-path.js';
 import type { SectionLayout } from './sections.js';
 
@@ -92,12 +93,12 @@ function sha256Hex(text: string): string {
 
 /** The problem of an MP3's sidecar against its chapter; null when it matches or the MP3 has no sidecar. */
 export async function narrationProblem(
-  contentRoot: string,
+  { contentRoot, names }: { contentRoot: string; names?: FolderNames | undefined },
   audio: string,
   chapter: Chapter,
 ): Promise<NarrationProblem | null> {
   const sidecar = narrationSidecarOf(audio);
-  const found = await findExactFile(contentRoot, sidecar.split('/'));
+  const found = await findExactFile(contentRoot, sidecar.split('/'), names);
   if (!found.ok) return null;
   const shown = JSON.stringify(path.posix.basename(sidecar));
   const write = `write {"schema": "${NARRATION_SCHEMA}", "sha256": "${chapter.sha256}"} into ${shown}`;

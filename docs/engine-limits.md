@@ -1204,8 +1204,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (listing only what changed since the last sync) is not used yet: every sync without a scope lists the folder.
 - Source snapshots are hard links to read-only, content-addressed objects in the site's state
   folder (`objects/sha256/…`): a sync keeps unchanged files as links, and a preview or publication pins the
-  snapshots with links, in `<state>/tmp`, instead of copying them. This needs one file system: across file systems
-  the files are copied as before. Snapshots taken before this change are linked as later syncs keep their files.
+  snapshots with links, in `<state>/tmp`, instead of copying them. The content of a site with several sources is put
+  together there once for each operation, and the publisher reads it where it is. This needs one file system: across
+  file systems the files are copied as before. Snapshots taken before this change are linked as later syncs keep their
+  files.
   After a sync that selected a new snapshot, the old ones of that source are removed, unless one of these holds: it is
   selected; an operation that has not finished may need it; the newest preview was built from it; it is among the last
   3 used; it was used in the last 30 days. The [site setting `snapshots`](https://docs.foliwake.org/guide/configuration-storage#snapshots)
@@ -1365,9 +1367,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Not bounded on a server: the files a live history has listed, the declared files of its code releases, and the site
   release records of the history pages. They grow with the number of publications. Verified code releases are bounded
   by number (64) and not by bytes, and used again for ten minutes.
-- Checking a picture or a data file that a page names lists the folder it is in, once for each such file, for its exact
-  letter case (`src/content/local-path.ts`). In one flat folder of many thousands of files a full preview does that for
-  every picture, so its time grows faster than the site; folders of a few hundred files do not show it.
+- Every preview and publication, also of one page, copies the content of the working folders, reads every page file and
+  removes the copy. On one laptop (APFS), 5,000 pages with 10,000 pictures in two sources: opening the content 4 to 5
+  seconds, nearly all of it the file system's work on 15,000 files, a preview of one page 6 seconds. It grows with the
+  number of files; what did not change is copied and read again.
 
 ## Delivery
 

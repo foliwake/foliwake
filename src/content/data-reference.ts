@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { type DataSettings, type FileKind, dataExtensionsOf, kindFor, kindForAny } from '../files/kinds.js';
 import { pointerPathOf } from '../files/pointer.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import {
   CONTROL_FIX,
   ENCODING_FIX,
@@ -21,6 +22,8 @@ export interface DataReferenceInput {
   sourceFile: string;
   reference: string;
   settings: DataSettings;
+  /** The folders this build has listed already (local-path.ts findExactFile). */
+  names?: FolderNames | undefined;
 }
 
 export interface DataReferenceFailure {
@@ -90,7 +93,7 @@ function fail(code: DataReferenceFailure['code'], message: string, fix: string):
  * pointer file `<path>.ptr` (file-layer §4, rule 1; then `absolutePath` and `size` are the pointer's), else the file.
  */
 export async function checkDataReference(input: DataReferenceInput): Promise<DataReferenceCheck> {
-  const { contentRoot, sourceFile, reference, settings } = input;
+  const { contentRoot, sourceFile, reference, settings, names } = input;
   const shown = JSON.stringify(reference);
   const kind = kindFor(linkExtension(reference), settings);
   if (kind === null)
@@ -105,9 +108,9 @@ export async function checkDataReference(input: DataReferenceInput): Promise<Dat
   const source = segments.join('/');
   if (settings.reserved?.includes(source)) return collectionInput(shown);
   const extension = linkExtension(source);
-  const pointer = await findExactFile(contentRoot, pointerPathOf(source).split('/'));
+  const pointer = await findExactFile(contentRoot, pointerPathOf(source).split('/'), names);
   if (pointer.ok) return { ok: true, source, absolutePath: pointer.realPath, size: pointer.size, extension, kind };
-  const found = await findExactFile(contentRoot, segments);
+  const found = await findExactFile(contentRoot, segments, names);
   if (!found.ok) return fileFailure(found, shown);
   return { ok: true, source, absolutePath: found.realPath, size: found.size, extension, kind };
 }

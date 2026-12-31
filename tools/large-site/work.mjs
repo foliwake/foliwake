@@ -1,14 +1,17 @@
 // How much a piece of work looks at, in numbers that are the same on every machine: members of lists visited, rows
-// read from the state database, characters of JSON parsed and written, and requests and bytes of the store. Time says
-// little on a shared runner; a search through all pages for each page shows in the first number at once.
+// read from the state database, characters of JSON parsed and written, requests and bytes of the store, and folders
+// listed, the names they gave and files copied or linked. Time says little on a shared runner; a search through all
+// pages for each page shows in the first number at once, and a folder listed for each of its files in the names.
 //
 // The built-in functions that walk a list are replaced while the work runs, so this is for tests and measurements in
 // a process of their own. A search counts what it compared: from where it was told to begin to what it found. Counted
 // too is what a loop (`for...of`), a spread or a constructor takes from an array, a Map or a Set. Not seen: a loop by
 // index or by `for...in`, the comparisons of a sort (a sort counts as one walk), copies such as `slice` or `toSorted`,
-// joins, searches in text or typed arrays, and work inside Node.js.
+// joins, searches in text or typed arrays, and work inside Node.js (`rm` lists what it removes).
 //
 // The counter's own code takes no array apart (`[first] = list`) and loops by index: that would count itself.
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { StatementSync } from 'node:sqlite';
 
 const OBJECT_WALKS = ['entries', 'keys', 'values', 'fromEntries'];
@@ -141,13 +144,37 @@ function countDatabaseAndJson(work) {
   ];
 }
 
+/** The function plus `note` of what it resolves to. */
+const notingAnswer = (note) => (original) =>
+  async function noted(...args) {
+    const answer = await Reflect.apply(original, this, args);
+    note(answer);
+    return answer;
+  };
+
+/** Modules that import these functions by name get the counted ones too (syncBuiltinESMExports, startCounting). */
+function countFiles(work) {
+  const listed = notingAnswer((names) => {
+    work.listings += 1;
+    work.listed += names.length;
+  });
+  const placed = notingAnswer(() => (work.placed += 1));
+  return [
+    () => replace(fs, 'readdir', listed),
+    () => replace(fs, 'copyFile', placed),
+    () => replace(fs, 'link', placed),
+  ];
+}
+
 /** Every counted function replaced; returns what puts all of them back. */
 function startCounting(work) {
-  const replacements = [...countLists(work), ...countDatabaseAndJson(work)];
+  const replacements = [...countLists(work), ...countDatabaseAndJson(work), ...countFiles(work)];
   const restores = [];
   for (let n = 0; n < replacements.length; n += 1) restores[n] = replacements[n]();
+  syncBuiltinESMExports();
   return () => {
     for (let n = restores.length - 1; n >= 0; n -= 1) restores[n]();
+    syncBuiltinESMExports();
   };
 }
 
@@ -209,7 +236,19 @@ function countedStore(store, current) {
   return counted;
 }
 
-const NOTHING = { visited: 0, rows: 0, parsed: 0, serialized: 0, requests: 0, bytesUp: 0, bytesDown: 0 };
+const NOTHING = {
+  visited: 0,
+  rows: 0,
+  parsed: 0,
+  serialized: 0,
+  requests: 0,
+  bytesUp: 0,
+  bytesDown: 0,
+  /** Folders listed, the names they gave, and files copied or linked. */
+  listings: 0,
+  listed: 0,
+  placed: 0,
+};
 
 /**
  * A store to work with, and `measure(run)`: what `run` returned, its work and its milliseconds. Requests are counted
