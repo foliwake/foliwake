@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -144,6 +144,17 @@ describe('a look in a process of its own', T, () => {
     child.disconnect();
     assert.deepEqual(await ended, [0, null]);
     assert.deepEqual(records(site).approvals, []);
+  });
+
+  test('a site whose entry is wrong does not keep the looks from the others', async () => {
+    const { file, site } = await readySite();
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.sites.push({ ...config.sites[0], id: 'broken', stateDir: 7 });
+    writeFileSync(file, JSON.stringify(config));
+    const { signal } = new AbortController();
+    assert.equal((await look(file, 'docs', signal)).result, 'good');
+    assert.ok(removedIds(site).length >= DUE.length);
+    await assert.rejects(look(file, 'broken', signal), /stateDir/);
   });
 
   test('the server ends: the process ends after its batch, and the journal says how it ended', async () => {

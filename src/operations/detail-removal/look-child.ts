@@ -4,7 +4,7 @@
 import { once } from 'node:events';
 
 import type { Site } from '../../sites/config.js';
-import { readProjectReadOnly } from '../../sites/read-only-project.js';
+import { readSiteReadOnly } from '../../sites/read-only-project.js';
 import { type Decision, decideAbout, showSite } from './decide.js';
 import type { Answers, ChildMessage, ChildRequest, ParentMessage, Task } from './look-in-child.js';
 import { lookAfterSite } from './look-after.js';
@@ -50,9 +50,8 @@ function doTask(site: Site, task: Task): Promise<Answers[Task['kind']]> {
 
 async function answerTo({ configFile, site: id, task }: ChildRequest): Promise<ChildMessage> {
   try {
-    const { sites } = await readProjectReadOnly(configFile);
-    const site = sites.get(id);
-    return { answer: site === undefined ? null : await doTask(site, task) };
+    const site = await readSiteReadOnly(configFile, id);
+    return { answer: site === null ? null : await doTask(site, task) };
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }

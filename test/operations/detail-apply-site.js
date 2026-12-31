@@ -73,6 +73,7 @@ export async function apply(site, { seen, ...options } = {}) {
 /** What `work` does with the database, on a connection of its own. */
 export function withDatabase(site, work) {
   const db = new DatabaseSync(site.dbPath);
+  db.exec('PRAGMA busy_timeout = 5000'); // the process that is being watched writes too
   try {
     return work(db);
   } finally {

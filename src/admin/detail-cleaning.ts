@@ -50,6 +50,7 @@ function removedLine({ site, removed }: Look): string | null {
 
 /** What is wrong with a site, when that is no matter of waiting. */
 function problemOf({ result, reason, blocker, isLockForeign }: Look): string | null {
+  if (isLockForeign && blocker?.reason === 'other-site') return reason; // the lock is that site's
   if (isLockForeign)
     return `${reason}. If that process is surely gone, \`foliwake operation recover --break-lock\` helps`;
   if (result === 'held') return reason;

@@ -38,7 +38,7 @@ import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
 import { holderOf, isForeignLock } from './site-holder.js';
-import { signOfOthers } from './write-ahead.js';
+import { otherInCore, signOfOthers } from './write-ahead.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
 const STATEMENT_WAIT_MS = 200;
@@ -157,12 +157,20 @@ async function refuseWithoutRight({ request: { mayApprove, signal } }: Run): Pro
   throw new Stop('not-allowed', 'the account may not decide about this site any more');
 }
 
-/** `work` with everything held that it depends on: done at once, or refused when somebody else is at work. */
-async function holding<T>(run: Run, name: CommitName, work: (folder: StateFolder) => T): Promise<T> {
+/**
+ * `work` with everything held that it depends on: done at once, or refused when somebody else is at work. `before`:
+ * what takes longer, under the lease but outside the transaction.
+ */
+async function holding<T>(
+  run: Run,
+  name: CommitName,
+  work: (folder: StateFolder) => T,
+  before: () => Promise<void> = async () => {},
+): Promise<T> {
   const { site } = run.request;
   return run.lock.run('operation gc', async () => {
+    await before();
     const folder = await readStateFolder(site); // changed only under the lease
-    if (name === 'approval') await refuseWithoutRight(run);
     return withPolicy(site, (keepDays) =>
       inCommit(run, name, () => {
         refuseOtherSetting(run, keepDays);
@@ -239,14 +247,19 @@ function refuseOtherApproval(run: Run): void {
 function settleApproval(run: Run, at: string): void {
   const { site, by, automaticKeepDays: days, submission } = run.request;
   if (days !== undefined) return refuseOtherApproval(run);
+  const other = otherInCore(run.db, site.id);
+  if (other !== null) throw blockedNow([other]);
   refuseOtherDecision(run);
   makeCleaningTables(run.db);
   writeApproval(run.db, site.id, { keepDays: ruleOf(run.request), by, at });
   if (submission !== undefined) noteDecision(run.db, site.id, { ...submission, by, at });
 }
 
-/** A yes is never written into a database that has operations of another site. A run by itself writes none. */
-async function refuseOthersDatabase({ site, automaticKeepDays: days }: CleaningRequest): Promise<void> {
+/**
+ * A yes is never written into a database that has operations of another site; a run by itself writes none. Under the
+ * lease no publication is added. Core adds operations without it: they are looked up again in the transaction.
+ */
+async function refuseOthersDatabase({ request: { site, automaticKeepDays: days } }: Run): Promise<void> {
   const sign = days === undefined ? await signOfOthers(site) : null;
   if (sign !== null) throw blockedNow([sign]);
 }
@@ -255,17 +268,20 @@ async function refuseOthersDatabase({ site, automaticKeepDays: days }: CleaningR
 function begin(run: Run): Promise<string | null> {
   const { site, shown, by } = run.request;
   const keepDays = ruleOf(run.request);
-  return patiently(run.request, () =>
-    holding(run, 'approval', (folder) => {
-      const blockers = folder.blockersWith(hasPublications(run.db)); // nor an approval in another site's database
-      if (blockers.length > 0) throw blockedNow(blockers);
-      const at = nowText();
-      settleApproval(run, at);
-      const cutOff = cutOffOf(new Date(shown.scannedAt), keepDays);
-      if (keepDays === FOREVER || cutOff === null) return null;
-      return beginCleaning(run.db, { site: site.id, keepDays, cutOff, by, at });
-    }),
-  );
+  const settle = (folder: StateFolder): string | null => {
+    const blockers = folder.blockersWith(hasPublications(run.db)); // nor an approval in another site's database
+    if (blockers.length > 0) throw blockedNow(blockers);
+    const at = nowText();
+    settleApproval(run, at);
+    const cutOff = cutOffOf(new Date(shown.scannedAt), keepDays);
+    if (keepDays === FOREVER || cutOff === null) return null;
+    return beginCleaning(run.db, { site: site.id, keepDays, cutOff, by, at });
+  };
+  const before = async (): Promise<void> => {
+    await refuseOthersDatabase(run);
+    await refuseWithoutRight(run); // last, for the lookup before it can take a while
+  };
+  return patiently(run.request, () => holding(run, 'approval', settle, before));
 }
 
 /** What one batch removed; null: all is done, and the journal says so. */
@@ -358,7 +374,6 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
   let approved: KeepDays | null = null;
   try {
     run = await patiently(request, () => openRun(request));
-    await patiently(request, () => refuseOthersDatabase(request));
     id = await begin(run);
     if (request.automaticKeepDays === undefined) approved = ruleOf(request);
     if (id !== null) await removeAll(run, id, removed);
