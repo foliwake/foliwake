@@ -209,7 +209,7 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
-  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects'>,
+  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects' | 'releaseSitemap'>,
 ) {
   const { store, db, site, ts } = core;
   const { upload, uploadIndexes, verifyIndexes } = steps;
@@ -258,6 +258,7 @@ export function targetRecords(
       await uploadIndexes(builtIndexes, '');
     }
     await steps.liveRedirects(intent, srRecord, live, basis.crRecord.entries);
+    await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries);
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
@@ -268,6 +269,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
+  Pick<PublisherSteps, 'releaseSitemap'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */

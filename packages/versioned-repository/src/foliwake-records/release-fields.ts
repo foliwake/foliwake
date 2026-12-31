@@ -44,6 +44,45 @@ export interface SitemapManifestEntry {
 }
 
 /**
+ * Why a site that asks for a sitemap has none: it has no live address, its rules (or a delivery that closes pages
+ * without rules) close the sitemap, no page may be listed, or a rollback went on without it.
+ */
+export type SitemapNone = 'no-address' | 'closed' | 'no-pages' | 'off';
+
+/**
+ * The sitemap that `sitemap` in site.yaml asks for (releases-delivery.md §3.7): the live origin the release was made
+ * with, where the index is, how many parts and addresses there are, and the digest of the manifest
+ * `sitemap-manifests/sha256/<hex>`, which alone has the list. Every release of a site that asks has it; without files
+ * (no address, no page to list, closed by its rules) it has no manifest and counts nothing.
+ */
+export interface SitemapFilesEntry {
+  manifest?: Digest;
+  /** Why there are no files; absent: there are. */
+  none?: SitemapNone;
+  /** Null: the site had no live address. */
+  origin: string | null;
+  target: string;
+  parts: number;
+  urls: number;
+}
+
+/** What a site release serves beside its pages: files of their own, named here by their digests. */
+export interface SiteReleaseFiles {
+  /** Private exact redirects. An older release with no manifest has no redirects. */
+  redirects?: RedirectManifest;
+  /**
+   * Query indexes by target path (query-index.md §2), built with the release
+   * (a full rollback copies them). Absent: the code release has no query.yaml,
+   * or the release predates query indexes; its index routes answer 404.
+   */
+  indexes?: Record<string, IndexManifestEntry>;
+  /** The sitemap (query-index.md §3); absent: none was built (none configured, no origin, or an older release). */
+  sitemap?: SitemapManifestEntry;
+  /** The sitemap of site.yaml, built again for every release; absent: its code asks for none. */
+  sitemap_files?: SitemapFilesEntry;
+}
+
+/**
  * The eligibility field of a site release: exactly one of its two forms, a root or the reason there is none.
  * Declared here by shape, because this package cannot import `@foliwake/eligibility`, which depends on it.
  * That package's `EligibilityField` must equal it exactly; a type test there holds them together.

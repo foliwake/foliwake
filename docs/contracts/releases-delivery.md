@@ -36,6 +36,7 @@ code/<cd-id>/...                      immutable  code release asset directory
 site-releases/<sr-id>.json            immutable  site release records
 indexes/sha256/<hex>                  immutable  query index objects (§3.7)
 sitemaps/sha256/<hex>                 immutable  sitemaps (§3.7)
+sitemap-manifests/sha256/<hex>        immutable  the list of parts of a sitemap of site.yaml (§3.7)
 refs/live.json                        MUTABLE    live reference (CAS only)
 preview/...                           immutable  preview-only bodies, Markdown, records; media of older previews
 refs/preview.json                     MUTABLE    preview reference (CAS only)
@@ -339,6 +340,8 @@ The table is checked on page misses. It is independent of the page record and qu
 - `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
+- Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?,
+  none?}`). No release of a site has it while preparing code with that line is refused; no route serves its files.
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
 
 ### 3.4 Live and preview references
@@ -359,6 +362,9 @@ The table is checked on page misses. It is independent of the page record and qu
 
 - `generation` increases by exactly one on every successful CAS. `operation` identifies the operation that wrote it.
 - `fenced_by` is optional. It names an operation that rewrote the ref to stop its own timed-out CAS from landing (§6.6); the other fields stay as they were. Readers ignore it, and the next commit drops it.
+- `fences` is optional: how many fences this ref has had, from the second one on. A store whose tokens come from the
+  content would give an earlier token back for the same bytes, and a write sent under it could land. Readers ignore it,
+  older ones too, and the next commit drops it.
 - The store returns an ETag for this object, for example `<opaque-token-7>`. That token is an opaque CAS token: the publisher copies it into `If-Match` and never parses it, compares it across stores, or treats it as a content hash. Application digests are always the `sha256:` values defined in section 5.
 - `refs/preview.json` has the same shape with `"channel": "preview"`, its own generation sequence, and site releases whose content release lives under `preview/`. A preview operation never writes `refs/live.json` and vice versa.
   One exception (2026-12-15): a preview that brings its code (`channels.preview` with `code`) to a site without any
@@ -463,7 +469,8 @@ Query index amendment (§3.7): `invalidation.urls` also lists the changed index 
 
 `live_origin` (2026-12-31): the origin of the site's live address (`liveUrl`, http or https), read once when the
 operation was created, by the rule of the canonical link. Absent: no address is configured, or the intent is older.
-Nothing reads it yet; it is not written to any stored record.
+The sitemap of `site.yaml` is built with it (§3.7), also after a restart or a rebase. `sitemap_manifest`: the files
+the prepared release names (null: none), checked before the commit. `sitemap_off`: why a rollback goes without.
 
 `base_entry` is the live entry digest for that page when the request was accepted (`"absent"` for a new page). `snapshot_entry` is the entry generated from the pinned source snapshot. For `code_release` the intent instead carries `target.code_release` and `base.code_release`; for rollbacks, `rollback_to`.
 
@@ -538,13 +545,55 @@ Additive: no migration of stored records.
   `sitemap: { target: /<…>.xml }`. The target follows the rules above, and its longest part name,
   `<target without .xml>-50000.xml`, must be a served path too (at most 200 characters). A target below `code/` or
   `media/` under an asset prefix, such as `/news/_fw/media/map.xml`, is refused: delivery answers there with files.
-  Readers of a stored code release accept the line and do nothing with it; preparing a code release that has it is
-  refused (`SITE_CONFIG_INVALID`), the first release of a site too. The `sitemap` above is not affected.
+  Preparing a code release that has it is refused (`SITE_CONFIG_INVALID`), the first release of a site too, so no site
+  has it live. For a stored code release that has the line, releases are built as below. The `sitemap` above is not
+  affected.
 - **What may be advertised (2026-12-31, not active; `@foliwake/release-formats/advertised`).** A page of the release
   that is no header or footer, has no `robots: noindex` page field, and that anybody may read: by `access.yaml` when
   the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
   `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
   no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
+- **The files of that sitemap (2026-12-31, not served).** Every operation that makes a live site release builds them
+  from the final pair of content and code, a full rollback and a rebase too; nothing is copied from an earlier release.
+  Listed are the pages that may be advertised, below the folder of the target (`/news/map.xml`: `/news/…`, not
+  `/news`), in path order. Preview has none.
+  - Parts beside the index, numbered from 1. A part ends after a path whose SHA-256 starts below 2³²/5000, and before
+    10,000 addresses or 2 MiB would be passed. So one page more or less changes the part it is in, and can split it,
+    join it with the next one, or move the ends that a limit set, up to the next end by hash. New text changes nothing.
+  - `sitemaps/sha256/<hex>` holds the index and each part (`application/xml`); `sitemap-manifests/sha256/<hex>` the
+    canonical manifest `{schema: "sitemap/1", origin, target, access, index, urls, parts: [[first path, digest,
+    addresses], …]}`, where `access` is the digest of the code's `access.yaml` or null. Both are create-only and stay
+    with their release, like every object of one. The files go up first, then the manifest, then the site release.
+  - The site release names it in `sitemap_files: {origin, target, parts, urls, manifest}`, never the list. Every live
+    release of code that asks has the field, with the live origin it was made for (null: none). Without files it counts
+    nothing and says why in `none` instead of a `manifest`: `no-address`, `no-pages`, `closed` (by `access.yaml`, or by
+    a delivery that closes pages without it) or `off` (a rollback went on without, below). No field: the code does not
+    ask, or an engine made the release that knows no sitemap. Such a release gets its files with the next operation that
+    makes a release: the code decides what is built, never the missing field.
+  - `publish` of pages that are live as they are and `code release` of the live code still make a release when the
+    record of live says `off`, or has another origin than the live address has now; also after a lost race and for the
+    same deployment sequence. That is how a new live address gets into the files. Nothing else is looked at for it. A
+    rollback to what is live is always `noop`, and a migration with the sequence of the newest deployment stays a rerun:
+    it would bring its pages along.
+  - A release refreshes all HTML when `sitemap_files.origin` differs from live's, and when live's release does not say
+    for which address it was made. Pages that come or go do not.
+  - At most 50,000 parts, 2,047 characters an address, and 12 MiB each for the index and the manifest, which a Worker
+    reads whole. More refuses the operation (`PUBLISH_SITEMAP_LIMIT`); nothing is truncated. An `access.yaml` that is
+    listed and cannot be used refuses it too (`PUBLISH_INDEX_INVALID`).
+  - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement,
+    the listed `access.yaml` of code that asks for a sitemap, and the manifest and each file that the release names,
+    must be in the store and match their digests. This holds for a release without files too, also with `none: off`.
+    Else the operation fails (`PUBLISH_INDEX_INVALID`) and live is unchanged, also for a rollback: started again, it
+    is built anew.
+  - **Rollbacks.** Both kinds build the sitemap from their final content and code like every other operation, and ask
+    nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a
+    stranger cannot open by the rules of the same release. When the list cannot be planned within its limits, or its
+    files cannot be stored, while the release of a rollback is built, that release has none (`none: off`, with the
+    origin) and the message says why; the next publication tries again. A listed `access.yaml` that is lost or damaged
+    is no such reason: it is code, and fails the rollback.
+  - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
+    right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
+    is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
@@ -749,7 +798,7 @@ A token equal to `base.ref_token` does not prove the first attempt failed: it ca
 - Fence got 412: re-read and classify again. If the first attempt landed first, it is outcome 2: `committed`, with its invalidation, although the review has moved on since it was sent.
 - No answer: re-read and classify again. After the retries the operation stays `commit_unknown` and makes no claim about live; `recover()` continues.
 
-What this rests on: the store evaluates `If-Match` atomically when it applies a write. Every CAS assumes this, and the probe of §9 checks only that a stale token gets 412, not when a delayed request is evaluated. What stays open: until a fence applies, the first attempt can land, and it then goes live and is recorded as committed. A review checked before the first attempt was sent is not rechecked by the store. As for any publication (§3.4.1), the preview can also change between the last recheck and the CAS. A fence that applies costs other writers of the ref one lost CAS: a concurrent publication rebases, and a concurrent rollback or migration ends `superseded`. An operator restoring the bucket to old bytes would bring an old token back; no engine write does.
+What this rests on: the store evaluates `If-Match` atomically when it applies a write. Every CAS assumes this, and the probe of §9 checks only that a stale token gets 412, not when a delayed request is evaluated. What stays open: until a fence applies, the first attempt can land, and it then goes live and is recorded as committed. A review checked before the first attempt was sent is not rechecked by the store. As for any publication (§3.4.1), the preview can also change between the last recheck and the CAS. A fence that applies costs other writers of the ref one lost CAS: a concurrent publication rebases, and a concurrent rollback or migration ends `superseded`. An operator restoring the bucket to old bytes would bring an old token back; no engine write does: every fence of a ref has other bytes than the ones before (`fences`, §3.4).
 
 Outcomes 2 and 3 already committed and are recorded regardless of the review.
 

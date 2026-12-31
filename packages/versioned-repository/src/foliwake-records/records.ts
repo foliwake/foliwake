@@ -7,12 +7,18 @@ import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import { createRecordCache, memoryOfRecord } from './record-memory.js';
 import type { ContentEntryMetadata } from './entry-metadata.js';
-
-import type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+import type { OperationRecords } from './operation-records.js';
+import type { SiteReleaseEligibility, SiteReleaseFiles } from './release-fields.js';
 import type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
-export type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+export type {
+  IndexManifestEntry,
+  SiteReleaseEligibility,
+  SitemapFilesEntry,
+  SitemapNone,
+  SitemapManifestEntry,
+} from './release-fields.js';
 export type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 // ---------------------------------------------------------------- IDs
@@ -67,7 +73,7 @@ export interface CodeReleaseRecord {
 }
 
 /** site-releases/<sr>.json and preview/site-releases/<sr>.json (contract §3.3). Optional fields are absent, not null. */
-export interface SiteReleaseRecord {
+export interface SiteReleaseRecord extends SiteReleaseFiles {
   schema: 'site-release/1';
   site: string;
   content_release: ContentReleaseId;
@@ -105,16 +111,6 @@ export interface SiteReleaseRecord {
    * sequence is superseded (src/publish/index.ts codeSequenceMark).
    */
   code_sequence?: number;
-  /** Private exact redirects. An older release with no manifest has no redirects. */
-  redirects?: import('./release-fields.js').RedirectManifest;
-  /**
-   * Query indexes by target path (query-index.md §2), built with the release
-   * (a full rollback copies them). Absent: the code release has no query.yaml,
-   * or the release predates query indexes; its index routes answer 404.
-   */
-  indexes?: Record<string, IndexManifestEntry>;
-  /** The sitemap (query-index.md §3); absent: none was built (no sitemap configured, no origin, or an older release). */
-  sitemap?: SitemapManifestEntry;
   /** The eligibility index of the release's committed chain (release-fields.ts). Absent: none was settled. */
   eligibility?: SiteReleaseEligibility;
   created_at: string;
@@ -131,6 +127,8 @@ export interface SiteRefRecord {
   committed_at: string;
   /** The operation that rewrote this ref to stop its own timed-out CAS from landing (contract §6.6). Nothing else changes. */
   fenced_by?: OperationId;
+  /** How many times this ref was rewritten so, from the second time on: each fence has other bytes. */
+  fences?: number;
 }
 
 /** code-provenance/<cd>/<sha>.json (`source_repository` is optional). */
@@ -160,23 +158,34 @@ export const blobKey = (digest: Digest): string => `blobs/sha256/${hexOf(digest)
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8';
 export const MARKDOWN_MAX_BYTES = 2 * 1024 * 1024;
 export const MARKDOWN_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
-export const markdownKey = (digest: Digest, prefix: KeyPrefix = PREVIEW_PREFIX): string => `${prefix}markdown/sha256/${hexOf(digest)}`;
+export const markdownKey = (digest: Digest, prefix: KeyPrefix = PREVIEW_PREFIX): string =>
+  `${prefix}markdown/sha256/${hexOf(digest)}`;
 /** A live entry: the same entry without the preview-only `markdown` field. */
 export function withoutMarkdown(entry: ContentEntry): ContentEntry {
   if (!Object.hasOwn(entry, 'markdown')) return entry;
   const { markdown: _markdown, ...rest } = entry;
   return rest;
 }
-export const contentReleaseKey = (id: ContentReleaseId, prefix: KeyPrefix = ''): string => `${prefix}content-releases/${id}.json`;
+export const contentReleaseKey = (id: ContentReleaseId, prefix: KeyPrefix = ''): string =>
+  `${prefix}content-releases/${id}.json`;
 export const codeReleaseKey = (id: CodeReleaseId): string => `code-releases/${id}.json`;
-export const siteReleaseKey = (id: SiteReleaseId, prefix: KeyPrefix = ''): string => `${prefix}site-releases/${id}.json`;
+export const siteReleaseKey = (id: SiteReleaseId, prefix: KeyPrefix = ''): string =>
+  `${prefix}site-releases/${id}.json`;
 export const codeFileKey = (cdId: CodeReleaseId, file: string): string => `code/${cdId}/${file}`;
 // Immutable provenance record, one per (code release, pinned commit).
 export const codeProvenanceKey = (cdId: CodeReleaseId, sha: string): string => `code-provenance/${cdId}/${sha}.json`;
 // `source_repository` ({ mode: 'remote' | 'local', identity }) is an
 // optional field; records written without it stay valid.
-export function codeProvenanceRecord(cdId: CodeReleaseId, sourceRevision: string, sourceRepository: SourceRepository | null = null): CodeProvenanceRecord {
-  const record: CodeProvenanceRecord = { schema: 'code-provenance/1', code_release: cdId, source_revision: sourceRevision };
+export function codeProvenanceRecord(
+  cdId: CodeReleaseId,
+  sourceRevision: string,
+  sourceRepository: SourceRepository | null = null,
+): CodeProvenanceRecord {
+  const record: CodeProvenanceRecord = {
+    schema: 'code-provenance/1',
+    code_release: cdId,
+    source_revision: sourceRevision,
+  };
   if (sourceRepository) record.source_repository = sourceRepository;
   return record;
 }
@@ -184,7 +193,15 @@ export function codeProvenanceRecord(cdId: CodeReleaseId, sourceRevision: string
 /** A verified repository binding ({mode, identity}) or null when malformed. */
 export function normalizeSourceRepository(value: unknown): SourceRepository | null | undefined {
   if (value === null || value === undefined) return null;
-  if (typeof value !== 'object' || !('mode' in value) || (value.mode !== 'remote' && value.mode !== 'local') || !('identity' in value) || typeof value.identity !== 'string' || value.identity === '') return undefined;
+  if (
+    typeof value !== 'object' ||
+    !('mode' in value) ||
+    (value.mode !== 'remote' && value.mode !== 'local') ||
+    !('identity' in value) ||
+    typeof value.identity !== 'string' ||
+    value.identity === ''
+  )
+    return undefined;
   return { mode: value.mode, identity: value.identity };
 }
 
@@ -214,7 +231,10 @@ export function entryDigest(entry: EntryDigestInput, htmlContract: number): Dige
   });
 }
 
-export function contentReleaseRecord(entries: Record<string, ContentEntry>, htmlContract: number): ContentReleaseRecord {
+export function contentReleaseRecord(
+  entries: Record<string, ContentEntry>,
+  htmlContract: number,
+): ContentReleaseRecord {
   const sorted: Record<string, ContentEntry> = {};
   for (const key of Object.keys(entries).sort()) sorted[key] = entries[key];
   return { schema: 'content-release/1', html_contract: htmlContract, entries: sorted };
@@ -233,7 +253,10 @@ export interface EntryObject {
  * to), its media keys as listed (shared `media/…`; `preview/media/…` in older previews) and, when set, its
  * preview Markdown (`<prefix>markdown/sha256/<hex>`; only preview entries carry it).
  */
-export function entryObjectKeys(entry: Pick<ContentEntry, 'body' | 'media' | 'markdown'>, prefix: KeyPrefix): EntryObject[] {
+export function entryObjectKeys(
+  entry: Pick<ContentEntry, 'body' | 'media' | 'markdown'>,
+  prefix: KeyPrefix,
+): EntryObject[] {
   const objects: EntryObject[] = [{ key: `${prefix}${blobKey(entry.body)}`, digest: entry.body }];
   for (const key of entry.media) {
     const hex = /(?:^|\/)media\/([0-9a-f]{64})\.[a-z0-9]+$/.exec(key)?.[1];
@@ -279,7 +302,8 @@ export { canonicalBytes };
  * primitives.
  */
 export function propertyOf(value: unknown, key: string): unknown {
-  if (value === null || value === undefined) throw new TypeError(`Cannot read properties of ${value} (reading '${key}')`);
+  if (value === null || value === undefined)
+    throw new TypeError(`Cannot read properties of ${value} (reading '${key}')`);
   if (typeof value !== 'object') return undefined;
   return (value as Record<string, unknown>)[key]; // an object (checked above): plain property read
 }
@@ -342,58 +366,5 @@ export function createRecordReader(store: Pick<Store, 'get'>, shared: OperationR
     const value = keep(key, result.body);
     shared?.offer(key, result.body);
     return value;
-  };
-}
-
-// ---------------------------------------------------------------- one operation's immutable records (W2)
-
-/** Immutable release records (never refs, transition markers or provenance). */
-const SHAREABLE = /^(?:preview\/)?(site-releases|content-releases|code-releases)\/([A-Za-z0-9_]+)\.json$/;
-
-/**
- * The exact bytes of immutable release records one operation has read, shared
- * by its readers (source opening's store read, the publisher). Scope: one
- * operation; create it per operation and drop it afterwards — it is never a
- * cross-operation or persistent "verified" ledger. Accepted only for record
- * keys (refs and markers are mutable and always read fresh), only as
- * well-formed JSON, and a content release only when its bytes hash to its
- * content-addressed name; anything else is refused and its reader reads the
- * store as before. Missing records are never remembered. Bounded by
- * `maxBytes`.
- */
-export interface OperationRecords {
-  get(key: string): Buffer | undefined;
-  offer(key: string, bytes: Buffer): void;
-  readonly size: number;
-}
-
-/** What one operation keeps at most: the releases it compares, five of the largest that can be published. */
-const SHARED_RECORD_BYTES = 64 * 1024 * 1024;
-
-export function createOperationRecords(options: { maxBytes?: number } = {}): OperationRecords {
-  const { maxBytes = SHARED_RECORD_BYTES } = options;
-  const bytesByKey = new Map<string, Buffer>();
-  let total = 0;
-  return {
-    get: (key) => bytesByKey.get(key),
-    offer(key, bytes) {
-      if (bytesByKey.has(key) || total + bytes.byteLength > maxBytes) return;
-      const match = SHAREABLE.exec(key);
-      if (!match) return;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(bytes.toString('utf8'));
-      } catch {
-        return;
-      }
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-      if (match[1] === 'content-releases' && contentReleaseId(trustRecord('content-release', parsed)) !== match[2]) return;
-      if (match[1] === 'code-releases' && codeReleaseId(trustRecord('code-release', parsed)) !== match[2]) return;
-      total += bytes.byteLength;
-      bytesByKey.set(key, Buffer.from(bytes)); // a private copy: later changes to the caller's buffer cannot reach it
-    },
-    get size() {
-      return bytesByKey.size;
-    },
   };
 }

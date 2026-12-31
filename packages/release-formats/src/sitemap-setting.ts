@@ -4,7 +4,7 @@
 //   sitemap: { target: /news/sitemap.xml }
 //
 // The target is an index of numbered parts beside it: /sitemap.xml, /sitemap-1.xml, /sitemap-2.xml. The parser accepts
-// the line, and nothing is built from it yet: a code release that has it is refused when it is prepared
+// the line, and no address serves that sitemap yet: a code release that has it is refused when it is prepared
 // (SITEMAP_UNAVAILABLE). The `sitemap` of `query.yaml` is another setting (query.ts).
 import { unprefixedAssetPath } from './delivery-paths.js';
 import { sitemapTargetProblem } from './query.js';
@@ -18,7 +18,7 @@ export interface SitemapSetting {
 
 /** Why a valid `sitemap` line still refuses the site code. */
 export const SITEMAP_UNAVAILABLE =
-  'sitemap: not available yet, no sitemap would be built; remove the line. ' +
+  'sitemap: not available yet, no address would serve it; remove the line. ' +
   'The `sitemap` of query.yaml works as before.';
 
 /** The address of part `number`, from 1: `/news/sitemap.xml` has the first part `/news/sitemap-1.xml`. */
