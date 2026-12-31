@@ -158,6 +158,11 @@ export interface PublisherOptions {
    */
   sitemapOrigin?: string | null;
   /**
+   * The site's public live address (`sites[].liveUrl`). Its origin is pinned on every new intent (`live_origin`);
+   * null or absent: none.
+   */
+  liveUrl?: string | null | undefined;
+  /**
    * W2: the immutable record bytes of the ONE operation this publisher serves, shared with the
    * operation's other readers (runContentOperation: the content root's store read). Omit for a
    * publisher that serves several operations.

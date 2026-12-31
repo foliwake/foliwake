@@ -19,6 +19,7 @@
 //   chrome:                       # the pages whose bodies are every page's <header> and <footer>
 //     header: /nav
 //     footer: /footer
+//   sitemap: true                 # checked, and refused until it is available (sitemap-setting.ts)
 //
 // `authoring` is the default dialect of the site's pages; front matter overrides it per page.
 // No file, or no key, means the default of that key. Pure: no store, no clock, no environment.
@@ -27,9 +28,10 @@ import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN
 import { assetPrefixProblem } from './delivery-paths.js';
 import { readRedirects, type RedirectSource } from './redirect-settings.js';
 export type { RedirectSource } from './redirect-settings.js';
-import { globProblem } from './query.js';
+import { DEFAULT_SITEMAP_TARGET, globProblem } from './query.js';
 import { CHROME_SLOTS, type SiteChrome, chromePathProblem } from './site-chrome.js';
 import { HEAD_SETTING_KEYS, type SiteHead, readHeadSettings } from './site-head.js';
+import { type SitemapSetting, sitemapSettingTargetProblem } from './sitemap-setting.js';
 import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffset, parseYaml } from './yaml.js';
 
 /** The release-root file name (git.ts captures exactly this path). */
@@ -70,6 +72,8 @@ export interface SiteConfig {
   head: SiteHead | null;
   /** The fragment pages of the site's header and footer (`chrome`); null: pages have none. */
   chrome: SiteChrome | null;
+  /** The site asks for a sitemap (`sitemap`); absent: it does not. */
+  sitemap?: SitemapSetting;
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
@@ -89,9 +93,21 @@ export type SiteConfigResult =
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };
 
-const ROOT_KEYS = ['version', 'authoring', 'pageImage', 'delivery', 'links', 'blocks', 'head', 'chrome', 'redirects'];
+const ROOT_KEYS = [
+  'version',
+  'authoring',
+  'pageImage',
+  'delivery',
+  'links',
+  'blocks',
+  'head',
+  'chrome',
+  'redirects',
+  'sitemap',
+];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
+const SITEMAP_KEYS = ['target'];
 const HEAD_KEYS = ['fields', ...HEAD_SETTING_KEYS];
 // Front matter keys with a place of their own: never page fields, so never in `head.fields`.
 const NOT_PAGE_FIELDS = ['id', 'path', 'title', 'description', 'lang', 'template', 'authoring'];
@@ -285,6 +301,29 @@ function readChrome(pair: Pair | undefined, report: Report): SiteChrome | null {
   return chrome;
 }
 
+function readSitemapTarget(pair: Pair, report: Report): string {
+  const value = scalarOf(pair.value);
+  const problem = typeof value === 'string' ? sitemapSettingTargetProblem(value) : 'must be a path ending in .xml';
+  if (problem === null) return value as string;
+  report(pair.value ?? pair.key, `sitemap.target ${JSON.stringify(value ?? null)} ${problem}`);
+  return DEFAULT_SITEMAP_TARGET;
+}
+
+function readSitemap(pair: Pair, report: Report): SitemapSetting {
+  const setting = { target: DEFAULT_SITEMAP_TARGET };
+  if (scalarOf(pair.value) === true) return setting;
+  if (!isMap(pair.value)) {
+    const found = describeNode(pair.value);
+    report(pair.value ?? pair.key, `sitemap must be \`true\` or a mapping with \`target\`, found ${found}`);
+    return setting;
+  }
+  const fields = pairsOf(pair.value, SITEMAP_KEYS, 'sitemap: ', report);
+  const target = fields.get('target');
+  if (target) return { target: readSitemapTarget(target, report) };
+  if (pair.value.items.length === 0) report(pair.value, 'sitemap names no `target`; write `sitemap: true`');
+  return setting;
+}
+
 /** Parses and validates the bytes of `site.yaml`. Every problem is reported; a config is returned only when there is none. */
 export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   if (bytes.byteLength > SITE_CONFIG_LIMITS.fileBytes) {
@@ -309,6 +348,8 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   }
   const fields = pairsOf(root, ROOT_KEYS, '', report);
   if (scalarOf(fields.get('version')?.value) !== 1) report(root, '`version: 1` is required');
+  const redirects = fields.get('redirects');
+  const sitemap = fields.get('sitemap');
   const config: SiteConfig = {
     authoring: readAuthoring(fields.get('authoring'), report),
     pageImage: readPageImage(fields.get('pageImage'), report),
@@ -316,8 +357,9 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     externalLinks: readLinks(fields.get('links'), report),
     blocks: readBlocks(fields.get('blocks'), report),
     ...readHead(fields.get('head'), report),
-    ...(fields.has('redirects') ? { redirects: readRedirects(fields.get('redirects')!.value, report) } : {}),
+    ...(redirects ? { redirects: readRedirects(redirects.value, report) } : {}),
     chrome: readChrome(fields.get('chrome'), report),
+    ...(sitemap ? { sitemap: readSitemap(sitemap, report) } : {}),
   };
   return problems.length > 0 ? { problems } : { config };
 }
