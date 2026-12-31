@@ -21,7 +21,13 @@ function compile(lines) {
 function stored(review) {
   const build = buildRedirectObject(review);
   assert.ok(build, JSON.stringify(review.errors));
-  return parseRedirectObject(build.bytes, build.manifest);
+  const root = parseRedirectObject(build.bytes, build.manifest);
+  for (const { bytes, ref } of build.parts) {
+    const rules = parseRedirectObject(bytes, ref);
+    for (const [key, rule] of rules) root.set(key, rule);
+    for (const key of rules.suppressed) root.suppressed.add(key);
+  }
+  return root;
 }
 
 const depth = '/a'.repeat(40);

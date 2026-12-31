@@ -4,8 +4,8 @@
 // Two reference types:
 // - TargetRef: a validated key with its class (`record`, `public-object`, `private-object`). It grants nothing: it is
 //   what node identity and the retention scan match.
-// - ProbeRef: permission to `head` one stored object: a public one, or the private original of a bound catalog version.
-//   Never a record, and never permission to read: no bytes of an original pass an inspection.
+// - ProbeRef: permission to `head` a public object, a bound catalog original or a private redirect object.
+//   A probe never gives permission to read. No bytes of a catalog original pass an inspection.
 // Both are issued here and checked again at run time (an object of the same shape made elsewhere is refused).
 import { IMAGE_EXTENSIONS } from '@foliwake/release-formats/constants';
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
@@ -44,8 +44,16 @@ const HEX64 = '[0-9a-f]{64}';
 const SITE_RELEASE = 'sr_[0-9a-f]{32}';
 const DOMAINS = INSPECTED_DOMAINS.join('|');
 
+const REDIRECT = new RegExp(`^(preview/)?redirects/sha256/${HEX64}$`);
+
+export function redirectTarget(key: string): TargetRef {
+  if (!REDIRECT.test(key)) throw new TypeError('Invalid redirect key');
+  return target('private-object', key, null);
+}
+
 /** Every record key an inspection may read. */
 const RECORD_GRAMMARS: readonly RegExp[] = Object.freeze([
+  REDIRECT,
   /^site\.json$/,
   /^refs\/(live|preview)\.json$/,
   new RegExp(`^(preview/)?site-releases/${SITE_RELEASE}\\.json$`),
@@ -165,7 +173,9 @@ export function originalTarget(keyClass: KeyClass, name: string, channel: Channe
 
 /** Whether an inspection may ask for the headers of `key`. */
 export const isProbeKey = (key: string): boolean =>
-  isOriginalKey(key) || (parsePublicObject(key, 'preview') ?? parsePublicObject(key, 'live')) !== null;
+  REDIRECT.test(key) ||
+  isOriginalKey(key) ||
+  (parsePublicObject(key, 'preview') ?? parsePublicObject(key, 'live')) !== null;
 
 /** Whether `ref` was issued here (not merely shaped like a target). */
 export function isTargetRef(ref: unknown): ref is TargetRef {

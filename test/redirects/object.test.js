@@ -78,14 +78,28 @@ test('a matching digest alone cannot authorize a loop, a chain or a foreign addr
   }
 });
 
-test('20,000 rows round trip, each additional row or excess byte refuses the whole table', () => {
+test('the inline boundary selects the format and the site limits refuse the whole table', async () => {
   const build = buildRedirectObject(review(20000));
   const parsed = parseRedirectObject(build.bytes, build.manifest);
   assert.equal(parsed.size, 20000);
   assert.equal(matchingRule(parsed, '/legacy/19999/').destination, '/today');
-  for (const tooLarge of [review(20001), review(20000, 210)]) {
+  for (const [count, width] of [
+    [20001, 5],
+    [20000, 210],
+    [100000, 5],
+  ]) {
+    const next = buildRedirectObject(review(count, width));
+    assert.equal(next.manifest.format, 'foliwake-redirects/2');
+    const store = createMemoryStore();
+    const stored = await storeRedirects(store, '', next);
+    const { rules } = await readReleaseRedirects(store, '', stored);
+    assert.equal(rules.size, count);
+    assert.deepEqual([...rules.keys()], [...rules.keys()].sort());
+  }
+  for (const tooLarge of [review(100001), review(100000, 230)]) {
     assert.equal(buildRedirectObject(tooLarge), null);
     assert.equal(tooLarge.accepted, false);
     assert.equal(tooLarge.errors[0].code, 'REDIRECT_OBJECT_INVALID');
+    assert.match(tooLarge.errors[0].fix, /100,000|24 MiB/);
   }
 });

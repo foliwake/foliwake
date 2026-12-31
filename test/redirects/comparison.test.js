@@ -42,13 +42,13 @@ for (const file of ['shell', 'access.yaml']) {
 
 test('the row limit leads the examples even with twenty earlier errors', async (t) => {
   const { table, author, preview, wait } = await publishFirst(t);
-  await table(Array(20001).fill('invalid,/new,').join('\n'));
+  await table(Array(100001).fill('invalid,/new,').join('\n'));
   const check = await author.redirects.check({ site, channel: 'preview' });
   const request = { site, expect: { preview }, pages: [], includeRedirects: true };
   const result = await wait(await author.channels.preview(request));
   for (const report of [check, result.redirects]) {
-    assert.equal(report.errors, 20002);
-    assert.match(report.examples[0].fix, /20,000 rows/);
+    assert.equal(report.errors, 100002);
+    assert.match(report.examples[0].fix, /100,000 rows/);
   }
 });
 

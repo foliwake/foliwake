@@ -14,6 +14,7 @@ import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
+import { purgeSitemap } from './sitemap-purge.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
 import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { storeFailure } from './told-failure.js';
@@ -72,7 +73,13 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   }
 
   /** The sitemap of the release `sr` is about to be: its files stored, its field set. */
-  async function releaseSitemap(
+  async function releaseSitemap(...args: Parameters<typeof buildSitemap>): Promise<void> {
+    await buildSitemap(...args);
+    const [intent, sr, live] = args;
+    purgeSitemap(required(intent.invalidation, 'invalidation', intent), live.sr.sitemap_files, sr.sitemap_files);
+  }
+
+  async function buildSitemap(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
     live: LiveState,

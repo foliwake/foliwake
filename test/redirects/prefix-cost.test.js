@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { BROKER_CONTRACT, WORKER_READ_LIMITS } from '@foliwake/origin/server';
-import { PREFIX_SCHEMA, REDIRECT_LIMITS, redirectKey } from '@foliwake/release-formats/redirect-object';
+import { PREFIX_SCHEMA, INLINE_LIMITS, REDIRECT_LIMITS, redirectKey } from '@foliwake/release-formats/redirect-object';
 import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
+import { buildRedirectObject, storeRedirects } from '../../dist/redirects/object.js';
 import { origin } from './origin.js';
 
 const limits = WORKER_READ_LIMITS;
@@ -35,14 +36,24 @@ function table(size) {
   }
   const tables = [{ source: 'content', path: 'moves.csv', tab: null }];
   const pack = () => canonicalBytes({ rows, tables, suppressed: [], schema: PREFIX_SCHEMA });
-  if (size === REDIRECT_LIMITS.rows) {
-    const extra = REDIRECT_LIMITS.bytes - pack().length;
+  if (size >= INLINE_LIMITS.rows) {
+    const max = size === INLINE_LIMITS.rows ? INLINE_LIMITS.bytes : REDIRECT_LIMITS.bytes - 36000;
+    const extra = max - pack().length;
     const exact = size - 1000;
     for (const [i, row] of rows.slice(1000).entries()) {
       row[0] += 'x'.repeat(Math.floor(extra / exact) + Number(i < extra % exact));
     }
   }
-  return pack();
+  const rules = rows.map(([source, destination, status, , , row]) => ({
+    source,
+    destination,
+    status,
+    at: { ...tables[0], row },
+  }));
+  const review = { accepted: true, rules, suppressed: new Set(), errors: [] };
+  const build = buildRedirectObject(review);
+  assert.ok(build, JSON.stringify(review.errors));
+  return build;
 }
 
 async function fixture(size) {
@@ -50,10 +61,12 @@ async function fixture(size) {
   const site = 'sr_' + 'a'.repeat(32);
   const code = 'cd_' + 'b'.repeat(64);
   const cr = 'cr_' + 'c'.repeat(64);
-  const bytes = table(size);
-  const redirects = { format: PREFIX_SCHEMA, digest: digestBytes(bytes), rows: size, bytes: bytes.length };
+  const build = table(size);
+  const { redirects } = await storeRedirects(raw, '', build);
+  const bytes = build.parts.reduce((sum, part) => sum + part.bytes.length, redirects.bytes);
+  assert.ok(bytes <= REDIRECT_LIMITS.bytes);
+  if (size === REDIRECT_LIMITS.rows) assert.ok(bytes > REDIRECT_LIMITS.bytes - 8192);
   const put = (key, data) => raw.putCreateOnly(key, canonicalBytes(data));
-  await raw.putCreateOnly(redirectKey(redirects.digest), bytes);
   await raw.putCreateOnly('content-releases/' + cr + '.json', content());
   await put('refs/live.json', { site_release: site, generation: 1 });
   await put('site-releases/' + site + '.json', { code_release: code, content_release: cr, redirects });
@@ -62,7 +75,7 @@ async function fixture(size) {
   await put('code-releases/' + code + '.json', { files: { 'access.yaml': digestBytes(access) }, shell: 'shell.json' });
   await put('code/' + code + '/shell.json', {});
   raw.log.length = 0;
-  return { raw, bytes: bytes.length };
+  return { raw, bytes, root: redirectKey(redirects.digest) };
 }
 
 async function reader(t, raw, worker) {
@@ -75,9 +88,9 @@ async function reader(t, raw, worker) {
 }
 
 for (const worker of [false, true]) {
-  for (const size of [1000, 1, REDIRECT_LIMITS.rows]) {
+  for (const size of [1000, 1, INLINE_LIMITS.rows, REDIRECT_LIMITS.rows]) {
     test((worker ? 'broker' : 'direct') + ' bounded 404 reads with ' + size + ' rows', async (t) => {
-      const { raw, bytes } = await fixture(size);
+      const { raw, bytes, root } = await fixture(size);
       const get = await reader(t, raw, worker);
       global.gc?.();
       const before = process.memoryUsage();
@@ -88,6 +101,9 @@ for (const worker of [false, true]) {
       const used = process.cpuUsage(cpu);
       const coldCpuMs = (used.user + used.system) / 1000;
       const coldReads = raw.log.length;
+      const redirects = raw.log.filter(([, key]) => key.startsWith('redirects/'));
+      assert.equal(redirects.length, size > 1000 ? 2 : 1);
+      assert.equal(redirects[0][1], root);
       let peak = 0;
       async function sample(random) {
         const start = performance.now();
@@ -95,7 +111,10 @@ for (const worker of [false, true]) {
         const count = 250;
         for (let i = 0; i < count; i++) {
           const path = random ? '/bot/' + Math.floor(Math.random() * 1e12) : '/missing';
+          const prior = raw.log.length;
           const answer = await get(path);
+          const partReads = raw.log.slice(prior).filter(([, key]) => key.startsWith('redirects/'));
+          assert.ok(partReads.length <= (random && size > 1000 ? 1 : 0));
           assert.equal(answer.status, 404);
           assert.equal(answer.headers['cache-control'], 'no-store');
           const m = process.memoryUsage();
@@ -103,10 +122,20 @@ for (const worker of [false, true]) {
         }
         const ms = (performance.now() - start) / count;
         const reads = (raw.log.length - base) / count;
-        assert.equal(reads, worker ? 2 : 1);
+        const extra = raw.log.slice(base).filter(([, key]) => key.startsWith('redirects/') && key !== root);
+        assert.equal(raw.log.length - base - extra.length, (worker ? 2 : 1) * count);
+        assert.ok(extra.length <= (random ? count : 0));
         return { ms, reads };
       }
       const repeated = await sample(false);
+      if (size === INLINE_LIMITS.rows) {
+        // Once every part fits beside the content, even a different address needs only fresh references.
+        const paths = Array.from({ length: 250 }, (_, i) => '/again/' + i);
+        for (const path of paths) assert.equal((await get(path)).status, 404);
+        const base = raw.log.length;
+        for (const path of paths) assert.equal((await get(path)).status, 404);
+        assert.equal(raw.log.length - base, paths.length * (worker ? 2 : 1));
+      }
       const random = await sample(true);
       const peakMiB = peak / 2 ** 20;
       const rssKiB = process.resourceUsage().maxRSS;

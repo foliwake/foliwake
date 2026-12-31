@@ -3,6 +3,7 @@
 // the fragment is one the live release gives that page and anyone may read the fragment's own route.
 import { type AccessConfig, isOpenPath } from '@foliwake/release-formats/access';
 import { CHROME_SLOTS, type SiteChrome, pageChromePaths } from '@foliwake/release-formats/site-chrome';
+import type { BrokerRecords } from './broker-records.js';
 import { plainPagePath } from './route-access.js';
 
 type PageFields = Readonly<Record<string, unknown>>;
@@ -33,4 +34,14 @@ export async function isChromeBodyOf(route: string, page: string, hash: string, 
     const isFragment = path !== undefined && Object.hasOwn(reads.pages, path);
     return isFragment && hashOf(reads.pages[path].body) === hash && isOpenPath(rules, path);
   });
+}
+
+/** Reads the site chrome of a release's shell (site-chrome.ts); null without one. */
+export function brokerChrome({ readImmutable }: Pick<BrokerRecords, 'readImmutable'>) {
+  return async (release: { code_release: string }): Promise<SiteChrome | null> => {
+    const codeKey = `code-releases/${release.code_release}.json`;
+    const codeRelease = await readImmutable<{ shell: string }>(codeKey);
+    const shell = await readImmutable<{ chrome?: SiteChrome }>(`code/${release.code_release}/${codeRelease.shell}`);
+    return shell.chrome ?? null;
+  };
 }

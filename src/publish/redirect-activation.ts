@@ -1,6 +1,6 @@
 import { redirectVersion } from '@foliwake/release-formats/redirect-object';
 import type { RedirectRule } from '@foliwake/release-formats/redirects';
-import { readReleaseRedirects } from '../redirects/object.js';
+import { readReleaseRedirects, REDIRECT_REPAIR } from '../redirects/object.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import type { PublishIntent } from './db.js';
@@ -19,8 +19,8 @@ export function damagedTable(intent: PublishIntent, error: unknown) {
   const damaged = error instanceof PublishError && error.code === 'PUBLISH_REDIRECTS_INVALID';
   if (!damaged && !(error instanceof StoreError && error.kind === 'integrity')) throw error;
   if (onlyRedirects(intent)) throw error;
-  const reason = 'Redirects were left out. The stored table is missing or damaged. Restore it and publish again.';
-  reportFallback(intent, reason);
+  const reason = 'All redirects were left out. The stored redirect table is missing or damaged. ';
+  reportFallback(intent, reason + REDIRECT_REPAIR);
   intent.redirect_report!.errors++;
   delete intent.redirect_activation;
 }

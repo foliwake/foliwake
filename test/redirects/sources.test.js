@@ -70,7 +70,7 @@ function sourcePlugin(state) {
         ...session,
         async readTable({ path, tab: name, headers }) {
           state.headers = headers.map(({ column }) => column);
-          const table = tab(state.status);
+          const table = state.large ? largeTab(name) : tab(state.status);
           if (state.shared) {
             table.headers[1] = 'id';
             table.data.splice(1, 0, { column: 1, cells: [null, { kind: 'string', value: 'item' }] });
@@ -178,3 +178,41 @@ for (const from of [csv, sheet]) {
     }
   });
 }
+
+function largeTab(name) {
+  const headers = ['Source', 'Destination', 'Status'];
+  const cells = (value) => Array.from({ length: 25000 }, (_, i) => ({ kind: 'string', value: value(i) }));
+  const data = [
+    { column: 0, cells: cells((i) => '/' + name + '/' + i) },
+    { column: 1, cells: cells(() => '/data/new') },
+    { column: 2, cells: cells(() => '301') },
+  ];
+  return { schema: 'sheet-table/1', tab: name, timeZone: 'UTC', columns: 3, rows: 25001, headers, data };
+}
+
+test('four Sheet tabs share one site allowance with a CSV in the project folder', async (t) => {
+  const { dir, root } = await folder(t);
+  const tabs = ['en', 'de', 'es', 'fr'].map((tab) => ({ ...sheet, tab }));
+  const registry = inlineRegistry(createPlugin(), sourcePlugin({ large: true }));
+  const sources = [
+    { id: 'content', plugin: 'local-markdown', owns: ['=/'], settings: { root: './content' } },
+    { id: 'data', plugin: 'table-reader', owns: ['/data'], settings: { root: './data' } },
+  ];
+  const site = makeSite({ dir, sources, registry });
+  await writeFile(path.join(root, csv.path), 'Source,Destination\n/extra,/data/new\n');
+  const result = await syncSource(site, 'data', {
+    registry,
+    publishedPages: NO_PUBLISHED,
+    siteBlocks: async () => ({ pack: null, redirects: [...tabs, csv] }),
+  });
+  assert.equal(result.status, 'selected', JSON.stringify(result.diagnostics));
+  const reading = { tables: (pins) => siteTables(site, pins), secrets: async () => () => false };
+  const checked = await readRedirects(tabs, reading, null);
+  assert.deepEqual(checked.errors, []);
+  assert.equal(checked.rows.length, 100000);
+  assert.equal(checked.rows.at(-1).at.tab, 'fr');
+  assert.equal(checked.rows.at(-1).at.row, 25001);
+  const tooMany = await readRedirects([...tabs, csv], reading, null);
+  assert.deepEqual(tooMany.rows, []);
+  assert.match(tooMany.errors[0].fix, /100,000 rows/);
+});

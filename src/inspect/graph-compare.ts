@@ -4,6 +4,7 @@
 //
 // A comparison is given only when both sides are whole. Until then its state says why there is none: `unavailable`
 // (the release before could not be read, or there is none) or `incomplete` (something in either could not).
+import { validRedirectManifest } from '@foliwake/release-formats/redirect-object';
 import type { Channel } from '../publish/records.js';
 import type { InspectStorage } from './boundary.js';
 import type { ReleaseGraph } from './graph-build.js';
@@ -22,6 +23,7 @@ export interface ComparisonContext {
   channel: Channel;
   /** The release before; null: there is none. */
   parent: string | null;
+  redirects: unknown;
   storage: InspectStorage;
   memory: RecordMemory;
   /** The phase of the comparison. */
@@ -37,17 +39,20 @@ export interface ComparisonContext {
 }
 
 /** The content of the release before; the selected one itself when they share it; null: it cannot be used. */
-async function readBase(context: ComparisonContext, parent: string): Promise<ReleaseContent | null> {
+async function readBase(context: ComparisonContext, parent: string) {
   const { channel, storage, graph } = context;
   const record = await readSiteRelease(context, parent);
   if (record === null) return null;
-  if (contentKey(channel, record.content_release) === graph.release.key) return graph.release;
+  const { redirects } = record;
+  if (contentKey(channel, record.content_release) === graph.release.key) {
+    return { content: graph.release, redirects };
+  }
   const read = await storage.contentRelease(channel, record.content_release);
   const content = releaseContentOf(channel, read, context.onUnusable);
-  return content instanceof ReleaseContent ? content : null;
+  return content instanceof ReleaseContent ? { content, redirects } : null;
 }
 
-async function baseOrNull(context: ComparisonContext, parent: string): Promise<ReleaseContent | null> {
+async function baseOrNull(context: ComparisonContext, parent: string) {
   try {
     return await withinPhase(context.queue, readBase(context, parent));
   } catch (error) {
@@ -94,20 +99,36 @@ async function drawBefore(
   await before.expand(seeds);
 }
 
+function sameTable(a: unknown, b: unknown) {
+  if (a === undefined || b === undefined) return a === b;
+  if (!validRedirectManifest(a) || !validRedirectManifest(b)) return false;
+  return a.digest === b.digest && a.format === b.format && a.rows === b.rows && a.bytes === b.bytes;
+}
+
 /** Compares with the release before; its content when it was read, for the scans that follow. */
 export async function compareWithBefore(context: ComparisonContext): Promise<ReleaseContent | null> {
   const { parent, graph, selection, write } = context;
   write((state) => (state.diff = { state: 'unavailable', base: parent, value: noChange() }));
-  const base = parent === null ? null : await baseOrNull(context, parent);
-  if (base === null) return null;
+  const prior = parent === null ? null : await baseOrNull(context, parent);
+  if (!prior) return null;
+  const { content: base, redirects } = prior;
   write((state) => (state.diff.state = 'incomplete'));
   await completeSelection(context, base);
-  const before = base === graph.release ? graph : context.newGraph(base);
+  const same = base === graph.release && sameTable(redirects, context.redirects);
+  const before = same ? graph : context.newGraph(base);
   const pages = await pagesBefore(context, before);
   if (pages === null) return base;
   nameAbsent(context, pages);
   if (!graph.complete || !selection.whole) return base;
-  if (before !== graph) await drawBefore(context, before, pages);
+  if (before !== graph) {
+    await drawBefore(context, before, pages);
+    try {
+      await withinPhase(context.queue, before.redirects(context.storage, redirects));
+    } catch (error) {
+      if (error instanceof InspectStop) return base;
+      throw error;
+    }
+  }
   const value = diffGraphs(before, graph);
   if (value !== null) write((state) => (state.diff = { ...state.diff, state: 'complete', value }));
   return base;

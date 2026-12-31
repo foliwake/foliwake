@@ -1293,8 +1293,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   With small records a batch has 20 operations, so such a history takes some ten minutes; the
   command can be stopped and run again.
 
-- The files of the sitemap that `sitemap` in `site.yaml` asks for are built whole for every live release, and no route
-  serves them yet. Measured on an M-series Mac, without storage: 30 ms for 20,000 pages (5 parts, 1.2 MiB), 0.13 s for
+- The files of the sitemap that `sitemap` in `site.yaml` asks for are built whole for every live release; no site can
+  ask for them yet. Measured on an M-series Mac, without storage: 30 ms for 20,000 pages (5 parts, 1.2 MiB), 0.13 s for
   100,000 (25 parts, 5.9 MiB, some 76 MiB of memory for the time of the build), 0.2 s with addresses of 200 characters
   (23.5 MiB, 120 MiB of memory). Rules cost more than pages: with 100,000 pages, 20 `deny` rules that match nothing
   take 0.5 s and 200 take 3.7 s. A build that starts from the last manifest was left out: it would save this time only.
@@ -1372,21 +1372,40 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Delivery
 
 - [Redirects](https://docs.foliwake.org/guide/redirects) use up to 32 CSV files or Sheet tabs. The combined limit
-  is 20,000 rows, including up to 1,000 prefix rules, and 4 MiB compiled. Targets are local pages or 410.
+  per site across languages is 100,000 rows including up to 1,000 prefix rules, and 24 MiB compiled.
+  A CSV and its projected table each have a 20 MiB limit. A three-column Sheet tab has room for 33,332
+  data rows plus its header. Four tabs of 25,000 suffice with unused grid rows trimmed.
+  Targets are local pages or 410.
   Assets and engine routes are reserved. Regular expressions and automatic moves are unsupported.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
 - Core keeps up to four visible redirect lists per process, charging the UTF-8 size of each serialized row
-  plus 128 bytes against a shared 16 MiB budget. It drops the least recently used lists first. A larger list
+  plus 128 bytes against a shared 64 MiB budget. It drops the least recently used lists first. A larger list
   still works, but each page rebuilds it. A new release, filter or set of private values gets its own list.
   Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
-- Delivery drops table provenance after validation. The broker charges the object bytes plus 240 bytes per
-  active or suppressed source. A 4 MiB table with 20,000 sources costs about 8.6 MiB of its 32 MiB record
-  cache alongside 21 MiB for a 12 MiB content record. Other records can still cause eviction. On a site with
-  prefixes even warm eligible misses need fresh reference reads, one at delivery and another at the broker.
-  Cold readers validate the entire table. Measure CPU and memory on the deployed site before a large move.
+- Exact tables within the original 20,000 active rows and 4 MiB use one object. Larger tables and
+  tables with active prefixes use a root up to 5 MiB and 128 slots. A slot holds up to 8,192 sources
+  and 2 MiB. Unusually concentrated addresses can reach that limit before the site totals.
+- A cold eligible lookup reads the root and one part when any parts exist. For an empty slot the reader
+  loads the first listed part and ignores its result. Delivery drops provenance after validation.
+  The record cache charges object bytes plus 240 bytes per active source, suppressed source or directory
+  entry. Even the largest allowed root and one largest part cost under 9.2 MiB together, beside 21 MiB
+  for a 12 MiB content record in the 32 MiB cache. Other records and more parts can cause eviction.
+  Warm partitioned misses still need fresh reference reads, one at delivery and another at the broker.
+- At 100,000 rows including 1,000 prefixes, a local broker with a memory store read two redirect objects
+  for a cold miss and none on repetition. With a 12 MiB content record and 24 MiB of redirects, 250
+  different misses averaged about 3.5 ms each. These measurements exclude remote storage latency.
+  Measure CPU and memory on the deployed site before a large move.
+- Publishing edits at existing addresses on unchanged code can reuse the partitioned table after checking
+  its root and page availability. New addresses can require a part each. Losing a target or changing code
+  can require all parts. Full inspection, publication with the table and rollback can read all parts,
+  with up to eight concurrent reads per table. Paging limits the response and can repeat that work.
+- One missing or damaged part causes 503 responses for its group. The next publication that fully
+  rechecks the retained table leaves out the entire table, including healthy parts, and reports a warning.
+  Pages can still go live. Sync the sources and preview redirects again. Review needs both tables intact.
+  Restore damaged objects from backup if necessary, then review and publish the replacement.
 
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
@@ -1564,7 +1583,9 @@ What the [storage graph](https://docs.foliwake.org/guide/configuration-storage#s
 
 - It draws what the records name, never what the bucket holds: a store cannot list objects for it, so files that
   nothing names are not found.
-- It checks that a file is there and its size, never that its bytes are right.
+- It checks that a file is there and its size. It verifies the redirect directory to learn which parts
+  belong to the release. It checks the sizes of parts without reading their rows. Even for one selected
+  page, a root and 128 parts use 129 of the 300 presence checks, leaving 171 for other objects.
 - The records do not say which stored copies were made from one image. Copies used by the same pages share one card,
   and a raster image of the site code (a reference image) counts as a copy. With `media.resize: "cdn"` only stored
   files are shown, not the sizes a CDN makes.
