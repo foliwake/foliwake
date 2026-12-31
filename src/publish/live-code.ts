@@ -25,7 +25,9 @@ export interface LiveCodeCheck {
   beforeCas(intent: { operation_id: string; kind: OperationKind; channel: string | null }, cdId: CodeReleaseId): Promise<void>;
 }
 
-export function createLiveCodeCheck(store: Store): LiveCodeCheck {
+type OnVerified = (artifact: CodeArtifact) => void;
+
+export function createLiveCodeCheck(store: Store, onVerified: OnVerified = () => {}): LiveCodeCheck {
   // operation → code release → the store's integrity generation when that check passed
   const checked = new Map<string, Map<CodeReleaseId, number>>();
   const remember = (operation: string, cdId: CodeReleaseId, generation: number): void => {
@@ -51,6 +53,7 @@ export function createLiveCodeCheck(store: Store): LiveCodeCheck {
       throw error;
     }
     if (generation === storeIntegrityGeneration(store)) remember(operation, cdId, generation);
+    onVerified(artifact);
     return artifact;
   };
   return {

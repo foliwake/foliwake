@@ -21,6 +21,7 @@ import { type CodeReleaseId, type OperationId, entryDigest, findEntry, liveEntry
 import { confirmed } from './redirect-review.js';
 import { checkExpect, checkInputs, isPageIdList, refuseOtherLive } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 import { type SkippedRecheck, putUpload, referencedObjects } from './upload-session.js';
 import * as timings from '../observability/timings.js';
@@ -294,7 +295,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       db.saveIntent(intent, ts());
 
       refuseTakenPaths(intent, live);
-      if (classifySelected(intent, live).allSatisfied) {
+      if (classifySelected(intent, live).allSatisfied && !isSitemapDue(intent, live.sr)) {
         confirmed(intent, []);
         return terminal(intent, 'noop', null, 'Live already has these page versions; nothing to commit.');
       }

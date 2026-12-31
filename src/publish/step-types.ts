@@ -12,6 +12,7 @@ import type { LiveCodeCheck } from './live-code.js';
 import type { liveStateSteps } from './live-state.js';
 import type { PublishResult } from './publisher-types.js';
 import type { boundedUploads, writeReceipts } from './receipts.js';
+import type { sitemapSteps } from './sitemap-steps.js';
 import type { UploadSession } from './upload-session.js';
 
 export type PublisherSteps = ReturnType<typeof intentResults> &
@@ -23,6 +24,7 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof redirectSteps> &
   ReturnType<typeof indexBuilds> &
   ReturnType<typeof indexObjects> &
+  ReturnType<typeof sitemapSteps> &
   ReturnType<typeof dataLimit> &
   ReturnType<typeof publicFiles> &
   ReturnType<typeof catalogFileChecks> &
