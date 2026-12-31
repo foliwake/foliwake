@@ -168,8 +168,8 @@ export function copyTree(from: string, to: string): Promise<string[]> {
 
 /**
  * A place for one tree: a reflink where the file system has them (APFS, btrfs, XFS: as fast as a link, and an
- * independent file), else a hard link (ext4: no bytes copied), else a copy. After the first refused reflink the
- * rest of the tree goes straight to links.
+ * independent file), else a hard link (ext4: no bytes copied). After the first refused reflink the rest of the tree
+ * goes straight to links. A file that can be neither is copied as copyTree copies it: opened, and a file.
  */
 function cloneOrLink(): Place {
   let reflinks = true;
@@ -182,7 +182,7 @@ function cloneOrLink(): Place {
         reflinks = false;
       }
     }
-    return linkOrCopy(from, to);
+    return link(from, to);
   };
   return async (folder, name, to) => {
     try {
