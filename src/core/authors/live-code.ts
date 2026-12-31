@@ -37,10 +37,17 @@ async function liveCodeRelease(store: Pick<Store, 'get'>): Promise<string> {
   const release = optionalPropertyOf(ref, 'site_release');
   const known = typeof release === 'string' ? codeOfRelease.get(release) : undefined;
   if (known !== undefined) return known;
-  const record = typeof release === 'string' && release.startsWith('sr_') ? await readJson(store, siteReleaseKey(release as `sr_${string}`)) : null;
+  const record =
+    typeof release === 'string' && release.startsWith('sr_')
+      ? await readJson(store, siteReleaseKey(release as `sr_${string}`))
+      : null;
   const code = optionalPropertyOf(record, 'code_release');
   if (!isCodeReleaseId(code)) {
-    throw refusal('VIEW_NO_LIVE_CODE', 'refused', 'This site has no live code yet, so a document cannot be shown as a page. Publish the site once first.');
+    throw refusal(
+      'VIEW_NO_LIVE_CODE',
+      'refused',
+      'This site has no live code yet, so a document cannot be shown as a page. Publish the site once first.',
+    );
   }
   codeOfRelease.set(release as string, code);
   if (codeOfRelease.size > MAX_REFERENCES * 8) codeOfRelease.delete(codeOfRelease.keys().next().value as string);

@@ -219,7 +219,11 @@ async function keptObjectStatus(
  */
 export function previewChecks(
   { store }: PublisherCore,
-  { forEachBounded, previewRecorded, verifyExisting }: Pick<PublisherSteps, 'forEachBounded' | 'verifyExisting'> &
+  {
+    forEachBounded,
+    previewRecorded,
+    verifyExisting,
+  }: Pick<PublisherSteps, 'forEachBounded' | 'verifyExisting'> &
     Pick<ReturnType<typeof reviewedPreviews>, 'previewRecorded'>,
 ) {
   // The preview/ Markdown object an inherited entry names must hold the bytes its address names.

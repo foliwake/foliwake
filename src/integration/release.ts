@@ -47,8 +47,14 @@ export interface PreviewRelease {
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
   if (!SITE_RELEASE.test(siteRelease)) throw new ReleaseReadError(`${siteRelease} is not a site release ID`);
   const reader = createRawReader(store);
-  const sr = trustRecord('site-release', await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)));
-  const cr = trustRecord('content-release', await readJson(reader.readContentReleaseRecord('preview', sr.content_release)));
+  const sr = trustRecord(
+    'site-release',
+    await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)),
+  );
+  const cr = trustRecord(
+    'content-release',
+    await readJson(reader.readContentReleaseRecord('preview', sr.content_release)),
+  );
   const cd = trustRecord('code-release', await readJson(reader.readCodeReleaseRecord(sr.code_release)));
   return { siteRelease, sr, cr, cd };
 }
@@ -63,7 +69,9 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 }
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
-  return (await readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`))) as ShellRecord;
+  return (await readJson(
+    createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
+  )) as ShellRecord;
 }
 
 /**
@@ -109,7 +117,10 @@ export interface ChannelRelease {
 }
 
 /** The release a channel's reference names now (null: no reference). For state reads and confirm pins only. */
-export async function readChannel(store: Pick<Store, 'get'>, channel: 'live' | 'preview'): Promise<ChannelRelease | null> {
+export async function readChannel(
+  store: Pick<Store, 'get'>,
+  channel: 'live' | 'preview',
+): Promise<ChannelRelease | null> {
   const reader = createRawReader(store);
   const ref = await reader.readRefRecord(channel);
   if (ref.status === 'missing') return null;
@@ -117,13 +128,19 @@ export async function readChannel(store: Pick<Store, 'get'>, channel: 'live' | '
   if (ref.status === 'invalid-json') throw ref.error;
   const record = trustRecord('site-ref', ref.value);
   const sr = trustRecord('site-release', await readJson(reader.readSiteReleaseRecord(channel, record.site_release)));
-  const cr = trustRecord('content-release', await readJson(reader.readContentReleaseRecord(channel, sr.content_release)));
+  const cr = trustRecord(
+    'content-release',
+    await readJson(reader.readContentReleaseRecord(channel, sr.content_release)),
+  );
   return { siteRelease: record.site_release, generation: record.generation, sr, cr };
 }
 
 /** A preview entry with its media keys as live keys (for comparing a preview page with live). */
 export function asLiveEntry(entry: ContentEntry): ContentEntry {
-  return { ...entry, media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)) };
+  return {
+    ...entry,
+    media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)),
+  };
 }
 
 /**

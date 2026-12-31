@@ -3,10 +3,19 @@
 // are rebuilt on that code, and its release accepts only a live that moved on by content alone and
 // whose every change the preview already holds (the same page source at the same path).
 import { samePageInputs } from '../bindings/review.js';
-import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, entryDigest } from './records.js';
+import {
+  type CodeReleaseId,
+  type ContentEntry,
+  type ContentReleaseRecord,
+  type SiteReleaseRecord,
+  entryDigest,
+} from './records.js';
 
 /** The preview holds new code that is not live: every page rebuilt against it, released only as one pair. */
-export const isPendingCode = (sr: Pick<SiteReleaseRecord, 'preview_update' | 'code_release'>, liveCode: CodeReleaseId): boolean => sr.preview_update === 'migration' && sr.code_release !== liveCode;
+export const isPendingCode = (
+  sr: Pick<SiteReleaseRecord, 'preview_update' | 'code_release'>,
+  liveCode: CodeReleaseId,
+): boolean => sr.preview_update === 'migration' && sr.code_release !== liveCode;
 
 /** Live content operations that change pages only; anything else (code, rollbacks, migrations) a pending release never goes over. */
 export const CONTENT_ONLY: ReadonlySet<string> = new Set(['content_publish', 'unpublish']);
@@ -43,7 +52,11 @@ export function changedPages(
  * not have a page live no longer has (its release would bring it back). An empty answer: releasing the
  * preview loses no live change.
  */
-export function liveChangesNotInPreview(before: ContentReleaseRecord, now: ContentReleaseRecord, preview: ContentReleaseRecord): string[] {
+export function liveChangesNotInPreview(
+  before: ContentReleaseRecord,
+  now: ContentReleaseRecord,
+  preview: ContentReleaseRecord,
+): string[] {
   const [live, previewed] = [byPageId(now), byPageId(preview)];
   return changedPages(before, now).filter((pageId) => {
     const atLive = live.get(pageId);

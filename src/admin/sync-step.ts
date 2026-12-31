@@ -32,7 +32,9 @@ const SYNC_OK = new Set(['selected', 'unchanged']);
 export function sourceFolderUrl(source: Pick<SourceConfig, 'plugin' | 'settings'> | undefined): string | null {
   if (source?.plugin !== 'google-drive-markdown') return null;
   const folderId = source.settings.folderId;
-  return typeof folderId === 'string' && /^[A-Za-z0-9_-]+$/.test(folderId) ? `https://drive.google.com/drive/folders/${folderId}` : null;
+  return typeof folderId === 'string' && /^[A-Za-z0-9_-]+$/.test(folderId)
+    ? `https://drive.google.com/drive/folders/${folderId}`
+    : null;
 }
 
 /** A sync's problems as the dashboard shows them: its texts under the dashboard's path rule, its file and page as the source names them. */
@@ -69,8 +71,22 @@ function scopeOf(before: readonly { page_id: string; native_id: string }[] | nul
 }
 
 /** Never throws. `pages`: read only their items (the others are kept by fingerprint or read when changed). */
-export async function runSyncStep(ctx: { options: OperationsOptions; enterFetching: (job: Job) => void }, job: Job, site: Site, sourceId: string, registry: PluginRegistry, signal: AbortSignal, pages: string[] | null = null): Promise<{ ok: boolean; result: SyncResult | null; step: JobStep }> {
-  const step: JobStep = { kind: 'sync', source: sourceId, state: 'running', code: null, message: `Syncing ${sourceId}…` };
+export async function runSyncStep(
+  ctx: { options: OperationsOptions; enterFetching: (job: Job) => void },
+  job: Job,
+  site: Site,
+  sourceId: string,
+  registry: PluginRegistry,
+  signal: AbortSignal,
+  pages: string[] | null = null,
+): Promise<{ ok: boolean; result: SyncResult | null; step: JobStep }> {
+  const step: JobStep = {
+    kind: 'sync',
+    source: sourceId,
+    state: 'running',
+    code: null,
+    message: `Syncing ${sourceId}…`,
+  };
   job.steps.push(step);
   job.stage = `sync ${sourceId}`;
   ctx.enterFetching(job);
@@ -104,7 +120,9 @@ export async function runSyncStep(ctx: { options: OperationsOptions; enterFetchi
     step.code = result.code;
     step.snapshot = result.selected?.snapshot ?? null;
     step.revision = result.revision;
-    const kept = result.selected ? `snapshot ${result.selected.snapshot} (selected ${result.selected.selected_at}) stays selected` : 'nothing is selected yet';
+    const kept = result.selected
+      ? `snapshot ${result.selected.snapshot} (selected ${result.selected.selected_at}) stays selected`
+      : 'nothing is selected yet';
     step.message = ok
       ? `${result.status === 'selected' ? `Selected snapshot ${result.snapshot}` : `Unchanged; snapshot ${result.snapshot} stays selected`}${result.revision ? ` (upstream revision ${result.revision})` : ''}: ${result.items.length} page(s). Preview and live are unchanged.`
       : `Not accepted (${result.code ?? result.status}): ${messageText(result.message, site)} ` +
