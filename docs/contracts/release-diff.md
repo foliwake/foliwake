@@ -27,7 +27,7 @@ What cannot be known has a value of its own (`not-known`, `record-missing`, a `n
 The fields of the answer without `detail` (`preview`, `live`, `pages`, `onlyLive`, `selected`) are in every answer,
 whole. `selected` carries the marks `edited` and `dataUpdated` of the Pages API, and `marks` says whether they could be
 told. A publication without a selection sends exactly `pages`, against live as it was read: `expect.preview` pins the
-preview and not live.
+preview. An optional `expect.live` also pins live and prevents rebasing.
 
 ## `detail`
 
@@ -102,6 +102,21 @@ When either release has a [redirect table](redirects.md), `detail.redirects` giv
 in `live` and `preview`, plus `added`, `removed` and `changed` counts by source path. A new destination, status
 or slash policy counts as a change. Moving a row to another line alone does not. These are site-wide counts
 even for a page selection. Publishing selected pages alone does not include table edits.
+
+Use [redirects.list](redirects.md#paging) with `channel: "changes"` to inspect the stored rows.
+For the actual selection, [redirects.review](redirects.md#publication-and-rollback) also shows which rules
+would be left out if some preview pages stayed off live.
+
+`channels.rollbackChanges` accepts `site` and either `to` or `before`. When either side has a table,
+`redirects.changes` compares the two digests. True is enough to offer a full rollback, even if the pages and
+code match. `redirects.rows` shows changes from live to the target, with additions returning and removals
+disappearing. A change of provenance alone can change the digest without changing any answers.
+The optional `limit` and `cursor` page only this comparison. Its `total` and next `cursor` are under `redirects`.
+The cursor pins live and the target. If a table or either release's code facts cannot be read, or the caller
+lacks preview permission, `complete` is false and `rows` is empty. The digest comparison remains available.
+The site's read permission covers the full page comparison, including restricted pages. Access rules withhold
+only redirect details.
+Use the returned `live` as `expect.live` for `channels.rollback`, which still requires rollback permission.
 
 ### A page
 

@@ -65,7 +65,7 @@ export async function selectedWork(
   site: CoreSite,
   request: { site: string; select: Select; expect: { preview: string } } & Pick<
     PublishWork,
-    'includeRedirects' | 'acceptRedirectOmissions'
+    'includeRedirects' | 'acceptRedirectOmissions' | 'redirectReview'
   >,
   idempotencyKey: string | null,
 ): Promise<PublishWork> {

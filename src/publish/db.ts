@@ -231,6 +231,9 @@ export interface PublishIntent {
   redirect_activation?: true;
   redirect_urls?: string[];
   redirect_base?: string | null;
+  redirect_requested?: true;
+  redirect_omissions_digest?: string;
+  redirect_omissions?: import('./redirect-review.js').OmissionGroup[];
   redirect_report?: import('./redirect-steps.js').RedirectReport;
   redirect_selection?: import('./redirect-steps.js').RedirectSelection;
   preview_mode?: 'selected' | 'full' | 'migration';

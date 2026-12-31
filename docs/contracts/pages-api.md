@@ -143,6 +143,10 @@ folders). It refuses unknown pages and folders as `channels.publish` does, and a
 Without `select`, `channels.changes` is unchanged. With `detail` it also tells how each page differs
 ([release-diff.md](release-diff.md)).
 
+For [publication with redirects](redirects.md#publication-and-rollback), pass the IDs from `selected` to
+`redirects.review`. Send `expect.live` along with `expect.preview` and the returned `redirectReview` when
+publishing. A different selection cannot reuse that confirmation.
+
 ## Access
 
 The reads need the site's `read` action (every role of the organisation, the `ci` key too), as `channels.changes`;

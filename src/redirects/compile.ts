@@ -75,13 +75,19 @@ function resolve(
   rules: Map<string, LocatedRule>,
   paths: PagePaths,
   resolved: Map<string, LocatedRule>,
+  blocked: Set<string>,
   review: RedirectReview,
 ) {
   const trail: LocatedRule[] = [];
   const seen = new Set<string>();
   let next: LocatedRule | undefined = start;
   while (next && !resolved.has(next.source)) {
+    if (blocked.has(next.source)) {
+      for (const rule of trail) blocked.add(rule.source);
+      return;
+    }
     if (seen.has(next.source)) {
+      for (const rule of trail) blocked.add(rule.source);
       const fix = 'Break the circle by pointing to a final page.';
       const related = trail.at(-1)!.at;
       review.errors.push({ code: 'REDIRECT_CYCLE', at: next.at, column: 'Destination', related, fix });
@@ -129,10 +135,12 @@ export function compileRedirects(input: RedirectInput, paths: PagePaths): Redire
   if (review.errors.length) return review;
   for (const [source, rule] of rules) rules.set(source, pageDestination(rule, paths));
   const resolved = new Map<string, LocatedRule>();
+  // Remember paths leading into a cycle too. Independent cycles can then be reported in one linear pass.
+  const blocked = new Set<string>();
   for (const rule of rules.values()) {
-    if (!resolved.has(rule.source)) resolve(rule, rules, paths, resolved, review);
-    if (review.errors.length) return review;
+    if (!resolved.has(rule.source)) resolve(rule, rules, paths, resolved, blocked, review);
   }
+  if (review.errors.length) return review;
   for (const rule of resolved.values()) {
     const sibling = otherSlash(rule.source);
     const exact = sibling !== rule.source && rules.has(sibling);

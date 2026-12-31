@@ -16,13 +16,14 @@ export interface CoreContext {
   keyMayCall?: (procedure: string) => boolean;
 }
 
-/** Procedures that are asked for alone: each has limits of its own for one request (`sites.storageGraph`). */
-const ALONE: ReadonlySet<string> = new Set(['sites.storageGraph']);
+/** Reads with large inputs travel alone by POST. Keep them out of mutation traces. */
+const POST_READS = new Set(['redirects.testBatch', 'redirects.review']);
+const ALONE: ReadonlySet<string> = new Set(['sites.storageGraph', ...POST_READS]);
 
 /** Refuses a tRPC batch that names such a procedure, before any procedure of it is called. */
 export function requireBatchable(procedures: readonly string[]): void {
   if (!procedures.some((path) => ALONE.has(path))) return;
-  throw refusal('INSPECT_NOT_BATCHABLE', 'invalid', 'A storage graph is asked for alone, not in a batch.');
+  throw refusal('INSPECT_NOT_BATCHABLE', 'invalid', 'Ask for this operation alone.');
 }
 
 /**
@@ -65,7 +66,7 @@ const entryName = (path: string): string => path.replace(/[A-Z]/g, (letter) => `
 // ends as that error (status and code).
 const failedResult = (result: { ok: boolean; error?: unknown }): unknown => (result.ok ? null : result.error);
 const traced = t.middleware(({ type, path, next }) =>
-  type === 'mutation' ? traceEntry(entryName(path), next, failedResult) : next(),
+  type === 'mutation' && !POST_READS.has(path) ? traceEntry(entryName(path), next, failedResult) : next(),
 );
 
 export const router = t.router;

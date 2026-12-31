@@ -770,6 +770,10 @@ Variant: an operation that never committed and whose base predates the rollback 
 
 `op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
 
+Full rollback also restores the verified [redirect table](redirects.md) and invalidates changed old addresses.
+A different table digest alone warrants a new release. [Rollback comparison](release-diff.md#redirects) shows
+which rules return and which disappear.
+
 ### 6.10 Code-only rollback
 
 `op_example_09` (`rollback_code`, `rollback_to: sr_example_01`'s code `cd_example_01`), with live at (`cr_example_04`, `cd_example_03`):
@@ -1639,6 +1643,7 @@ Recommendation: back up SQLite and the store's bucket; treat a SQLite restore as
 3. **Settle delay and origin timeout values** (10 s / 15 s) are placeholders. Recommend measuring and keeping the two-purge rule regardless.
 4. **HTML header values** (300 s CDN TTL, 24 h stale-if-error, 60 s 404). Recommend keeping them as configurable defaults and verifying CDN-Cache-Control/stale-if-error behavior in the Varnish setup.
 5. **Compressed variants and strong ETags.** If the origin compresses, each encoding needs a distinct ETag (for example, a suffix). Recommend leaving compression to the CDN/proxy initially and deciding this later.
-6. **Path changes for an existing `page_id`.** Publishing a page whose path changed removes the old path and adds the new one; redirects are not covered. Recommend a validation warning for now and a redirect contract later.
+6. **Path changes for an existing `page_id`.** Moving a page removes the old path. To keep that address
+   working, publish an explicit [redirect](redirects.md) with the move.
 7. **Preview access mechanism.** Recommend loopback-only with no auth by default and a required shared secret over TLS for any non-loopback bind.
 8. **Reserved prefixes** (I8): **resolved by the coordinator.** `/code/` is confirmed, and the shared reserved list is `/media`, `/components`, `/scripts`, `/styles`, `/_dev`, `/code`, `/_preview`, `/references`, `/editor`.

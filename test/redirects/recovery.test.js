@@ -61,6 +61,7 @@ for (const [event, ready] of [
       store.close();
     });
     const { operations } = await publisher.recover();
+    assert.deepEqual(operations[0].accepted, { pages: true, redirects: ready });
     if (!ready) assert.equal(operations[0].redirects.accepted, false);
     const get = await origin(t, store);
     assert.equal((await get('/old')).status, ready ? 301 : 404);

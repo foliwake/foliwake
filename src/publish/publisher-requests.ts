@@ -34,6 +34,7 @@ export interface PagesRequest {
   /** Publish the table of expect.preview alongside the selected pages, or alone with pages: []. */
   includeRedirects?: boolean;
   acceptRedirectOmissions?: boolean;
+  redirectReview?: string;
   pages?: string[];
   requestedBy?: string | null;
   /**
@@ -50,7 +51,7 @@ export interface PagesRequest {
   precommit?: PrecommitCheck | null;
   /** Bound of one precommit run in ms (default DEFAULT_PRECOMMIT_TIMEOUT_MS). */
   precommitTimeoutMs?: number;
-  /** Unpublish only: the live site release the caller saw (see RollbackRequest). */
+  /** The live site release the caller saw (see RollbackRequest). */
   expectLive?: string | null;
 }
 
