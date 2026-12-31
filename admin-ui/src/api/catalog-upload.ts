@@ -32,6 +32,8 @@ const wordsOf = ({ code, message }: UploadClientError): string => SAID[code] ?? 
 function failureOf(api: AdminApi, error: unknown): ApiError {
   if (!(error instanceof UploadClientError)) return new ApiError(0, { code: 'FILE_UNREADABLE', message: UNREADABLE });
   if (error.status === 401) api.onUnauthorized?.();
+  // The file is stored, and whether it is accepted is not known: no refusal, whatever the status.
+  if (error.code === 'FILE_CHECK_WAIT_TIMEOUT') return new ApiError(0, { code: error.code, message: wordsOf(error) });
   return new ApiError(error.status, { code: error.code, message: wordsOf(error) });
 }
 
@@ -42,19 +44,24 @@ export interface SendingFile {
   /** How much of a file in parts the server has, from 0 to 1. */
   onShare(share: number): void;
   /** The address of an upload in parts. */
-  onSession(href: string): void;
+  onSession?(href: string): void;
 }
 
-/** Sends the file unless the storage has it; settles when the storage has it and the server checked it. */
+/**
+ * Sends the file unless the storage has it; settles when the storage has it and the server checked it. Whether any of
+ * it was stored now: false when the storage had the file. An upload in parts stores it, also when it only had to be
+ * ended.
+ */
 export async function sendFile(
   api: AdminApi,
   site: string,
   { sha256, bytes, ext }: StoredFile,
   file: File,
   { signal, onShare, onSession }: SendingFile,
-): Promise<void> {
+): Promise<boolean> {
   const read = async (offset: number, length: number) =>
     new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+  let isInParts = false;
   const options = {
     origin: window.location.origin,
     site,
@@ -63,10 +70,14 @@ export async function sendFile(
     signal,
     sha256: sha256Of,
     onTaken: (taken: number) => onShare(taken / bytes),
-    onSession,
+    onSession: (href: string) => {
+      isInParts = true;
+      onSession?.(href);
+    },
   };
   try {
-    await runUpload(options, { sha256, bytes, ext, name: file.name, read });
+    const { sent } = await runUpload(options, { sha256, bytes, ext, name: file.name, read });
+    return isInParts || sent > 0;
   } catch (error) {
     signal.throwIfAborted();
     throw failureOf(api, error);

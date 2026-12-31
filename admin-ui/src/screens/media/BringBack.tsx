@@ -3,9 +3,7 @@
 // are there, nothing is written. The catalog is not asked and does not change.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { type AdminApi, ApiError } from '../../api/client';
-import { sendOriginal } from '../../api/media-files';
-import type { StoredFile } from '../../api/media-types';
+import { ApiError } from '../../api/client';
 
 import { Note } from '@/components/note';
 import { textButtonClass } from '@/lib/classes';
@@ -32,7 +30,7 @@ function endOfError(error: unknown): State {
 }
 
 /** Sends the file; what was sent is stopped when the dialog closes, which leaves the storage as it was or repaired. */
-function useSending(send: (signal: AbortSignal) => Promise<boolean | null>) {
+function useSending(send: SendAgain) {
   const [state, setState] = useState<State>(READY);
   const running = useRef<AbortController | null>(null);
   /** A try before may have stored the file: a refusal of this one says nothing of that. */
@@ -50,22 +48,27 @@ function useSending(send: (signal: AbortSignal) => Promise<boolean | null>) {
   return { state, start };
 }
 
+/** Sends the file; whether it was stored now, or null when the server did not say it. */
+export type SendAgain = (signal: AbortSignal) => Promise<boolean | null>;
+
 interface BringBackProps {
-  api: AdminApi;
-  site: string;
-  file: File;
-  stored: StoredFile;
+  /** Another function is another file. */
+  send: SendAgain;
+  noun: 'picture' | 'file';
+  /** How far a file is that goes in parts, from 0 to 1. */
+  share?: number | null;
   /** The version whose file it is. */
   version: number;
   /** The storage has the file, now or since a try before: small pictures that failed can be read again. */
   onStored: () => void;
 }
 
-export function BringBack({ api, site, file, stored, version, onStored }: BringBackProps) {
-  const send = useCallback(
-    (signal: AbortSignal) => sendOriginal(api, site, stored, file, signal),
-    [api, site, stored, file],
-  );
+const HAS_IT = { picture: 'The storage has the file of this picture.', file: 'The storage has this file.' } as const;
+
+const sendingText = (share: number | null): string =>
+  share === null ? 'Sending the file…' : `Sending the file… ${Math.floor(share * 100)}%`;
+
+export function BringBack({ send, noun, share = null, version, onStored }: BringBackProps) {
   const { state, start } = useSending(send);
   const isStored = state.kind === 'back' || state.kind === 'there';
   useEffect(() => {
@@ -99,15 +102,18 @@ export function BringBack({ api, site, file, stored, version, onStored }: BringB
     );
   }
   if (state.kind === 'there') {
-    return <Note title="The storage has the file of this picture.">Nothing was changed.</Note>;
+    return <Note title={HAS_IT[noun]}>Nothing was changed.</Note>;
   }
   return (
-    <Note title="This is the current picture.">
-      There is nothing to replace.{' '}
+    <Note title={`This is the current ${noun}.`}>
+      {noun === 'picture' ? 'There is nothing to replace. ' : null}
       {state.kind === 'sending' ? (
-        'Sending the file…'
+        sendingText(share)
       ) : (
-        <>If the storage lost its file, {button('store it again')}: the version stays the same.</>
+        <>
+          If the storage lost {noun === 'picture' ? 'its file' : 'it'}, {button('store it again')}: the version stays
+          the same.
+        </>
       )}
     </Note>
   );
