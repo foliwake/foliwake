@@ -62,6 +62,22 @@ function keepEveryEdit({ live, next, ids }) {
   return previewKeep(core, steps).keepFromBase(intent, liveState(live), 'sr_base', options);
 }
 
+/** A preview update of every page that finds a newer preview: each page is checked again before it is replaced. */
+function recheckEveryPage({ next, rows, selected, ids }) {
+  const records = {
+    'site-release': { content_release: 'cr_base', code_release: 'cd_a', live_site_release: 'sr_live' },
+  };
+  const steps = {
+    walkChain: () => assert.fail('no preview is pinned'),
+    previewIntentOf: () => null,
+    assertCodeDeclares: async () => {},
+  };
+  const core = { readRecord: async (kind) => records[kind] ?? next };
+  const intent = { operation_id: 'op_c', snapshot: rows, preview_selected: selected, source_pages: ids };
+  const options = { selectedIds: new Set(ids), recheck: true };
+  return previewKeep(core, steps).keepFromBase(intent, liveState(next), 'sr_base', options);
+}
+
 const publication = ({ rows, selected }) => ({
   kind: 'content_publish',
   operation_id: 'op_c',
@@ -73,6 +89,7 @@ const LOOKUPS = {
   'live versions of the selected pages': (site) => classifySelected(publication(site), liveState(site.live)),
   'their prepared versions, once they are live': (site) => classifySelected(publication(site), liveState(site.next)),
   'edits a preview keeps': keepEveryEdit,
+  'selected pages checked again in a newer preview': recheckEveryPage,
   'who prepared a kept page': ({ ids }) => {
     const of = preparedByOf({ operation_id: 'op_b', pages: ids, retained: [] }, 'sr_base');
     ids.forEach(of);
@@ -114,6 +131,15 @@ test('the edits a preview keeps are all of them, each with the operation that pr
   const intentOf = (kept) => kept.map(({ entry }) => entry.page_id);
   const { kept } = await keepEveryEdit(site);
   assert.deepEqual(intentOf(kept), site.ids);
+});
+
+test('a page that a newer preview changed is refused when it is checked again', async () => {
+  const site = siteOf(3);
+  const { kept } = await recheckEveryPage(site);
+  assert.deepEqual(kept, [], 'every page is replaced by its new version');
+  const [first, ...others] = site.selected;
+  const selected = [{ ...first, base_entry: DIGEST, snapshot_entry: DIGEST }, ...others];
+  await assert.rejects(recheckEveryPage({ ...site, selected }), { code: 'PUBLISH_CONFLICT' });
 });
 
 test('of two stored rows with one page ID the first counts, as a search found it', () => {

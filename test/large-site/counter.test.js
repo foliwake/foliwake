@@ -39,6 +39,11 @@ const QUADRATIC = {
   some: (pages) => pages.map(({ id }) => pages.some((page) => page.id === id)),
   includes: (pages) => pages.map((page) => pages.includes(page)),
   indexOf: (pages) => pages.map((page) => pages.indexOf(page)),
+  'indexOf from a later page': (pages) => pages.map((page, n) => pages.indexOf('none', n)),
+  'indexOf from the end': (pages) => pages.map((page, n) => pages.indexOf('none', -n)),
+  'includes from a later page': (pages) => pages.map((page, n) => pages.includes(pages[0], n + 1)),
+  lastIndexOf: (pages) => pages.map((page) => pages.lastIndexOf(page)),
+  'lastIndexOf from an earlier page': (pages) => pages.map((page, n) => pages.lastIndexOf('none', n)),
   filter: (pages) => pages.map(({ id }) => pages.filter((page) => page.id === id)),
   'Object.entries': (pages) => {
     const entries = Object.fromEntries(pages.map((page) => [page.id, page]));
@@ -66,6 +71,13 @@ const LINEAR = {
       pages.indexOf(first);
     }
   },
+  'a search that begins where the page is': (pages) => {
+    pages.forEach((page, n) => {
+      pages.indexOf(page, n);
+      pages.includes(page, n);
+      pages.lastIndexOf(page, n);
+    });
+  },
   'a loop that ends early': (pages) => {
     for (let n = 0; n < pages.length; n += 1) for (const page of pages) if (page) break;
   },
@@ -82,7 +94,7 @@ const LINEAR = {
 for (const [name, work] of Object.entries(QUADRATIC)) {
   test(`refused: ${name}`, async () => {
     const [small, large] = await visitsAtBothSizes(work);
-    assert.throws(() => assertLinear(name, small, large, ['visited']), /visited: \d+ at/);
+    assert.throws(() => assertLinear(name, small, large, ['visited']), /grew faster than the site$/);
   });
 }
 
@@ -95,7 +107,7 @@ for (const [name, work] of Object.entries(LINEAR)) {
 
 test('a count of nothing is no measurement', () => {
   const nothing = { visited: 0 };
-  assert.throws(() => assertLinear('nothing', nothing, nothing, ['visited']), /nothing was counted/);
+  assert.throws(() => assertLinear('nothing', nothing, nothing, ['visited']), /nothing was counted$/);
 });
 
 test('a search counts what it compared, and a loop what it took', async () => {
@@ -111,6 +123,31 @@ test('a search counts what it compared, and a loop what it took', async () => {
   assert.equal(await visitsOf(takeThree), 3);
 });
 
+test('a comparison with a value counts from its start position to what it found', async () => {
+  const list = ['a', 'b', 'c', 'b', Number.NaN];
+  const counted = [
+    [5, () => list.indexOf('none')],
+    [2, () => list.indexOf('b')],
+    [2, () => list.indexOf('b', 2)],
+    [2, () => list.indexOf('b', -3)],
+    [5, () => list.indexOf('none', -9)],
+    [1, () => list.indexOf('none', 4.7)],
+    [0, () => list.indexOf('a', 5)],
+    [5, () => list.indexOf(Number.NaN)],
+    [2, () => list.includes('b', 2)],
+    [4, () => list.includes('a', 1)],
+    [5, () => list.includes(Number.NaN)],
+    [0, () => list.includes('a', 9)],
+    [2, () => list.lastIndexOf('b')],
+    [2, () => list.lastIndexOf('b', 2)],
+    [5, () => list.lastIndexOf('a')],
+    [1, () => list.lastIndexOf('b', undefined)],
+    [3, () => list.lastIndexOf('none', -3)],
+    [0, () => list.lastIndexOf('a', -9)],
+  ];
+  for (const [visits, search] of counted) assert.equal(await visitsOf(search), visits, String(search));
+});
+
 test('replaced functions answer as before, and are put back', async () => {
   const { find } = Array.prototype;
   const next = Object.getPrototypeOf([][Symbol.iterator]()).next;
@@ -122,8 +159,11 @@ test('replaced functions answer as before, and are put back', async () => {
     [1, 2, 3].findLastIndex((n) => n < 3),
     [...new Map([['a', 1]])],
     [Number.NaN].includes(Number.NaN),
+    [1, 2, 1].indexOf(1, 1),
+    [1, 2, 1].lastIndexOf(1, 1),
+    [1, 2, 1].lastIndexOf(1),
   ]);
-  assert.deepEqual(result, [2, 1, [['a', 1]], true]);
+  assert.deepEqual(result, [2, 1, [['a', 1]], true, 2, 0, 2]);
   await assert.rejects(
     measure(() => [1].find('no function')),
     TypeError,

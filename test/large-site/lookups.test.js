@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { sharedParts } from '../../dist/admin/release-chrome.js';
+import { pinnedEntry } from '../../dist/integration/release.js';
 import { sharedSlot } from '../../dist/operations/rollback-shared.js';
 import { findEntry, liveEntryDigest, pagesById } from '../../dist/publish/records.js';
 import { workCounter } from '../../tools/large-site/work.mjs';
@@ -35,6 +36,16 @@ test('an ID that a damaged release names twice is the first of the two pages', (
   const [first, second] = Object.values(releaseOf(2).entries);
   const release = { entries: { '/a': first, '/b': { ...second, page_id: first.page_id } } };
   assert.deepEqual(findEntry(release, first.page_id), { path: '/a', entry: first });
+});
+
+test('a review shows a path with the page it pinned there, and nothing for a path without a pinned page', () => {
+  const [page, other] = Object.values(releaseOf(2).entries);
+  const damaged = { ...other, page_id: undefined };
+  const release = { cr: { entries: { '/a': page, '/b': other, '/c': damaged } } };
+  assert.equal(pinnedEntry(release, '/a', page.page_id), page);
+  assert.equal(pinnedEntry(release, '/b', page.page_id), null);
+  assert.equal(pinnedEntry(release, '/c', undefined), null);
+  assert.equal(pinnedEntry(release, 'constructor', undefined), null);
 });
 
 test('the pages of a release are walked once for any number of lookups, and again for another release', async () => {

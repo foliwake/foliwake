@@ -8,12 +8,13 @@ import { after, before, test } from 'node:test';
 
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { cleanupAll } from '../publish/helpers.js';
-import { LARGE, LOCAL_WORK, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
+import { LARGE, READING_WORK, SMALL, assertLinear, assertNoUploads, assertVisitsPerPage, shareOf } from './counts.js';
 
 /**
  * Each operation, in the order they run, with the most list entries it may visit for each page of the site: about one
  * percent over what it visited when this was written. Lower a number when an operation needs less; a higher one is a
- * decision, not a repair. `sameRequests`: the size of the site must not add a store request.
+ * decision, not a repair. `sameRequests`: the size of the site must not add a store request. `isRead`: it only reads
+ * the store, as opening the content (the check of every page's owner) and a recovery with nothing to do.
  */
 const OPERATIONS = {
   'preview of every tenth page': { atMost: 4198 },
@@ -81,12 +82,10 @@ before(async () => {
 });
 after(cleanupAll);
 
-/** Opening the content (the check of every page's owner) and a recovery with nothing to do only read the store. */
-const WHEN_READING = [...LOCAL_WORK, 'requests', 'bytesDown'];
-
 for (const [name, { atMost, sameRequests = false, isRead = false }] of Object.entries(OPERATIONS)) {
   test(`${name}: the work grows no faster than the site`, () => {
-    assertLinear(name, small[name], large[name], isRead ? WHEN_READING : undefined);
+    assertLinear(name, small[name], large[name], isRead ? READING_WORK : undefined);
+    if (isRead) assertNoUploads(name, small[name], large[name]);
     assertVisitsPerPage(name, small[name], large[name], atMost);
     if (sameRequests) assert.equal(large[name].requests, small[name].requests, 'the same number of store requests');
   });
