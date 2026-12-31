@@ -6,6 +6,7 @@
 // The publishing the move held is already open again (a hold needs a running operation).
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../../shared/sqlite-transaction.js';
 import {
   type MoveRun,
   RUNNING_STATES,
@@ -72,7 +73,7 @@ function settleFound(db: DatabaseSync, site: RecoveredSite, found: Stranded[], b
     db.exec('COMMIT');
     return settled;
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { durableDeliveryState } from '../operations/delivery.js';
-import { type InvalidationRow, parseIntentBody } from '../publish/db.js';
+import type { InvalidationRow } from '../publish/db.js';
+import { parseIntentFacts, storedFacts } from '../publish/intent-facts.js';
 import { refreshStands } from '../publish/purge-scope.js';
 import { messageText } from './message-text.js';
 import type { Site } from '../sites/config.js';
@@ -57,7 +58,7 @@ function recoveryOf(db: DatabaseSync, release: string): OperationRecord | undefi
     )
     .all(release) as unknown as OperationRecord[];
   return rows.find((row) => {
-    const { invalidation } = parseIntentBody(row.intent);
+    const { invalidation } = parseIntentFacts(row.intent);
     return refreshStands({ state: row.state, invalidation }, purgesOf(db, row.operation_id));
   });
 }
@@ -102,8 +103,8 @@ export async function liveDelivery(
         "SELECT phase, due_at, last_error FROM invalidations WHERE operation_id = ? AND state = 'pending' ORDER BY id",
       )
       .all(row.operation_id) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
-    const intent: unknown = JSON.parse(String(row.intent));
-    const invalidation = isObject(intent) && isObject(intent.invalidation) ? intent.invalidation.state : null;
+    const recorded = storedFacts(row.intent)?.invalidation;
+    const invalidation = isObject(recorded) ? recorded.state : null;
     const final = rows.find((r) => r.phase === 'final');
     const failed = rows.find((r) => typeof r.last_error === 'string' && r.last_error !== '');
     const base = {

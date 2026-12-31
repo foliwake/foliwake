@@ -136,7 +136,7 @@ export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps
     for (;;) {
       if (signal?.aborted)
         return {
-          state: db.loadIntent(operationId)?.state ?? null,
+          state: db.operationState(operationId),
           pending: db.invalidationsFor(operationId).filter((row) => row.state === 'pending').length,
           reason: reason ?? 'not awaited',
         };
@@ -161,7 +161,7 @@ export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps
       }
       let state: OperationState | null = null;
       try {
-        state = db.loadIntent(operationId)?.state ?? null;
+        state = db.operationState(operationId);
       } catch {
         state = null;
       }

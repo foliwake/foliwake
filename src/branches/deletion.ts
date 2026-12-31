@@ -16,6 +16,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { OperationId } from '../publish/records.js';
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { storeFailure } from '../publish/told-failure.js';
 import { canonicalBytes } from '../shared/canonical.js';
 import { StoreError } from '../store/errors.js';
@@ -73,7 +74,7 @@ function recordBegin(db: DatabaseSync, begin: NonNullable<RemoveRequest['begin']
     begin(db, evidence);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

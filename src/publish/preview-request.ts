@@ -108,7 +108,7 @@ function notedWrites(core: PublisherCore, steps: WriteSteps & Pick<PublisherStep
     // By the live code, which the preview names, also with --code. It reads the store: before a commit.
     const publicNote = await publicFilesNote(live.sr.code_release, pages.prepared);
     const out = await writeAndCommit(intent, live, pages);
-    const { dropped = [], target } = db.loadIntent(intent.operation_id) ?? {};
+    const { dropped = [], target } = db.loadIntentFacts(intent.operation_id) ?? {};
     const isOnOtherCode = target != null && target.code_release !== live.sr.code_release; // it went live meanwhile
     const note = isOnOtherCode ? await noteAfterCommit(target.code_release, pages) : publicNote;
     notePreview(out, pages, dropped, note);

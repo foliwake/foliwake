@@ -6,6 +6,7 @@ import { checkStoredBytes, knownContentEtag } from '@foliwake/versioned-reposito
 import { checkCatalogStream } from './catalog-file-checks.js';
 import { catalogKeysOf } from './catalog-files.js';
 import type { PublishIntent, RetainedEntry } from './db.js';
+import type { IntentFacts } from './intent-facts.js';
 import { entryDialectChanged } from './dialects.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
@@ -49,7 +50,7 @@ export const reconcile = (message: string): PublishError =>
 // prepared the page, else what that operation recorded for its kept entry;
 // null when this state database does not know (never guessed).
 export function preparedBy(
-  baseIntent: PublishIntent | null,
+  baseIntent: IntentFacts | null,
   baseId: SiteReleaseId,
   pageId: string,
 ): RetainedEntry['prepared_by'] {

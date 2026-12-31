@@ -176,7 +176,7 @@ export async function createSiteEngine(site: CredentialedSite, testSeams?: { /**
     async operation(operationId) {
       const db = openDatabase(site.dbPath);
       try {
-        const intent = db.loadIntent(operationId);
+        const intent = db.loadIntentFacts(operationId);
         if (!intent) return null;
         const committed = intent.state === 'committed' || intent.state === 'invalidation_pending' || intent.state === 'done';
         return {

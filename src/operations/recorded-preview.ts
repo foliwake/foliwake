@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 
 import type { SkippedPage } from '../publish/db.js';
+import { type StoredFacts, storedFacts } from '../publish/intent-facts.js';
 import type { SourceInputs } from './source-inputs.js';
 
 export interface RecordedPreview {
@@ -30,12 +31,12 @@ const isObject = (value: unknown): value is Json =>
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
-function fromSources({ preview_mode: mode, pages, source_pages: sources }: Json): string[] | null {
+function fromSources({ preview_mode: mode, pages, source_pages: sources }: StoredFacts): string[] | null {
   if (mode === 'full') return strings(pages);
   return mode === 'selected' && Array.isArray(sources) ? strings(sources) : null;
 }
 
-function recordedOf(intent: Json): RecordedPreview {
+function recordedOf(intent: StoredFacts): RecordedPreview {
   const problems = Array.isArray(intent.skipped_problems) ? intent.skipped_problems.filter(isObject) : [];
   return {
     isFull: intent.preview_mode === 'full',
@@ -61,8 +62,8 @@ export async function recordedPreview(dbPath: string, siteRelease: string): Prom
     const hasTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'").get();
     if (!hasTable) return null;
     for (const row of db.prepare(COMMITTED_PREVIEWS).iterate()) {
-      const intent: unknown = JSON.parse(String((row as { intent: unknown }).intent));
-      if (isObject(intent) && isObject(intent.target) && intent.target.site_release === siteRelease) {
+      const intent = storedFacts((row as { intent: unknown }).intent);
+      if (intent && isObject(intent.target) && intent.target.site_release === siteRelease) {
         return recordedOf(intent);
       }
     }

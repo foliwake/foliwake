@@ -6,6 +6,8 @@ import path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import type { CodeReleaseId, OperationId } from '../publish/records.js';
+import { rollBack } from '../shared/sqlite-transaction.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { StoreToken } from '../store/types.js';
 import type { BranchLabel, BranchOperationKind, BranchSelectionRecord, SelectionId, SequenceLogEntry } from '@foliwake/release-formats/branches';
 
@@ -109,10 +111,8 @@ CREATE TABLE IF NOT EXISTS branch_history (
 export function openBranchDatabase(dbPath: string): BranchDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  // busy_timeout first: switching to WAL needs a lock, and a second process
-  // opening the database during another's write must wait, not fail.
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-  db.exec(SCHEMA);
+  // Another process that opens the database at the same time waits for a bounded time.
+  useWal(db, () => db.exec(`PRAGMA synchronous = FULL; ${SCHEMA}`));
   const stmt = new Map<string, StatementSync>();
   const q = (sql: string): StatementSync => {
     let statement = stmt.get(sql);
@@ -129,7 +129,7 @@ export function openBranchDatabase(dbPath: string): BranchDatabase {
       db.exec('COMMIT');
       return out;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   };

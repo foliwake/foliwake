@@ -1,6 +1,7 @@
 // Writing the identity state under the state lease (identity.ts): tables, verify, bindings, acceptances.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { type Ownership, ownsPath } from './config.js';
 import { type BindingRow, IDENTITY_SCHEMA, type PublishedPages } from './identity-schema.js';
 import { currentPaths, hasTable, integer, isRecord, readIdentityState } from './identity-read.js';
@@ -27,7 +28,7 @@ export function ensureIdentityTables(db: DatabaseSync, site: string): void {
         db.exec('DROP TABLE source_bindings_draft');
         db.exec('COMMIT');
       } catch (error) {
-        db.exec('ROLLBACK');
+        rollBack(db);
         throw error;
       }
     }
@@ -54,7 +55,7 @@ export function ensureIdentityTables(db: DatabaseSync, site: string): void {
     ).run(at, site);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }
@@ -139,7 +140,7 @@ export function applyPublishedPages(
       );
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }
@@ -183,7 +184,7 @@ export function commitBindings(
     for (const s of sources) upsert.run(site, s.source, s.plugin, s.binding, at);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }
@@ -250,7 +251,7 @@ export function acceptOwnership(
     if (accepted.length) bumpLedgerSeq(db, site);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
   return { accepted, skipped };

@@ -194,9 +194,21 @@ type PublisherRuns = ReturnType<typeof invalidationSteps> & ReturnType<typeof re
 
 export async function createPublisher(options: PublisherOptions = {}): Promise<Publisher> {
   const settings = publisherSettings(options);
-  const { dbPath, linkIntent, site, now, lockWaitMs, purger, settleDelayMs } = settings;
-  const guard = options.writeGuard;
-  const db: PublisherDatabase = openDatabase(dbPath, linkIntent ?? undefined);
+  const db = openDatabase(settings.dbPath, settings.linkIntent ?? undefined);
+  try {
+    return publisherOver(db, settings, options.writeGuard);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function publisherOver(
+  db: PublisherDatabase,
+  settings: ReturnType<typeof publisherSettings>,
+  guard: PublisherOptions['writeGuard'],
+): Publisher {
+  const { site, now, lockWaitMs, purger, settleDelayMs } = settings;
   // One writer per state directory: every mutating call below holds the state lease.
   // Each mutating call checks the site's binding again inside the lease (a storage move's fence).
   const lock = guardedLock(createStateLock(db.raw, { waitMs: lockWaitMs, label: `publisher ${site}`, now }), guard);

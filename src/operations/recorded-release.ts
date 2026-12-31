@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { storedFacts } from '../publish/intent-facts.js';
 import type { SiteReleaseRecord } from '../publish/records.js';
 import type { SourceInputs } from './source-inputs.js';
 
@@ -26,8 +27,8 @@ const hasTable = (db: DatabaseSync, name: string): boolean => db.prepare(TABLE).
 function inputsOf(db: DatabaseSync, operation: string): SourceInputs | null {
   if (!hasTable(db, 'operations')) return null;
   const row = db.prepare(INTENT).get(operation);
-  const intent: unknown = row === undefined ? null : JSON.parse(String(row.intent));
-  return isObject(intent) && isObject(intent.inputs) ? (intent.inputs as SourceInputs) : null;
+  const inputs = row === undefined ? null : storedFacts(row.intent)?.inputs;
+  return isObject(inputs) ? (inputs as SourceInputs) : null;
 }
 
 function revisionsOf(db: DatabaseSync, code: string): string[] {

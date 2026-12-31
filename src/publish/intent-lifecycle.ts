@@ -114,7 +114,7 @@ function guardStep(core: PublisherCore, { result, terminal }: ReturnType<typeof 
       return await body();
     } catch (error) {
       if (error instanceof HookCrash) throw error.cause;
-      const state = db.loadIntent(intent.operation_id)?.state ?? intent.state;
+      const state = db.operationState(intent.operation_id) ?? intent.state;
       intent.state = state;
       if (PRE_CAS_STATES.has(state)) {
         if (error instanceof PublishError)

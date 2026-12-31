@@ -8,10 +8,13 @@ export type AltText = string | Record<string, string> | null;
 export interface StoredFile {
   sha256: string;
   bytes: number;
+  /** `fwdl` for a file that is only downloaded. */
   ext: string;
+  /** Of a file that is only downloaded, and only of one: the extension its author's file had. */
+  original?: string;
 }
 
-export interface MediaVersion extends StoredFile {
+export interface MediaVersion extends Omit<StoredFile, 'original'> {
   n: number;
   /** Of a file that is only downloaded: the extension its author's file had; else null. */
   original: string | null;

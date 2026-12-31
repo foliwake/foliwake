@@ -1,5 +1,5 @@
 // What the catalog has beside pictures: files with a name, a type and a size, and no small picture. They are listed,
-// downloaded, renamed and put in the trash here; adding and replacing them is not on this page yet.
+// added, downloaded, renamed and put in the trash here; replacing them is not on this page yet.
 import type { MediaRow, MediaVersion } from '../../api/media-types';
 
 export const isPicture = ({ kind }: Pick<MediaRow, 'kind'>): boolean => kind === 'image';

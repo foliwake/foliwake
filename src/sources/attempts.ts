@@ -5,6 +5,7 @@ import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { type Digest } from '../shared/canonical.js';
+import { addMissingColumn } from '../shared/sqlite-columns.js';
 import { inTransaction } from '../shared/sqlite-transaction.js';
 import { processAlive, processStart } from '../shared/state-lock.js';
 import { type SnapshotId, isSnapshotId } from './snapshots.js';
@@ -144,15 +145,18 @@ export function runnerGone(row: Record<string, unknown>, site: string, source: s
   return recorded !== null && started !== null && Math.abs(started - recorded) > 2000;
 }
 
+function ensureAttemptsTable(db: DatabaseSync): void {
+  db.exec(ATTEMPTS_SCHEMA);
+  addMissingColumn(db, 'source_attempts', 'truncated', 'INTEGER NOT NULL DEFAULT 0');
+}
+
 /**
  * Accepts a job (under the lease): marks interrupted `running` rows of this
  * source `failed` (SOURCE_SYNC_INTERRUPTED), allocates the next sequence and
  * inserts the new row as `running`.
  */
 export function beginAttempt(db: DatabaseSync, { site, source, configDigest, now, link }: { site: string; source: string; configDigest: Digest; now: () => Date; link?: ((db: DatabaseSync, sequence: number) => void) | undefined }): number {
-  db.exec(ATTEMPTS_SCHEMA);
-  const columns = db.prepare('PRAGMA table_info(source_attempts)').all().map((c) => (isRecord(c) ? c.name : null));
-  if (!columns.includes('truncated')) db.exec('ALTER TABLE source_attempts ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0');
+  ensureAttemptsTable(db);
   const at = now().toISOString();
   for (const row of db.prepare("SELECT sequence, pid, host, proc_start FROM source_attempts WHERE site = ? AND source = ? AND status = 'running'").all(site, source)) {
     if (!isRecord(row)) continue;
@@ -177,9 +181,7 @@ export const MAX_STORED_ITEMS = 1000;
 
 /** Records an attempt's outcome (under the lease). More than 1000 failed items or diagnostics are cut and the row is marked truncated. */
 export function finishAttempt(db: DatabaseSync, { site, source, sequence, now, ...fields }: { site: string; source: string; sequence: number; now: () => Date; status: Exclude<AttemptStatus, 'running'>; code: string | null; snapshot: SnapshotId | null; revision: string | null; binding: string | null; items: number; errors: number; warnings: number; failedItems: FailedItem[]; diagnostics: unknown[] }): void {
-  db.exec(ATTEMPTS_SCHEMA);
-  const columns = db.prepare('PRAGMA table_info(source_attempts)').all().map((c) => (isRecord(c) ? c.name : null));
-  if (!columns.includes('truncated')) db.exec('ALTER TABLE source_attempts ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0');
+  ensureAttemptsTable(db);
   const truncated = fields.failedItems.length > MAX_STORED_ITEMS || fields.diagnostics.length > MAX_STORED_ITEMS;
   db.prepare('UPDATE source_attempts SET finished_at = ?, status = ?, code = ?, snapshot = ?, revision = ?, binding = ?, items = ?, errors = ?, warnings = ?, failed_items = ?, diagnostics = ?, truncated = ? WHERE site = ? AND source = ? AND sequence = ?').run(
     now().toISOString(),

@@ -65,7 +65,7 @@ describe('Media', { timeout: 280_000 }, () => {
     await drawer().waitFor({ state: 'detached' });
   };
   const saveWords = () => drawer().getByRole('button', { name: 'Save description' });
-  const choose = (files) => page.getByLabel('Pictures to upload').setInputFiles(files);
+  const choose = (files) => page.getByLabel('Files to upload').setInputFiles(files);
   const catalogItem = (at) => t.author.media.get({ site: 'a', item: at });
   /** Answers the question before unsaved work is left. */
   const leave = async (answer) => {
@@ -114,7 +114,7 @@ describe('Media', { timeout: 280_000 }, () => {
     await empty.waitFor();
     assert.match(await empty.innerText(), /cannot be reset yet/);
     await shot('01-empty-light');
-    await empty.getByRole('button', { name: 'Upload pictures' }).click();
+    await empty.getByRole('button', { name: 'Upload files' }).click();
     const dialog = page.getByTestId('media-upload');
     assert.match(await dialog.innerText(), /cannot be reset yet/, 'the warning is beside the button that decides');
     const harbour = await picture('harbour');
@@ -128,7 +128,8 @@ describe('Media', { timeout: 280_000 }, () => {
     await dialog.getByLabel('Folder').fill('trips/coast');
     await verdict('Old Harbour é.png', 'send');
     await verdict('harbour copy.png', 'twin');
-    await verdict('notes.txt', 'refused');
+    await verdict('notes.txt', 'send');
+    await uploadRow('notes.txt').getByRole('button', { name: 'Leave out notes.txt' }).click();
     assert.equal(await dialog.getByLabel('Name of Old Harbour é.png').inputValue(), 'old-harbour-e');
     await dialog.getByRole('button', { name: 'Upload 3 pictures' }).waitFor();
     await shot('02-upload-light');
@@ -141,12 +142,12 @@ describe('Media', { timeout: 280_000 }, () => {
     await uploadRow('broken.png').getByRole('button', { name: 'Leave out broken.png' }).click();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await item('trips/coast/dunes').waitFor();
-    assert.equal(sent.length, 3, 'the copy and the text file were never sent');
+    assert.equal(sent.length, 3, 'the copy and the file that was left out were never sent');
   });
 
   test('a copy of a picture in the catalog is told before it is sent, and kept only on purpose', async () => {
     const before = sent.length;
-    await page.getByRole('button', { name: 'Upload pictures' }).click();
+    await page.getByRole('button', { name: 'Upload files' }).click();
     const dialog = page.getByTestId('media-upload');
     await choose([
       fileFor('again.png', await picture('harbour')),
@@ -677,7 +678,7 @@ describe('Media', { timeout: 280_000 }, () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await leave('Leave');
 
-    await page.getByRole('button', { name: 'Upload pictures' }).click();
+    await page.getByRole('button', { name: 'Upload files' }).click();
     await choose([fileFor('first.webp', market)]);
     let release;
     const held = new Promise((resolve) => (release = resolve));
@@ -698,7 +699,7 @@ describe('Media', { timeout: 280_000 }, () => {
   });
 
   test('an upload nobody answered for keeps its path when the folder changes', async () => {
-    await page.getByRole('button', { name: 'Upload pictures' }).click();
+    await page.getByRole('button', { name: 'Upload files' }).click();
     const dialog = page.getByTestId('media-upload');
     await choose([fileFor('lost.webp', await picture('night', { format: 'webp' }))]);
     await dialog.getByLabel('Folder').fill('one');
@@ -754,7 +755,7 @@ describe('Media', { timeout: 280_000 }, () => {
       .getByRole('button', { name: /^trips/ })
       .click();
     await counted('2 pictures', phone);
-    await phone.getByTestId('action-bar').getByRole('button', { name: 'Upload pictures' }).click();
+    await phone.getByTestId('action-bar').getByRole('button', { name: 'Upload files' }).click();
     await phone.getByTestId('media-upload').waitFor();
     await shot('21-phone-upload-light', phone);
     await phone.getByRole('button', { name: 'Cancel' }).click();

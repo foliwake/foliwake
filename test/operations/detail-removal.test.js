@@ -481,7 +481,7 @@ describe('the command', () => {
     assert.doesNotMatch(stdout, /--config/);
   });
 
-  test('the text: sizes, reasons, and that removing is not there yet', T, async () => {
+  test('the text: sizes, reasons, the setting, and how to remove them', T, async () => {
     const { file } = await filled((db) => {
       ordinaryHistory(db);
       addCore(db, { id: 'co_x', kind: 'publish', state: 'unknown', finishedAt: null });
@@ -494,15 +494,16 @@ describe('the command', () => {
     assert.match(stdout, /can bring an\s+interrupted publication LIVE, and it does not settle everything/);
     assert.ok(stdout.includes(`foliwake operation recover --config ${file} --site docs\n`), stdout);
     assert.match(stdout, /by age: 7 days \d+\.\d MB, 14 days .*, 30 days .*, 90 days /);
-    assert.match(stdout, /With 90 days \(the default; there is no setting yet\): /);
-    assert.match(stdout, /^Removing them is not there yet: this command only shows what could go\.$/m);
+    assert.match(stdout, /Setting "operationDetails": keepDays 90 \(the default\); not approved yet\./);
+    assert.match(stdout, /With 90 days: /);
+    assert.match(
+      stdout,
+      /^Nothing was changed\. `--site <id> --apply` removes the lists of one site, after a question\.$/m,
+    );
   });
 
-  test('there is no --apply, and an unknown site is an error', T, async () => {
+  test('an unknown site is an error', T, async () => {
     const { file } = await filled(ordinaryHistory);
-    const applied = gc(file, ['--apply']);
-    assert.equal(applied.status, 2, applied.stdout);
-    assert.match(applied.stderr, /Nonexistent flag: --apply/);
     const unknown = gc(file, ['--site', 'nobody']);
     assert.equal(unknown.status, 1);
     assert.match(unknown.stderr, /unknown site "nobody"/);
