@@ -97,11 +97,7 @@ export async function findExactFile(
 }
 
 // On a case-sensitive filesystem a wrong letter case makes `realpath` fail; still name the file on disk.
-async function missingTarget(
-  contentRoot: string,
-  segments: readonly string[],
-  names: FolderNames,
-): Promise<ExactFile> {
+async function missingTarget(contentRoot: string, segments: readonly string[], names: FolderNames): Promise<ExactFile> {
   const caseProblem = await exactCaseProblem(contentRoot, segments, { names, isThere: false });
   return caseProblem ?? { ok: false, problem: 'missing' };
 }
