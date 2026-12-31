@@ -12,6 +12,8 @@ import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { parseTranslations, translationsScript, translationsText } from '@foliwake/release-formats/translations';
 import { branchLabel, createBranchManager } from '../../dist/branches/index.js';
+import { renderPageShell } from '../../dist/server/html.js';
+import { extractRemotePage } from '../../dist/server/remote-dev-page.js';
 import { BOTH, ORIGIN, listen, nodeOrigin, workerOrigin } from './delivery-origins.js';
 import { cleanupAll, live } from './helpers.js';
 import { REVISION, losingStore, sitemapSite, storeCode } from './sitemap-site.js';
@@ -63,6 +65,17 @@ test('the element holds the facts as JSON that no text in it can end', () => {
       '[{"lang":"en","path":"/prices"},{"lang":"de","path":"/de/prices"}]</script>',
   );
   for (const other of ['{', '{"lang":"en"}', '[{"lang":"en"}]', '[1]']) assert.deepEqual(parseTranslations(other), []);
+});
+
+test('foliwake dev --remote passes on what the remote page tells, in the local shell', () => {
+  const body = '<body><main><h1>Preise</h1></main></body>';
+  const remote = (head) => `<!doctype html><html lang="de"><head>${head}</head>${body}</html>`;
+  const page = extractRemotePage(remote(translationsScript([de, en])));
+  assert.deepEqual(page.translations, [de, en]);
+  const local = renderPageShell({ page, htmlContract: 2, translations: page.translations });
+  assert.deepEqual(toldBy(local), [de, en]);
+  assert.deepEqual(extractRemotePage(remote('')).translations, []);
+  assert.equal(toldBy(renderPageShell({ page, htmlContract: 2 })), null);
 });
 
 for (const [name, start] of BOTH) {

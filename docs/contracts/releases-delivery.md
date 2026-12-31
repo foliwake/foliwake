@@ -773,6 +773,17 @@ has it, so the deliveries are updated before such code is released.
   rules, and its emergency restrictions, at the moment of the answer. An `access.yaml` that cannot be read closes
   every page for the links and never fails the page: a delivery that applies no rules to pages serves it with its
   own link, and logs a line. Preview and branch hosts send no links.
+- **For the site's code.** A composed page with counterparts has, after these links, one element
+  `<script type="application/json" data-foliwake="translations">` whose text is the JSON list of
+  `{"lang": <tag>, "path": <path>}` of its members, itself too, in the order of the tags
+  (`@foliwake/release-formats/translations`). Every `<` in it is written `\u003c`, so no text ends the element. It
+  is no script type: a browser runs nothing, and the strict policy (`delivery.csp`) names no source for it. Paths,
+  so it needs no live address. The list is part `translations` of `added` in the page's validator; a page without
+  counterparts has no element and keeps its ETag. Live: the members as above. The plain preview host and a branch
+  host: the members among all pages of the preview that are no header or footer, by the `languages` of the code
+  they compose with, whatever the rules of that code close; a `site.yaml` that cannot be read there gives a page
+  without the element, and logs a line. `foliwake dev`: the same among the working pages; `--remote` passes on the
+  element of the remote page. The plain body, website history and review routes have none.
 - **Operations.** A publication, an unpublication and a full rollback to the same code add the pages whose links or
   facts change to the paths they refresh, worked out anew for each attempt, so also after a lost race. Their result
   names the left-out pages among their own in its message; a code release, a code rollback and a migration, which

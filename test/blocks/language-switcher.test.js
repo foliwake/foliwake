@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { buildSite } from '../../dist/content/index.js';
 import { workingCode } from '../../dist/core/content/working-code.js';
 import { startDevServer } from '../../dist/server/server.js';
+import { mapDocument, parseMappings } from '../../dist/sources/mappings.js';
 import { FORMS, exampleSite } from './language-example.js';
 
 const TOLD = /<script type="application\/json" data-foliwake="translations">([^<]*)<\/script>/;
@@ -34,7 +35,10 @@ for (const [form, at] of Object.entries(FORMS)) {
     const { compile, siteCode } = await workingCode({ codeRoot: site.cwd, data: null }, null);
     assert.deepEqual(siteCode.issues, []);
     const { pages, diagnostics } = await buildSite({ cwd: site.cwd, ...compile });
-    assert.deepEqual(diagnostics.filter(({ severity }) => severity === 'error'), []);
+    assert.deepEqual(
+      diagnostics.filter(({ severity }) => severity === 'error'),
+      [],
+    );
     const own = pages.filter(({ lang }) => lang !== null).map(({ path }) => path);
     assert.deepEqual(own.sort(), [at.en, at.de, at.prices.en, at.prices.de, at.alone].sort());
   });
@@ -62,11 +66,22 @@ for (const [form, at] of Object.entries(FORMS)) {
   });
 }
 
+const guideText = () => readFile(new URL('../../website/guide/languages.md', import.meta.url), 'utf8');
+
 test('the guide shows the files of the example as they are', async () => {
-  const guide = await readFile(new URL('../../website/guide/languages.md', import.meta.url), 'utf8');
-  const shown = ['content/nav.md', 'components/languages/languages.js', 'components/languages/languages.css'];
-  for (const file of shown) {
+  const guide = await guideText();
+  for (const file of ['content/nav.md', 'components/languages/languages.js', 'site.yaml']) {
     const text = await readFile(new URL(`../../examples/languages/${file}`, import.meta.url), 'utf8');
-    assert.ok(guide.includes(text.trim()), `${file} in the guide is not the file of the example`);
+    const shown = file === 'site.yaml' ? /^ {2}folders: .*$/m.exec(text)[0] : text.trim();
+    assert.ok(guide.includes(shown), `${file} in the guide is not the file of the example`);
   }
+});
+
+test('the mapping rules of the guide write `lang` for a whole folder', async () => {
+  const rules = JSON.parse(`{${/"mappings": \[[^]*?\n\]/.exec(await guideText())[0]}}`).mappings;
+  const parsed = parseMappings(rules);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.problems));
+  const langOf = (file) => mapDocument(parsed.rules, file, 'docs').values.lang;
+  const files = ['de/index.md', 'de/shop/prices.md', 'index.md', 'shop/prices.md'];
+  assert.deepEqual(files.map(langOf), ['de', 'de', 'en', 'en']);
 });

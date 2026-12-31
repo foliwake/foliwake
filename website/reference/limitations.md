@@ -541,8 +541,14 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   are left out with `robots: noindex`.
 - [`languages`](/reference/site-settings#languages) matches the languages of a page by their address (`/prices` and
   `/de/prices`), and each page needs its own `lang`. A translation with an address of its own (`/de/preise`) is not
-  matched: no page field such as `translation_key` is read yet. The site's own code is not told of the counterparts
-  yet, for a language switcher; it can read the `hreflang` links of a live page.
+  matched: no page field such as `translation_key` is read yet.
+- The [other languages of a page](/guide/languages#switcher) are told to the site's code in the
+  page's `<head>` only. The plain body (`.plain.html`) and `@foliwake/next` do not carry them, nor do website history,
+  the author's view of one document and the Drupal review links. `foliwake dev --remote` passes on what the remote
+  page says. The engine makes no language switcher; the guide has a block for one.
+- A preview tells the site's code of every page of the preview, also one that the access rules close on live, and of
+  pages that are not published yet: a link of the switcher that works on a preview can lead nowhere on live until its
+  page is published. A preview reads `site.yaml` for the languages; one it cannot read gives a page without them.
 - After an emergency deny, or when a purge fails, a kept copy of a page can name a counterpart that was closed for up
   to 5 minutes, longer in Varnish or a CDN while the origin is down. A group of more than 100 pages refreshes all
   HTML when it changes.

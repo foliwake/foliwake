@@ -1,7 +1,7 @@
 // What a page is sent with for its other languages (docs/contracts/releases-delivery.md §3.9): the `hreflang` links
-// of a live page, and on every channel the counterparts as data for the site's own code. Both come from one group, worked
-// out for each answer from the release that answers, with one lookup of a page for each language. A live page sees
-// the pages that this delivery would show to a stranger right now; a preview sees every page of its own.
+// of a live page, and on every channel the counterparts as data for the site's own code. Both come from one group,
+// worked out for each answer from the release that answers, with one lookup of a page for each language. A live page
+// sees the pages that this delivery would show to a stranger right now; a preview sees every page of its own.
 import type { AccessRules } from '@foliwake/release-formats/advertised';
 import {
   type CounterpartFact,

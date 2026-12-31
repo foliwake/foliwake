@@ -80,6 +80,12 @@ site's `liveUrl`.
 A folder is `/` or a page path. Its tag is a language (ISO 639-1), with an optional script (ISO 15924) and an optional
 country (ISO 3166-1): `de`, `zh-Hant`, `en-GB`. No folder and no tag is named twice, and `default` is one of the tags.
 
+Each such page also carries its languages as data for the site's own code, which makes the language switcher:
+`<script type="application/json" data-foliwake="translations">` in its `<head>`, a list of `{ "lang", "path" }` with
+the page itself, also on a preview, a branch preview and in `foliwake dev`. It keeps pages with `robots: noindex`,
+since readers may open them, and needs no `liveUrl`. The guide [A site in several
+languages](/guide/languages) leads from these lines to a switcher.
+
 A site whose addresses end with the language, such as `/lessons/signs/ru` and `/lessons/signs/en`, writes `endings`
 in place of `folders`, in the same form: `endings: { /ru: ru, /en: en }`. A site has one of the two.
 
