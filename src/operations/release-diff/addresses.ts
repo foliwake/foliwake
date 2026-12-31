@@ -55,7 +55,10 @@ export interface SitemapFacts {
 }
 
 /** Where a result has its sitemap; null: it has none. */
-function sitemapOfResult({ code, entries }: Outcome, { settings, origin, closedWithoutRules }: SitemapFacts): string | null {
+function sitemapOfResult(
+  { code, entries }: Outcome,
+  { settings, origin, closedWithoutRules }: SitemapFacts,
+): string | null {
   const { chrome, access: rules } = code;
   const setting = settings.get(code) ?? null;
   if (setting === null) return null;

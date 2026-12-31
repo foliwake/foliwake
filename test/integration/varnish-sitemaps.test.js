@@ -15,7 +15,8 @@ const HOST = 'news.localhost';
 const purgeToken = 'example-purge-token-a';
 const TEMPLATES = {
   'single-site VCL': (backendPort) => renderVcl({ backendPort, purgeToken }),
-  'multi-site VCL': (backendPort) => renderSitesVcl({ backendPort, sites: [{ id: 'news', hosts: [HOST], purgeToken }] }),
+  'multi-site VCL': (backendPort) =>
+    renderSitesVcl({ backendPort, sites: [{ id: 'news', hosts: [HOST], purgeToken }] }),
 };
 const CODE_FILE = `/code/cd_${'a'.repeat(64)}/feed.xml`;
 
@@ -58,11 +59,13 @@ for (const [name, render] of Object.entries(TEMPLATES)) {
       new Promise((resolve, reject) => {
         const { port } = new URL(varnish.endpoint);
         const options = { host: '127.0.0.1', port, path: pathname, headers: { Host: HOST } };
-        http.get(options, (res) => {
-          const chunks = [];
-          res.on('data', (chunk) => chunks.push(chunk));
-          res.on('end', () => resolve({ cache: res.headers['x-cache'], text: Buffer.concat(chunks).toString() }));
-        }).on('error', reject);
+        http
+          .get(options, (res) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => resolve({ cache: res.headers['x-cache'], text: Buffer.concat(chunks).toString() }));
+          })
+          .on('error', reject);
       });
     const cachesOf = async (pathname) => [(await ask(pathname)).cache, (await ask(pathname)).cache];
 

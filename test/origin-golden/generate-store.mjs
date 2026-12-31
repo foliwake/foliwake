@@ -1,6 +1,6 @@
 // Writes the fixed store the origin golden test reads: a published site with pages, a plain URL, indexes,
-// media, access rules and a preview. The code it prepares asks for no sitemap; the one in the stored site is of an older
-// engine, and is lost when the store is written anew. Run only to change the scenario, then regenerate the golden
+// media, access rules and a preview. The code it prepares asks for no sitemap; the one in the stored site is of an
+// older engine, and is lost when the store is written anew. Run only to change the scenario, then regenerate the golden
 // responses: `node test/origin-golden/generate-store.mjs`.
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';

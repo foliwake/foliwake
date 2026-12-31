@@ -73,7 +73,8 @@ test('a preview with new code is told by that code: a sitemap that comes, one th
   const { store, publisher, plain, release } = await sitemapSite(t);
   const previewed = async (files) => {
     const compilationCode = files === null ? plain : await storeCode(store, plain, files);
-    return told(await publisher.preview({ compilationCode, requestedBy: 'test' })).sitemap;
+    const request = { pages: ['a', 'b'], compilationCode, requestedBy: 'test' };
+    return told(await publisher.preview(request)).sitemap;
   };
   const comes = await previewed({ [SITE_FILE]: ASKS });
   assert.deepEqual([comes.target, comes.none, comes.changes], ['/sitemap.xml', null, { added: 2, removed: 0 }]);
@@ -137,7 +138,11 @@ test('the status gives the reason of now: from what the release recorded and the
   t.after(() => without.close());
   committed(await without.publish({ pages: ['a'], requestedBy: 'test' }));
   assert.deepEqual(await noneWith(null), ['no-address', 0]);
-  assert.deepEqual(await noneWith(LIVE_URL), ['address-changed', 0], 'it was set since: a publication is what it needs');
+  assert.deepEqual(
+    await noneWith(LIVE_URL),
+    ['address-changed', 0],
+    'it was set since: a publication is what it needs',
+  );
   committed(await publish('a'));
   assert.deepEqual(await noneWith(LIVE_URL), [null, 2]);
 });

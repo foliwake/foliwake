@@ -12,10 +12,15 @@ import { NO_SITEMAP, SITEMAP_PASS_VCL, XML_ADDRESS } from '../../dist/cdn/varnis
 const isPassed = (url) => new RegExp(XML_ADDRESS).test(url) && !new RegExp(NO_SITEMAP).test(url);
 
 test('every address the origin may answer as a sitemap is passed, with any query string', () => {
-  for (const address of ['/sitemap.xml', '/sitemap-1.xml', '/news/sitemap-50000.xml', '/_a/b.c.xml', '/codes/map.xml']) {
+  for (const address of [
+    '/sitemap.xml',
+    '/sitemap-1.xml',
+    '/news/sitemap-50000.xml',
+    '/_a/b.c.xml',
+    '/codes/map.xml',
+  ]) {
     assert.ok(isSitemapShaped(address), address);
-    for (const query of ['', '?', '?v=1', '?a=/code/x'])
-      assert.ok(isPassed(address + query), address + query);
+    for (const query of ['', '?', '?v=1', '?a=/code/x']) assert.ok(isPassed(address + query), address + query);
   }
 });
 

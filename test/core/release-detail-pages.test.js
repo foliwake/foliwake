@@ -281,7 +281,7 @@ describe('public addresses that are no pages', () => {
     ]);
   });
 
-  test('live keeps its code: every address stays, but a site without a live address shows no sitemap to begin with', async () => {
+  test('live keeps its code: every address stays; without a live address no sitemap to begin with', async () => {
     s.settings.liveUrl = 'https://www.example.com';
     const kept = await goneIn({ code: WITH });
     assert.deepEqual([kept.gone, codesOf(kept.answer)], [[], []]);

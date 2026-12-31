@@ -10,7 +10,9 @@ export const XML_ADDRESS = '^[^?#]+\\.xml(?:[?#]|$)';
 /** Code, media and the other addresses that no sitemap can have; asked once an asset has lost its prefix. */
 export const NO_SITEMAP = `^(?:${RESERVED_PREFIXES.join('|')})/`;
 
-export const SITEMAP_PASS_VCL = `  # A sitemap is the origin's to answer, every time: nothing kept from before may stand in for it.
-  if (req.url ~ "${XML_ADDRESS}" && req.url !~ "${NO_SITEMAP}") {
-    return (pass);
-  }`;
+export const SITEMAP_PASS_VCL = [
+  "  # A sitemap is the origin's to answer, every time: nothing kept from before may stand in for it.",
+  `  if (req.url ~ "${XML_ADDRESS}" && req.url !~ "${NO_SITEMAP}") {`,
+  '    return (pass);',
+  '  }',
+].join('\n');
