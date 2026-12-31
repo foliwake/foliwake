@@ -106,7 +106,8 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
 
   /**
    * Right before a reference is written, also by recovery: the listed rules of code that asks for a sitemap, and what
-   * the prepared release names of one, are in the store, and whole. A release that goes without is checked too. Else the operation fails, a rollback too: started again, it is built from what is there then.
+   * the prepared release names of one, are in the store, and whole. A release that goes without is checked too. Else
+   * the operation fails, a rollback too: started again, it is built from what is there then.
    */
   async function requireSitemap({ sitemap_manifest: manifest }: PublishIntent, code: CodeReleaseId): Promise<void> {
     if (manifest === undefined) return;

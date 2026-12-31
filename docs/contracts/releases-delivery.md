@@ -577,16 +577,17 @@ Additive: no migration of stored records.
   - At most 50,000 parts, 2,047 characters an address, and 12 MiB each for the index and the manifest, which a Worker
     reads whole. More refuses the operation (`PUBLISH_SITEMAP_LIMIT`); nothing is truncated. An `access.yaml` that is
     listed and cannot be used refuses it too (`PUBLISH_INDEX_INVALID`).
-  - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement, the
-    listed `access.yaml` of code that asks for a sitemap, and the manifest and each file that the release names, must be
-    in the store and match their digests. This holds for a release without files too, also with `none: off`. Else the operation
-    fails (`PUBLISH_INDEX_INVALID`) and live is unchanged, also for a rollback: started again, it is built anew.
+  - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement,
+    the listed `access.yaml` of code that asks for a sitemap, and the manifest and each file that the release names,
+    must be in the store and match their digests. This holds for a release without files too, also with `none: off`.
+    Else the operation fails (`PUBLISH_INDEX_INVALID`) and live is unchanged, also for a rollback: started again, it
+    is built anew.
   - **Rollbacks.** Both kinds build the sitemap from their final content and code like every other operation, and ask
-    nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a stranger
-    cannot open by the rules of the same release. When the list cannot
-    be planned within its limits, or its files cannot be stored, while the release of a rollback is built, that release
-    has none (`none: off`, with the origin) and the message says why; the next publication tries again. A listed
-    `access.yaml` that is lost or damaged is no such reason: it is code, and fails the rollback.
+    nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a
+    stranger cannot open by the rules of the same release. When the list cannot be planned within its limits, or its
+    files cannot be stored, while the release of a rollback is built, that release has none (`none: off`, with the
+    origin) and the message says why; the next publication tries again. A listed `access.yaml` that is lost or damaged
+    is no such reason: it is code, and fails the rollback.
   - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
     right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
     is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.

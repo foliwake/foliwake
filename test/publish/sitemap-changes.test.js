@@ -434,7 +434,7 @@ test('code that is damaged refuses a rollback, whatever its sitemap needs', asyn
   assert.deepEqual((await live(store)).ref, before);
 });
 
-test('rules that are lost fail a rollback of the code: before the sitemap is planned, and when it goes without', async (t) => {
+test('lost rules fail a rollback: before the sitemap is planned, and when the release goes without one', async (t) => {
   const { store: inner, gone } = losingStore(createMemoryStore());
   const lost = { after: null, isFull: false };
   const store = refusingStore(inner, (key) => lost.isFull && key.startsWith('sitemap'));
