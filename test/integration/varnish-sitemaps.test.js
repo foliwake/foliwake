@@ -11,12 +11,13 @@ import { SITEMAP_PASS_VCL } from '../../dist/cdn/varnish-sitemaps.js';
 import { startVarnish } from '../helpers/varnish.js';
 
 const T = { timeout: 120_000 };
+const SITE = 'news';
 const HOST = 'news.localhost';
 const purgeToken = 'example-purge-token-a';
 const TEMPLATES = {
   'single-site VCL': (backendPort) => renderVcl({ backendPort, purgeToken }),
   'multi-site VCL': (backendPort) =>
-    renderSitesVcl({ backendPort, sites: [{ id: 'news', hosts: [HOST], purgeToken }] }),
+    renderSitesVcl({ backendPort, sites: [{ id: SITE, hosts: [HOST], purgeToken }] }),
 };
 const CODE_FILE = `/code/cd_${'a'.repeat(64)}/feed.xml`;
 
@@ -27,7 +28,9 @@ async function keepingOrigin() {
     const isProbe = req.url === '/__cache-probe';
     if (!isProbe) asked.push(req.url);
     const status = isProbe || req.url.startsWith('/gone') ? 404 : 200;
-    res.writeHead(status, { 'Cache-Control': 'public, max-age=0', 'CDN-Cache-Control': 'max-age=3600' });
+    // The multi-site VCL keeps an answer only when the origin names its site.
+    const named = { 'X-Foliwake-Site': SITE };
+    res.writeHead(status, { 'Cache-Control': 'public, max-age=0', 'CDN-Cache-Control': 'max-age=3600', ...named });
     res.end(`answer ${asked.length}`);
   });
   await new Promise((resolve) => server.listen(0, '0.0.0.0', resolve));
