@@ -34,7 +34,8 @@ export class Scenario {
   /** A process: a catalog over the fault store, in a process of its own. */
   process(budgets = QUICK, internals = {}) {
     const options = { store: this.store, scope: this.scope, budgets };
-    return openCatalog(options, { process: newCatalogProcess(), onPhase: this.store.phase, ...internals });
+    const { phase: onPhase, clock } = this.store;
+    return openCatalog(options, { process: newCatalogProcess(), onPhase, clock, ...internals });
   }
 
   /** A process over the plain store, outside every fault and every log. */
@@ -56,14 +57,16 @@ export class Scenario {
     return create.item;
   }
 
-  /** Commits a request through `catalog` as one logged invocation: the answer or the error. */
+  /** Commits a request through `catalog` as one logged invocation: the answer or the error, and when it was queued. */
   async commit(catalog, value, name = `c${++invocations}`) {
     const logical = { id: value.id, payload: payloadOf(value.changes) };
+    const answered = as(name, logical, () => catalog.commit(value));
+    const queuedByMs = this.store.time();
     try {
-      return { name, answer: await as(name, logical, () => catalog.commit(value)) };
+      return { name, queuedByMs, answer: await answered };
     } catch (error) {
       if (error?.code === undefined) throw error;
-      return { name, error };
+      return { name, queuedByMs, error };
     }
   }
 

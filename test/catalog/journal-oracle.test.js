@@ -86,15 +86,17 @@ const logical = (request) => ({ id: request.id, payload: payloadOf(request.chang
 
 /** One process: its requests in turn, each a commit, sometimes followed by a status or a read. */
 async function runProcess(store, scope, rng, p, requests, record) {
-  const internals = { process: newCatalogProcess(), onPhase: store.phase };
+  const internals = { process: newCatalogProcess(), onPhase: store.phase, clock: store.clock };
   const catalog = openCatalog({ store, scope, budgets: BUDGETS }, internals);
   for (const [n, request] of requests.entries()) {
     const invocation = `p${p}-c${n}`;
     const asked = { ...logical(request), changes: request.changes, by: request.by };
-    const started = { startedAt: store.mark(), startedAtMs: performance.now(), budgets: BUDGETS };
+    const started = { startedAt: store.mark(), startedAtMs: store.time(), budgets: BUDGETS };
     const outcome = { invocation, process: `p${p}`, request: asked, ...started };
     try {
-      outcome.answer = await as(invocation, outcome.request, () => catalog.commit(request));
+      const answered = as(invocation, outcome.request, () => catalog.commit(request));
+      outcome.queuedByMs = store.time();
+      outcome.answer = await answered;
     } catch (error) {
       if (!error?.code) throw error;
       outcome.error = error;

@@ -22,7 +22,15 @@ const T = { timeout: 30_000 };
 function outcomeOf(scene, value, result, { process, started, budgets = QUICK } = {}) {
   const request = { id: value.id, payload: payloadOf(value.changes), changes: value.changes, by: value.by };
   const delivered = { answer: result.answer, error: result.error, deliveredAt: scene.store.mark() };
-  return { invocation: result.name, process, request, startedAtMs: started, budgets, ...delivered };
+  return {
+    invocation: result.name,
+    process,
+    request,
+    startedAtMs: started,
+    queuedByMs: result.queuedByMs,
+    budgets,
+    ...delivered,
+  };
 }
 
 const forged = (outcome, code, details = {}) => ({
@@ -425,7 +433,7 @@ test('a cold commit whose genesis read never answered knew nothing; with genesis
 
 /** A run whose store says that every work of `invocation` ended at `endsAtMs`. */
 const endingAt = (store, invocation, endsAtMs) => ({
-  log: store.log,
+  ...store,
   phases: store.phases.map((phase) => (phase.invocation === invocation ? { ...phase, endsAtMs } : phase)),
 });
 
@@ -516,7 +524,8 @@ test('ordinary work after a slow readiness has its deadline moved by the time re
 function reporting(scene, invocation, edit) {
   const isMine = (phase) => phase.invocation === invocation;
   const mine = scene.store.phases.filter(isMine).map((phase) => ({ ...phase }));
-  return { log: scene.store.log, phases: [...scene.store.phases.filter((phase) => !isMine(phase)), ...edit(mine)] };
+  const phases = [...scene.store.phases.filter((phase) => !isMine(phase)), ...edit(mine)];
+  return { ...scene.store, phases };
 }
 const without = (name) => (works) => works.filter((work) => work.name !== name);
 
