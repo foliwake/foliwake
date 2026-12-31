@@ -50,7 +50,8 @@ function removedLine({ site, removed }: Look): string | null {
 
 /** What is wrong with a site, when that is no matter of waiting. */
 function problemOf({ result, reason, blocker, isLockForeign }: Look): string | null {
-  if (isLockForeign) return `${reason}. If that process is surely gone, \`foliwake operation recover --break-lock\` helps`;
+  if (isLockForeign)
+    return `${reason}. If that process is surely gone, \`foliwake operation recover --break-lock\` helps`;
   const isWaiting = result === 'blocked' && blocker?.reason === 'unfinished';
   if (isWaiting || (result !== 'blocked' && result !== 'failed')) return null;
   const operation = blocker?.operation ? `operation ${blocker.operation}: ` : '';

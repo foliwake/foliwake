@@ -36,7 +36,8 @@ function otherInCore(db: DatabaseSync, site: string): Blocker | null {
 }
 
 const NAMED_SITES = `
-  SELECT rowid AS place, operation_id AS id, CASE WHEN json_valid(intent) THEN json_extract(intent, '$.site') END AS site
+  SELECT rowid AS place, operation_id AS id,
+         CASE WHEN json_valid(intent) THEN json_extract(intent, '$.site') END AS site
   FROM operations WHERE rowid > ? ORDER BY rowid LIMIT ${ROWS_AT_ONCE}`;
 
 function otherInPublisher(db: DatabaseSync, site: string): Blocker | null {

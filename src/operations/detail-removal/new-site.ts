@@ -53,9 +53,7 @@ const hasFormerLinks = (db: DatabaseSync): boolean =>
 const FORMER_WORK = ['operations', 'branch_operations', APPROVALS_TABLE, CLEANINGS_TABLE] as const;
 
 const isNew = (db: DatabaseSync, { id }: NewSite, now: Date): boolean =>
-  !FORMER_WORK.some((table) => hasRows(db, table)) &&
-  !hasFormerLinks(db) &&
-  !hasOtherOperations(db, id, now.getTime());
+  !FORMER_WORK.some((table) => hasRows(db, table)) && !hasFormerLinks(db) && !hasOtherOperations(db, id, now.getTime());
 
 function approveIn(db: DatabaseSync, site: NewSite, now: Date): void {
   db.exec('BEGIN IMMEDIATE');

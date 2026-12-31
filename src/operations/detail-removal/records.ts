@@ -66,7 +66,8 @@ export function readApproval(db: DatabaseSync, site: string): Approval | null {
 }
 
 export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at }: Approval): void {
-  const sql = `INSERT OR REPLACE INTO ${APPROVALS_TABLE} (site, keep_days, approved_by, approved_at) VALUES (?, ?, ?, ?)`;
+  const columns = 'site, keep_days, approved_by, approved_at';
+  const sql = `INSERT OR REPLACE INTO ${APPROVALS_TABLE} (${columns}) VALUES (?, ?, ?, ?)`;
   db.prepare(sql).run(site, String(keepDays), by, at);
 }
 
@@ -144,7 +145,10 @@ export function noteBatch(
 }
 
 export function endCleaning(db: DatabaseSync, id: string, ended: Ending, at: string): void {
-  updateRun(db, `UPDATE ${CLEANINGS_TABLE} SET ended_at = ?, ended = ? WHERE id = ? AND ended IS NULL`, id, [at, ended]);
+  updateRun(db, `UPDATE ${CLEANINGS_TABLE} SET ended_at = ?, ended = ? WHERE id = ? AND ended IS NULL`, id, [
+    at,
+    ended,
+  ]);
 }
 
 /** The run of the site that began last; null: none. */

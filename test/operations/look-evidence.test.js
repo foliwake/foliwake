@@ -63,8 +63,7 @@ describe('the clock while lists go', T, () => {
 
   test('another server began the period again: the next batch does not begin', async () => {
     const { site } = await readySite();
-    const beginAgain = () =>
-      withDatabase(site, (db) => db.exec('UPDATE operation_looks SET unbroken_since = seen_at'));
+    const beginAgain = () => withDatabase(site, (db) => db.exec('UPDATE operation_looks SET unbroken_since = seen_at'));
     assertEnded(site, await runUntil(site, beginAgain, () => NOW));
   });
 

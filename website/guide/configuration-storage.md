@@ -222,9 +222,9 @@ the last removal.
   what would go.
 - **What it cannot read, it leaves alone.** With a damaged or unknown record nothing of the site is removed. The log
   says which operation it is, and so does `foliwake operation gc --site <id>`.
-- **A server that was killed** at the wrong moment can leave the site locked. On the same computer the next command, or
-  the server itself, goes on by itself. In a new container or on another computer nobody can tell whether the old process
-  is gone, so the log names it. When you are sure that it is, run `foliwake operation recover --site <id> --break-lock`.
+- **A server that was killed** at the wrong moment can leave the site locked. On the same computer the next command,
+  or the server, goes on by itself. In a new container or on another computer nobody can tell whether the old process is
+  gone, so the log names it. When you are sure that it is, run `foliwake operation recover --site <id> --break-lock`.
   That also finishes what was interrupted, and can bring a publication live.
 
 ## Data files {#data-files}
