@@ -116,8 +116,27 @@ A restricted change is marked `withheld` and its addresses stay hidden.
 
 To publish, call `channels.publish` with the same input, `includeRedirects: true` and the returned
 `redirectReview`. If you agree to leave out the listed rows, add `acceptRedirectOmissions: true`.
-If you change the selection or either release moves, check again before confirming. To take pages off live
-alongside a replacement table, add `unpublish: true` to the check and use `channels.unpublish` for the write.
+If you change the selection or either release moves, check again before confirming.
+
+## Take a page off live and redirect its address
+
+Suppose the page with ID `bridge` still answers at `/bridge` and its replacement is live at `/later`.
+Keep the page file in the source. Add `/bridge,/later,301` to the table and refresh the preview.
+The page still answers in preview, so the preview lists the row as occupied.
+
+1. Call `redirects.review` with both release IDs, `pages: ["bridge"]` and `unpublish: true`. Check that
+   `/bridge` now appears as an addition pointing to `/later`. A row in the same table pointing to `/bridge`
+   will go straight to `/later` too. If you take both pages off live without a further replacement, the
+   review lists the affected rows as missing their target.
+2. Call `channels.unpublish` with the same site, release IDs and pages, `includeRedirects: true` and the
+   returned `redirectReview`. Only rows still omitted in this review need `acceptRedirectOmissions: true`.
+3. Check both acceptance flags and try the old address on live. After a successful removal, delete or exclude
+   the retired page file before the next full preview so the page stays out. A file that is still in the source
+   brings the page back into that preview, and the next table you publish drops its redirect.
+
+Only removing the page that owns the address on live can activate its saved row. Removing a draft from preview
+or publishing the table alone leaves that row out. For a page that moves, preview its new path and publish the
+page and table together with `channels.publish`. Keep just one row per source address.
 
 ## Change or remove rules
 
