@@ -26,6 +26,7 @@ import path from 'node:path';
 import type { ImageExtension } from '@foliwake/release-formats/constants';
 
 import { localMediaUrl } from '../content/media.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { SHARP_VERSIONS, validateDecode, variantOf, type SourceImage } from './encode.js';
 import { checkLimits, checkRelativePath, classifySharpError, inspect, inspectBytes, sharpFailure } from './inspect.js';
 import type { MediaDescription, MediaFailure, MediaLimits, MediaProvider } from './types.js';
@@ -86,8 +87,11 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
   const activeLimits = checkLimits(limits);
   const stats = { cacheHits: 0, cacheMisses: 0 };
 
-  async function describeSource(relativePath: string): Promise<{ source: SourceImage | MediaFailure }> {
-    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits });
+  async function describeSource(
+    relativePath: string,
+    names?: FolderNames,
+  ): Promise<{ source: SourceImage | MediaFailure }> {
+    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits, names });
     if (!source.ok) return { source };
     const memoKey = `${source.digest}|${source.format}|${activeLimits.maxBytes}|${activeLimits.maxPixels}|${SHARP_VERSIONS}`;
     let validated = DESCRIBE_MEMO.get(memoKey);
@@ -128,9 +132,9 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
     cacheDir,
     limits: activeLimits,
     stats,
-    async describe(relativePath: string): Promise<MediaDescription> {
+    async describe(relativePath: string, names?: FolderNames): Promise<MediaDescription> {
       checkRelativePath(relativePath);
-      const { source } = await describeSource(relativePath);
+      const { source } = await describeSource(relativePath, names);
       if (!source.ok) return { ok: false, code: source.code, message: source.message };
       const largest = source.widths[source.widths.length - 1];
       return {

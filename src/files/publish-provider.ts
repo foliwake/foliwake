@@ -8,6 +8,7 @@ import path from 'node:path';
 import { rememberEtagOf } from '@foliwake/versioned-repository/store';
 
 import { fileDigest } from '../shared/file-digest.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type DataSettings, storedExtOf } from './kinds.js';
 import type { BlobLookup } from './pointed.js';
 import { preparedKind } from './prepared.js';
@@ -113,8 +114,12 @@ export function createPublishDataProvider(options: {
   const stored = new Map<string, StoredData>();
   const files = createStoredFiles(contentRoot);
 
-  async function describe(relativePath: string, label = JSON.stringify(relativePath)): Promise<DataDescription> {
-    const described = await describeData({ contentRoot, settings, relativePath, label, blobs }, '');
+  async function describe(
+    relativePath: string,
+    label = JSON.stringify(relativePath),
+    names?: FolderNames,
+  ): Promise<DataDescription> {
+    const described = await describeData({ contentRoot, settings, relativePath, label, blobs, names }, '');
     if (!described.ok) return described;
     const copies = stored.get(relativePath) ?? (await storedData(files, described));
     stored.set(relativePath, copies);

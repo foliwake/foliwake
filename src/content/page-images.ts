@@ -28,6 +28,7 @@ import { questionLanguageIssue } from './page-questions.js';
 import type { PageComponentName, PageIndex, PageResult } from './page.js';
 import { aboutAsset } from './urls.js';
 import type { DescribedImage, MediaDescription, MediaProvider } from '../media/index.js';
+import type { FolderNames } from '../shared/folder-names.js';
 
 export interface PageImageFacts extends ImageLookupFacts {
   file: string;
@@ -43,7 +44,7 @@ export interface PageTaskFacts extends PageImageFacts {
   questionIds: Array<{ id: string; position: SourcePosition }>;
 }
 
-export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets) {
+export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets, names?: FolderNames) {
   // content-root-relative source, or the bound version of an item → description (§5.2, variants). Only successful
   // descriptions are listed in `media`; a placeholder or a draft of a working folder is no picture of the page.
   const media = new Map<string, DescribedImage>();
@@ -53,7 +54,7 @@ export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets) {
     images.add(mediaSource);
     let description = described.get(mediaSource);
     if (!description) {
-      description = await mediaProvider.describe(mediaSource);
+      description = await mediaProvider.describe(mediaSource, names);
       described.set(mediaSource, description);
       if (description.ok) media.set(mediaSource, description);
     }

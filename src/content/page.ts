@@ -26,6 +26,7 @@ import { remarkTables } from './tables.js';
 import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { ImageVariant, MediaProvider } from '../media/index.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
@@ -165,6 +166,8 @@ export interface ProcessPageOptions {
   assets?: PageAssets | null | undefined;
   /** `first`: a page that names no image has the first picture of its body (page-picture.ts). Absent or null: none. */
   pageImage?: PageImageSetting | null | undefined;
+  /** The folders this build has listed already (local-path.ts findExactFile); absent: listed for each file. */
+  names?: FolderNames | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -202,7 +205,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null, names,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -273,13 +276,13 @@ export async function processPage({
 
   const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
 
-  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, assetStep.assets);
+  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, assetStep.assets, names);
   const components: PageComponentName[] = [...blockNames];
   // Fence question IDs on this page, in document order (§4.6: unique per page).
   const questionIds: Array<{ id: string; position: SourcePosition }> = [];
   const facts: PageTaskFacts = {
     contentRoot, absoluteFile, file, report, diagnostics, describeMedia, result, index,
-    components, headings, questionIds, artRoot, describeAsset, ...assetStep,
+    components, headings, questionIds, artRoot, names, describeAsset, ...assetStep,
   };
 
   await prepareTasks(facts, tasks);

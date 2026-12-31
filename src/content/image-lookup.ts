@@ -5,6 +5,7 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
 import type { DescribedImage, MediaDescription } from '../media/index.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import type { MarkdownAlt } from './image-alt.js';
 import { IMAGE_FIXES, checkImageReference } from './media.js';
 import {
@@ -29,6 +30,8 @@ export interface ImageLookupFacts extends AssetStep {
   result: Pick<PageResult, 'fields' | 'id' | 'lang' | 'source'>;
   /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
   artRoot?: string | undefined;
+  /** The folders this build has listed already (local-path.ts findExactFile). */
+  names?: FolderNames | undefined;
 }
 
 /** Where a reference stands: its position, and its occurrence id when it is not an image in Markdown. */
@@ -67,8 +70,8 @@ const refusedDescription = ({ code, message }: { code: string; message: string }
 });
 
 async function fileImage(facts: ImageLookupFacts, reference: string): Promise<FoundImage | ImageProblem> {
-  const { contentRoot, absoluteFile, artRoot } = facts;
-  const input = { contentRoot, sourceFile: absoluteFile, reference, country: countryOf(facts), artRoot };
+  const { contentRoot, absoluteFile, artRoot, names } = facts;
+  const input = { contentRoot, sourceFile: absoluteFile, reference, country: countryOf(facts), artRoot, names };
   const checked = await checkImageReference(input);
   if (!checked.ok) return checked;
   const description = await facts.describeMedia(checked.source);

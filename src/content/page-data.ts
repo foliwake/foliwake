@@ -8,6 +8,7 @@ import type { Link, Root } from 'mdast';
 
 import type { DataSettings, FileKindId } from '../files/kinds.js';
 import type { DataProvider, DescribedData } from '../files/provider.js';
+import type { FolderNames } from '../shared/folder-names.js';
 import { type DataLinkMark, markDataLink } from './data-link-html.js';
 import { markIfNotAllowed } from './data-not-allowed.js';
 import { checkDataReference, isDataLink, kindNotAllowed } from './data-reference.js';
@@ -38,6 +39,8 @@ export interface PageDataFile {
 export interface PageDataOptions {
   settings: DataSettings;
   provider: DataProvider;
+  /** The folders this build has listed already (local-path.ts findExactFile); absent: listed for each file. */
+  names?: FolderNames | undefined;
 }
 
 export interface PageDataFacts extends PageDataOptions {
@@ -91,7 +94,7 @@ async function checkNarration(
 ) {
   const audio = file.source;
   const chapter = chapterAt(page.tree, page.layout, link.position?.start.offset ?? 0);
-  const problem = await narrationProblem(page.facts.contentRoot, audio, chapter);
+  const problem = await narrationProblem(page.facts, audio, chapter);
   if (problem) page.facts.report(problem.code, startOf(link), problem.message, problem.fix);
 }
 
@@ -110,15 +113,16 @@ function reportPartlyChecked(link: Link, facts: PageDataFacts, { source, kind }:
 
 // The described file of one link, or null (reported).
 async function checkDataLink(link: Link, facts: PageDataFacts, described: Map<string, DescribedData>) {
-  const { contentRoot, absoluteFile, settings, provider, report } = facts;
-  const checked = await checkDataReference({ contentRoot, sourceFile: absoluteFile, reference: link.url, settings });
+  const { contentRoot, absoluteFile, settings, provider, names, report } = facts;
+  const input = { contentRoot, sourceFile: absoluteFile, reference: link.url, settings, names };
+  const checked = await checkDataReference(input);
   if (!checked.ok) {
     report(checked.code, startOf(link), checked.message, checked.fix);
     return null;
   }
   const known = described.get(checked.source);
   if (known) return known;
-  const description = await provider.describe(checked.source, JSON.stringify(link.url));
+  const description = await provider.describe(checked.source, JSON.stringify(link.url), names);
   if (!description.ok) {
     report(description.code, startOf(link), description.message, description.fix);
     return null;

@@ -6,15 +6,15 @@ import path from 'node:path';
 
 import type { MediaReference, ReadPageRequest } from '../plugin-api.js';
 import { dataMaxBytesOf, dataMediaFiles } from '../plugin-helpers.js';
+import type { EntryPlace } from './entries.js';
 
-export interface DataScan {
-  root: string;
+export interface DataScan extends EntryPlace {
   /** Media handles this scan issued (folder-relative paths). */
   handles: Set<string>;
 }
 
 /** What is at exactly a path: a regular file, a link, another non-folder entry, or null (nothing, a folder). */
-type ExactEntry = (root: string, relative: string) => Promise<'file' | 'link' | 'other' | null>;
+type ExactEntry = (place: EntryPlace, relative: string) => Promise<'file' | 'link' | 'other' | null>;
 
 /** The media references of the page's data files, in the order the engine accepts them. */
 export async function dataMedia(
@@ -32,7 +32,7 @@ export async function dataMedia(
   };
   const access = {
     // A link or another non-regular entry is offered too, never followed: readMedia refuses it (as git-markdown).
-    exists: async (relative: string) => (await exactEntry(scan.root, relative)) !== null,
+    exists: async (relative: string) => (await exactEntry(scan, relative)) !== null,
     readRecord: (record: string) => readRecord(scan.root, record),
   };
   const files = await dataMediaFiles(page.bytes, page.file, options, access);

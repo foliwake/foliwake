@@ -9,11 +9,13 @@ import { type FileHandle, copyFile, link, mkdir, open, rm } from 'node:fs/promis
 import path from 'node:path';
 
 import {
-  type EnteredFolder,
-  type OpenedFile,
-  enterFolder,
+  type OpenFolder,
+  type OpenedEntry,
   listFolder,
   openFileOf,
+  openFolder,
+  openFolderOf,
+  pathOf,
   pathOfOpened,
 } from './source-tree.js';
 
@@ -77,7 +79,7 @@ async function copyBytes(source: FileHandle, target: FileHandle): Promise<void> 
 }
 
 /** Whether the system copied (or cloned) the open file by itself. */
-async function copiedBySystem(opened: OpenedFile, to: string): Promise<boolean> {
+async function copiedBySystem(opened: OpenedEntry, to: string): Promise<boolean> {
   const from = pathOfOpened(opened);
   if (from === null) return false;
   try {
@@ -100,8 +102,8 @@ async function copyInSteps(source: FileHandle, to: string): Promise<void> {
   }
 }
 
-/** Places one file of a folder that was entered. */
-type Place = (folder: EnteredFolder, name: string, to: string) => Promise<void>;
+/** Places one file of an open folder. */
+type Place = (folder: OpenFolder, name: string, to: string) => Promise<void>;
 
 /** Copies the file that was opened, whatever takes its name meanwhile. */
 const copyOne: Place = async (folder, name, to) => {
@@ -113,26 +115,61 @@ const copyOne: Place = async (folder, name, to) => {
   }
 };
 
-async function walkTree(from: string, to: string, place: Place): Promise<void> {
-  await mkdir(to, { recursive: true });
-  const folder = await enterFolder(from).catch(sourceFailure);
-  const { files, folders } = await listFolder(folder).catch(sourceFailure);
-  for (let i = 0; i < files.length; i += BATCH) {
-    await Promise.all(files.slice(i, i + BATCH).map((name) => place(folder, name, path.join(to, name))));
-  }
-  // Folders one after another: the bound holds however deep the tree is.
-  for (const name of folders) await walkTree(path.join(from, name), path.join(to, name), place);
+/** Where a walk is: the open folder, its copy, and its name in the whole tree (`''` or ending with `/`). */
+interface Step {
+  folder: OpenFolder;
+  to: string;
+  below: string;
 }
 
-/** Copies a tree that others may change meanwhile (source-tree.ts); `from` itself is no link. */
-export function copyTree(from: string, to: string): Promise<void> {
-  return walkTree(from, to, copyOne);
+/** Places the files of one folder, BATCH at once, and adds them to `placed`. */
+async function placeFiles({ folder, to, below }: Step, files: string[], place: Place, placed: string[]): Promise<void> {
+  const placeOne = (name: string): Promise<void> => {
+    placed.push(below + name);
+    return place(folder, name, path.join(to, name));
+  };
+  for (let i = 0; i < files.length; i += BATCH) await Promise.all(files.slice(i, i + BATCH).map(placeOne));
+}
+
+/** Places the tree below an open folder and adds every file to `placed`, relative to the whole tree. */
+async function walkTree(step: Step, place: Place, placed: string[]): Promise<void> {
+  await mkdir(step.to, { recursive: true });
+  const { files, folders } = await listFolder(step.folder).catch(sourceFailure);
+  await placeFiles(step, files, place, placed);
+  // Folders one after another, each open only while it is walked: the bound holds however wide the tree is.
+  for (const name of folders) {
+    const folder = await openFolderOf(step.folder, name).catch(sourceFailure);
+    try {
+      await walkTree({ folder, to: path.join(step.to, name), below: `${step.below}${name}/` }, place, placed);
+    } finally {
+      await folder.close();
+    }
+  }
+}
+
+async function placeTree(from: string, to: string, place: Place): Promise<string[]> {
+  const placed: string[] = [];
+  const folder = await openFolder(from).catch(sourceFailure);
+  try {
+    await walkTree({ folder, to, below: '' }, place, placed);
+  } finally {
+    await folder.close();
+  }
+  return placed;
 }
 
 /**
- * A place for one tree: a reflink where the file system has them (btrfs, XFS: as fast as a link, and an independent
- * file), else a hard link (ext4: no bytes copied), else a copy. After the first refused reflink the rest of the tree
- * goes straight to links.
+ * Copies a tree that others may change meanwhile (source-tree.ts); `from` itself is no link. Its files as they were
+ * listed, relative to it with `/`.
+ */
+export function copyTree(from: string, to: string): Promise<string[]> {
+  return placeTree(from, to, copyOne);
+}
+
+/**
+ * A place for one tree: a reflink where the file system has them (APFS, btrfs, XFS: as fast as a link, and an
+ * independent file), else a hard link (ext4: no bytes copied), else a copy. After the first refused reflink the
+ * rest of the tree goes straight to links.
  */
 function cloneOrLink(): Place {
   let reflinks = true;
@@ -149,7 +186,7 @@ function cloneOrLink(): Place {
   };
   return async (folder, name, to) => {
     try {
-      await place(path.join(folder.path, name), to);
+      await place(pathOf(folder, name), to);
     } catch (error) {
       const isTaken = codeOf(error) === 'EEXIST'; // a place that is never overwritten
       if (isTaken || isOutOfHandles(error)) throw error;
@@ -159,6 +196,6 @@ function cloneOrLink(): Place {
 }
 
 /** copyTree without copying bytes: for a tree nobody writes in place (a selected snapshot, a private pin). */
-export function linkTree(from: string, to: string): Promise<void> {
-  return walkTree(from, to, cloneOrLink());
+export function linkTree(from: string, to: string): Promise<string[]> {
+  return placeTree(from, to, cloneOrLink());
 }

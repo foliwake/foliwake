@@ -411,6 +411,13 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   or a clone without the link.
 - <a id="missing-source-folders"></a>`foliwake dev` looks for the folders of its sources only when it starts. When a
   folder comes or goes later, start it again.
+- A content folder is read 100 folders deep. A deeper one stops the command; the error names `ENAMETOOLONG`.
+- A link in the content folder is never followed. On Linux without `/proc`, and on a disk of macOS without `/.vol` (some
+  network and FAT disks), this does not hold for one moment: when a folder is replaced by a link while it is copied.
+- After a crash, a copy of the content folder can stay in the system's folder for temporary files
+  (`content-snapshot-…`). Foliwake does not remove it later; the system does, or you do.
+- Folders that an earlier version left in `tmp` of a site's state folder (`combined-…`, `content-snapshot-…` without a
+  file `….owner` beside them) are not removed. Remove them when no operation runs.
 - `foliwake dev` from npm runs in Docker and sees the project folder only. A source outside of it is missing
   (`SOURCE_FOLDER_MISSING`): move it inside, or use the engine from a checkout.
 - `foliwake dev` serves no query indexes: their address answers `404`. It does not check `query.yaml` either, and nor does
@@ -442,9 +449,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Page previews of one site wait for each other for 2 minutes, then are refused (`PREVIEW_BUSY`). Try again.
 - A site has at most about 18,800 pages: a release record over 12 MiB is refused (`RELEASE_RECORD_TOO_LARGE`), without
   an early warning.
-- **Large sites take seconds for each preview or publication, also of one page:** every operation reads the whole
-  content folder, 5,000 pages in about 14 seconds on one laptop. Keep the pictures of a large site in many folders: each
-  picture lists its folder once, so thousands of them in one folder slow a full preview down.
+- **Large sites take seconds for each preview or publication, also of one page:** every operation copies the content of
+  project folders (a synced source is linked) and reads every page. With 5,000 pages and 10,000 pictures in project
+  folders that is about 6 seconds on one laptop, and about 8 for the first preview and the first publication after a
+  release of code. The time grows with the number of files.
 - The website history shows pictures, but no data files, videos or downloads.
 
 ## Releasing code {#code}

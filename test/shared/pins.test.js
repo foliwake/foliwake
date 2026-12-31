@@ -1,5 +1,5 @@
-// Who removes the private folders of operations (src/shared/pins.ts): their maker, or the next maker of one when that
-// process has ended; never by age, and by one rule for the content of several sources, of one snapshot and a copy.
+// Who removes the private folders of operations (src/shared/pins.ts): their maker, or in the site's own state the next
+// maker of one when that process has ended, never by age; in the system's folder for temporary files nobody else.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,6 +11,7 @@ import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createPin } from '../../dist/shared/pins.js';
 import { resolveContentRoot } from '../../dist/sources/snapshots.js';
 import { NO_PUBLISHED, installPlugins, makeFolder, makeSite, registryOf } from '../sources/helpers.js';
 import { holdPin } from './pin-helpers.js';
@@ -74,7 +75,7 @@ test('a pin of one snapshot stays while its process runs, however old, and goes 
   await stop();
   const next = await holdPin(dir, tmp);
   assert.ok(!existsSync(pin), 'its process has ended');
-  assert.deepEqual(await readdir(tmp), [path.basename(next.dir)]);
+  assert.deepEqual(await readdir(tmp), [path.basename(next.dir), `${path.basename(next.dir)}.owner`]);
   await next.dispose();
   assert.deepEqual(await readdir(tmp), []);
 });
@@ -100,7 +101,8 @@ test('both kinds of pin are removed by whoever makes the next one of either kind
   assert.ok(!existsSync(pin));
 });
 
-test('a copy in the folder for temporary files follows the same rule', async (t) => {
+/** Makes the system's folder for temporary files one of this test, for this process and those it starts. */
+async function ownTemporaryFolder(t) {
   const own = path.join(dir, 'temporary');
   await mkdir(own);
   const before = process.env.TMPDIR;
@@ -109,19 +111,54 @@ test('a copy in the folder for temporary files follows the same rule', async (t)
     if (before === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = before;
   });
+  return own;
+}
+
+/** A folder named as a pin, as another program or an earlier version may have left it, three days old. */
+async function folderOfAnother(parent, name, files) {
+  const folder = path.join(parent, name);
+  await mkdir(folder, { recursive: true });
+  for (const [file, text] of Object.entries(files)) await writeFile(path.join(folder, file), text);
+  await utimes(folder, DAYS_AGO, DAYS_AGO);
+  return folder;
+}
+
+test('in the folder for temporary files a copy is removed by its maker, and nothing else is touched', async (t) => {
+  const own = await ownTemporaryFolder(t);
+  const foreign = await folderOfAnother(own, 'content-snapshot-of-another-program', { owner: '', 'kept.txt': 'x' });
+  await writeFile(`${foreign}.owner`, '');
   const { pin, stop } = await pinOfAnother({ pinWithLinks: null });
   assert.equal(path.dirname(pin), own);
-  await (await holdPin(dir, null)).dispose();
-  assert.ok(existsSync(pin));
   await stop();
-  await (await holdPin(dir, null)).dispose();
-  assert.ok(!existsSync(pin));
+  const mine = await holdPin(dir, null);
+  assert.equal(path.dirname(mine.dir), own);
+  assert.ok(!existsSync(`${mine.dir}.owner`), 'no lock: nobody looks for one there');
+  await mine.dispose();
+  assert.ok(!existsSync(mine.dir));
+  assert.ok(existsSync(path.join(foreign, 'kept.txt')), 'a folder of another program');
+  assert.ok(existsSync(pin), "what a stopped process left is the system's to clean");
 });
 
 test('a folder that says nothing of its owner is left alone', async () => {
-  const unknown = path.join(tmp, 'combined-older');
-  await mkdir(unknown, { recursive: true });
-  await utimes(unknown, DAYS_AGO, DAYS_AGO);
+  await folderOfAnother(tmp, 'combined-older', {});
+  await folderOfAnother(tmp, 'content-snapshot-older', { owner: '', 'kept.txt': 'x' });
   await (await holdPin(dir, tmp)).dispose();
-  assert.deepEqual(await readdir(tmp), ['combined-older']);
+  assert.deepEqual(await readdir(tmp), ['combined-older', 'content-snapshot-older']);
+});
+
+test('the lock lies beside the pin and goes with it', async () => {
+  const pin = await createPin(tmp, 'combined-');
+  assert.deepEqual(await readdir(tmp), [path.basename(pin.dir), `${path.basename(pin.dir)}.owner`]);
+  assert.deepEqual(await readdir(pin.dir), []);
+  await pin.remove();
+  assert.deepEqual(await readdir(tmp), []);
+});
+
+test('a pin that cannot be locked is not made, and nothing of it is left', async (t) => {
+  const { DatabaseSync } = await import('node:sqlite');
+  t.mock.method(DatabaseSync.prototype, 'exec', () => {
+    throw new Error('disk I/O error');
+  });
+  await assert.rejects(createPin(tmp, 'combined-'), /disk I\/O error/);
+  assert.deepEqual(await readdir(tmp), []);
 });

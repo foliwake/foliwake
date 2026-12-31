@@ -44,14 +44,17 @@ export async function openWorkingFolder(source: SourceConfig): Promise<string> {
   }
 }
 
-/** Copies the folder of a working-folder source into `target`; a part of it that is gone or unreadable stops it. */
-export async function copyWorkingFolder(source: SourceConfig, target: string): Promise<void> {
+/**
+ * Copies the folder of a working-folder source into `target`; a part of it that is gone or unreadable stops it. The
+ * files it copied, relative to the folder.
+ */
+export async function copyWorkingFolder(source: SourceConfig, target: string): Promise<string[]> {
   const folder = await openWorkingFolder(source);
   const real = await realpath(folder).catch((error: unknown) => {
     throw folderError(source, folder, error);
   });
   try {
-    await copyTree(real, target);
+    return await copyTree(real, target);
   } catch (error) {
     if (!(error instanceof UnreadableTree)) throw error;
     await openWorkingFolder(source); // the folder itself is gone: said as that

@@ -113,8 +113,8 @@ describe('the folder of a local Markdown source', () => {
   }
 
   const failure = (code, syscall) => Object.assign(new Error(`${code}: ${syscall} '/a place'`), { code, syscall });
-  /** Whether a path is the page of the source and not its copy, also when the source is given by its real path. */
-  const isPage = (file, page) => String(file).endsWith(path.join(path.basename(path.dirname(page)), 'page.md'));
+  /** Whether a path is the page of the source and not its copy (`…/tree/page.md`), however its folder is named. */
+  const isPage = (file) => /(?<!\/tree)\/page\.md$/.test(String(file));
   const intoFolder =
     (page, real) =>
     async (from, ...rest) => {
@@ -177,7 +177,7 @@ describe('the folder of a local Markdown source', () => {
     };
     for (const code of ['EMFILE', 'ENFILE']) {
       for (const [place, at] of Object.entries(places)) {
-        const name = place === 'nested' ? 'readdir' : place;
+        const name = place === 'nested' ? 'open' : place; // a folder inside is opened, and listed by that opening
         const error = await copiedWhile({ [name]: outOf(code, at) }, withFolder);
         assert.deepEqual([error.name, error.code], ['Error', code], place);
       }

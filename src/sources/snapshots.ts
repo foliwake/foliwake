@@ -15,7 +15,7 @@
 // shown as such. selected.json is replaced atomically, only by the
 // compare-and-set in selectSnapshot(), under the state lease. Nothing here
 // touches preview/live refs, buckets or branch selections.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -23,12 +23,8 @@ import { createPin } from '../shared/pins.js';
 import { createStateLock } from '../shared/state-lock.js';
 import { type SourceConfig, SourceError } from './config.js';
 import {
-  type BindingRow,
   type IdentityState,
-  bindKey,
-  bindPageIds,
   commitBindings,
-  newBindingRows,
   readIdentityFile,
   readIdentityState,
   readIsStale,
@@ -36,7 +32,6 @@ import {
   verifyIdentity,
 } from './identity.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
-import { substituteFrontMatterId } from './plugin-helpers.js';
 import { setBusyTimeout } from './state-db.js';
 import { documentPageIds } from './snapshot-manifest.js';
 import { type NotReread, notRereadItems } from './scoped.js';
@@ -51,9 +46,9 @@ import {
   linkTree,
   noDispose,
   notSynced,
-  pinWorkingFolder,
   readPublishedPages,
 } from './content-root.js';
+import { PinnedPages, bindPinnedPages } from './pinned-pages.js';
 import { openWorkingFolder } from './working-folder.js';
 import { type SourceSite, compare, isWorkingFolder, readManifest, readSelection, snapshotDir, snapshotFilesDir } from './snapshot-records.js';
 import { type StaleSource, staleSources } from './snapshot-status.js';
@@ -120,7 +115,7 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
     if (single) return single;
   }
 
-  const { dir, remove: dispose } = await createPin(path.join(site.stateDir, 'tmp'), 'combined-');
+  const { dir, remove: dispose } = await createPin(path.join(site.stateDir, 'tmp'), 'combined-'); // F2: links
   const root = path.join(dir, 'content');
   try {
     await mkdir(root, { recursive: true });
@@ -132,14 +127,14 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
 
     // Pins the folders and snapshots, decides identities and checks everything; returns the new bindings.
     const build = async (state: IdentityState, verified: boolean) => {
-      const pinned: Array<{ source: SourceConfig; files: Array<{ absolute: string; bytes: Buffer; nativeId: string }> }> = [];
+      const pinned = new PinnedPages();
       notReread = [];
       const mapped: MappedRoot[] = [];
       for (const source of [...sources].sort((a, b) => compare(a.id, b.id))) {
         const target = path.join(root, source.id);
         if (isWorkingFolder(source)) {
           mapped.push({ prefix: `${source.id}/`, source: source.id, rules: source.mappings ?? [] });
-          pinned.push({ source, files: await pinWorkingFolder(source, target) });
+          await pinned.addFolder(source, target);
           included.push(source);
           continue;
         }
@@ -149,16 +144,16 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
           continue;
         }
         const manifest = await readManifest(site, source.id, selection.snapshot);
-        await linkTree(snapshotFilesDir(site, source.id, selection.snapshot), target);
+        pinned.addTree(target, await linkTree(snapshotFilesDir(site, source.id, selection.snapshot), target));
         mapped.push({ prefix: `${source.id}/`, source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) });
         notReread.push(...(await notRereadItems(source.id, snapshotDir(site, source.id, selection.snapshot), manifest, selection)));
         included.push(source);
       }
-      const rows = await bindPinnedPages(site, sources, pinned, { state, verified, persistIdentity, now });
+      const rows = await bindPinnedPages(site, pinned, { state, verified, persistIdentity, now });
       // Ownership, isolation and published paths over the combined pages (front matter and image references, lexically).
       mapper = pageMapperOf(mapped);
-      const paths = await scanCombinedPages(site, dir, mapper, included);
-      return { rows, paths, bound: pinned.filter((p) => p.files.length).map((p) => p.source.id) };
+      const paths = await scanCombinedPages(site, dir, mapper, { included, files: pinned.markdown });
+      return { rows, paths, bound: pinned.folders.filter((p) => p.files.length).map((p) => p.source.id) };
     };
 
     let identity = before;
@@ -218,28 +213,4 @@ async function singleSourceRoot(
     return { root: snapshotFilesDir(site, source.id, selection.snapshot), sourceRoots: null, layout: 'snapshot', pinWithLinks: path.join(site.stateDir, 'tmp'), stale, notReread, identity, provisional: false, pages, mapper, dispose: noDispose };
   }
   return null;
-}
-
-/** One order-independent identity decision for every pinned folder page; substitutes the bound IDs, returns the new rows. */
-async function bindPinnedPages(
-  site: SourceSite,
-  sources: SourceSite['sources'],
-  pinned: Array<{ source: SourceConfig; files: Array<{ absolute: string; bytes: Buffer; nativeId: string }> }>,
-  { state, verified, persistIdentity, now }: { state: IdentityState; verified: boolean; persistIdentity: boolean; now: () => Date },
-): Promise<BindingRow[]> {
-  // One order-independent identity decision for every pinned folder page.
-  const requests = pinned.flatMap((p) => p.files.map((f) => ({ source: p.source.id, nativeId: f.nativeId })));
-  const outcome = bindPageIds({ sources, requests, state });
-  if (outcome.conflicts.length) throw new SourceError(outcome.conflicts[0].code, `${outcome.conflicts.map((c) => `${c.source}: ${c.message}`).join('; ')}. Nothing was changed.`);
-  const rows = newBindingRows(site.id, outcome, now);
-  if (rows.length && persistIdentity && !verified) {
-    throw new SourceError('SOURCE_IDENTITY_UNVERIFIED', `site "${site.id}": ${rows.length} new page id(s) (${rows.slice(0, 5).map((r) => r.page_id).join(', ')}${rows.length > 5 ? ', …' : ''}) cannot be reserved: the published releases could not be read completely from the store (or only an older copy). Make the store reachable and run again; nothing is bound from a remembered list. Nothing was changed.`);
-  }
-  for (const p of pinned) {
-    for (const f of p.files) {
-      const pageId = outcome.assigned.get(bindKey(p.source.id, f.nativeId))?.pageId ?? f.nativeId;
-      if (pageId !== f.nativeId) await writeFile(f.absolute, substituteFrontMatterId(f.bytes, pageId));
-    }
-  }
-  return rows;
 }

@@ -4,6 +4,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { FolderNames } from '../../shared/folder-names.js';
 import type { ReadTableFileRequest, SourceDiagnostic, TableFileResult } from '../plugin-api.js';
 import { readWithin } from './data-media.js';
 import { exactEntry } from './entries.js';
@@ -36,19 +37,20 @@ function failureOf(sourceId: string, request: ReadTableFileRequest): Fail {
 
 /**
  * The bytes of a table file under `root`. `named`: the table files the engine named for the session; a request for
- * any other path is refused (SOURCE_INVALID_OUTPUT).
+ * any other path is refused (SOURCE_INVALID_OUTPUT). `names`: the folders the scan that asks has listed already.
  */
 export async function readLocalTableFile(
   sourceId: string,
   root: string,
   request: ReadTableFileRequest,
   named: readonly string[],
+  names: FolderNames = new FolderNames(),
 ): Promise<TableFileResult> {
   const fail = failureOf(sourceId, request);
   if (!named.includes(request.path) || !isPlainPath(request.path)) {
     return fail('SOURCE_INVALID_OUTPUT', `${request.path} is not a table file of this site's collections`);
   }
-  const kind = await exactEntry(root, request.path);
+  const kind = await exactEntry({ root, names }, request.path);
   if (kind === 'link') return fail('SOURCE_UNSUPPORTED', `${request.path} is a symbolic link; links are not followed`);
   if (kind !== 'file') return fail('SOURCE_ITEM_MISSING', `${request.path} is not a file of the folder`, 'missing');
   const absolute = path.join(root, ...request.path.split('/'));

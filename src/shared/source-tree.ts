@@ -1,54 +1,101 @@
-// Reading a tree that others may change meanwhile, without ever leaving it. An entry is what it was listed as or it is
-// an error: a file or folder that became a symbolic link is never followed, wherever on the way it stands. A folder is
-// known by its identity (device and inode), taken when it was entered; a file is opened without following a link, and
-// what was opened must be the file that lies in that same folder now.
+// Reading a tree that others may change meanwhile, without ever leaving it. A folder is opened once, and everything in
+// it is named through that opening and never through the path that led to it: `/proc/self/fd/<fd>/<name>` on Linux,
+// `/.vol/<device>/<inode>/<name>` on macOS. Whatever is renamed or put in the place of a folder above, the names below
+// stay those of the folder that was opened. The last name is opened without following a link, so an entry that became
+// a symbolic link is an error (ELOOP) and never what it points at.
+//
+// Where the system has no such name for an open folder (another system, Linux without /proc, a volume of macOS that
+// has no /.vol), the folder is named by its path: the last name is still never followed, a folder above it that is
+// replaced meanwhile is (docs/engine-limits.md).
 import { type BigIntStats, constants } from 'node:fs';
-import { type FileHandle, lstat, open, readdir } from 'node:fs/promises';
-import path from 'node:path';
+import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
 
-/** An entry is no longer what its folder listed; `code` in the words of the file system. */
+/** An entry is not what its folder listed, or the tree is deeper than is read; `code` in the words of the system. */
 export class ChangedEntry extends Error {
   constructor(readonly code: string) {
     super('it is not what it was when its folder was listed');
   }
 }
 
-/** A folder that was entered: its path, and what must be there whenever something in it is read. */
-export interface EnteredFolder {
-  path: string;
-  identity: BigIntStats;
-}
-
-export interface OpenedFile {
+/** An opened entry and what it is; the caller closes it. */
+export interface OpenedEntry {
   handle: FileHandle;
   info: BigIntStats;
 }
 
+/** A folder to read from: `base` names what is in it, `depth` counts the folders open above it. */
+export interface OpenFolder {
+  base: string;
+  depth: number;
+  close(): Promise<void>;
+}
+
+/** Folders below one another that are read; each is one open file while those below it are. */
+export const MAX_DEPTH = 100;
+
 /** Without following a link; O_NONBLOCK: a pipe in its place is refused and never waited for. */
 const READ_ONLY = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-/** An editor that saves a file puts a new one in its place: opened again this often. */
-const TRIES = 5;
 
 const isSame = (a: BigIntStats, b: BigIntStats): boolean => a.ino === b.ino && a.dev === b.dev;
 
-export async function enterFolder(folder: string): Promise<EnteredFolder> {
-  const identity = await lstat(folder, { bigint: true });
-  if (identity.isDirectory()) return { path: folder, identity };
-  throw new ChangedEntry(identity.isSymbolicLink() ? 'ELOOP' : 'ENOTDIR');
+/** A path that names the open file or folder itself and not its place in a folder; null where the system has none. */
+export function pathOfOpened({ handle, info }: OpenedEntry): string | null {
+  if (process.platform === 'linux') return `/proc/self/fd/${handle.fd}`;
+  return process.platform === 'darwin' ? `/.vol/${info.dev}/${info.ino}` : null;
 }
 
-/** Whether the folder is still the one that was entered: neither it nor one above it was replaced. */
-async function isStillThere(folder: EnteredFolder): Promise<boolean> {
-  return isSame((await enterFolder(folder.path)).identity, folder.identity);
+async function openEntry(pathname: string): Promise<OpenedEntry> {
+  const handle = await open(pathname, READ_ONLY);
+  try {
+    return { handle, info: await handle.stat({ bigint: true }) };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
 }
+
+/** Closes what is no entry of the kind that was listed, and says so. */
+async function refuse(opened: OpenedEntry, code: string): Promise<never> {
+  await opened.handle.close();
+  throw new ChangedEntry(code);
+}
+
+/** Whether the name of the open folder leads to it: /proc is there, the volume knows its files by number. */
+async function isNamedByItself(opened: OpenedEntry, name: string): Promise<boolean> {
+  return stat(name, { bigint: true }).then(
+    (info) => isSame(info, opened.info),
+    () => false,
+  );
+}
+
+/** The folder at `pathname`, held open as long as it is named by itself; by its path where it cannot be. */
+async function openFolderAt(pathname: string, depth: number): Promise<OpenFolder> {
+  if (depth > MAX_DEPTH) throw new ChangedEntry('ENAMETOOLONG');
+  const opened = await openEntry(pathname);
+  if (!opened.info.isDirectory()) return refuse(opened, 'ENOTDIR');
+  const own = pathOfOpened(opened);
+  if (own !== null && (await isNamedByItself(opened, own))) {
+    return { base: own, depth, close: () => opened.handle.close() };
+  }
+  await opened.handle.close();
+  return { base: pathname, depth, close: async () => {} };
+}
+
+/** Opens the root of a tree; `pathname` itself is no link. The caller closes it. */
+export const openFolder = (pathname: string): Promise<OpenFolder> => openFolderAt(pathname, 0);
+
+/** Opens a folder of an open folder; the caller closes it. */
+export const openFolderOf = (folder: OpenFolder, name: string): Promise<OpenFolder> =>
+  openFolderAt(pathOf(folder, name), folder.depth + 1);
+
+/** The name of an entry through its open folder. */
+export const pathOf = (folder: OpenFolder, name: string): string => `${folder.base}/${name}`;
 
 /** The names of the files and folders in it, without hidden ones, links, sockets and devices. */
-export async function listFolder(folder: EnteredFolder): Promise<{ files: string[]; folders: string[] }> {
-  const entries = await readdir(folder.path, { withFileTypes: true });
-  if (!(await isStillThere(folder))) throw new ChangedEntry('ESTALE');
+export async function listFolder(folder: OpenFolder): Promise<{ files: string[]; folders: string[] }> {
   const files: string[] = [];
   const folders: string[] = [];
-  for (const entry of entries) {
+  for (const entry of await readdir(folder.base, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isFile()) files.push(entry.name);
     else if (entry.isDirectory()) folders.push(entry.name);
@@ -56,37 +103,9 @@ export async function listFolder(folder: EnteredFolder): Promise<{ files: string
   return { files, folders };
 }
 
-function refuseOtherTypes(info: BigIntStats): void {
-  if (!info.isFile()) throw new ChangedEntry(info.isDirectory() ? 'EISDIR' : 'EINVAL');
-}
-
-/** The file opened; null when another one took its place meanwhile. */
-async function openOnce(folder: EnteredFolder, file: string): Promise<OpenedFile | null> {
-  const handle = await open(file, READ_ONLY);
-  try {
-    const info = await handle.stat({ bigint: true });
-    refuseOtherTypes(info);
-    const isInPlace = isSame(await lstat(file, { bigint: true }), info);
-    if (isInPlace && (await isStillThere(folder))) return { handle, info };
-  } catch (error) {
-    await handle.close();
-    throw error;
-  }
-  await handle.close();
-  return null;
-}
-
 /** Opens a regular file of the folder; the caller closes it. */
-export async function openFileOf(folder: EnteredFolder, name: string): Promise<OpenedFile> {
-  for (let tries = 0; tries < TRIES; tries += 1) {
-    const opened = await openOnce(folder, path.join(folder.path, name));
-    if (opened !== null) return opened;
-  }
-  throw new ChangedEntry('ESTALE');
-}
-
-/** A path that names the open file itself and not its place in a folder; null where the system has none. */
-export function pathOfOpened({ handle, info }: OpenedFile): string | null {
-  if (process.platform === 'linux') return `/proc/self/fd/${handle.fd}`;
-  return process.platform === 'darwin' ? `/.vol/${info.dev}/${info.ino}` : null;
+export async function openFileOf(folder: OpenFolder, name: string): Promise<OpenedEntry> {
+  const opened = await openEntry(pathOf(folder, name));
+  if (opened.info.isFile()) return opened;
+  return refuse(opened, opened.info.isDirectory() ? 'EISDIR' : 'EINVAL');
 }

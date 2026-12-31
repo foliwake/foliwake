@@ -69,6 +69,7 @@ export { IDENTITY_SCHEMA } from './identity-schema.js';
 export { checkIdentity, readIsStale } from './identity-check.js';
 export { boundSourceProblems, needsLedger, refuseBoundProblems } from './bound-sources.js';
 export { EMPTY_IDENTITY, currentPaths, publisherHasHistory, readIdentityFile, readIdentityState } from './identity-read.js';
+export { newBindingRows } from './identity-write.js';
 export { acceptOwnership, applyPublishedPages, commitBindings, ensureIdentityTables } from './identity-write.js';
 
 // ---------------------------------------------------------------- allocation
@@ -105,6 +106,16 @@ export interface BindOutcome {
   conflicts: Array<{ source: string; nativeId: string; code: BindConflictCode; message: string }>;
 }
 
+/** The rows of the state by what bindPageIds asks for. */
+function lookupsOf({ bindings, ledger, acceptances }: Pick<IdentityState, 'bindings' | 'ledger' | 'acceptances'>) {
+  return {
+    byKey: new Map(bindings.map((b) => [keyOf(b.source, b.native_id), b])),
+    boundPage: new Map(bindings.map((b) => [b.page_id, keyOf(b.source, b.native_id)])),
+    ledger: new Map(ledger.map((r) => [r.page_id, r])),
+    accepted: new Map(acceptances.map((a) => [a.page_id, a])),
+  };
+}
+
 /**
  * Page IDs for `requests`, from the persisted state only (order-independent):
  * see the rules at the top of this module. `sources` is every configured
@@ -113,9 +124,7 @@ export interface BindOutcome {
 export function bindPageIds({ sources, requests, state }: { site?: string; sources: readonly BindSource[]; requests: readonly BindRequest[]; state: Pick<IdentityState, 'bindings' | 'ledger' | 'acceptances'> }): BindOutcome {
   const assigned = new Map<string, BindResult>();
   const conflicts: BindOutcome['conflicts'] = [];
-  const byKey = new Map(state.bindings.map((b) => [keyOf(b.source, b.native_id), b]));
-  const boundPage = new Map(state.bindings.map((b) => [b.page_id, keyOf(b.source, b.native_id)]));
-  const ledger = new Map(state.ledger.map((r) => [r.page_id, r]));
+  const { byKey, boundPage, ledger, accepted } = lookupsOf(state);
   const sourceOf = (id: string): BindSource | undefined => sources.find((s) => s.id === id);
   const ownersOf = (paths: readonly string[]): string[] => [...new Set(paths.flatMap((pagePath) => sources.filter((s) => ownsPath(s.ownership, pagePath)).map((s) => s.id)))];
   const namespaced: BindRequest[] = [];
@@ -150,7 +159,7 @@ export function bindPageIds({ sources, requests, state }: { site?: string; sourc
       if (row.owner === request.source) {
         assigned.set(key, { pageId: native, basis: 'adopted-live', existing: false });
       } else if (row.owner === null) {
-        const acceptance = state.acceptances.find((a) => a.page_id === native);
+        const acceptance = accepted.get(native);
         if (acceptance && acceptance.to_source === request.source) {
           assigned.set(key, { pageId: native, basis: 'accepted', existing: false });
         } else if (acceptance) {
@@ -220,19 +229,6 @@ export function bindAsIs(requests: readonly BindRequest[]): BindOutcome {
   const assigned = new Map<string, BindResult>();
   for (const r of requests) assigned.set(keyOf(r.source, r.nativeId), { pageId: r.nativeId, basis: 'primary', existing: true });
   return { assigned, conflicts: [] };
-}
-
-/** New binding rows of an outcome (to commit before any store write or selection). */
-export function newBindingRows(site: string, outcome: BindOutcome, now: () => Date): BindingRow[] {
-  const at = now().toISOString();
-  return [...outcome.assigned.entries()]
-    .filter(([, r]) => !r.existing)
-    .map(([key, r]) => {
-      const parsed: unknown = JSON.parse(key);
-      const [source, native] = Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string' ? [parsed[0], parsed[1]] : ['', ''];
-      return { site, source, native_id: native, page_id: r.pageId, basis: r.basis, created_at: at };
-    })
-    .sort((a, b) => (a.page_id < b.page_id ? -1 : a.page_id > b.page_id ? 1 : 0));
 }
 
 /**

@@ -2,8 +2,10 @@
 // src/content/data-reference.ts): a reference relative to the page becomes content-root-relative segments, and
 // those segments must name a regular file inside the content folder, with the exact letter case of every segment.
 // Each rule answers with a problem name; the callers keep their own words for it.
-import { readdir, realpath, stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+
+import { FolderNames } from '../shared/folder-names.js';
 
 export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 /** C0 and C1 control characters and DEL: never in a file path (HTML parsing turns a CR in a name into a LF). */
@@ -72,14 +74,21 @@ export type FileProblem =
 
 export type ExactFile = { ok: true; realPath: string; size: number } | ({ ok: false } & FileProblem);
 
-/** The real path of the regular file the segments name, inside the content folder, with the exact case. */
-export async function findExactFile(contentRoot: string, segments: readonly string[]): Promise<ExactFile> {
+/**
+ * The real path of the regular file the segments name, inside the content folder, with the exact case. `names`: the
+ * folders this reading has listed already (one build of the pages); absent: they are listed for this file.
+ */
+export async function findExactFile(
+  contentRoot: string,
+  segments: readonly string[],
+  names: FolderNames = new FolderNames(),
+): Promise<ExactFile> {
   const realRoot = await realpath(contentRoot).catch(() => null);
   if (realRoot === null) return { ok: false, problem: 'root' };
   const realTarget = await realpath(path.join(contentRoot, ...segments)).catch(() => null);
-  if (realTarget === null) return await missingTarget(contentRoot, segments);
+  if (realTarget === null) return await missingTarget(contentRoot, segments, names);
   if (!isInside(realRoot, realTarget)) return { ok: false, problem: 'outside' };
-  const caseProblem = await exactCaseProblem(contentRoot, segments);
+  const caseProblem = await exactCaseProblem(contentRoot, segments, { names, isThere: true });
   if (caseProblem !== null) return caseProblem;
   const info = await stat(realTarget).catch(() => null);
   if (info === null) return { ok: false, problem: 'gone' };
@@ -88,20 +97,22 @@ export async function findExactFile(contentRoot: string, segments: readonly stri
 }
 
 // On a case-sensitive filesystem a wrong letter case makes `realpath` fail; still name the file on disk.
-async function missingTarget(contentRoot: string, segments: readonly string[]): Promise<ExactFile> {
-  const caseProblem = await exactCaseProblem(contentRoot, segments);
+async function missingTarget(contentRoot: string, segments: readonly string[], names: FolderNames): Promise<ExactFile> {
+  const caseProblem = await exactCaseProblem(contentRoot, segments, { names, isThere: false });
   return caseProblem ?? { ok: false, problem: 'missing' };
 }
 
-// Exact on-disk case for every segment, even on case-insensitive filesystems.
-async function exactCaseProblem(contentRoot: string, segments: readonly string[]): Promise<ExactFile | null> {
+// Exact on-disk case for every segment, even on case-insensitive filesystems. `isThere`: the disk has the file.
+async function exactCaseProblem(
+  contentRoot: string,
+  segments: readonly string[],
+  { names, isThere }: { names: FolderNames; isThere: boolean },
+): Promise<ExactFile | null> {
   let directory = contentRoot;
   for (const segment of segments) {
-    const entries = await readdir(directory).catch(() => null);
-    if (entries === null) return { ok: false, problem: 'missing' };
-    if (!entries.includes(segment)) {
-      const near = entries.find((entry) => entry.toLowerCase() === segment.toLowerCase());
-      return { ok: false, problem: 'missing', near };
+    const isExact = await (isThere ? names.isExact(directory, segment) : names.has(directory, segment));
+    if (!isExact) {
+      return { ok: false, problem: 'missing', near: await names.near(directory, segment) };
     }
     directory = path.join(directory, segment);
   }
