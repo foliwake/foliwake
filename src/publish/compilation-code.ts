@@ -39,8 +39,8 @@ export interface CompilationCode {
   languagesOf(codeRelease: CodeReleaseId): Promise<LanguageSettings | null>;
   /** The `sitemap` of its site.yaml; null without. */
   sitemapOf(codeRelease: CodeReleaseId): Promise<SitemapSetting | null>;
-  /** Remembers the settings of code that was just verified, so that `sitemapOf` does not read them again. */
-  rememberSettings(artifact: Pick<CodeArtifact, 'id' | 'sitemap'>): void;
+  /** Remembers the settings of code that was just verified, so that these two are not read again for it. */
+  rememberSettings(artifact: Pick<CodeArtifact, 'id' | 'sitemap' | 'languages'>): void;
   referencesOf(codeRelease: CodeReleaseId): Promise<CompiledReferences>;
 }
 
@@ -166,7 +166,7 @@ export function compilationCodeReader(
       return known.get(codeRelease) as T;
     };
   };
-  const verified = new Map<CodeReleaseId, SitemapSetting | null>();
+  const verified = new Map<CodeReleaseId, { sitemap: SitemapSetting | null; languages: LanguageSettings | null }>();
   const siteConfigOf = cached((codeRelease, record) => readCodeSiteConfig(store, codeRelease, record));
   return {
     blocksOf: cached((codeRelease, record) => readCodeBlocks(store, codeRelease, record)),
@@ -175,12 +175,15 @@ export function compilationCodeReader(
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
     redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,
-    languagesOf: async (codeRelease) => (await siteConfigOf(codeRelease)).languages ?? null,
-    sitemapOf: async (codeRelease) => {
-      const setting = verified.get(codeRelease);
-      return setting === undefined ? ((await siteConfigOf(codeRelease)).sitemap ?? null) : setting;
+    languagesOf: async (codeRelease) => {
+      const known = verified.get(codeRelease);
+      return known === undefined ? ((await siteConfigOf(codeRelease)).languages ?? null) : known.languages;
     },
-    rememberSettings: ({ id, sitemap = null }) => void verified.set(id, sitemap),
+    sitemapOf: async (codeRelease) => {
+      const known = verified.get(codeRelease);
+      return known === undefined ? ((await siteConfigOf(codeRelease)).sitemap ?? null) : known.sitemap;
+    },
+    rememberSettings: ({ id, sitemap = null, languages = null }) => void verified.set(id, { sitemap, languages }),
     referencesOf: cached((codeRelease, record) => readCodeReferences(store, codeRelease, record)),
   };
 }
