@@ -182,31 +182,55 @@ describe('sites.create again after it stopped', { timeout: 180_000 }, () => {
     await server(async (core) => {
       const done = await create(core, 'shared', null);
       assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+      assert.equal(done.result.bucketCreated, true);
     }, second);
-    const theirs = await bindingIn('shared');
-    assert.equal(theirs.created_at, (await json(path.join(dir, 'second/state/shared/site-binding.json'))).created_at);
     await server(async (core) => {
       assert.equal((await create(core, 'shared', bad)).state, 'failed');
       assert.equal((await mark()).bucketCreated, false);
     });
-    assert.deepEqual(await bindingIn('shared'), theirs, "the bucket and its binding are the second installation's");
+    assert.equal(existsSync(bucket('shared')), true, 'the bucket of the second installation stays');
+    await server(async (core) => {
+      const status = await core.sites.status({ site: 'shared' });
+      assert.equal(status.live, null, 'its site still waits for release 1, with its storage');
+    }, second);
   });
 
-  test('a bucket still noted as made, but replaced by another installation since, is not removed', async () => {
-    const second = await writeConfig(path.join(dir, 'replaced', 'foliwake.config.json'));
+  /** What another installation would hold in the bucket of `site`: its own binding and an object. */
+  async function boundByAnother(site) {
+    const ours = await json(state(site, 'site-binding.json'));
+    const binding = { ...ours, schema: 'site-binding/1', created_at: '2001-01-01T00:00:00.000Z' };
+    const store = createFilesystemStore({ root: bucket(site) });
+    try {
+      await store.putCreateOnly('site.json', Buffer.from(JSON.stringify(binding)), 'application/json');
+      await store.putCreateOnly('pages/keep.txt', Buffer.from('kept'), 'text/plain');
+    } finally {
+      store.close();
+    }
+    return binding;
+  }
+
+  test('a bucket still noted as made, but replaced and bound by another installation, is not removed', async () => {
     const stopped = run(process.execPath, [STOPPED, file, JSON.stringify(request('swapped', bad)), 'open']);
     await assert.rejects(stopped, (error) => error.signal === 'SIGKILL');
     assert.equal((await json(state('swapped', 'creation.json'))).bucketCreated, true);
     await rm(bucket('swapped'), { recursive: true });
-    await server(async (core) => {
-      assert.equal((await create(core, 'swapped', null)).state, 'succeeded');
-    }, second);
-    const theirs = await bindingIn('swapped');
+    const theirs = await boundByAnother('swapped');
     await server(async (core) => {
       assert.equal((await create(core, 'swapped', bad)).state, 'failed');
       assert.equal((await json(state('swapped', 'creation.json'))).bucketCreated, false);
     });
     assert.deepEqual(await bindingIn('swapped'), theirs);
+  });
+
+  test('a bucket still noted as made, but replaced by an empty one of somebody else, is not removed', async () => {
+    const stopped = run(process.execPath, [STOPPED, file, JSON.stringify(request('emptied', bad)), 'open']);
+    await assert.rejects(stopped, (error) => error.signal === 'SIGKILL');
+    await rm(bucket('emptied'), { recursive: true });
+    createFilesystemStore({ root: bucket('emptied') }).close();
+    await server(async (core) => {
+      assert.equal((await create(core, 'emptied', bad)).state, 'failed');
+    });
+    assert.equal(existsSync(bucket('emptied')), true);
   });
 
   test('a bucket the operator made is never removed, and the same request goes on in it', async () => {

@@ -292,13 +292,20 @@ export async function checkoutFromBundle({ codeRoot, bundle, commit, repository 
 }
 
 /**
- * The bucket with its binding, written at once and before anything else goes in: from here on the binding says
- * whose bucket it is. Answers whether this call made the bucket.
+ * The bucket of an attempt that brings code, bound at once and before anything else goes in: from here on the
+ * binding says whose bucket it is. A site created without code is bound by its first release, as ever.
+ * `noted`: an earlier attempt noted a bucket of its own; that counts only while the binding is still this state's.
+ * Answers whether a bucket that this site's attempts made is there now.
  */
-export async function prepareBoundBucket(site: CredentialedSite, options: { create: boolean }): Promise<boolean> {
-  const created = await prepareBucket(site, options);
-  await checkBinding({ store: openStore(site.store), site, intent: 'init' });
-  return created;
+export async function takeBucket(
+  site: CredentialedSite,
+  { create, bind, noted }: { create: boolean; bind: boolean; noted: boolean },
+): Promise<boolean> {
+  const created = await prepareBucket(site, { create });
+  const store = openStore(site.store);
+  const own = created || (noted && (await bucketOwner(site, store)) === 'this-state');
+  if (bind) await checkBinding({ store, site, intent: 'init' });
+  return own;
 }
 
 /** Null for a bucket that does not exist; any other failure of a read stays one. */

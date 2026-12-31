@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
-import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBoundBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
+import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, readCreation, sha256, takeBucket, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
 import { withSiteCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
@@ -152,8 +152,10 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
   try {
     work.stage('storage');
     work.steps(stepsOf(step, 'running', skipped));
-    // An earlier attempt that created the bucket and stopped: this one owns it as well.
-    bucketCreated = (await prepareBoundBucket(site, { create: (await registry?.createsBuckets()) ?? false })) || (await readCreation(site.stateDir))?.bucketCreated === true;
+    // An earlier attempt that made the bucket and stopped: this one owns it as well, while it is still its own.
+    const noted = (await readCreation(site.stateDir))?.bucketCreated === true;
+    const create = (await registry?.createsBuckets()) ?? false;
+    bucketCreated = await takeBucket(site, { create, bind: input.code !== null, noted });
     await writeCreation(site.stateDir, { entry, state: 'running', operation: work.operation.id, bucketCreated });
     step = 1;
     if (!input.code) {

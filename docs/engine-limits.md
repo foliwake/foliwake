@@ -1114,7 +1114,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the one this site's state wrote; in a bucket of the operator it removes only that binding, and in a storage
     folder not even that. Anything else stays: a bucket bound by another installation, and a bucket that an
     attempt made and a killed server did not bind. The next attempt uses what it finds.
-  - The bucket is bound when the creation takes it, before the checkout, also for a site created without code.
+  - A creation that brings code binds the bucket when it takes it, before the checkout. A site created without
+    code is bound by its first release, as before.
   - Two installations that name the same storage and bucket for a site never remove each other's bucket, but
     both may write a first release into it. Give each installation its own storage or bucket names.
 - A site created without code (`site create --no-code`) gets release 1 from its first `foliwake preview` in the linked
