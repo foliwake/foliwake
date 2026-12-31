@@ -21,7 +21,7 @@ export interface ViewCode {
 }
 
 /** References of a code release, read once per process (immutable, like the release); bounded by bytes. */
-const referencesOf = new KeptValues();
+const referencesOf = new KeptValues<PageReferences>();
 /** The code release of a site release (immutable records): the live ref is the one read a view always makes. */
 const codeOfRelease = new Map<string, string>();
 const MAX_RELEASE_IDS = 256;
@@ -61,5 +61,7 @@ export async function readViewCode(config: Pick<CredentialedSite, 'store'>): Pro
   const id = await liveCodeRelease(store);
   const artifact = await verifyCodeArtifact(store, id as CodeArtifact['id']);
   const read = () => readCodeReferences(store, artifact.id, artifact.record);
-  return { id, artifact, pack: artifact.blocks, references: await referencesOf.valueOf(id, read) };
+  // The functions of the references hold the record: its list of files counts with them.
+  const references = referencesOf.valueOf(id, read, artifact.record);
+  return { id, artifact, pack: artifact.blocks, references: await references };
 }

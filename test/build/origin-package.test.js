@@ -25,6 +25,7 @@ const moduleNames = [
   'hosts',
   'indexes',
   'read-broker',
+  'record-admission',
   'response-cache',
   'route-access',
   'server',

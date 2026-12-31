@@ -2,7 +2,7 @@
 // built from it and the review route serves it. Only immutable records and
 // digest-checked bodies are read; the mutable refs/preview.json is never
 // consulted here.
-import { type BoundedMap, createRecordCache } from '@foliwake/origin/bounded-map';
+import { admittedReads } from '@foliwake/origin/record-admission';
 import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
 import { TEMPLATES_FILE } from '@foliwake/release-formats/templates';
 import type { ShellRecord } from '../publish/code.js';
@@ -45,13 +45,10 @@ export interface PreviewRelease {
   cd: CodeReleaseRecord;
 }
 
-/** Preview releases by ID, or what is read with them, for the review pages: bounded by bytes. */
-export const reviewCache = <V>(): BoundedMap<V> => createRecordCache<V>();
-
 /** The records of one committed preview site release (immutable keys only). */
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
   if (!SITE_RELEASE.test(siteRelease)) throw new ReleaseReadError(`${siteRelease} is not a site release ID`);
-  const reader = createRawReader(store);
+  const reader = createRawReader(admittedReads(store));
   const sr = trustRecord(
     'site-release',
     await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)),
@@ -67,7 +64,7 @@ export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease:
 /** A preview body by digest, checked against it (`preview/blobs/sha256/<hex>`). */
 export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest): Promise<Buffer> {
   const key = `${PREVIEW_PREFIX}blobs/sha256/${hexOf(digest)}`;
-  const result = await createRawReader(store).readObjectRaw(key);
+  const result = await createRawReader(admittedReads(store)).readObjectRaw(key);
   if (result.status !== 'ok') throw new ReleaseReadError(`${key} is missing from the store`);
   if (digestBytes(result.body) !== digest) throw new ReleaseReadError(`${key} failed its digest check`);
   return result.body;
@@ -75,7 +72,7 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
   return (await readJson(
-    createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
+    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
   )) as ShellRecord;
 }
 
@@ -100,13 +97,17 @@ export async function readReviewFrame(
 /** The code release's component descriptor as stored (unchecked), or null when it names none. */
 export async function readDescriptor(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!release.cd.component_assets) return null;
-  return readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`));
+  return readJson(
+    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`),
+  );
 }
 
 /** The code release's template registry as stored (unchecked), or null when its record lists none. */
 export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!Object.hasOwn(release.cd.files, TEMPLATES_FILE)) return null;
-  return readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`));
+  return readJson(
+    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`),
+  );
 }
 
 /** The page entry of `pageId` in the release, or null. */
@@ -133,7 +134,7 @@ export async function readChannel(
   store: Pick<Store, 'get'>,
   channel: 'live' | 'preview',
 ): Promise<ChannelRelease | null> {
-  const reader = createRawReader(store);
+  const reader = createRawReader(admittedReads(store));
   const ref = await reader.readRefRecord(channel);
   if (ref.status === 'missing') return null;
   // The ref's SyntaxError propagates unchanged (records translate it; the ref never did).

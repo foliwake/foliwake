@@ -2,6 +2,7 @@
 // names, the entities derived now for the code that release was compiled with (its collections, the tables of the
 // selected snapshots, the site's credential values and the code's pictures), the usage index of that release, and
 // the pages it marks. Used by the Pages answers and by `foliwake collection status` and `diff`.
+import { admittedReads } from '@foliwake/origin/record-admission';
 import {
   type ContentReleaseId,
   createRawReader,
@@ -62,7 +63,7 @@ function entriesOf(all: unknown): ChannelEntry[] {
 
 /** The entries of the release `channel`'s ref names; null when the channel has none. */
 export async function readChannelEntries(store: Pick<Store, 'get'>, channel: Channel): Promise<ChannelEntries | null> {
-  const reader = createRawReader(store);
+  const reader = createRawReader(admittedReads(store));
   const ref = await valueOf(reader.readRefRecord(channel));
   const siteRelease = isObject(ref) && typeof ref.site_release === 'string' ? ref.site_release : null;
   if (siteRelease === null) return null;

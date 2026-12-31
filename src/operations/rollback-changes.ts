@@ -1,6 +1,7 @@
 // What making an earlier site release live again would change on live, page by page, and whether its
 // code differs: the same comparison the publisher makes for a full rollback (entry digests by path),
 // told by page so a person can read it before confirming. Read-only.
+import { admittedReads } from '@foliwake/origin/record-admission';
 import type { ChromeSlot } from '@foliwake/release-formats/site-chrome';
 
 import {
@@ -100,7 +101,9 @@ export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRe
 async function sideOf(store: Pick<Store, 'get'>, id: string): Promise<Side | null> {
   const sr = await jsonAt<SiteReleaseRecord>(store, siteReleaseKey(id as SiteReleaseId));
   if (!sr) return null;
-  const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
+  const cr = (await createRecordReader(admittedReads(store))(
+    contentReleaseKey(sr.content_release),
+  )) as ContentReleaseRecord;
   const chrome = await readChrome(store, sr.code_release).catch(() => null);
   return { sr, cr, chrome: { chrome, entries: cr.entries } };
 }

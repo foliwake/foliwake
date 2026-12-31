@@ -29,6 +29,10 @@
       "types": "./dist/read-broker.d.ts",
       "default": "./dist/read-broker.js"
     },
+    "./record-admission": {
+      "types": "./dist/record-admission.d.ts",
+      "default": "./dist/record-admission.js"
+    },
     "./response-cache": {
       "types": "./dist/response-cache.d.ts",
       "default": "./dist/response-cache.js"

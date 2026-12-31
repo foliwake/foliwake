@@ -17,14 +17,16 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 
 import { tokenMatches } from '../admin/auth.js';
+import { RecordReadsBusy } from '@foliwake/origin/record-admission';
 import { composeReleasePage, insertAfterBodyStart } from '@foliwake/origin/server';
 import { canonicalJson } from '../shared/canonical.js';
 import { escapeHtml } from '../server/html.js';
+import { KeptValues } from '../shared/kept-values.js';
 import { type AssertionKind, verifyAssertion } from './assertion.js';
 import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readDescriptor, readPreviewBody, readPreviewRelease, readReviewFrame, readTemplates } from './release.js';
-import { pageInChannel, pinnedEntry, reviewCache, reviewMediaKey } from './release.js';
+import { pageInChannel, pinnedEntry, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
@@ -371,8 +373,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
 
   // ---------------------------------------------------------------- review route
 
-  const releases = reviewCache<PreviewRelease>(); // immutable per site release
-  const descriptors = reviewCache<unknown>(); // code release ID -> its component descriptor (immutable)
+  const releases = new KeptValues<PreviewRelease>(); // immutable per site release
+  const descriptors = new KeptValues(); // code release ID -> its component descriptor (immutable)
   const descriptorProblems = new Set<string>(); // code release IDs whose descriptor failed (logged once)
 
   // The descriptor for the shell's component stylesheet links only: when it cannot be read
@@ -380,11 +382,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
   // read again next time) and the loader reports the problem in the browser.
   async function reviewDescriptor(rt: ServerRuntime, release: PreviewRelease): Promise<unknown> {
     const cd = release.sr.code_release;
-    if (descriptors.has(cd)) return descriptors.get(cd);
     try {
-      const descriptor = await readDescriptor(rt.engine.store, release);
-      descriptors.set(cd, descriptor);
-      return descriptor;
+      return await descriptors.valueOf(cd, () => readDescriptor(rt.engine.store, release));
     } catch (error) {
       if (!descriptorProblems.has(cd)) {
         descriptorProblems.add(cd);
@@ -425,11 +424,8 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const { rt, target } = found;
     if (!basicMatches(req, rt.secrets.reviewUser, rt.secrets.reviewPassword)) return challenge(res, method);
     const rest = match?.[2] ?? '/';
-    let release = releases.get(target.previewRelease);
-    if (!release) {
-      release = await readPreviewRelease(rt.engine.store, target.previewRelease);
-      releases.set(target.previewRelease, release);
-    }
+    const readRelease = () => readPreviewRelease(rt.engine.store, target.previewRelease);
+    const release = await releases.valueOf(target.previewRelease, readRelease);
     const code = /^\/code\/(cd_[0-9a-f]{32,64})\/(.+)$/.exec(rest);
     if (code) {
       if (code[1] !== target.codeRelease || !Object.hasOwn(release.cd.files, code[2])) return sendText(res, 404, 'Not found\n', method);
@@ -496,6 +492,7 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
           res.destroy();
           return;
         }
+        if (error instanceof RecordReadsBusy) return send(res, 503, { error: { code: 'BUSY', message: error.message } });
         if (error instanceof ApiFailure) return send(res, error.status, { error: { code: error.code, message: error.message } });
         log(`[integration] ${req.method} ${pathname.startsWith('/integration/') ? pathname.split('/').slice(0, 5).join('/') : pathname.split('/').slice(0, 3).join('/')}: ${error instanceof Error ? error.message : String(error)}`);
         return send(res, 500, { error: { code: 'INTERNAL', message: 'Internal error; see the integration server log.' } });

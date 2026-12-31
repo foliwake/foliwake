@@ -65,6 +65,14 @@ export {
 } from './records.js';
 export type { RedirectManifest } from './release-fields.js';
 export { findEntry, liveEntryDigest, pagesById, type PagesById, type PlacedEntry } from './page-lookup.js';
+export {
+  BoundedMap,
+  HEAP_BYTES_PER_RECORD_BYTE,
+  RECORD_CACHE_BYTES,
+  createRecordCache,
+  memoryOfRecord,
+  memoryOfValue,
+} from './record-memory.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
 export {

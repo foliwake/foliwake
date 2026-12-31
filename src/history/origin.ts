@@ -12,10 +12,11 @@
 // stores: it cannot write, publish, roll back or call a source.
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 
-import { createRecordCache } from '@foliwake/origin/bounded-map';
+import { admittedReads } from '@foliwake/origin/record-admission';
 import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 
 import type { ContentEntry } from '../publish/records.js';
+import { KeptValues } from '../shared/kept-values.js';
 import type { ShellRecord } from '../publish/code.js';
 import { composeReleasePage, normalizeHost } from '@foliwake/origin/server';
 import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
@@ -111,8 +112,8 @@ export class HistoryService {
       config,
       key: config.key ?? null,
       hosts,
-      records: createRecordCache(),
-      reader: createRawReader(config.store),
+      records: new KeptValues(),
+      reader: createRawReader(admittedReads(config.store)),
       history: new SiteHistory({ site: config.id, store: config.store, lookup: config.lookup ?? stateDatabaseLookup(config.dbPath) }),
     };
     this.#sites.set(siteId, state);

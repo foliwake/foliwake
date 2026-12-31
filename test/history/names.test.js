@@ -254,7 +254,7 @@ describe('admin API: named versions', () => {
         const key = decodeURIComponent(new URL(request.url).pathname.replace(/^\/isolated\//, ''));
         const got = hidden.has(key) ? { status: 'missing' } : await store.get(key);
         if (got.status !== 'ok') return new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404, headers: { 'content-type': 'application/xml' } });
-        return new Response(got.body, { status: 200, headers: { etag: '"t"', 'content-type': 'application/json' } });
+        return new Response(got.body, { status: 200, headers: { etag: '"t"', 'content-type': 'application/json', 'content-length': String(got.body.length) } });
       },
     },
   });

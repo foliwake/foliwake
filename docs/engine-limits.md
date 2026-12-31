@@ -1338,10 +1338,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages), always: a site's first release under the gate gets no warning
   instead (a warning is intentionally not built). The budget is not a site setting yet, so a site
   served only by Docker origins cannot raise it, and there is no early warning at 80% of the budget.
-- A server keeps parsed release records in memory up to 64 MiB for each listener of a site (origin, history) and for
-  author views, and up to 256 MiB for the pages of the dashboard, of all sites together: the last three releases of
-  the largest size, thousands of a small site. What does not fit is read again. Not bounded yet: which files live has
-  listed (a set that grows with the history, on servers only) and the site release records of the history pages.
+- What a server process holds of release records is bounded cache by cache, by an estimate: 1.75 times the bytes of their
+  JSON (`record-memory.ts` of `packages/versioned-repository`; measured at 1.6 to 1.73). 64 MiB each for the records of an
+  origin and its query indexes, the history of a site, the review pages, the author views and their reference tables;
+  256 MiB for the dashboard of all sites; 128 MiB of parsed records and 64 MiB of bytes for each running publication. The
+  sum is not bounded, and what does not fit is read again.
+- Large records (content and code releases, indexes and sitemaps over 256 KiB) are read for delivery, history, reviews,
+  the dashboard and author views 48 MiB at a time in one process (`record-admission.ts`). A read waits up to 10 seconds
+  for room, then is refused: 503 on the origins. Publications do not wait there, and what a request does with a record
+  after it was parsed is not counted. The Worker has limits of its own, and none for different records at once.
+- Not bounded on a server: the files a live history has listed, the declared files of its code releases, and the site
+  release records of the history pages. They grow with the number of publications. Verified code releases are kept by
+  number (64, for ten minutes).
 - Checking a picture or a data file that a page names lists the folder it is in, once for each such file, for its exact
   letter case (`src/content/local-path.ts`). In one flat folder of many thousands of files a full preview does that for
   every picture, so its time grows faster than the site; folders of a few hundred files do not show it.

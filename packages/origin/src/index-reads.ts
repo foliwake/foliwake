@@ -3,7 +3,7 @@ import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import { type IndexObject, indexKey, parseIndexObject, sitemapKey } from '@foliwake/release-formats/indexes';
 import { type BoundedMap, memoryOfRecord } from './bounded-map.js';
 import { Unavailable } from './errors.js';
-import { type ReadState, readObject } from './release-reads.js';
+import { type ReadState, readObject, sharedRead } from './release-reads.js';
 
 export interface IndexReadState extends ReadState {
   /** Indexes (parsed) and sitemaps (bytes) by digest, counted by the memory they hold. */
@@ -15,6 +15,15 @@ export async function readIndexObject(state: IndexReadState, target: string, dig
   const cacheKey = `index:${digest}`;
   const cached = state.indexCache.get(cacheKey);
   if (cached && !Buffer.isBuffer(cached)) return cached;
+  return sharedRead(state, cacheKey, () => readAndKeepIndex(state, cacheKey, target, digest));
+}
+
+async function readAndKeepIndex(
+  state: IndexReadState,
+  cacheKey: string,
+  target: string,
+  digest: string,
+): Promise<IndexObject> {
   const result = await readObject(state, indexKey(digest, state.layout.prefix as '' | 'preview/'));
   if (result.status !== 'ok') throw new Unavailable(`index ${target} (${digest}) is missing`);
   if (digestBytes(result.body) !== digest) {
@@ -31,6 +40,10 @@ export async function readSitemap(state: IndexReadState, digest: string): Promis
   const cacheKey = `sitemap:${digest}`;
   const cached = state.indexCache.get(cacheKey);
   if (cached && Buffer.isBuffer(cached)) return cached;
+  return sharedRead(state, cacheKey, () => readAndKeepSitemap(state, cacheKey, digest));
+}
+
+async function readAndKeepSitemap(state: IndexReadState, cacheKey: string, digest: string): Promise<Buffer> {
   const result = await readObject(state, sitemapKey(digest, state.layout.prefix as '' | 'preview/'));
   if (result.status !== 'ok') throw new Unavailable(`sitemap ${digest} is missing`);
   if (digestBytes(result.body) !== digest) throw new Unavailable(`sitemap ${digest} failed its digest check`);

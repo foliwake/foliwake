@@ -1,6 +1,8 @@
 // What a preview would change on live, page by page:
 // the pages of the preview's content release that live does not have, or has with
 // another rendering (entry digests), and the pages live has that the preview does not.
+import { admittedReads } from '@foliwake/origin/record-admission';
+
 import { asLiveEntry } from '../publish/preview-entries.js';
 import {
   PREVIEW_PREFIX,
@@ -58,7 +60,7 @@ export async function readChannelRef(store: Reads, channel: Channel): Promise<Si
 
 export async function readChannelRelease(store: Reads, channel: Channel, id: SiteReleaseId): Promise<ChannelRelease> {
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
-  const read = createRecordReader(store);
+  const read = createRecordReader(admittedReads(store));
   const sr = (await read(siteReleaseKey(id, prefix))) as SiteReleaseRecord;
   const cr = (await read(contentReleaseKey(sr.content_release, prefix))) as ContentReleaseRecord;
   return { id, sr, cr };

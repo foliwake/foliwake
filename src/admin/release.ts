@@ -19,6 +19,7 @@ import { type SourceInputs, readSourceInputs, sameInputs } from '../operations/s
 import { assertCredentials, type Site } from '../sites/config.js';
 import { readIdentityFile } from '../sources/identity.js';
 import type { Store } from '../store/types.js';
+import { admittedReads } from '@foliwake/origin/record-admission';
 import { type RawRecordResult, type SiteReleaseId, type ContentReleaseId, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 import { type LinkMode, joinPageUrl, siteLinks } from '../sites/urls.js';
 import { abortableStore, describeFailure } from './checks.js';
@@ -69,7 +70,7 @@ async function readJson(read: Promise<RawRecordResult>): Promise<unknown> {
 
 export async function channel(store: Store, name: 'live' | 'preview'): Promise<Channel | null> {
   const prefix = name === 'preview' ? 'preview/' : '';
-  const reader = createRawReader(store);
+  const reader = createRawReader(admittedReads(store));
   const ref = await readJson(reader.readRefRecord(name));
   if (!isObject(ref) || typeof ref.site_release !== 'string') return null;
   // IDs are not validated here (as before): the strings go into the keys as they are.
