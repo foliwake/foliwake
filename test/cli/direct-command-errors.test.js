@@ -58,7 +58,7 @@ const WITH_SITE = [
 ];
 
 describe('an empty site', T, () => {
-  test('is refused where a site is chosen, also when there is only one; no site at all still means the only one', async () => {
+  test('is refused where a site is chosen; no site at all still means the only one', async () => {
     const project = await loadProjectConfig({ file: configOf(['docs']), env: {} });
     const { sites } = await loadProjectConfig({ file: configOf(['docs', 'blog']), env: {} });
     for (const choose of [chooseSite, selectSite, siteOnServer]) {
@@ -96,7 +96,8 @@ describe('an empty --config', T, () => {
 
   test('is refused before another configuration is looked for', () => {
     const file = configOf(['docs']);
-    for (const flag of [undefined, null]) assert.equal(chooseConfig(flag, { env: { FOLIWAKE_CONFIG: file } }).file, file);
+    const env = { FOLIWAKE_CONFIG: file };
+    for (const absent of [undefined, null]) assert.equal(chooseConfig(absent, { env }).file, file);
     for (const empty of ['', ' ']) {
       for (const choose of [chooseConfig, chooseOptionalConfig, requireConfigChoice]) {
         assert.throws(() => choose(empty), { code: 'CONFIG_REQUIRED', message: /--config is empty/ });

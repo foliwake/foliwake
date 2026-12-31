@@ -1,5 +1,5 @@
-// What a command that does not go through core answers with --json when it ends with an error: the same object as a core
-// command, `{"error": {"code", "message", "category", "retryable"}}`. The message is the text that stderr has.
+// What a command that does not go through core answers with --json when it ends with an error: the same object as a
+// core command, `{"error": {"code", "message", "category", "retryable"}}`. The message is the text that stderr has.
 import type { CoreError } from '../core/errors.js';
 import { UsageError, describeError } from './describe-error.js';
 
