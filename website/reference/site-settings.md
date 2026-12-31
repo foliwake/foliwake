@@ -55,7 +55,8 @@ redirects:
 | `head.image` | none | The link preview image of a page without its own `image`: a `.png`, `.jpg` or `.jpeg` file of the site code. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
-Any other key refuses the code release.
+Any other key refuses the code release. So does `sitemap`, which is known but [not available
+yet](/reference/limitations#delivery): a sitemap comes from [`query.yaml`](#query-yaml-sitemap-target).
 
 ### `pageImage` {#page-image}
 
