@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import { isOpenPath } from '@foliwake/release-formats/access';
-import { parts } from '@foliwake/release-formats/redirects';
 import type { StoredRule } from '@foliwake/release-formats/redirect-object';
-import type { CodeFacts } from '../../operations/release-diff/code-facts.js';
+import type { Visibility } from './access.js';
 import { position, safePosition } from '../redirect-report.js';
 import type { Scrub } from '../scrub.js';
 
@@ -18,19 +16,6 @@ export const changeSchema = z.object({
   after: rowSchema.optional(),
   withheld: z.boolean(),
 });
-
-export function openPath({ access }: CodeFacts, path: string) {
-  return !access || isOpenPath(access.config, path);
-}
-
-export function visible(facts: CodeFacts, rule: StoredRule) {
-  const { source, destination } = rule;
-  return (
-    openPath(facts, source) &&
-    openPath(facts, source.replace(/\/$/, '') || '/') &&
-    (!destination || openPath(facts, parts(destination).path))
-  );
-}
 
 export function matchOf({ source, at }: StoredRule, scrub: Scrub) {
   return { source: scrub(source), at: safePosition(at, scrub) };
@@ -65,10 +50,10 @@ export function differences(before: Rules, after: Rules) {
 
 export type Difference = ReturnType<typeof differences>[number];
 
-export function showChange(row: Difference, facts: CodeFacts[], scrub: Scrub) {
+export async function showChange(row: Difference, access: Visibility, scrub: Scrub) {
   // A replacement can disclose a closed address through the other half of the comparison.
-  const hidden = (rule: StoredRule | undefined) => rule && facts.some((side) => !visible(side, rule));
-  const withheld = !!(hidden(row.before) || hidden(row.after));
+  const hidden = async (rule?: StoredRule) => !!rule && !(await access.visible(rule));
+  const withheld = (await hidden(row.before)) || (await hidden(row.after));
   return {
     change: row.change,
     withheld,

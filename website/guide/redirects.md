@@ -59,7 +59,8 @@ Source,Destination,Status
 6. Wait for cache refresh. Request the old address on live and check that the destination itself answers 200.
    To undo the change, use `channels.rollbackChanges` with `before` set to the publication's release ID.
    A true `redirects.changes` means a full rollback can restore a different table even if pages and code match.
-   Check the rows it would bring back. A full rollback also restores that release's pages and code.
+   Check the rows it would bring back. If `redirects.complete` is false, the rows are unavailable. You can
+   still compare pages and code. A full rollback also restores that release's pages and code.
 
 ## Check the source and try addresses
 
@@ -108,8 +109,10 @@ replace the sample IDs below with your own.
 ```
 
 Read all pages of `rows` using the returned `cursor`. Check the omitted rows by file or tab and row number,
-then the additions, replacements and removals. The server uses the saved preview even if somebody has since
-edited the source. A restricted change is marked `withheld` and its addresses stay hidden.
+then the additions, replacements and removals. Look for `removedIfPagesOnly: true`. These live rules will
+disappear even if the table is refused and only the pages go live. For example, a new page can take over
+an old redirect's address. The server uses the saved preview even if somebody has since edited the source.
+A restricted change is marked `withheld` and its addresses stay hidden.
 
 To publish, call `channels.publish` with the same input, `includeRedirects: true` and the returned
 `redirectReview`. If you agree to leave out the listed rows, add `acceptRedirectOmissions: true`.

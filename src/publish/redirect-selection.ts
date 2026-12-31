@@ -5,7 +5,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest } from './publisher-requests.js';
 import { PREVIEW_PREFIX, type SiteReleaseId, siteReleaseKey } from './records.js';
 import { onlyRedirects, reportFallback } from './redirect-activation.js';
-import { reviewedBase, reviewKey } from './redirect-review.js';
+import { recordedOmissions, reviewedBase, reviewKey } from './redirect-review.js';
 
 export function selectionSteps({ readRecord, db }: PublisherCore) {
   async function select(intent: PublishIntent, live: LiveState, request: PagesRequest) {
@@ -35,7 +35,7 @@ export function selectionSteps({ readRecord, db }: PublisherCore) {
       pages: intent.pages,
       unpublish: intent.kind === 'unpublish',
     };
-    const proof = token ? { key: reviewKey(choice, sr, evidence), token } : undefined;
+    const proof = token ? { key: reviewKey(choice, sr, evidence, recordedOmissions(db, evidence)), token } : undefined;
     intent.redirect_selection = { base, manifest: sr.redirects ?? null, acceptOmissions, ...(proof ? { proof } : {}) };
   }
 

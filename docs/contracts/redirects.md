@@ -141,11 +141,15 @@ accepted preview on the current live code. Give explicit page IDs, or an empty l
 With `unpublish: true`, name at least one live page to remove. The answer names both releases and gives
 `redirectReview`, `omitted`, `total`, `rows` and `cursor`. It lists omissions first (`change: "omitted"`, code
 and location), then changes from live in source order. Even a header-only table shows all removals.
+For a combined publication, `removedIfPagesOnly: true` marks a live rule that the pages alone would remove
+if the requested table were refused. This includes a replacement whose old destination would disappear.
+The same access checks apply to these rows.
 
-The preview operation keeps omitted row numbers by table and reason, without cell text. A selected preview
-that retains the table carries that evidence forward. Older previews lacking complete evidence need a fresh
-preview. The server rechecks the stored final rules against the resulting pages and shared parts. It never
-substitutes a new source read for the preview. A changed head refuses the read with `REDIRECT_REVIEW_STALE`.
+The state database keeps omitted row numbers by table and reason, without cell text. Preview operations
+reference this evidence by its digest. Unchanged omissions share one record, even across page-only previews.
+Older previews lacking complete evidence need a fresh preview. The server rechecks the stored final rules
+against the resulting pages and shared parts. It never substitutes a new source read for the preview.
+A changed head refuses the read with `REDIRECT_REVIEW_STALE`.
 
 Pass the same `expect`, page IDs and `redirectReview` to `channels.publish` or `channels.unpublish`, with
 `includeRedirects: true`. Confirm omissions explicitly with `acceptRedirectOmissions: true`. The server checks

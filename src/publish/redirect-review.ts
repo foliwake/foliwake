@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import type { Problem } from '../redirects/rows.js';
-import type { PublishIntent } from './db.js';
+import type { PublisherDatabase, PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { IntentFacts } from './intent-facts.js';
 import type { SiteReleaseRecord } from './records.js';
@@ -16,7 +16,7 @@ export interface OmissionGroup {
   rows: number[];
 }
 
-export function grouped(omissions: Omission[]) {
+function grouped(omissions: Omission[]) {
   const groups = new Map<string, OmissionGroup>();
   for (const { at, code } of omissions) {
     const table = { source: at.source, path: at.path, tab: at.tab };
@@ -28,13 +28,26 @@ export function grouped(omissions: Omission[]) {
   return [...groups.values()];
 }
 
-export function recordedOmissions(intent: IntentFacts): Omission[] {
+type EvidenceReader = Pick<PublisherDatabase, 'getMeta'>;
+
+function evidenceKey(digest: string) {
+  return 'redirect-omissions:' + digest;
+}
+
+function groupsOf(db: EvidenceReader, intent: IntentFacts): OmissionGroup[] | undefined {
+  const digest = intent.redirect_omissions_digest;
+  if (!digest) return intent.redirect_omissions;
+  const bytes = db.getMeta(evidenceKey(digest));
+  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== digest) return [];
+  return JSON.parse(bytes) as OmissionGroup[];
+}
+
+export function recordedOmissions(db: EvidenceReader, intent: IntentFacts): Omission[] {
   const report = intent.redirect_report;
   if (!report?.omitted) return [];
-  if (intent.redirect_omissions) {
-    return intent.redirect_omissions.flatMap(({ table, code, rows }) =>
-      rows.map((row) => ({ code, at: { ...table, row } })),
-    );
+  const groups = groupsOf(db, intent);
+  if (groups) {
+    return groups.flatMap(({ table, code, rows }) => rows.map((row) => ({ code, at: { ...table, row } })));
   }
   // An older preview can prove only the omissions in its examples.
   return report.examples.filter(
@@ -42,13 +55,26 @@ export function recordedOmissions(intent: IntentFacts): Omission[] {
   );
 }
 
-export function retainOmissions(intent: PublishIntent, old: IntentFacts | null, extra: Problem[]) {
-  const prior = old ? recordedOmissions(old) : [];
-  intent.redirect_omissions = grouped([...prior, ...extra]);
-  if (intent.redirect_report) {
-    const omitted = (old?.redirect_report?.omitted ?? 0) + extra.length;
-    intent.redirect_report = { ...intent.redirect_report, omitted };
+// Identical published rules can have different omissions. Name the evidence by its own contents.
+export function retainOmissions(
+  db: PublisherDatabase,
+  intent: PublishIntent,
+  old: IntentFacts | null,
+  extra: Problem[],
+) {
+  const omitted = (old?.redirect_report?.omitted ?? 0) + extra.length;
+  if (intent.redirect_report) intent.redirect_report = { ...intent.redirect_report, omitted };
+  if (!omitted) return;
+  if (!extra.length && old?.redirect_omissions_digest) {
+    intent.redirect_omissions_digest = old.redirect_omissions_digest;
+    return;
   }
+  const prior = old ? recordedOmissions(db, old) : [];
+  const bytes = JSON.stringify(grouped([...prior, ...extra]));
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const key = evidenceKey(digest);
+  if (db.getMeta(key) !== bytes) db.setMeta(key, bytes);
+  intent.redirect_omissions_digest = digest;
 }
 
 export function reviewedBase(reviewed: IntentFacts | null, sr: SiteReleaseRecord, live: SiteReleaseRecord) {
@@ -76,9 +102,8 @@ interface Choice {
   unpublish: boolean;
 }
 
-export function reviewKey(choice: Choice, sr: SiteReleaseRecord, reviewed: IntentFacts) {
+export function reviewKey(choice: Choice, sr: SiteReleaseRecord, reviewed: IntentFacts, omitted: Omission[]) {
   const { site, live, preview, pages, unpublish } = choice;
-  const omitted = recordedOmissions(reviewed);
   if (omitted.length !== reviewed.redirect_report?.omitted) {
     throw new PublishError('PUBLISH_BAD_REQUEST', 'Preview the table again to record all omitted rows.');
   }

@@ -15,7 +15,7 @@ import {
   onlyRedirects,
   reportFallback,
 } from './redirect-activation.js';
-import { confirmed, grouped, retainOmissions } from './redirect-review.js';
+import { confirmed, retainOmissions } from './redirect-review.js';
 import { selectionSteps } from './redirect-selection.js';
 import { purgeRedirects } from './redirect-purge.js';
 import { PublishError } from './errors.js';
@@ -99,7 +99,7 @@ async function retainedPreview(
     if (review && review.redirect_report && !intent.redirect_report) {
       intent.redirect_report = review.redirect_report;
       intent.redirect_base = review.redirect_base ?? null;
-      retainOmissions(intent, review, []);
+      retainOmissions(core.db, intent, review, []);
     }
     return;
   }
@@ -113,7 +113,7 @@ async function retainedPreview(
   intent.redirect_base = old ? (old.redirect_base ?? null) : (live.redirects?.digest ?? null);
   const before = old?.redirect_report;
   intent.redirect_report = before && (!before.accepted || !review.omitted.length) ? before : redirectReport(review);
-  if (intent.redirect_report.accepted) retainOmissions(intent, old, review.omitted);
+  if (intent.redirect_report.accepted) retainOmissions(core.db, intent, old, review.omitted);
 }
 
 async function checkConcurrentPreview(core: PublisherCore, intent: PublishIntent, sr: SiteReleaseRecord) {
@@ -169,7 +169,7 @@ function previewRedirects(
         const { review, build } = await candidate(sr, await entries(), pinned.input);
         intent.redirect_report = redirectReport(review);
         if (build && (await acceptTable(intent, previous, build.manifest, review.rules))) {
-          intent.redirect_omissions = grouped(review.omitted);
+          retainOmissions(core.db, intent, null, review.omitted);
           Object.assign(sr, await storeRedirects(core.store, PREVIEW_PREFIX, build));
           return;
         }
@@ -181,6 +181,7 @@ function previewRedirects(
     const [intent] = args;
     delete intent.redirect_activation;
     delete intent.redirect_omissions;
+    delete intent.redirect_omissions_digest;
     try {
       await prepare(...args);
     } catch (error) {

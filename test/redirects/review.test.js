@@ -171,7 +171,7 @@ test('an empty table shows each removal and a combined unpublish has its own con
 
 test('publication and rollback withhold closed sources and targets on both sides', async (t) => {
   const access = 'version: 1\nallow: ["/**"]\ndeny: ["/closed", "/new"]\n';
-  const { author, table, wait } = await configured(t, { access });
+  const { author, table, wait, caller } = await configured(t, { access });
   await table('/closed/,,410\n/public,/new,\n/open,,410');
   const { siteRelease: preview } = await wait(
     await author.channels.preview({ site, pages: null, expect: { preview: null } }),
@@ -187,7 +187,15 @@ test('publication and rollback withhold closed sources and targets on both sides
   assert.deepEqual(result.accepted, { pages: true, redirects: true });
   const rollback = await author.channels.rollbackChanges({ site, to: live });
   assert.equal(rollback.redirects.rows.filter((row) => row.withheld).length, 2);
-  assert.doesNotMatch(JSON.stringify(rollback), /closed|public|\/new/);
+  const { pages, ...details } = rollback;
+  assert.doesNotMatch(JSON.stringify(details), /closed|public|\/new/);
+  assert.deepEqual(pages, [
+    { id: 'new', path: '/new', livePath: '/new', title: 'New', change: 'removed', shared: null },
+  ]);
+  const readOnly = await caller('ci').channels.rollbackChanges({ site, to: live });
+  assert.deepEqual(readOnly.pages, pages);
+  assert.deepEqual(readOnly.redirects.rows, []);
+  assert.equal(readOnly.redirects.complete, false);
 });
 
 test('a page-only preview keeps the earlier omissions when more rows become occupied', async (t) => {

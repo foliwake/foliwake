@@ -26,6 +26,8 @@ export async function configured(t, files) {
   const config = {
     id: 'local',
     org: 'example',
+    liveHosts: ['www.example.com'],
+    previewBaseHost: 'preview.example.com',
     repository: null,
     codeRelease: 'auto',
     codeRoot: cwd,

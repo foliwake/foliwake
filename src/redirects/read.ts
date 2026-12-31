@@ -26,7 +26,7 @@ export async function readRedirects(
       const total = input.rows.length + input.errors.length + parsed.rows.length + parsed.errors.length;
       if (total > REDIRECT_LIMITS.rows) {
         const limit = unreadable(from, 'Reduce the tables to 20,000 rows in total.');
-        return { rows: [], errors: [...input.errors, ...parsed.errors, limit] };
+        return { rows: [], errors: [limit, ...input.errors, ...parsed.errors] };
       }
       for (const error of parsed.errors) input.errors.push(error);
       for (const rule of parsed.rows) input.rows.push(rule);

@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { readCodeFacts } from '../../operations/release-diff/code-facts.js';
 import type { RollbackChanges } from '../../operations/rollback-changes.js';
 import { readReleaseRedirects } from '../../redirects/object.js';
 import type { Store } from '../../store/types.js';
 import type { Scrub } from '../scrub.js';
 import { type Paging, totals, windowOf } from './page.js';
-import { changeSchema, differences, openPath, showChange } from './rows.js';
+import { visibility } from './access.js';
+import { changeSchema, differences, showChange } from './rows.js';
 
 export const rollbackRedirects = z.object({
   changes: z.boolean(),
@@ -20,29 +22,30 @@ export async function compareRollback(
   scrub: Scrub,
   allowed: boolean,
 ) {
-  const { current, target, live, to, facts } = plan;
+  const { current, target, live, to } = plan;
   const changes = current.redirects?.digest !== target.redirects?.digest;
-  const open = (path: string) => facts.every((side) => openPath(side, path));
-  const pages = plan.pages.map((page) => {
-    if (open(page.path) && (!page.livePath || open(page.livePath))) return page;
-    return { ...page, id: '<hidden>', path: '<hidden>', livePath: null, title: null };
-  });
-  if (!current.redirects && !target.redirects && !input.cursor) return { pages };
-  // A damaged current table must not prevent restoring a healthy release.
-  const read = async (release: typeof current) => {
+  if (!current.redirects && !target.redirects && !input.cursor) return {};
+  // The page comparison stands on its own. A damaged release must not block its own rollback.
+  async function read() {
     if (!allowed) return null;
     try {
-      return (await readReleaseRedirects(store, '', release))?.rules ?? new Map();
+      const facts = [await readCodeFacts(store, current.code_release)];
+      if (plan.code.changes) facts.push(await readCodeFacts(store, target.code_release));
+      const before = await readReleaseRedirects(store, '', current);
+      const after = await readReleaseRedirects(store, '', target);
+      const items = differences(before?.rules ?? new Map(), after?.rules ?? new Map());
+      return { items, access: visibility(facts) };
     } catch {
       return null;
     }
-  };
-  const before = await read(current);
-  const after = await read(target);
-  const complete = !!before && !!after;
-  const items = before && after ? differences(before, after) : [];
+  }
+  const comparison = await read();
+  const complete = comparison !== null;
   const pin = ['rollback', input.site, live, to, complete];
-  const { page, ...counts } = windowOf(items, input, pin);
-  const rows = page.map((change) => showChange(change, facts, scrub));
-  return { pages, redirects: { changes, complete, rows, ...counts } };
+  const { page, ...counts } = windowOf(comparison?.items ?? [], input, pin);
+  const rows = [];
+  if (comparison) {
+    for (const change of page) rows.push(await showChange(change, comparison.access, scrub));
+  }
+  return { redirects: { changes, complete, rows, ...counts } };
 }

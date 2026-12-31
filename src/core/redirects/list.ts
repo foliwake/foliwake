@@ -5,9 +5,11 @@ import { readReleaseRedirects } from '../../redirects/object.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
-import { paging, totals, windowOf } from './page.js';
+import { visibility } from './access.js';
+import { listCache, visibleRows } from './list-cache.js';
+import { fingerprint, paging, totals, windowOf } from './page.js';
 import { head, inspection } from './read.js';
-import { changeSchema, differences, rowOf, rowSchema, showChange, visible } from './rows.js';
+import { changeSchema, differences, rowOf, rowSchema, showChange } from './rows.js';
 
 const request = z.strictObject({
   site: siteId,
@@ -22,6 +24,13 @@ const result = z.object({
   ...totals,
 });
 
+const cached = listCache();
+type Head = Awaited<ReturnType<typeof head>>;
+
+function version(release: Head) {
+  return release && [release.sr.code_release, release.sr.redirects?.digest];
+}
+
 export const list = procedure
   .input(request)
   .output(result)
@@ -35,28 +44,39 @@ export const list = procedure
     const scrub = fieldScrubberFor(site.privateValues);
     const matches = (row: z.output<typeof rowSchema> | undefined) =>
       row && (row.source.includes(find) || row.destination?.includes(find));
-    async function rows() {
+    // Refresh permissions and heads on every page. A changed scrubber must never reuse earlier text.
+    const key = fingerprint([pin, version(live), version(preview), site.privateValues]);
+    const items = await cached(key, async () => {
+      const { entry, add } = visibleRows();
+      const facts: CodeFacts[] = [];
+      if (live && channel !== 'preview') facts.push(await readCodeFacts(store, live.sr.code_release));
+      const sharedCode = channel === 'changes' && live?.sr.code_release === preview?.sr.code_release;
+      if (preview && channel !== 'live' && !sharedCode) {
+        facts.push(await readCodeFacts(store, preview.sr.code_release));
+      }
+      const access = visibility(facts);
       if (channel !== 'changes') {
         const release = channel === 'live' ? live : preview;
-        if (!release) return [];
-        const facts = await readCodeFacts(store, release.sr.code_release);
+        if (!release) return entry;
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
-        return [...(table?.rules.values() ?? [])]
-          .filter((rule) => visible(facts, rule))
-          .map((rule) => rowOf(rule, scrub))
-          .filter(matches);
+        for (const rule of table?.rules.values() ?? []) {
+          await access.pause();
+          if (!(await access.visible(rule))) continue;
+          const row = rowOf(rule, scrub);
+          if (matches(row)) add(row);
+        }
+        return entry;
       }
-      const facts: CodeFacts[] = [];
-      if (live) facts.push(await readCodeFacts(store, live.sr.code_release));
-      if (preview) facts.push(await readCodeFacts(store, preview.sr.code_release));
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
-      return differences(before?.rules ?? new Map(), after?.rules ?? new Map())
-        .map((change) => showChange(change, facts, scrub))
-        .filter((row) => matches(row.before) || matches(row.after));
-    }
-    const items: z.output<typeof result>['rows'] = await rows();
+      for (const change of differences(before?.rules ?? new Map(), after?.rules ?? new Map())) {
+        await access.pause();
+        const row = await showChange(change, access, scrub);
+        if (matches(row.before) || matches(row.after)) add(row);
+      }
+      return entry;
+    });
     const { page, ...counts } = windowOf(items, input, pin);
     return { ...ids, ...counts, rows: page };
   });

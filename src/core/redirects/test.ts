@@ -7,7 +7,8 @@ import { siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { type CoreContext, procedure } from '../trpc.js';
 import { channel, type Input, pinned } from './read.js';
-import { matchOf, matchSchema, openPath, visible } from './rows.js';
+import { visibility } from './access.js';
+import { matchOf, matchSchema } from './rows.js';
 
 const address = z.string().startsWith('/').max(8192);
 const answer = z.object({
@@ -31,6 +32,7 @@ async function resolver(ctx: CoreContext, input: Input) {
 
 export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input['channel']) {
   const { store, site, release, pages, fragments, facts } = reads;
+  const { open, visible, pause } = visibility([facts]);
   const base = { release: release.id, source: null, destination: null };
   const absent = { ...base, reason: 'absent' as const, status: 404 };
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
@@ -42,12 +44,14 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
     const normalized = requestRedirectPath(raw);
     if (!normalized) return absent;
     const paths = [raw, normalized, normalized.replace(/\/$/, '') || '/'];
-    if (!paths.every((path) => openPath(facts, path))) return absent;
+    for (const path of paths) {
+      if (!(await open(path))) return absent;
+    }
     if (pages.has(raw)) return fragments.has(raw) ? absent : { ...base, reason: 'page', status: 200 };
     table ??= readReleaseRedirects(store, prefix, release.sr);
     const object = await table;
     const rule = object && matchingRule(object.rules, normalized);
-    if (!rule || !visible(facts, rule)) return absent;
+    if (!rule || !(await visible(rule))) return absent;
     const match = matchOf(rule, scrub);
     const matched = { ...base, match, source: match.source };
     if (!rule.destination) return { ...matched, reason: 'gone', status: 410 };
@@ -56,7 +60,7 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
     const destination = scrub(redirectLocation(rule.destination, value));
     return { ...matched, reason: 'redirect', destination, status: rule.status };
   }
-  return { resolve, release: release.id };
+  return { resolve, pause, release: release.id };
 }
 
 export const test = procedure
@@ -72,7 +76,7 @@ export const testBatch = procedure
   .input(batch)
   .output(z.object({ release: siteReleaseId, answers: z.array(batchAnswer) }))
   .mutation(async ({ ctx, input }) => {
-    const { resolve, release } = await resolver(ctx, input);
+    const { resolve, pause, release } = await resolver(ctx, input);
     async function one(value: string): Promise<z.output<typeof batchAnswer>> {
       try {
         return await resolve(value);
@@ -81,5 +85,10 @@ export const testBatch = procedure
         return { release, reason: 'unavailable', status: 503, source: null, destination: null };
       }
     }
-    return { release, answers: await Promise.all(input.addresses.map(one)) };
+    const answers = [];
+    for (const value of input.addresses) {
+      await pause();
+      answers.push(await one(value));
+    }
+    return { release, answers };
   });

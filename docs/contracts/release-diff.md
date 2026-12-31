@@ -112,8 +112,10 @@ would be left out if some preview pages stayed off live.
 code match. `redirects.rows` shows changes from live to the target, with additions returning and removals
 disappearing. A change of provenance alone can change the digest without changing any answers.
 The optional `limit` and `cursor` page only this comparison. Its `total` and next `cursor` are under `redirects`.
-The cursor pins live and the target. If a table cannot be read or the caller lacks preview permission,
-`complete` is false and the row list is unavailable. Protected page details are withheld as well.
+The cursor pins live and the target. If a table or either release's code facts cannot be read, or the caller
+lacks preview permission, `complete` is false and `rows` is empty. The digest comparison remains available.
+The site's read permission covers the full page comparison, including restricted pages. Access rules withhold
+only redirect details.
 Use the returned `live` as `expect.live` for `channels.rollback`, which still requires rollback permission.
 
 ### A page
