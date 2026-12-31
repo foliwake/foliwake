@@ -29,7 +29,7 @@ const MIGRATION_LIVE_CHANGED =
 
 type CommitFn = (intent: PublishIntent, options?: { superseded?: boolean }) => Promise<PublishResult>;
 
-export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts'> &
+export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts' | 'requireSitemap'> &
   Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
   Pick<ReturnType<typeof precommitSteps>, 'runPrecommit'> &
   Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> &
@@ -85,6 +85,7 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
       receipts.delete(intent.operation_id); // used once; a rebase uploads (and records) its new records again
     }
     await timings.phase('recheck-reviewed', () => recheckReviewed(intent, target)); // Still the reviewed preview and code (before commit_pending)
+    await steps.requireSitemap(intent, target.code_release);
     await runPrecommit(intent, target); // the caller's bounded check, as close to the CAS as the publisher gets
     // Contract §8.4: the cache decision of this CAS (the cache's target, or
     // null: no cache) is durable with the intent before the CAS, so a

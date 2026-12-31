@@ -1,6 +1,6 @@
 // Code promotion, moved from index.ts:
 // the site release of (live content, code), the deployment ordering mark, and the operations that make
-// a prepared code release live (promoteCode, its rebase after a lost CAS, rollbackCode).
+// a prepared code release live (promoteCode, its rebase after a lost CAS). Going back: code-rollback.ts.
 import { putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, assertCompatible, assertTemplateRules, isCodeReleaseId } from './code.js';
@@ -14,7 +14,7 @@ import { indexFields, indexScope } from './index-steps.js';
 import { MAX_REBASES, replacedTheSite } from './intent-lifecycle.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { PromoteRequest, RollbackRequest } from './publisher-requests.js';
+import type { PromoteRequest } from './publisher-requests.js';
 import type { PublishResult } from './publisher-types.js';
 import {
   type CodeReleaseId,
@@ -22,12 +22,12 @@ import {
   type SiteReleaseRecord,
   codeProvenanceKey,
   newSiteReleaseId,
-  normalizeSourceRepository,
   propertyOf,
   siteReleaseKey,
 } from './records.js';
 import { refuseOtherLive } from './request-checks.js';
 import { collectionConfigWarnings } from './collection-warnings.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 
 type CodeRules = ReturnType<typeof codeRules>;
@@ -81,11 +81,9 @@ export function provenanceResolution({ store, db }: PublisherCore) {
 }
 
 /** The base a code operation starts from, and the deployment ordering of promotions. */
-export function promotionOrder(
-  core: PublisherCore,
-  { setBase, terminal }: Pick<PublisherSteps, 'setBase' | 'terminal'>,
-) {
+export function promotionOrder(core: PublisherCore, steps: Pick<PublisherSteps, 'setBase' | 'terminal'>) {
   const { db, ts, readRecord } = core;
+  const { setBase, terminal } = steps;
 
   function setCodeBase(intent: PublishIntent, live: LiveState): void {
     setBase(intent, live);
@@ -117,8 +115,13 @@ export function promotionOrder(
   async function orderPromotion(intent: PublishIntent, live: LiveState): Promise<PublishResult | null> {
     const mark = await codeSequenceMark(live);
     const requested = intent.deploy_sequence;
-    if (requested !== undefined && mark !== null && requested <= mark) {
-      if (requested === mark && live.sr.code_release === intent.code_release) {
+    const isRerun = requested === mark && live.sr.code_release === intent.code_release;
+    // A rerun of the newest deployment has work only when the sitemap of live is not the one it would have now. A
+    // migration would bring its pages along, so it stays a rerun.
+    const isPromotion = intent.kind === 'code_release';
+    const isNeeded = isRerun && isPromotion && isSitemapDue(intent, live.sr);
+    if (requested !== undefined && mark !== null && requested <= mark && !isNeeded) {
+      if (isRerun) {
         return terminal(
           intent,
           'noop',
@@ -144,6 +147,7 @@ export function promotionOrder(
 }
 
 export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'liveRedirects'> &
+  Pick<PublisherSteps, 'releaseSitemap'> &
   CodeRules;
 
 /** The prepared site release of a code operation. */
@@ -202,6 +206,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await uploadIndexes(builtIndexes, '');
     await steps.liveRedirects(intent, srRecord, live, live.cr.entries);
+    await steps.releaseSitemap(intent, srRecord, live, live.cr.entries);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
@@ -258,7 +263,8 @@ export function promoteOp({ db, ts }: PublisherCore, steps: PromoteSteps) {
       db.saveIntent(intent, ts());
       const ordered = await orderPromotion(intent, live);
       if (ordered) return ordered;
-      if (live.sr.code_release === codeRelease && intent.deploy_sequence === undefined) {
+      const isLive = live.sr.code_release === codeRelease && intent.deploy_sequence === undefined;
+      if (isLive && !isSitemapDue(intent, live.sr)) {
         return terminal(intent, 'noop', null, `Live already uses ${codeRelease}; nothing to commit.`);
       }
       await buildCodeTarget(intent, live, artifact);
@@ -314,7 +320,8 @@ export function rebaseCodeOp({ db, ts }: PublisherCore, steps: RebaseCodeSteps) 
     // have been committed meanwhile).
     const ordered = await orderPromotion(intent, live);
     if (ordered) return ordered;
-    if (current === intent.code_release && intent.deploy_sequence === undefined) {
+    const isLive = current === intent.code_release && intent.deploy_sequence === undefined;
+    if (isLive && !isSitemapDue(intent, live.sr)) {
       return terminal(
         intent,
         'noop',
@@ -342,57 +349,4 @@ export function rebaseCodeOp({ db, ts }: PublisherCore, steps: RebaseCodeSteps) 
   }
 
   return { rebaseCode };
-}
-
-export type RollbackCodeSteps = Pick<
-  PublisherSteps,
-  'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'walkChain'
-> &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
-  Pick<Order, 'setCodeBase' | 'codeSequenceMark'> &
-  Target;
-
-/** `code rollback`: live goes back to a code release from its committed history, content kept. */
-export function rollbackCodeOp({ db, site, ts }: PublisherCore, steps: RollbackCodeSteps) {
-  const { newIntent, guarded, terminal, requireLive, walkChain, setCodeBase, codeSequenceMark } = steps;
-  const { liveCode, buildCodeTarget, commitLoop } = steps;
-
-  async function rollbackCode({ to, requestedBy, expectLive }: RollbackRequest = {}): Promise<PublishResult> {
-    const intent = newIntent('rollback_code', { requestedBy, rollbackTo: typeof to === 'string' ? to : null });
-    intent.code_release = typeof to === 'string' ? to : null;
-    return guarded(intent, async () => {
-      if (!isCodeReleaseId(to)) {
-        throw new PublishError('PUBLISH_BAD_REQUEST', '`to` must be a code release ID (cd_<64 hex>).');
-      }
-      const live = await requireLive();
-      refuseOtherLive(intent, expectLive, live);
-      setCodeBase(intent, live);
-      const chain = await walkChain(live.srId, null);
-      const found = chain.visited.filter((item) => item.record.code_release === to);
-      if (found.length === 0) {
-        throw new PublishError(
-          'PUBLISH_ROLLBACK_TARGET_UNKNOWN',
-          `${to} was never live on ${site} (not on the committed chain).`,
-        );
-      }
-      intent.rollback_site_release = found[0].id; // newest committed site release with that code
-      const withRevision = found.find((item) => item.record.source_revision);
-      intent.source_revision = withRevision?.record.source_revision ?? null;
-      const sourceRepository = normalizeSourceRepository(withRevision?.record.source_repository);
-      if (sourceRepository) intent.source_repository = sourceRepository;
-      db.saveIntent(intent, ts());
-      if (live.sr.code_release === to) {
-        return terminal(intent, 'noop', null, `Live already uses ${to}; nothing to roll back.`);
-      }
-      // A rollback keeps the deployment ordering mark: an older delayed
-      // deployment cannot re-promote what was rolled back.
-      const mark = await codeSequenceMark(live);
-      if (mark !== null) intent.code_sequence = mark;
-      const artifact = await liveCode.verify(intent.operation_id, to);
-      await buildCodeTarget(intent, live, artifact);
-      return commitLoop(intent);
-    });
-  }
-
-  return { rollbackCode };
 }

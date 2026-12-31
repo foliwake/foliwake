@@ -113,6 +113,10 @@
       "types": "./dist/advertised.d.ts",
       "default": "./dist/advertised.js"
     },
+    "./sitemap-files": {
+      "types": "./dist/sitemap-files.d.ts",
+      "default": "./dist/sitemap-files.js"
+    },
     "./sitemap-setting": {
       "types": "./dist/sitemap-setting.d.ts",
       "default": "./dist/sitemap-setting.js"

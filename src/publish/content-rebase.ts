@@ -15,6 +15,7 @@ import { operationPolicy } from './operation-policy.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
+import { isSitemapDue } from './sitemap-steps.js';
 import type { PublisherSteps } from './step-types.js';
 
 export type ContentRebaseSteps = Pick<
@@ -61,7 +62,7 @@ export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<Publis
         `Page "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
       );
     }
-    if (outcome.allSatisfied) {
+    if (outcome.allSatisfied && !isSitemapDue(intent, live.sr)) {
       return terminal(intent, 'noop', null, 'Live already has the requested state; nothing to commit.');
     }
     // A publication of a reviewed preview never rebases onto other live code.
