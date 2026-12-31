@@ -152,7 +152,7 @@ export function beforeApplyLines({ keepDays, scannedAt, cutOff }: SiteDetailRepo
   return [
     `The time of this computer is ${scannedAt}. With keepDays ${keepDays.value}, the lists of operations that ended`,
     `before ${cutOff} go. THIS CANNOT BE UNDONE. Make a backup first: \`foliwake docker backup\` for a server`,
-    'in Docker, or `foliwake data backup` where the engine itself runs.',
+    'in Docker, or `foliwake data backup --out <file>` where the engine itself runs.',
     ...LATER,
   ];
 }
