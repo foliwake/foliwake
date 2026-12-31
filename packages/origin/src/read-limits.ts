@@ -13,7 +13,7 @@ import {
 export interface ReadLimits {
   /** The largest object read whole. A larger one fails its request, before any of its bytes are read. */
   maxObjectBytes: number;
-  /** Parsed records kept, counted by the memory they hold. */
+  /** Parsed records kept, counted by the memory they hold (memoryOfRecord in bounded-map.ts). */
   recordCacheBytes: number;
   bodyCacheBytes: number;
   /** Parsed indexes and sitemaps kept, counted by the memory they hold. */
@@ -33,13 +33,6 @@ export interface ReadLimits {
 }
 
 const MEBIBYTE = 1024 * 1024;
-
-/**
- * Memory one byte of JSON holds once parsed: 1.6 to 1.73, measured on content release records of 1,000 to
- * 200,000 entries (test/origin-limits/record-memory-probe.mjs). Reading one holds more until the parse
- * ends, about 4.4 times its size, because its bytes and its text are alive too.
- */
-export const HEAP_BYTES_PER_RECORD_BYTE = 1.75;
 
 /**
  * For a 128 MiB Worker isolate. The caches together may hold 52 MiB. A record at the limit peaks at

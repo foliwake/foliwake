@@ -50,11 +50,18 @@ export interface PagesView {
 
 const PREVIEW_CHANGED = 'The preview changed since you read it; read the pages again.';
 
-async function sourcesOf(site: CredentialedSite): Promise<(pageId: string) => string | null> {
+/** Which source each page is from. Data, not a function: what is kept must show what it holds. */
+interface PageSources {
+  byPage: ReadonlyMap<string, string>;
+  /** The source of every other page, on a site with one source. */
+  single: string | null;
+}
+
+async function sourcesOf(site: CredentialedSite): Promise<PageSources> {
   const identity = await readIdentityFile(site.dbPath, site.id).catch(() => null);
   const byPage = new Map((identity?.bindings ?? []).map((binding) => [binding.page_id, binding.source]));
   const single = site.sources.length === 1 ? site.sources[0].id : null;
-  return (pageId) => byPage.get(pageId) ?? single;
+  return { byPage, single };
 }
 
 /** What a view is made of, except what the media catalog says now. */
@@ -64,7 +71,7 @@ interface ViewFacts extends ChannelSides {
   chrome: Chrome | undefined;
   edited: Awaited<ReturnType<typeof editedPages>>;
   collections: DataUpdates;
-  sourceOf: Awaited<ReturnType<typeof sourcesOf>>;
+  sources: PageSources;
 }
 
 async function readFacts(
@@ -82,17 +89,17 @@ async function readFacts(
   const pinned = selections === null ? null : pinnedOf(selections);
   const reading = site.collections === true ? siteReading(site) : null;
   const collections = await dataUpdatedPages(reading, store, preview, pinned);
-  return { refs, preview, live, chrome, edited, collections, sourceOf: await sourcesOf(site) };
+  return { refs, preview, live, chrome, edited, collections, sources: await sourcesOf(site) };
 }
 
 function viewOf(facts: ViewFacts, media: DataUpdates): Omit<PagesView, 'links'> {
-  const { refs, preview, live, chrome, edited, collections, sourceOf } = facts;
+  const { refs, preview, live, chrome, edited, collections, sources } = facts;
   const data = bothUpdates(collections, media);
   const rows = pageRows({
     preview,
     live,
     chrome: chrome ?? null,
-    sourceOf,
+    sourceOf: (pageId) => sources.byPage.get(pageId) ?? sources.single,
     edited: edited.pages,
     dataUpdated: data.pages,
   });
@@ -118,7 +125,7 @@ export async function viewOfReleases(site: CredentialedSite, read: ReleasesRead)
   const { preview, live, chrome, selections, inputs } = read;
   const refs = { preview: preview?.release ?? null, live: live?.release ?? null };
   const edited = await editedPages(site, inputs, selections);
-  const facts = { refs, preview, live, chrome, edited, collections: UNTOLD, sourceOf: await sourcesOf(site) };
+  const facts = { refs, preview, live, chrome, edited, collections: UNTOLD, sources: await sourcesOf(site) };
   return { ...viewOf(facts, UNTOLD), links: linkBases(site) };
 }
 

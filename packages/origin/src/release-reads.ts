@@ -21,10 +21,10 @@ import { type BranchLabel, type BranchSelectionRecord, selectionKey } from '@fol
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { TEMPLATES_FILE, type TemplateRegistry } from '@foliwake/release-formats/templates';
-import type { BoundedMap } from './bounded-map.js';
+import { type BoundedMap, memoryOfRecord } from './bounded-map.js';
 import { Unavailable } from './errors.js';
 import type { Log } from './options.js';
-import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits } from './read-limits.js';
+import type { ReadLimits } from './read-limits.js';
 
 export const RELEASE_ID_PATTERN = /^(sr|cr|cd)_[0-9a-f]{32,64}$/;
 
@@ -46,7 +46,7 @@ export const LIVE_LAYOUT = CHANNELS.live;
 export interface ReadState {
   layout: Layout;
   reader: ReturnType<typeof createRawReader>;
-  /** Store key -> parsed immutable record. */
+  /** Store key -> parsed immutable record, counted by the memory it holds. */
   records: BoundedMap<unknown>;
   /** Digest -> bytes. */
   bodies: BoundedMap<Buffer>;
@@ -87,15 +87,11 @@ function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): P
   return newRead;
 }
 
-function recordCost(state: ReadState, recordBytes: number): number {
-  return state.limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
-}
-
 async function readAndKeepRecord(state: ReadState, key: string, read: RecordRead): Promise<unknown> {
   const result = await translated(key, read);
   if (result.status === 'missing') throw new Unavailable(`record ${key} is missing`);
   if (result.status === 'invalid-json') throw new Unavailable(`record ${key} is not valid JSON`);
-  state.records.set(key, result.value, recordCost(state, result.body.length));
+  state.records.set(key, result.value, memoryOfRecord(result.body.length));
   return result.value;
 }
 
