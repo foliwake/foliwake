@@ -16,7 +16,7 @@ export type RollbackCodeSteps = Pick<
   PublisherSteps,
   'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'walkChain'
 > &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'isSitemapStale'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
   Pick<Order, 'setCodeBase' | 'codeSequenceMark'> &
   Target;
 
@@ -49,7 +49,7 @@ export function rollbackCodeOp({ db, site, ts }: PublisherCore, steps: RollbackC
       const sourceRepository = normalizeSourceRepository(withRevision?.record.source_repository);
       if (sourceRepository) intent.source_repository = sourceRepository;
       db.saveIntent(intent, ts());
-      if (live.sr.code_release === to && !(await steps.isSitemapStale(intent, live))) {
+      if (live.sr.code_release === to) {
         return terminal(intent, 'noop', null, `Live already uses ${to}; nothing to roll back.`);
       }
       // A rollback keeps the deployment ordering mark: an older delayed

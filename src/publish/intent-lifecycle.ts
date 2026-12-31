@@ -51,9 +51,7 @@ export function toldWarnings(
 
 /** Said with the result: nobody chose to go without. */
 const sitemapNote = ({ sitemap_off: why }: PublishIntent): string | null =>
-  why === undefined
-    ? null
-    : `This release has no sitemap, because it could not be built: ${why} The next publication tries again.`;
+  why === undefined ? null : `This release has no sitemap. ${why} The next publication tries again.`;
 
 function resultSteps(core: PublisherCore) {
   const { db, ts } = core;

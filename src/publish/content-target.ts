@@ -3,7 +3,6 @@
 // code it will go live with, and its records uploaded; the classification of the selected pages on a
 // rebase; and the component check of entries against a code release.
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
-import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { assertComponentsDeclared, assertTemplateRules, readCodeDescriptor } from './code.js';
@@ -268,7 +267,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'releaseSitemap' | 'liveCode'> &
+  Pick<PublisherSteps, 'releaseSitemap'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
@@ -326,9 +325,6 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     // Query indexes of the final pair (a full rollback copies the target's, verified below),
     // and their purge scope against the base, saved with the target before commit_pending.
     const isRollback = intent.kind === 'rollback_full';
-    // Its settings say whether it asks for a sitemap. The check before the commit reads them, so it is made now.
-    const hasOtherSettings = basis.codeRelease !== live.sr.code_release && Object.hasOwn(cd.files, SITE_FILE);
-    if (isRollback && hasOtherSettings) await steps.liveCode.verify(intent.operation_id, basis.codeRelease);
     const entries = basis.crRecord.entries;
     const code = { id: basis.codeRelease, record: cd };
     const builtIndexes = isRollback ? null : await prepareIndexes({ channel: 'live', entries, code, intent });

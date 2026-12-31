@@ -17,6 +17,7 @@ import type { precommitSteps } from './publish-op.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { liveRefRecord } from './records.js';
+import { sitemapReplacement } from './sitemap-replacement.js';
 import type { recordSizeGate } from './size-gate.js';
 import type { PublisherSteps } from './step-types.js';
 import { toldFailure } from './told-failure.js';
@@ -29,7 +30,8 @@ const MIGRATION_LIVE_CHANGED =
 
 type CommitFn = (intent: PublishIntent, options?: { superseded?: boolean }) => Promise<PublishResult>;
 
-export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts'> &
+export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts' | 'sitemapProblem'> &
+  ReturnType<typeof sitemapReplacement> &
   Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
   Pick<ReturnType<typeof precommitSteps>, 'runPrecommit'> &
   Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> &
@@ -42,7 +44,7 @@ export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts'
 /** commitLoop: the provenance, the checks right before the CAS, the CAS, and what its outcome leads to. */
 export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSteps) {
   const { hook, progress, receipts, recheckReviewed, runPrecommit, checkRecordSizes } = steps;
-  const { commit, lostCas, resolveUnknown } = steps;
+  const { commit, lostCas, resolveUnknown, sitemapProblem, commitWithoutSitemap } = steps;
 
   async function commitLoop(intent: PublishIntent): Promise<PublishResult> {
     await hook('afterPrepared', intent);
@@ -85,6 +87,8 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
       receipts.delete(intent.operation_id); // used once; a rebase uploads (and records) its new records again
     }
     await timings.phase('recheck-reviewed', () => recheckReviewed(intent, target)); // Still the reviewed preview and code (before commit_pending)
+    const leftOut = await sitemapProblem(intent, target.code_release);
+    if (leftOut) return commitWithoutSitemap(intent, leftOut); // a rollback, and nothing of it was sent
     await runPrecommit(intent, target); // the caller's bounded check, as close to the CAS as the publisher gets
     // Contract §8.4: the cache decision of this CAS (the cache's target, or
     // null: no cache) is durable with the intent before the CAS, so a
@@ -163,7 +167,7 @@ export function lostCasStep({ db, ts }: PublisherCore, steps: LostCasSteps) {
   return { lostCas };
 }
 
-export type CommitSteps = Omit<CasLoopSteps, 'commit' | 'lostCas' | 'resolveUnknown'> &
+export type CommitSteps = Omit<CasLoopSteps, 'commit' | 'lostCas' | 'resolveUnknown' | 'commitWithoutSitemap'> &
   Omit<LostCasSteps, 'rebase'> &
   Omit<ContentRebaseSteps, 'commitLoop'> &
   CacheDecision &
@@ -180,9 +184,11 @@ export function commitSteps(core: PublisherCore, steps: CommitSteps) {
   const { rebase } = contentRebase(core, { ...steps, commitLoop: (intent) => commitLoop(intent) });
   const { lostCas } = lostCasStep(core, { ...steps, rebase });
   const { holdUnlandedCreate, reviewRefusal } = casReview(core, steps);
-  const { afterFence } = redirectRecovery(core, { ...steps, commitLoop: (intent) => commitLoop(intent) });
+  const { commitWithoutSitemap } = sitemapReplacement(core, { commitLoop: (intent) => commitLoop(intent) });
+  const replacing = { ...steps, commitWithoutSitemap, commitLoop: (intent: PublishIntent) => commitLoop(intent) };
+  const { afterFence } = redirectRecovery(core, replacing);
   const recovery = { ...steps, commit, lostCas, holdUnlandedCreate, reviewRefusal, afterFence };
   const { resolveUnknown } = unknownCas(core, recovery);
-  const { commitLoop } = casLoop(core, { ...steps, commit, lostCas, resolveUnknown });
+  const { commitLoop } = casLoop(core, { ...steps, commit, lostCas, resolveUnknown, commitWithoutSitemap });
   return { commitLoop, commit, resolveUnknown };
 }
