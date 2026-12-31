@@ -88,11 +88,8 @@ export async function findExactFile(
   const realTarget = await realpath(path.join(contentRoot, ...segments)).catch(() => null);
   if (realTarget === null) return await missingTarget(contentRoot, segments, names);
   if (!isInside(realRoot, realTarget)) return { ok: false, problem: 'outside' };
-  // The file is there. When its name is not in what was listed, it has another letter case or came later: asked again.
-  if ((await exactCaseProblem(contentRoot, segments, names)) !== null) {
-    const caseProblem = await exactCaseProblem(contentRoot, segments, new FolderNames());
-    if (caseProblem !== null) return caseProblem;
-  }
+  const caseProblem = await exactCaseProblem(contentRoot, segments, { names, isThere: true });
+  if (caseProblem !== null) return caseProblem;
   const info = await stat(realTarget).catch(() => null);
   if (info === null) return { ok: false, problem: 'gone' };
   if (!info.isFile()) return { ok: false, problem: 'not-file' };
@@ -105,19 +102,20 @@ async function missingTarget(
   segments: readonly string[],
   names: FolderNames,
 ): Promise<ExactFile> {
-  const caseProblem = await exactCaseProblem(contentRoot, segments, names);
+  const caseProblem = await exactCaseProblem(contentRoot, segments, { names, isThere: false });
   return caseProblem ?? { ok: false, problem: 'missing' };
 }
 
-// Exact on-disk case for every segment, even on case-insensitive filesystems.
+// Exact on-disk case for every segment, even on case-insensitive filesystems. `isThere`: the disk has the file.
 async function exactCaseProblem(
   contentRoot: string,
   segments: readonly string[],
-  names: FolderNames,
+  { names, isThere }: { names: FolderNames; isThere: boolean },
 ): Promise<ExactFile | null> {
   let directory = contentRoot;
   for (const segment of segments) {
-    if (!(await names.has(directory, segment))) {
+    const isExact = await (isThere ? names.isExact(directory, segment) : names.has(directory, segment));
+    if (!isExact) {
       return { ok: false, problem: 'missing', near: await names.near(directory, segment) };
     }
     directory = path.join(directory, segment);

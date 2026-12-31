@@ -116,8 +116,11 @@ const foldersOf = async (root) => {
   return 1 + entries.filter((entry) => entry.isDirectory()).length;
 };
 
+/** The pages the publisher keeps, beside its state database; the scan of the sources keeps its own elsewhere. */
 const cachedPages = async ({ config }) => {
-  const names = await readdir(path.join(config.stateDir, 'cache', 'pages'), { recursive: true });
+  const publisher = path.dirname(config.dbPath);
+  assert.notEqual(publisher, config.stateDir);
+  const names = await readdir(path.join(publisher, 'cache', 'pages'), { recursive: true });
   return names.filter((name) => name.endsWith('.json')).length;
 };
 
@@ -132,6 +135,7 @@ test('a preview copies the content once, and the next one finds the pages that d
   const { work: preview } = await stage.measure(() => stage.preview([first.id]));
   assert.equal(preview.placed, opening.placed, 'the publisher reads the copy the opening made');
   const known = await cachedPages(stage);
+  assert.ok(known >= SMALL - 1, `${known} pages kept: all but the one that was rendered`);
   await stage.edit(second, 2);
   await stage.preview([second.id]);
   const added = (await cachedPages(stage)) - known;

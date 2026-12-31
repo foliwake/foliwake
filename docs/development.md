@@ -225,8 +225,9 @@ index, and only the operations they run: a new operation or lookup over all page
 ID use `findEntry` or `pagesById`: they walk the release once.
 
 The counts of files (folders listed, the names they gave, files copied or linked) see only `node:fs/promises`. Whoever
-asks for the exact letter case of a file passes on the `FolderNames` of its build or scan (`src/shared/folder-names.ts`),
-so a folder is listed once for all its files; one is never kept for a later build or scan.
+asks for the exact letter case of a file passes on the `FolderNames` of its build or scan
+(`src/shared/folder-names.ts`), so a folder is listed once for all its files, and once more when a file is not among
+them. One is never kept for a later build or scan.
 
 ## Repository layout
 

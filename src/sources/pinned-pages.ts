@@ -24,7 +24,7 @@ interface PinnedFolder {
   files: PinnedFile[];
 }
 
-/** What one content root is made of. Each tree tells its files as it is placed: no folder of the root is listed again. */
+/** What one content root is made of. Each tree tells its files as it is placed: no folder is listed again. */
 export class PinnedPages {
   readonly folders: PinnedFolder[] = [];
   /** Every Markdown file of the root, absolute. */
@@ -69,9 +69,9 @@ function unverified(site: string, rows: readonly BindingRow[]): SourceError {
   const some = rows.slice(0, SOME).map((row) => row.page_id);
   const named = `${some.join(', ')}${rows.length > SOME ? ', …' : ''}`;
   const message =
-    `site "${site}": ${rows.length} new page id(s) (${named}) cannot be reserved: the published releases could not be ` +
-    'read completely from the store (or only an older copy). Make the store reachable and run again; nothing is bound ' +
-    'from a remembered list. Nothing was changed.';
+    `site "${site}": ${rows.length} new page id(s) (${named}) cannot be reserved: the published releases could not ` +
+    'be read completely from the store (or only an older copy). Make the store reachable and run again; nothing is ' +
+    'bound from a remembered list. Nothing was changed.';
   return new SourceError('SOURCE_IDENTITY_UNVERIFIED', message);
 }
 

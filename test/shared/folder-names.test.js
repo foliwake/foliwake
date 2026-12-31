@@ -80,3 +80,41 @@ test('links, folders and names that no folder lists are what they were without a
   assert.equal(await exactEntry({ root, names }, 'pictures'), null);
   assert.equal(await exactEntry({ root, names }, 'pictures/../pictures/road.png'), null);
 });
+
+/** Asks for `names` as files that the disk has, whatever its file system does with letter case. */
+async function askAll(names) {
+  const root = await folderWith(...Array.from({ length: 40 }, (_, n) => `road-${n}.png`));
+  const folder = path.join(root, 'pictures');
+  const listed = new FolderNames();
+  const { result, work } = await measure(() => Promise.all(names.map((name) => listed.isExact(folder, name))));
+  assert.ok(result.every((isExact) => !isExact));
+  return work.listings;
+}
+
+test('a wrong letter case all over a site costs one listing more, not one for each reference', async () => {
+  for (const references of [120, 360]) {
+    const one = Array.from({ length: references }, () => 'ROAD-1.png');
+    assert.equal(await askAll(one), 2, `${references} references to one file`);
+    const many = Array.from({ length: references }, (_, n) => `ROAD-${n % 40}.png`);
+    assert.equal(await askAll(many), 2, `${references} references to 40 files`);
+  }
+});
+
+test('a name the folder lists in another spelling than letter case is asked about once', async () => {
+  const names = new FolderNames();
+  const root = await folderWith('road.png');
+  const ask = () => names.isExact(path.join(root, 'pictures'), 'stra\u00dfe.png');
+  const { work } = await measure(async () => {
+    for (let n = 0; n < 50; n += 1) assert.equal(await ask(), false);
+  });
+  assert.equal(work.listings, 3);
+});
+
+test('files that come one after another are each found', async () => {
+  const root = await folderWith('old.png');
+  const names = new FolderNames();
+  for (const name of ['old.png', 'second.png', 'third.png', 'fourth.png']) {
+    await writeFile(path.join(root, 'pictures', name), name);
+    assert.equal((await findExactFile(root, ['pictures', name], names)).ok, true, name);
+  }
+});

@@ -352,7 +352,7 @@ export function createSession(settings: Readonly<Record<string, unknown>>, ctx: 
       assertOpen();
       const scan = scans.get(request.scanId);
       if (!scan) throw new Error('local-markdown: unknown scan');
-      return readLocalTableFile(sourceId, scan.root, request, ctx.tableFiles ?? []);
+      return readLocalTableFile(sourceId, scan.root, request, ctx.tableFiles ?? [], scan.names);
     },
 
     async close(): Promise<void> {

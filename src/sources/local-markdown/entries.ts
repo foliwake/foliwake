@@ -6,7 +6,7 @@ import type { Stats } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { FolderNames } from '../../shared/folder-names.js';
+import type { FolderNames } from '../../shared/folder-names.js';
 
 export type EntryKind = 'file' | 'link' | 'other';
 
@@ -60,9 +60,7 @@ export async function presenceProblem(
 async function exactChild(names: FolderNames, dir: string, name: string): Promise<Stats | null> {
   const info = await lstat(path.join(dir, name)).catch(() => null);
   if (info === null) return null;
-  // Not in what was listed: another letter case, or a file that came later. Asked again.
-  const isExact = (await names.has(dir, name)) || (await new FolderNames().has(dir, name));
-  return isExact ? info : null;
+  return (await names.isExact(dir, name)) ? info : null;
 }
 
 function entryKindOf(info: Stats): EntryKind | null {
