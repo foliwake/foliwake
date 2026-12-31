@@ -3,7 +3,15 @@
 // told by page so a person can read it before confirming. Read-only.
 import type { ChromeSlot } from '@foliwake/release-formats/site-chrome';
 
-import { contentReleaseKey, createRecordReader, entryDigest, refKey, siteReleaseKey } from '../publish/records.js';
+import {
+  type PlacedEntry,
+  contentReleaseKey,
+  createRecordReader,
+  entryDigest,
+  pagesById,
+  refKey,
+  siteReleaseKey,
+} from '../publish/records.js';
 import type {
   ContentEntry,
   ContentReleaseRecord,
@@ -33,6 +41,8 @@ export interface RollbackPage {
 }
 
 export interface RollbackChanges {
+  beforeEntries: ContentReleaseRecord['entries'];
+  afterEntries: ContentReleaseRecord['entries'];
   current: SiteReleaseRecord;
   target: SiteReleaseRecord;
   live: string;
@@ -55,8 +65,6 @@ interface Side {
   chrome: ChromeSide;
 }
 
-type Located = { path: string; entry: ContentEntry };
-
 async function jsonAt<T>(store: Pick<Store, 'get'>, key: string): Promise<T | null> {
   const got = await store.get(key);
   return got.status === 'ok' ? (JSON.parse(got.body.toString('utf8')) as T) : null;
@@ -67,12 +75,8 @@ const titleOf = (entry: ContentEntry): string | null => {
   return typeof title === 'string' && title.trim() ? title.trim() : null;
 };
 
-function byPageId(cr: ContentReleaseRecord): Map<string, Located> {
-  return new Map(Object.entries(cr.entries).map(([path, entry]) => [entry.page_id, { path, entry }]));
-}
-
 /** One page present on both sides: unchanged (null), at another address, or rendered otherwise. */
-function compared(live: Located, target: Located, contracts: [number, number]): PageChange | null {
+function compared(live: PlacedEntry, target: PlacedEntry, contracts: [number, number]): PageChange | null {
   if (live.path !== target.path) return 'moved';
   const same = entryDigest(live.entry, contracts[0]) === entryDigest(target.entry, contracts[1]);
   return same ? null : 'changed';
@@ -80,8 +84,8 @@ function compared(live: Located, target: Located, contracts: [number, number]): 
 
 /** The pages that differ between live and the target, sorted by address. */
 export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRecord): RollbackPage[] {
-  const before = byPageId(live);
-  const after = byPageId(target);
+  const before = pagesById(live);
+  const after = pagesById(target);
   const contracts: [number, number] = [live.html_contract, target.html_contract];
   const pages: RollbackPage[] = [];
   for (const [id, now] of after) {
@@ -133,6 +137,8 @@ export async function rollbackChanges(
   const sides = [live.chrome, chosen.chrome];
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
   return {
+    beforeEntries: live.cr.entries,
+    afterEntries: chosen.cr.entries,
     current: live.sr,
     target: chosen.sr,
     live: ref.site_release,

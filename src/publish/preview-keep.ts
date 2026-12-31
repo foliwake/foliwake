@@ -9,14 +9,15 @@ import type { PublishIntent, RetainedEntry, SnapshotEntry } from './db.js';
 import type { IntentFacts } from './intent-facts.js';
 import { PublishError } from './errors.js';
 import type { reviewedPreviews } from './expected-version.js';
-import { required } from './facts.js';
+import { firstById, required } from './facts.js';
 import type { LiveState } from './live-state.js';
-import { type PreviewComposition, preparedBy, reconcile } from './preview-compose.js';
+import { type PreviewComposition, preparedByOf, reconcile } from './preview-compose.js';
 import { asLiveEntry } from './preview-entries.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
   type ContentEntry,
   type ContentReleaseRecord,
+  type PlacedEntry,
   type SiteReleaseId,
   type SiteReleaseRecord,
   PREVIEW_PREFIX,
@@ -52,14 +53,11 @@ type KnownAtPin = (entryPath: string, entry: ContentEntry) => boolean;
 // On a rebase (`recheck`) every prepared page must still be as this operation found it in the
 // preview (or already be its new version), else PUBLISH_CONFLICT: another update changed it.
 function recheckSelected(intent: PublishIntent, base: BasePreview, snapshot: readonly SnapshotEntry[]): void {
+  const snapshotOf = firstById(snapshot);
   for (const selected of required(intent.preview_selected, 'preview_selected', intent)) {
     const found = findEntry(base.cr, selected.page_id);
     const current = found ? entryDigest(asLiveEntry(found.entry), base.cr.html_contract) : 'absent';
-    const snap = required(
-      snapshot.find((s) => s.page_id === selected.page_id),
-      `snapshot of ${selected.page_id}`,
-      intent,
-    );
+    const snap = required(snapshotOf.get(selected.page_id), `snapshot of ${selected.page_id}`, intent);
     if (current === selected.snapshot_entry && found?.path === snap.path) continue; // already this version
     if (current !== selected.base_entry || (found?.path ?? null) !== (selected.base_path ?? null)) {
       throw new PublishError(
@@ -90,6 +88,7 @@ interface KeepContext {
 function keepEntries({ intent, live, base, selectedIds, sources, knownAtPin, baseIntent }: KeepContext): KeptEntries {
   const out: KeptEntries = { kept: [], retained: [], dropped: [], keptNewer: [] };
   const { id: baseId, l0 } = base;
+  const preparedBy = preparedByOf(baseIntent, baseId);
   for (const [entryPath, entry] of Object.entries(base.cr.entries)) {
     const pageId = entry.page_id;
     // Replaced by its prepared version (its old path goes with it), or removed (unpreview.ts).
@@ -103,7 +102,7 @@ function keepEntries({ intent, live, base, selectedIds, sources, knownAtPin, bas
     const digest = entryDigest(asLiveEntry(entry), base.cr.html_contract);
     const atBase = findEntry(l0, pageId);
     const atLive = findEntry(live.cr, pageId);
-    const sameAs = (found: { path: string; entry: ContentEntry } | null, cr: ContentReleaseRecord) =>
+    const sameAs = (found: PlacedEntry | null, cr: ContentReleaseRecord) =>
       found !== null && found.path === entryPath && entryDigest(found.entry, cr.html_contract) === digest;
     if (sameAs(atBase, l0) || sameAs(atLive, live.cr)) continue; // a copy of live: follows current live (absent there → removed)
     if (!sources.has(pageId)) {
@@ -127,8 +126,13 @@ function keepEntries({ intent, live, base, selectedIds, sources, knownAtPin, bas
       );
     }
     out.kept.push({ path: entryPath, entry });
-    const prepared_by = preparedBy(baseIntent, baseId, pageId);
-    out.retained.push({ page_id: pageId, path: entryPath, entry: digest, from: baseId, prepared_by });
+    out.retained.push({
+      page_id: pageId,
+      path: entryPath,
+      entry: digest,
+      from: baseId,
+      prepared_by: preparedBy(pageId),
+    });
   }
   return out;
 }

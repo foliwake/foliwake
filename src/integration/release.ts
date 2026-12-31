@@ -9,6 +9,7 @@ import {
   type CodeReleaseRecord,
   type ContentEntry,
   type ContentReleaseRecord,
+  type PlacedEntry,
   type SiteReleaseRecord,
   PREVIEW_PREFIX,
   findEntry,
@@ -47,8 +48,14 @@ export interface PreviewRelease {
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
   if (!SITE_RELEASE.test(siteRelease)) throw new ReleaseReadError(`${siteRelease} is not a site release ID`);
   const reader = createRawReader(store);
-  const sr = trustRecord('site-release', await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)));
-  const cr = trustRecord('content-release', await readJson(reader.readContentReleaseRecord('preview', sr.content_release)));
+  const sr = trustRecord(
+    'site-release',
+    await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)),
+  );
+  const cr = trustRecord(
+    'content-release',
+    await readJson(reader.readContentReleaseRecord('preview', sr.content_release)),
+  );
   const cd = trustRecord('code-release', await readJson(reader.readCodeReleaseRecord(sr.code_release)));
   return { siteRelease, sr, cr, cd };
 }
@@ -63,7 +70,9 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 }
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
-  return (await readJson(createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`))) as ShellRecord;
+  return (await readJson(
+    createRawReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
+  )) as ShellRecord;
 }
 
 /**
@@ -97,8 +106,16 @@ export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewR
 }
 
 /** The page entry of `pageId` in the release, or null. */
-export function pageOf(release: PreviewRelease, pageId: string): { path: string; entry: ContentEntry } | null {
+export function pageOf(release: PreviewRelease, pageId: string): PlacedEntry | null {
   return findEntry(release.cr, pageId);
+}
+
+/** The entry a review target pinned: the one at `path`, when it is the page's; none where no page was pinned. */
+export function pinnedEntry(release: PreviewRelease, path: string, pageId: string | undefined): ContentEntry | null {
+  if (pageId === undefined) return null;
+  const { entries } = release.cr;
+  const entry = Object.hasOwn(entries, path) ? entries[path] : undefined;
+  return entry !== undefined && entry.page_id === pageId ? entry : null;
 }
 
 export interface ChannelRelease {
@@ -109,7 +126,10 @@ export interface ChannelRelease {
 }
 
 /** The release a channel's reference names now (null: no reference). For state reads and confirm pins only. */
-export async function readChannel(store: Pick<Store, 'get'>, channel: 'live' | 'preview'): Promise<ChannelRelease | null> {
+export async function readChannel(
+  store: Pick<Store, 'get'>,
+  channel: 'live' | 'preview',
+): Promise<ChannelRelease | null> {
   const reader = createRawReader(store);
   const ref = await reader.readRefRecord(channel);
   if (ref.status === 'missing') return null;
@@ -117,13 +137,28 @@ export async function readChannel(store: Pick<Store, 'get'>, channel: 'live' | '
   if (ref.status === 'invalid-json') throw ref.error;
   const record = trustRecord('site-ref', ref.value);
   const sr = trustRecord('site-release', await readJson(reader.readSiteReleaseRecord(channel, record.site_release)));
-  const cr = trustRecord('content-release', await readJson(reader.readContentReleaseRecord(channel, sr.content_release)));
+  const cr = trustRecord(
+    'content-release',
+    await readJson(reader.readContentReleaseRecord(channel, sr.content_release)),
+  );
   return { siteRelease: record.site_release, generation: record.generation, sr, cr };
+}
+
+/** Where a page is in a channel's release, as the state of a page tells it; null: the channel has no release. */
+export function pageInChannel(channel: ChannelRelease | null, pageId: string | null) {
+  if (channel === null) return null;
+  const { siteRelease, generation, cr } = channel;
+  const found = pageId === null ? null : findEntry(cr, pageId);
+  const bodySha256 = found?.entry.body.slice('sha256:'.length) ?? null;
+  return { siteRelease, generation, contains: found !== null, path: found?.path ?? null, bodySha256 };
 }
 
 /** A preview entry with its media keys as live keys (for comparing a preview page with live). */
 export function asLiveEntry(entry: ContentEntry): ContentEntry {
-  return { ...entry, media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)) };
+  return {
+    ...entry,
+    media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)),
+  };
 }
 
 /**

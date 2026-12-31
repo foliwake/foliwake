@@ -442,6 +442,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Page previews of one site wait for each other for 2 minutes, then are refused (`PREVIEW_BUSY`). Try again.
 - A site has at most about 18,800 pages: a release record over 12 MiB is refused (`RELEASE_RECORD_TOO_LARGE`), without
   an early warning.
+- **Large sites take seconds for each preview or publication, also of one page:** every operation reads the whole
+  content folder, 5,000 pages in about 14 seconds on one laptop. Keep the pictures of a large site in many folders: each
+  picture lists its folder once, so thousands of them in one folder slow a full preview down.
 - The website history shows pictures, but no data files, videos or downloads.
 
 ## Releasing code {#code}
@@ -528,8 +531,16 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 
 ### Redirects {#redirects}
 
-- [Redirects](/guide/redirects) are exact paths, at most 20,000 rows and 4 MiB in 32 tables. There are no patterns, no
-  targets on other sites, and none is made by itself when a page moves.
+- [Redirects](/guide/redirects) allow 20,000 rows and 4 MiB per site across 32 tables, including at most
+  1,000 prefix rows. The fixed source folder can be up to 40 segments deep. One star captures whole
+  segments. Only a final `.html` or one literal last segment can follow it. Reordering segments, removing
+  dates or converting numbers to names needs exact rows. Moves are manual and destinations stay on site.
+- Prefixes make ordinary lookup misses uncacheable. Content, code and table changes purge all mutable
+  entries. The Worker broker still reads the whole table on a cold lookup. Larger tables split into parts
+  are not supported. Coverage uses representative spellings and cannot enumerate every old address.
+- Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
+  When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
+  Changes beyond that sample can go unreported. Test important addresses individually.
 - The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
   a table and to compare redirects before rolling back.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see

@@ -10,7 +10,7 @@ import { chromeChanged } from './chrome-purge.js';
 import { codeChangeWarnings } from './compilation-code.js';
 import type { PublishIntent, SnapshotEntry } from './db.js';
 import { PublishError } from './errors.js';
-import { required } from './facts.js';
+import { firstById, required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
@@ -113,7 +113,7 @@ function pageChanges(intent: PublishIntent, live: LiveState): Omit<TargetBasis, 
     }
   } else {
     for (const pageId of intent.pages) {
-      const current = findEntry({ entries }, pageId);
+      const current = findEntry(live.cr, pageId);
       if (!current) continue; // already absent (checked by the caller)
       delete entries[current.path];
       urls.add(current.path);
@@ -137,13 +137,14 @@ export function classifySelected(intent: PublishIntent, live: LiveState): Classi
   const selectedTable = intent.redirect_selection;
   const requested = selectedTable?.occupied?.result ?? selectedTable?.manifest?.digest;
   let allSatisfied = !selectedTable || requested === live.sr.redirects?.digest;
+  const snapshotOf = firstById(intent.snapshot ?? []);
   for (const selected of intent.selected) {
     const found = findEntry(live.cr, selected.page_id);
     const current = found ? entryDigest(found.entry, live.cr.html_contract) : 'absent';
     const currentPath = found ? found.path : null;
     let satisfied = current === selected.snapshot_entry;
     if (satisfied && intent.kind === 'content_publish') {
-      const snap = required(intent.snapshot, 'snapshot', intent).find((s) => s.page_id === selected.page_id);
+      const snap = snapshotOf.get(selected.page_id);
       satisfied = currentPath === required(snap, `snapshot of ${selected.page_id}`, intent).path;
     }
     if (satisfied) continue;

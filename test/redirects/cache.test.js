@@ -137,3 +137,37 @@ test('cache checks read redirect and gone generations without following the Loca
   await assert.rejects(checkThroughCache(probe, paths, { generation: 3 }, false), /still serves/);
   await assert.rejects(probe('//example.com'), /configured origin/);
 });
+
+test('prefix changes, page changes, access changes and rollback purge mutable responses', async (t) => {
+  const cache = edge();
+  const redirects = { supportsFormat: async () => true };
+  const site = await workspace(t, undefined, { redirects, purger: cache.purger });
+  const { store, publisher, table, publish, page, prepareCode } = site;
+  const server = await startOrigin({ store, port: 0, responseCache: cache.responseCache });
+  const get = requester(t, server);
+  const path = '/old/later';
+  await get(path);
+  await cache.finish();
+  assert.equal((await get(path)).headers['x-cache'], 'HIT');
+  async function refresh(operation, status) {
+    cache.purges.length = 0;
+    const id = committed(await operation);
+    assert.deepEqual(cache.purges.at(-1), [mutableTag('local')]);
+    assert.equal((await get(path)).status, status);
+    await cache.finish();
+    assert.equal(cache.entries.size, 0);
+    return id;
+  }
+  await table('/old/*,/*,');
+  await refresh(publish(committed(await publisher.preview()), ['new']), 404);
+  await page('later');
+  const active = await refresh(publisher.publish({ pages: ['later'] }), 301);
+  await refresh(publisher.unpublish({ pages: ['later'] }), 404);
+  await refresh(publisher.rollback({ to: active }), 301);
+  const access = 'version: 1\nallow: ["/**"]\ndeny: ["/later"]\n';
+  const next = await prepareCode('# access\n', { access });
+  await refresh(publisher.promoteCode(next), 404);
+  await refresh(publisher.rollback({ to: active }), 301);
+  await table('/old/*,,410');
+  await refresh(publish(committed(await publisher.preview())), 410);
+});

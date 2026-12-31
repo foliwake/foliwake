@@ -83,7 +83,8 @@ export function reviewedBindings(
     pages: readonly string[],
     compilation: CodeReleaseId,
   ): Promise<Pick<EntityMode, 'pinned'> & { reviewedAssets: ReviewedAssetUses }> {
-    const entries = Object.values(reviewed.cr.entries).filter((entry) => pages.includes(entry.page_id));
+    const selected = new Set(pages);
+    const entries = Object.values(reviewed.cr.entries).filter((entry) => selected.has(entry.page_id));
     const pinned = await pinnedCollections(entries, expect, compilation);
     return { pinned, reviewedAssets: await reviewedAssetUses(entries, expect) };
   }

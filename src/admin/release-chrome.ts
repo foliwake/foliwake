@@ -33,25 +33,39 @@ function byPath(side: Side): Entries {
   return entries;
 }
 
-/** Paths of the ordinary pages of `entries` that show `path` in `slot`, sorted. */
-function showing(chrome: SiteChrome, entries: Entries, slot: ChromeSlot, path: string): string[] {
+/** Paths of the ordinary pages that show the fragment `path` in `slot`, sorted. */
+type Showing = (slot: ChromeSlot, path: string) => readonly string[];
+
+const useKey = (slot: ChromeSlot, path: string): string => `${slot} ${path}`;
+
+/** Who shows which fragment: one walk through the pages answers for every fragment. */
+function showingIn(chrome: SiteChrome, entries: Entries): Showing {
   const fragments = fragmentPaths(chrome, entries);
-  const pages = Object.entries(entries).filter(([page, entry]) => {
-    if (fragments.has(page)) return false;
-    return pageChromePaths(chrome, entry.metadata?.fields)[slot] === path;
-  });
-  return pages.map(([page]) => page).sort();
+  const uses = new Map<string, string[]>();
+  for (const page of Object.keys(entries).sort()) {
+    if (fragments.has(page)) continue;
+    const shown = pageChromePaths(chrome, entries[page]?.metadata?.fields);
+    for (const slot of CHROME_SLOTS) {
+      const path = shown[slot];
+      if (path === undefined) continue;
+      const key = useKey(slot, path);
+      const pages = uses.get(key) ?? [];
+      pages.push(page);
+      uses.set(key, pages);
+    }
+  }
+  return (slot, path) => uses.get(useKey(slot, path)) ?? [];
 }
 
-function slotOf(chrome: SiteChrome, entries: Entries, path: string): ChromeSlot {
-  const used = (slot: ChromeSlot) => chrome[slot] === path || showing(chrome, entries, slot, path).length > 0;
+function slotOf(chrome: SiteChrome, showing: Showing, path: string): ChromeSlot {
+  const used = (slot: ChromeSlot) => chrome[slot] === path || showing(slot, path).length > 0;
   return CHROME_SLOTS.find(used) ?? 'header';
 }
 
-function partOf(chrome: SiteChrome, preview: Entries, live: Entries | null, path: string): SharedPart {
+function partOf(chrome: SiteChrome, preview: Showing, live: Showing | null, path: string): SharedPart {
   const slot = slotOf(chrome, preview, path);
-  const inPreview = showing(chrome, preview, slot, path);
-  const counted = live ? showing(chrome, live, slot, path) : inPreview;
+  const inPreview = preview(slot, path);
+  const counted = live ? live(slot, path) : inPreview;
   const shownOn = inPreview.includes('/') ? '/' : (inPreview[0] ?? null);
   return { slot, pages: counted.length, shownOn };
 }
@@ -67,11 +81,13 @@ export function sharedParts(
   const previewEntries = byPath(preview);
   const liveEntries = live ? byPath(live) : null;
   const fragments = new Set([...fragmentPaths(chrome, previewEntries), ...fragmentPaths(chrome, liveEntries ?? {})]);
+  const inPreview = showingIn(chrome, previewEntries);
+  const onLive = liveEntries && showingIn(chrome, liveEntries);
   for (const side of [preview, live ?? new Map()]) {
     for (const { path, entry } of side.values()) {
       const pageId = entry.page_id;
       if (!pageId || parts.has(pageId) || !fragments.has(path)) continue;
-      parts.set(pageId, partOf(chrome, previewEntries, liveEntries, path));
+      parts.set(pageId, partOf(chrome, inPreview, onLive, path));
     }
   }
   return parts;

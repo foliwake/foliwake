@@ -1,5 +1,7 @@
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
 import { type CompiledGlob, globMatches } from '@foliwake/release-formats/query';
+import { isFragmentPage, type SiteChrome } from '@foliwake/release-formats/site-chrome';
+import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { parts } from '@foliwake/release-formats/redirects';
 import type { SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 import type { Store } from '@foliwake/versioned-repository/store';
@@ -32,6 +34,7 @@ interface Policy {
 export function brokerRedirects(
   records: BrokerRecords,
   readAccess: ReturnType<typeof brokerAccess>,
+  readChrome: (release: SiteReleaseRecord) => Promise<SiteChrome | null>,
   { site, verifyToken, emergencyDeny }: Policy,
 ): RedirectLookup {
   let cached: { code: string; config: AccessConfig | null } | undefined;
@@ -53,7 +56,13 @@ export function brokerRedirects(
     const key = `content-releases/${release.content_release}.json`;
     const { entries } = await records.readImmutable<{ entries: BrokerPages }>(key);
     if (Object.hasOwn(entries, path)) return null;
-    if (rule.destination && !Object.hasOwn(entries, parts(rule.destination).path)) return null;
+    if (rule.destination) {
+      const target = parts(rule.destination).path;
+      if (!Object.hasOwn(entries, target)) return null;
+      if (release.redirects.format === PREFIX_SCHEMA && isFragmentPage(await readChrome(release), entries, target)) {
+        return null;
+      }
+    }
     return rule;
   };
 }

@@ -578,13 +578,15 @@ Additive: no migration of stored records.
     reads whole. More refuses the operation (`PUBLISH_SITEMAP_LIMIT`); nothing is truncated. An `access.yaml` that is
     listed and cannot be used refuses it too (`PUBLISH_INDEX_INVALID`).
   - Right before every write of the live reference, the first, one sent again by recovery and one of a replacement, the
-    listed `access.yaml`, the manifest and each file must be in the store and match their digests. Else the operation
+    listed `access.yaml` of code that asks for a sitemap, and the manifest and each file that the release names, must be
+    in the store and match their digests. This holds for a release without files too, also with `none: off`. Else the operation
     fails (`PUBLISH_INDEX_INVALID`) and live is unchanged, also for a rollback: started again, it is built anew.
   - **Rollbacks.** Both kinds build the sitemap from their final content and code like every other operation, and ask
     nothing: a rollback opens pages again, and a person confirmed it. So the sitemap never lists a page that a stranger
-    cannot open by the rules of the same release. When the sitemap cannot be planned or stored
-    while the release of a rollback is built, that release has none (`none: off`, with the origin) and the message says
-    why; the next publication tries again. The checks of content and code are not relaxed by this.
+    cannot open by the rules of the same release. When the list cannot
+    be planned within its limits, or its files cannot be stored, while the release of a rollback is built, that release
+    has none (`none: off`, with the origin) and the message says why; the next publication tries again. A listed
+    `access.yaml` that is lost or damaged is no such reason: it is code, and fails the rollback.
   - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
     right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
     is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.
@@ -819,6 +821,8 @@ Variant: an operation that never committed and whose base predates the rollback 
 `op_example_08` above: a new site release that **copies an earlier (content, code) pair**, with `parent` = the current live release and `kind: rollback_full`. Live moves forward to a new generation; nothing points "backward", and the rolled-back releases stay in history and storage. Invalidation covers paths whose entry differs between the two content releases (including added or removed paths), plus all HTML if the code release differs. The target's `indexes` and `sitemap` manifests are copied unchanged (verified first, §3.7); index targets whose digest differs from live, and `/sitemap.xml` when it differs, are purged too.
 
 Full rollback also restores the verified [redirect table](redirects.md) and invalidates changed old addresses.
+A full rollback or its recovery checks readers when the target requires a higher format than live.
+If that check fails, rollback is refused in full. With prefixes, page, code or rule changes purge all mutable entries.
 A different table digest alone warrants a new release. [Rollback comparison](release-diff.md#redirects) shows
 which rules return and which disappear.
 

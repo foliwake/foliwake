@@ -96,7 +96,7 @@ test('waiting code whose table no snapshot has yet: the next sync asks for the t
 
 test('sync keeps the old and new inputs when a different source waits in preview', async (t) => {
   const tables = { ...folderReading(''), tables: () => folderTables(cwd, ['content', 'editorial']) };
-  const redirects = { delivery: async () => true, tables };
+  const redirects = { supportsFormat: async () => true, tables };
   const { cwd, publisher, publish, prepareCode, release, store } = await workspace(t, undefined, { redirects });
   await mkdir(path.join(cwd, 'editorial'));
   committed(await publish(committed(await publisher.preview()), ['new']));

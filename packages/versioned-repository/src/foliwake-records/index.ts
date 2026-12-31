@@ -26,8 +26,6 @@ export {
   createRecordReader,
   entryDigest,
   entryObjectKeys,
-  findEntry,
-  liveEntryDigest,
   liveRefRecord,
   markdownKey,
   newOperationId,
@@ -67,6 +65,7 @@ export {
 } from './records.js';
 export type { RedirectManifest } from './release-fields.js';
 export { type OperationRecords, createOperationRecords } from './operation-records.js';
+export { findEntry, liveEntryDigest, pagesById, type PagesById, type PlacedEntry } from './page-lookup.js';
 export { isSharedMediaKey } from './media-keys.js';
 export { createRawReader, type RawReader, type RawRecordResult } from './reader.js';
 export {
