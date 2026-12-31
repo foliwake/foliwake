@@ -10,6 +10,7 @@
 
 export * from './types/errors';
 export * from './types/session';
+export * from './types/engine-updates';
 export * from './types/project';
 export * from './types/plugins';
 export * from './types/cdn';

@@ -461,6 +461,9 @@ export function createFixtureApi(options = {}) {
       return [204, undefined];
     }
     if (session.installation === false) return orgAdminRoute(method, pathname, req);
+    if (pathname === '/api/engine-updates' && method === 'GET') {
+      return [200, { status: { state: 'off' }, notice: null }];
+    }
     // ---- Worker B: setup drafts — FIXTURE stubs (in memory; no file, bucket, Git or CMS is touched;
     // checks answer "fixture" results; preview and storage preparation need a real `foliwake admin`).
     if (pathname === '/api/site-id-rules' && method === 'GET') {

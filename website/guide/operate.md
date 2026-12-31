@@ -42,6 +42,9 @@ counts the commits on `main` up to the image: of two official images, the one wi
 The version and the labels are what the builder of the image wrote, not a proof. Anybody can build an image with the
 same ones. Trust an image for where you pulled it from: `ghcr.io/foliwake/foliwake`, and its digest.
 
+How the server learns of a newer engine, what it asks for that, and how to turn it off:
+[versions and updates](/guide/versions-and-updates).
+
 ## Commands on the server {#server-commands}
 
 `foliwake docker exec -- <command>` runs a command inside the server's container, on the computer that runs the

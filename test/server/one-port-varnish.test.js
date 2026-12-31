@@ -73,6 +73,7 @@ describe('foliwake server writes the VCL of its own Varnish and BANs it', () => 
     for (const name of Object.keys(env)) if (name.startsWith('FOLIWAKE_')) delete env[name];
     delete env.MYTEST__PREVIEW_TOKEN;
     Object.assign(env, {
+      FOLIWAKE_NO_UPDATE_CHECK: '1',
       FOLIWAKE_DATA_DIR: path.join(dir, 'data'),
       FOLIWAKE_PORT: String(target.port),
       FOLIWAKE_OWNER_EMAIL: target.ownerEmail,

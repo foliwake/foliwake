@@ -1,6 +1,7 @@
 // The account in the topbar: who is signed in and their role (said once, here), the theme, this account's
 // signed-in computers (each with Sign out), Sign out and which engine the server runs.
 import { ChevronDown, Laptop, LogOut } from 'lucide-react';
+import { useEffect } from 'react';
 
 import type { AdminApi } from '../api/client';
 import type { CoreClient } from '../api/core';
@@ -66,12 +67,17 @@ interface AccountMenuProps {
   email: string;
   role: string;
   onSignOut: () => void;
+  /** Called each time the menu opens. */
+  onOpen?: () => void;
   /** Lists the signed-in computers in the menu (left out: only the link to their screen). */
   core?: CoreClient;
 }
 
-export function AccountMenu({ api, email, role, onSignOut, core }: AccountMenuProps) {
+export function AccountMenu({ api, email, role, onSignOut, core, onOpen }: AccountMenuProps) {
   const popover = usePopover();
+  useEffect(() => {
+    if (popover.open) onOpen?.();
+  }, [popover.open, onOpen]);
   return (
     <div className="relative ml-auto" onKeyDown={popover.onKeyDown} data-testid="session-account">
       <button

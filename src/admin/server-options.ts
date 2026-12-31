@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 
 import type { Env } from '@foliwake/release-formats/brand';
 import type { ServerAuth } from '../auth/server-auth.js';
+import type { EngineUpdates } from '../engine-updates/index.js';
 import type { AdminHistory } from '../history/admin.js';
 import type { AdminRuntimeOptions } from './code-rollout.js';
 import type { LargeChecks } from '../files/upload/large-checks.js';
@@ -54,6 +55,8 @@ export interface AdminOptions {
   localStorageRoot?: string | null;
   /** The data folder of `foliwake server`: the code checkouts in it are its own, and it cleans them. */
   dataDir?: string;
+  /** The check for a newer engine; absent: this process has none. Whoever passes it stops it. */
+  engineUpdates?: EngineUpdates;
 }
 
 export interface AdminServer {

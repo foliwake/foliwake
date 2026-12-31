@@ -21,6 +21,7 @@ export { StartError as AdminStartError } from './start-files.js';
 import { type AdminAccounts, adminAccounts, sessionView } from './account-session.js';
 import type { ServerAuth } from '../auth/server-auth.js';
 import type { CheckKind } from './checks.js';
+import { NO_UPDATES } from '../engine-updates/index.js';
 import { siteCheckRunner } from './site-checks.js';
 import { type JsonObject, isObject } from './config-file.js';
 import { ApiError } from './errors.js';
@@ -80,10 +81,17 @@ async function listenOnLoopback(server: Server, port: number): Promise<number> {
   return typeof address === 'object' && address ? address.port : 0;
 }
 
+/** The rules for the ID of a new site, by the addresses and the provisioning of the configuration. */
+async function siteIdRulesOf(configFile: string) {
+  const snapshot = await readProjectSnapshot(configFile);
+  const raw = snapshot.exists && !snapshot.parseError && isObject(snapshot.raw) ? snapshot.raw : {};
+  return siteIdRules(safeDefaults(raw.addresses), raw.provisioning !== undefined);
+}
+
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
   const configFile = await resolveConfigPath(path.resolve(options.configFile));
   const env = options.env ?? process.env;
-  const create = options.create ?? false;
+  const { create = false, engineUpdates = NO_UPDATES } = options;
   const uiDir = path.resolve(options.uiDir ?? DEFAULT_UI_DIR);
   const checkTimeoutMs = options.checkTimeoutMs ?? 10_000;
   if (!existsSync(configFile)) {
@@ -183,6 +191,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     const ctx = { ...writeCtx, actor: current.grant.principal };
     if (route === 'GET /api/project') return send(res, 200, projectView(await project()));
     if (route === 'GET /api/plugins') return send(res, 200, pluginsView(await registryOf(env)));
+    if (route === 'GET /api/engine-updates') return send(res, 200, engineUpdates.view());
     if (route === 'GET /api/cdn-providers') return send(res, 200, cdnView(await project(), env));
     if (route === 'POST /api/config/validate') return send(res, 200, await validateRequest(ctx, body));
     if (route === 'POST /api/sites') return send(res, 201, await lock.run(() => createSite(ctx, body)));
@@ -190,11 +199,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     if (route === 'POST /api/addresses/preview') return send(res, 200, await previewAddresses(ctx, body));
     if (route === 'PUT /api/project/addresses') return send(res, 200, await lock.run(() => updateAddresses(ctx, body)));
     // ---- Worker B: setup drafts and site-ID rules (behind the same session/CSRF/Origin checks above)
-    if (route === 'GET /api/site-id-rules') {
-      const snapshot = await readProjectSnapshot(configFile);
-      const raw = snapshot.exists && !snapshot.parseError && isObject(snapshot.raw) ? snapshot.raw : {};
-      return send(res, 200, siteIdRules(safeDefaults(raw.addresses), raw.provisioning !== undefined));
-    }
+    if (route === 'GET /api/site-id-rules') return send(res, 200, await siteIdRulesOf(configFile));
     if (pathname === '/api/drafts' || pathname.startsWith('/api/drafts/')) {
       const [status, payload] = await drafts.api({ method, rest: pathname.slice('/api/drafts'.length), body });
       return send(res, status, payload);

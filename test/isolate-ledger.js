@@ -33,3 +33,6 @@ if (!process.env.FOLIWAKE_CREDENTIALS_DIR) {
   process.env.FOLIWAKE_CREDENTIALS_DIR = path.join(dir, 'credentials');
   process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 }
+
+// And no server of a test asks GitHub for engine releases, however long it runs.
+process.env.FOLIWAKE_NO_UPDATE_CHECK ??= '1';

@@ -24,6 +24,7 @@ const COMMIT = `27abf9a${'0'.repeat(33)}`;
 const OFFICIAL = { kind: 'main', commit: COMMIT, position: 52, release: null };
 const VERSION = 'unreleased (27abf9a)';
 const TIMEOUT = 60_000;
+const INHERITED = ['FOLIWAKE_HOST_LEDGER_DIR', 'FOLIWAKE_CONFIG_DIR', 'FOLIWAKE_NO_UPDATE_CHECK'];
 const run = promisify(execFile);
 
 let tmp;
@@ -40,7 +41,7 @@ async function engineFolder(target) {
 
 function envOf(more = {}) {
   const inherited = Object.entries(process.env).filter(
-    ([name]) => !name.startsWith('FOLIWAKE_') || ['FOLIWAKE_HOST_LEDGER_DIR', 'FOLIWAKE_CONFIG_DIR'].includes(name),
+    ([name]) => !name.startsWith('FOLIWAKE_') || INHERITED.includes(name),
   );
   return { ...Object.fromEntries(inherited), NODE_NO_WARNINGS: '1', ...more };
 }
@@ -178,6 +179,9 @@ describe('a server of that engine', () => {
     const cookie = await signInWithLink({ port, origin }, log);
     const { body } = await request(port, `${origin}/api/session`, { headers: { cookie } });
     assert.equal(JSON.parse(body).engine, VERSION);
+    // The tests' environment turns the check for newer engines off, and the server passes that on to the dashboard.
+    const updates = await request(port, `${origin}/api/engine-updates`, { headers: { cookie } });
+    assert.deepEqual(JSON.parse(updates.body), { status: { state: 'off' }, notice: null });
   });
 
   test('records its commit and position', async () => {
