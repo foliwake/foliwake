@@ -16,7 +16,7 @@ export type RollbackCodeSteps = Pick<
   PublisherSteps,
   'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'walkChain'
 > &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'isSitemapStale'> &
   Pick<Order, 'setCodeBase' | 'codeSequenceMark'> &
   Target;
 
@@ -25,14 +25,8 @@ export function rollbackCodeOp({ db, site, ts }: PublisherCore, steps: RollbackC
   const { newIntent, guarded, terminal, requireLive, walkChain, setCodeBase, codeSequenceMark } = steps;
   const { liveCode, buildCodeTarget, commitLoop } = steps;
 
-  async function rollbackCode({
-    to,
-    requestedBy,
-    expectLive,
-    acceptWiderSitemap,
-  }: RollbackRequest = {}): Promise<PublishResult> {
+  async function rollbackCode({ to, requestedBy, expectLive }: RollbackRequest = {}): Promise<PublishResult> {
     const intent = newIntent('rollback_code', { requestedBy, rollbackTo: typeof to === 'string' ? to : null });
-    if (acceptWiderSitemap) intent.accept_wider_sitemap = acceptWiderSitemap;
     intent.code_release = typeof to === 'string' ? to : null;
     return guarded(intent, async () => {
       if (!isCodeReleaseId(to)) {
@@ -55,7 +49,7 @@ export function rollbackCodeOp({ db, site, ts }: PublisherCore, steps: RollbackC
       const sourceRepository = normalizeSourceRepository(withRevision?.record.source_repository);
       if (sourceRepository) intent.source_repository = sourceRepository;
       db.saveIntent(intent, ts());
-      if (live.sr.code_release === to) {
+      if (live.sr.code_release === to && !(await steps.isSitemapStale(intent, live))) {
         return terminal(intent, 'noop', null, `Live already uses ${to}; nothing to roll back.`);
       }
       // A rollback keeps the deployment ordering mark: an older delayed

@@ -103,14 +103,21 @@ test('a target in a folder lists what is below the folder', () => {
 
 test('there is none, with the reason: no address, no page, a deny of a route of it, a closed delivery', () => {
   const entries = entriesOf(['/a']);
-  assert.match(planSitemap(sideOf(entries), null).none, /no live address/);
-  assert.match(plan({}).none, /no page may be listed/);
-  assert.match(plan(entries, rules('allow: ["/b"]\n')).none, /no page may be listed/);
-  assert.match(plan(entries, rules('allow: ["/**"]\ndeny: ["/sitemap.xml"]\n')).none, /matches \/sitemap\.xml/);
-  assert.match(plan(entries, rules('allow: ["/**"]\ndeny: ["/sitemap-1.xml"]\n')).none, /matches \/sitemap-1\.xml/);
-  assert.match(plan(entries, { closedWithoutRules: true }).none, /closes every page/);
+  const noAddress = planSitemap(sideOf(entries), null);
+  assert.deepEqual([noAddress.build, noAddress.none], [undefined, 'no-address']);
+  assert.match(noAddress.why, /no live address/);
   const damaged = { access: accessRulesOf(digestBytes(Buffer.from('x')), null) };
-  assert.match(plan(entries, damaged).none, /missing/);
+  for (const [result, none, why] of [
+    [plan({}), 'no-pages', /no page may be listed/],
+    [plan(entries, rules('allow: ["/b"]\n')), 'no-pages', /no page may be listed/],
+    [plan(entries, rules('allow: ["/**"]\ndeny: ["/sitemap.xml"]\n')), 'closed', /matches \/sitemap\.xml/],
+    [plan(entries, rules('allow: ["/**"]\ndeny: ["/sitemap-1.xml"]\n')), 'closed', /matches \/sitemap-1\.xml/],
+    [plan(entries, { closedWithoutRules: true }), 'closed', /closes every page/],
+    [plan(entries, damaged), 'closed', /missing/],
+  ]) {
+    assert.equal(result.none, none);
+    assert.match(result.why, why);
+  }
 });
 
 test('the bytes depend on the set of pages alone, not on their order or their text', () => {

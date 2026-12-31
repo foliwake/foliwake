@@ -1,6 +1,6 @@
-// What the caches must forget when the sitemap of live changes. Its own answers are never kept (`no-store`); but an
-// address that is no file of a sitemap yet may have been answered by something else before, a 404 above all, and a cache
-// that keeps that would hide a file the index names.
+// What the caches must forget when the sitemap of live changes. Its own answers are never kept (`no-store`). But before
+// an address was one of the sitemap, something else answered it, a 404 above all. A cache that keeps that would hide a
+// file the index names.
 import { sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 

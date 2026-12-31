@@ -50,7 +50,6 @@ export function sitemapFileAt({ target, index, parts }: SitemapManifest, route: 
   return number === null ? null : (parts[number - 1]?.[1] ?? null);
 }
 
-const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /**
  * Whether `route` could name a file of the sitemap at `target` in some release: the target itself, or any part. So a
  * part that is gone, or not there yet, is answered like the others.
@@ -58,6 +57,7 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 export const isSitemapAddress = (target: string, route: string): boolean =>
   route === target || sitemapPartNumber(target, route) !== null;
 
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const FIELDS = ['access', 'index', 'origin', 'parts', 'schema', 'target', 'urls'];
 
 const isDigest = (value: unknown): value is Digest => typeof value === 'string' && DIGEST.test(value);

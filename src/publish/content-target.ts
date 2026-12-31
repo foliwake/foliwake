@@ -3,6 +3,7 @@
 // code it will go live with, and its records uploaded; the classification of the selected pages on a
 // rebase; and the component check of entries against a code release.
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
+import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { assertComponentsDeclared, assertTemplateRules, readCodeDescriptor } from './code.js';
@@ -76,8 +77,6 @@ interface TargetBasis {
   rollbackTarget: SiteReleaseId | null;
   /** rollback_full: the target's index and sitemap manifests, as they are. */
   copiedIndexes: ReleaseIndexes;
-  /** rollback_full: whether the target's code asked for a sitemap; then its settings are read. */
-  asksSitemap?: boolean;
 }
 
 /** The entries a content publish or an unpublish leaves on live, on the live code. */
@@ -258,8 +257,7 @@ export function targetRecords(
       await uploadIndexes(builtIndexes, '');
     }
     await steps.liveRedirects(intent, srRecord, live, basis.crRecord.entries);
-    const setting = basis.asksSitemap === false ? null : undefined;
-    await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries, setting);
+    await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries);
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
@@ -270,7 +268,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'releaseSitemap'> &
+  Pick<PublisherSteps, 'releaseSitemap' | 'liveCode'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
@@ -294,7 +292,6 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     const codeRelease = targetSr.code_release;
     if (targetSr.indexes) copiedIndexes.indexes = targetSr.indexes;
     if (targetSr.sitemap) copiedIndexes.sitemap = targetSr.sitemap;
-    const asksSitemap = targetSr.sitemap_files !== undefined;
     const all = new Set([...Object.keys(crRecord.entries), ...Object.keys(live.cr.entries)]);
     for (const p of all) {
       const a = live.cr.entries[p];
@@ -302,8 +299,7 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
       if (!a || !b || entryDigest(a, live.cr.html_contract) !== entryDigest(b, crRecord.html_contract)) urls.add(p);
     }
     const allHtml = codeRelease !== live.sr.code_release;
-    const rollbackTarget = rollbackTo;
-    return { crRecord, codeRelease, urls, allHtml, changed: [], rollbackTarget, copiedIndexes, asksSitemap };
+    return { crRecord, codeRelease, urls, allHtml, changed: [], rollbackTarget: rollbackTo, copiedIndexes };
   }
 
   async function basisOf(intent: PublishIntent, live: LiveState): Promise<TargetBasis> {
@@ -330,6 +326,9 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     // Query indexes of the final pair (a full rollback copies the target's, verified below),
     // and their purge scope against the base, saved with the target before commit_pending.
     const isRollback = intent.kind === 'rollback_full';
+    // Its settings say whether it asks for a sitemap. The check before the commit reads them, so it is made now.
+    const hasOtherSettings = basis.codeRelease !== live.sr.code_release && Object.hasOwn(cd.files, SITE_FILE);
+    if (isRollback && hasOtherSettings) await steps.liveCode.verify(intent.operation_id, basis.codeRelease);
     const entries = basis.crRecord.entries;
     const code = { id: basis.codeRelease, record: cd };
     const builtIndexes = isRollback ? null : await prepareIndexes({ channel: 'live', entries, code, intent });

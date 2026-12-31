@@ -130,16 +130,19 @@ test('pages that the rules close, `noindex` pages and a Worker without rules are
   assert.deepEqual((await liveSitemap(worker.store)).urls, urls('/a', '/b'));
 });
 
-test('an access.yaml that is gone from the store refuses the publication', async (t) => {
+test('an access.yaml that is gone from the store refuses the next change, by the same publisher too', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
-  const { ws, write, release } = await sitemapSite(t, { store });
+  const { publisher, publish, write, release } = await sitemapSite(t, { store });
   const { codeRelease } = committed(await release(asking(OPEN)));
+  await write('a', { text: 'its rules were read for this' });
+  committed(await publish('a'));
   const before = (await live(store)).ref;
   gone.add(codeFileKey(codeRelease, 'access.yaml'));
   await write('c');
-  const refused = await (await reopened(t, { ws, store }, { liveUrl: ORIGIN })).publish('c');
-  assert.equal(refused.code, 'PUBLISH_INDEX_INVALID');
-  assert.match(refused.message, /access\.yaml is listed by the code release and missing/);
+  for (const refused of [await publish('c'), await publisher.unpublish({ pages: ['b'], requestedBy: 'test' })]) {
+    assert.equal(refused.code, 'PUBLISH_INDEX_INVALID');
+    assert.match(refused.message, /access\.yaml is listed by the code release and missing/);
+  }
   assert.deepEqual((await live(store)).ref, before);
 });
 
@@ -212,7 +215,7 @@ test('a publication that lost the race is built again with the pages of the othe
   assert.deepEqual((await liveSitemap(store)).urls, urls('/a', '/b', '/c', '/d'));
 });
 
-test('a rollback of content builds the list again; one that shows no more than live does not ask', async (t) => {
+test('a rollback of content builds the list again and stores nothing twice', async (t) => {
   const { store, publisher, write, publish, release } = await sitemapSite(t);
   committed(await release());
   const two = (await live(store)).ref.site_release;
@@ -230,82 +233,6 @@ test('a rollback of content builds the list again; one that shows no more than l
   );
 });
 
-test('a page that was unpublished comes back into the list when live has no rule against it', async (t) => {
-  const { store, publisher, release } = await sitemapSite(t);
-  committed(await release());
-  const two = (await live(store)).ref.site_release;
-  committed(await publisher.unpublish({ pages: ['b'], requestedBy: 'test' }));
-  committed(await publisher.rollback({ to: two, requestedBy: 'test' }));
-  assert.deepEqual((await liveSitemap(store)).urls, urls('/a', '/b'));
-});
-
-test('a rollback that would show a closed page is refused, and goes on with a yes to that result only', async (t) => {
-  const { store, publisher, release, write, publish } = await sitemapSite(t);
-  const { codeRelease } = committed(await release(asking(OPEN)));
-  const open_ = (await live(store)).ref.site_release;
-  committed(await release(asking(CLOSED_B)));
-  assert.deepEqual((await liveSitemap(store)).urls, urls('/a'));
-
-  for (const rollback of [
-    (more) => publisher.rollback({ to: open_, requestedBy: 'test', ...more }),
-    (more) => publisher.rollbackCode({ to: codeRelease, requestedBy: 'test', ...more }),
-  ]) {
-    const before = await live(store);
-    const refused = await rollback();
-    assert.equal(refused.code, 'SITEMAP_WIDER', JSON.stringify(refused));
-    assert.deepEqual([refused.widerSitemap.count, refused.widerSitemap.examples], [1, ['/b']]);
-    assert.doesNotMatch(refused.message, /\/b/, 'addresses are in the details only');
-    assert.deepEqual((await live(store)).ref, before.ref);
-
-    // Something else went live meanwhile: that yes was for another live release.
-    await write('a', { text: `before ${before.ref.site_release}` });
-    committed(await publish('a'));
-    const old = await rollback({ acceptWiderSitemap: refused.widerSitemap.accept });
-    assert.equal(old.code, 'SITEMAP_WIDER');
-    assert.notEqual(old.widerSitemap.accept, refused.widerSitemap.accept);
-
-    const done = committed(await rollback({ acceptWiderSitemap: old.widerSitemap.accept }));
-    assert.equal(done.widerSitemap, undefined);
-    assert.deepEqual((await liveSitemap(store)).urls, urls('/a', '/b'));
-    committed(await release(asking(CLOSED_B)));
-  }
-});
-
-test('a rollback asks before it turns a sitemap on, and for a page that is `noindex` elsewhere now', async (t) => {
-  const { store, publisher, plain, release, write, publish } = await sitemapSite(t);
-  const { codeRelease } = committed(await release());
-  const listed = (await live(store)).ref.site_release;
-  await write('b', { path: '/moved', more: 'robots: noindex\n' });
-  committed(await publish('b'));
-  const hidden = await publisher.rollback({ to: listed, requestedBy: 'test' });
-  assert.deepEqual([hidden.code, hidden.widerSitemap?.examples], ['SITEMAP_WIDER', ['/b']]);
-
-  committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
-  assert.equal(await liveSitemap(store), null);
-  const on = await publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' });
-  assert.deepEqual([on.code, on.widerSitemap?.examples], ['SITEMAP_WIDER', ['/a']]);
-});
-
-test('an agreed rollback that was interrupted is recovered as it was agreed', async (t) => {
-  const site = await sitemapSite(t);
-  const { codeRelease } = committed(await site.release(asking(OPEN)));
-  committed(await site.release(asking(CLOSED_B)));
-  const { widerSitemap } = await site.publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' });
-  const crash = () => {
-    throw new Error('simulated crash');
-  };
-  const crashing = await open(site.ws, site.store, { liveUrl: ORIGIN, hooks: { beforeCas: crash } });
-  const request = { to: codeRelease, requestedBy: 'test', acceptWiderSitemap: widerSitemap.accept };
-  await assert.rejects(crashing.rollbackCode(request), /simulated crash/);
-  crashing.close();
-  const { operations } = await (await reopened(t, site, { liveUrl: 'https://other.example.com' })).publisher.recover();
-  assert.deepEqual(
-    operations.map(({ kind, state }) => [kind, state]),
-    [['rollback_code', 'committed']],
-  );
-  assert.deepEqual((await liveSitemap(site.store)).urls, urls('/a', '/b'), 'with the address of its start');
-});
-
 test('a migration builds the sitemap of the pages it brings', async (t) => {
   const { store, publisher, plain, write, release } = await sitemapSite(t);
   const { codeRelease } = committed(await release());
@@ -316,7 +243,9 @@ test('a migration builds the sitemap of the pages it brings', async (t) => {
   committed(
     await publisher.commitMigration({ preview: prepared.siteRelease, sourceRevision: REVISION, requestedBy: 'test' }),
   );
-  const { urls: listed } = await liveSitemap(store);
+  const { urls: listed, entry } = await liveSitemap(store);
+  assert.equal(listed.length, entry.urls);
+  assert.equal(entry.urls, Object.keys((await live(store)).cr.entries).length);
   const own = urls('/a', '/b', '/moved');
   assert.deepEqual(
     listed.filter((url) => own.includes(url)),

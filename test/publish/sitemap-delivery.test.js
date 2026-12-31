@@ -305,6 +305,28 @@ test('an emergency restriction closes the sitemap at once, in delivery and in th
   await assertShown(worker, ['/a', '/b']);
 });
 
+test('an emergency restriction made after a release holds when either rollback brings that release back', async (t) => {
+  const { store, publisher, release } = await sitemapSite(t);
+  const { codeRelease } = committed(await release(rules(OPEN)));
+  const first = (await live(store)).ref.site_release;
+  committed(await release(rules(`${OPEN}deny: ["/b"]\n`)));
+  const worker = await workerOrigin(t, store);
+  await assertShown(worker, ['/a']);
+  worker.deny.push(compileGlob('/b'));
+  for (const rollback of [
+    () => publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' }),
+    () => publisher.rollback({ to: first, requestedBy: 'test' }),
+  ]) {
+    committed(await rollback());
+    assert.deepEqual((await liveSitemap(store)).urls, [`${ORIGIN}/a`, `${ORIGIN}/b`], 'the rules open /b again');
+    assert.equal((await worker.ask('/b')).status, 403);
+    await assertRefused(worker, 403);
+    committed(await release(rules(`${OPEN}deny: ["/b"]\n`)));
+  }
+  worker.deny.pop();
+  await assertShown(worker, ['/a']);
+});
+
 test('the broker gives a route its own file only, and a token opens nothing more', async (t) => {
   const { store, release } = await sitemapSite(t);
   committed(await release(rules(OPEN)));
@@ -389,6 +411,24 @@ test('records that are damaged or do not belong together are an uncacheable 503,
       });
     }
   }
+});
+
+test('a release that goes live between delivery and broker is a 503 once, and right the next time', async (t) => {
+  const { store, release } = await sitemapSite(t);
+  committed(await release(rules(OPEN)));
+  const before = canonicalBytes((await live(store)).ref);
+  committed(await release(rules(`${OPEN}deny: ["/b"]\n`)));
+  let staleReads = 0;
+  const racing = withObject(store, 'refs/live.json', () => (staleReads-- > 0 ? before : null));
+  const worker = await workerOrigin(t, racing);
+  for (const route of FILES) {
+    staleReads = 1;
+    const res = await worker.ask(route);
+    assert.deepEqual([res.status, res.headers.get('cache-control')], [503, 'no-store'], route);
+    assert.equal(res.headers.get('retry-after'), '30');
+  }
+  await assertShown(worker, ['/a']);
+  assert.equal(worker.cache.entries.size, 0);
 });
 
 test('a Worker shows none for code without access rules, whoever built it', async (t) => {

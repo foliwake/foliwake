@@ -51,8 +51,6 @@
 //                                 value length, object or release size); nothing is truncated
 //   PUBLISH_SITEMAP_LIMIT         the sitemap of site.yaml has too many parts, an address or a file that is too large;
 //                                 nothing is truncated
-//   SITEMAP_WIDER                 a rollback whose sitemap would name pages that live does not show in it now, without
-//                                 a yes to exactly this result (sitemap-wider.ts); live is unchanged
 //   PUBLISH_DATA_LIMIT            a data file exceeds its kind's limit on the site, or the data files of the
 //                                 composed release exceed the site's `files.maxReleaseBytes`;
 //                                 nothing further is written and nothing is committed
@@ -118,7 +116,6 @@ export type PublishErrorCode =
   | 'PUBLISH_INDEX_LIMIT'
   | 'PUBLISH_INDEX_INVALID'
   | 'PUBLISH_SITEMAP_LIMIT'
-  | 'SITEMAP_WIDER'
   | 'PUBLISH_REDIRECTS_INVALID'
   | 'PUBLISH_REDIRECTS_UNSUPPORTED'
   | 'PUBLISH_SOURCE_RETIRED'

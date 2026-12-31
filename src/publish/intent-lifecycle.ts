@@ -49,6 +49,12 @@ export function toldWarnings(
   return channel === 'preview' && !COMMITTED_STATES.has(state) ? [] : warnings;
 }
 
+/** Said with the result: nobody chose to go without. */
+const sitemapNote = ({ sitemap_off: why }: PublishIntent): string | null =>
+  why === undefined
+    ? null
+    : `This release has no sitemap, because it could not be built: ${why} The next publication tries again.`;
+
 function resultSteps(core: PublisherCore) {
   const { db, ts } = core;
 
@@ -77,13 +83,12 @@ function resultSteps(core: PublisherCore) {
     if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
-    const notes = [message, COMMITTED_STATES.has(out.state) ? intent.sitemap_off : undefined].filter(Boolean);
+    const notes = [message, COMMITTED_STATES.has(out.state) ? sitemapNote(intent) : null].filter(Boolean);
     if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
-    if (intent.wider_sitemap) out.widerSitemap = intent.wider_sitemap;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (
       (intent.kind === 'code_release' || intent.kind === 'rollback_code' || intent.kind === 'site_migration') &&
