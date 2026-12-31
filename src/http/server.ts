@@ -14,9 +14,9 @@ import { approvalRoutes } from './approval-routes.js';
 import { authRoutes } from './auth-routes.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
-import { LargeChecks } from '../files/upload/large-checks.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { mediaRoutes } from './media-routes.js';
+import { checksOfListener } from './open-large-checks.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
 import { openKeyStores, openPeople } from '../accounts/people.js';
@@ -125,13 +125,6 @@ function sendFailure(runtime: CoreRuntime, req: IncomingMessage, res: ServerResp
   sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
 }
 
-/** The checks of large files of this process; why one ended without a verdict goes to the log. */
-function openLargeChecks(runtime: CoreRuntime): LargeChecks {
-  const onUnfinished = (error: unknown) =>
-    runtime.logDetail(`check of a large file not finished: ${error instanceof Error ? error.stack : String(error)}`);
-  return new LargeChecks({ onUnfinished });
-}
-
 /** Binds the listener to loopback; the port it got. */
 async function listen(server: Server, port: number): Promise<number> {
   await new Promise<void>((resolve, reject) => {
@@ -206,8 +199,8 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   if (people) options.runtime.people = people;
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(stores.keys, auth.accounts, flowOptions, Date.now, stores.ciKeys);
-  const largeChecks = openLargeChecks(options.runtime);
-  const files = { largeChecks, ...options.files };
+  const checks = checksOfListener(options.files?.largeChecks, options.runtime);
+  const files = { ...options.files, largeChecks: checks.largeChecks };
   routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
 
   return {
@@ -220,7 +213,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
         server.close(() => resolve());
         server.closeAllConnections();
       });
-      await largeChecks.close();
+      await checks.close();
       // Takes no new core work and waits for what runs (the executor of this runtime).
       await closeCore(options.runtime);
       closeStores(stores);

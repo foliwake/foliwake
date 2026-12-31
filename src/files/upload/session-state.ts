@@ -15,7 +15,7 @@ import {
   updateSession,
 } from './sessions.js';
 import { pruneSpool, removeSpool, spooledPrefix } from './spool.js';
-import { storedState } from './stored.js';
+import { storedOf } from './stored.js';
 import type { Stored } from './store-json.js';
 
 const EXPIRED = { code: 'UPLOAD_EXPIRED', message: 'The upload session expired; start the upload again.' };
@@ -64,7 +64,7 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
 async function completedIfStored(context: UploadContext, current: Stored<UploadSessionRecord>): Promise<void> {
   if (current.value.parts.length !== partCountOf(current.value)) return;
   const file = fileOfSession(context, current.value);
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  const stored = await storedOf(context, file);
   if (stored.status !== 'present') return;
   const completed = await updateSession(context.site.store, current, { state: 'complete' }, context.settings.now());
   if (!completed) throw sessionConflict();

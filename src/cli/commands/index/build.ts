@@ -1,7 +1,9 @@
 // `foliwake index build <input…> --dataset <file> --file <name> --out <file.fwix>` (design §9.3).
 import path from 'node:path';
 
-import { Args, Command, Flags } from '@oclif/core';
+import { Args, Flags } from '@oclif/core';
+
+import { DirectCommand } from '../../DirectCommand.js';
 
 const MIN_MEMORY = 1_048_576;
 
@@ -27,7 +29,7 @@ async function chosenConfiguration(configFlag: string | undefined): Promise<stri
   return choice.file;
 }
 
-export default class IndexBuild extends Command {
+export default class IndexBuild extends DirectCommand {
   static description =
     'Build one indexed file (.fwix) from CSV or JSONL rows, under the public-projection policy of a dataset ' +
     'document: only authorized columns, only public rows, an accepted schema, and no credential value that the ' +

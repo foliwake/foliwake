@@ -44,6 +44,7 @@ export class Oracle {
     this.store = store;
     this.scope = scope;
     this.phases = store.phases ?? [];
+    this.looks = store.looks ?? [];
     this.roots = rootHistory(store.log);
     this.entries = entriesOf(store.log);
     this.genesis = store.log.find((call) => call.key.endsWith('genesis.json') && call.appliedAt !== null);
@@ -128,24 +129,24 @@ export function rootsRead(oracle, invocation, deliveredAt) {
 }
 
 /** The calls of an invocation after `from` and before its next root read (the work done on that root). */
-function workOn(oracle, invocation, from, deliveredAt) {
+export function workOn(oracle, invocation, from, deliveredAt) {
   const calls = oracle.callsOf(invocation, deliveredAt).filter((call) => call.invokedAt > from.invokedAt);
   const next = calls.findIndex((call) => call.op === 'get' && call.key === EPOCH_KEY);
   return next < 0 ? calls : calls.slice(0, next);
 }
 
 /** The keys whose bytes the gets of `calls` delivered by `deliveredAt`. */
-const keysSeen = (calls, deliveredAt) =>
+export const keysSeen = (calls, deliveredAt) =>
   new Set(calls.filter((call) => bytesSeen(call, deliveredAt)).map((call) => call.key));
 
 /** Whether `keys` holds every entry of `epoch` from `first` through `last`. */
-function holdsRange(keys, epoch, first, last) {
+export function holdsRange(keys, epoch, first, last) {
   for (let at = first; at <= last; at += 1) if (!keys.has(keyOf(epoch, at))) return false;
   return true;
 }
 
 /** The lowest sequence of the root's epoch whose entry the work asked for; Infinity when it asked for none. */
-function lowestAsked(sent, root) {
+export function lowestAsked(sent, root) {
   const seqs = sent.map((call) => ENTRY_KEY.exec(call.key)).filter((m) => m !== null && m[1] === root.epoch);
   return Math.min(...seqs.map((m) => Number(m[2])));
 }
@@ -157,11 +158,12 @@ function invocationsBefore(oracle, outcome) {
   return new Set([outcome.invocation, ...earlier.map((op) => op.invocation)]);
 }
 
-/** Whether a call checked genesis for its process: a genesis get answered ok, or a founding root it created. */
-const checksGenesis = (call) =>
-  seen(call) &&
-  ((call.op === 'get' && call.key === GENESIS_KEY && call.outcome === 'ok') ||
-    (call.op === 'putCreateOnly' && call.key === EPOCH_KEY && call.outcome === 'created'));
+/** Whether a call read genesis for its process. */
+const readsGenesis = (call) => seen(call) && call.op === 'get' && call.key === GENESIS_KEY && call.outcome === 'ok';
+
+/** Whether an invocation founded the journal before `before`: its founding root was created, or read back. */
+const hasFounded = (oracle, invocation, before) =>
+  rootWrites(oracle, { invocation, deliveredAt: before }).some(({ call }) => call.op === 'putCreateOnly');
 
 /**
  * Whether the outcome's process had checked genesis before `call`: by its own earlier calls, or those of the
@@ -171,7 +173,8 @@ const checksGenesis = (call) =>
 function genesisCheckedBefore(oracle, outcome, call) {
   const names = invocationsBefore(oracle, outcome);
   const before = (earlier) => names.has(earlier.invocation) && earlier.answeredAt < call.invokedAt;
-  return oracle.store.log.some((earlier) => before(earlier) && checksGenesis(earlier));
+  if (oracle.store.log.some((earlier) => before(earlier) && readsGenesis(earlier))) return true;
+  return [...names].some((invocation) => hasFounded(oracle, invocation, call.invokedAt));
 }
 
 /**
@@ -202,20 +205,42 @@ export function phaseOf(oracle, call) {
   return oracle.phases.filter(began).at(-1);
 }
 
+/** How many entries the engine applies between two checks of its deadline (contract §3.4). */
+const APPLIED_PER_CHECK = 1024;
+
+/** The looks at the clock the invocation took after `order` and before its delivery, in order. */
+export const looksAfter = (oracle, { invocation, deliveredAt = Infinity }, order) =>
+  oracle.looks.filter((look) => look.invocation === invocation && look.after >= order && look.after < deliveredAt);
+
+/**
+ * Whether the engine saw the deadline of `work` pass while it applied the `count` entries its reads gave: it checks
+ * its clock before the first of them and every so many after it, and one of those looks found the time over. A machine
+ * that stands still for a moment ends so a work whose reads were all in time; a later look is no check of it.
+ */
+export function sawDeadlinePass(oracle, outcome, work, reads, count) {
+  if (work === undefined) return false;
+  const last = Math.max(...reads.map((call) => call.answeredAt));
+  const checks = looksAfter(oracle, outcome, last).slice(0, Math.ceil(count / APPLIED_PER_CHECK));
+  return checks.some((look) => look.ms >= work.endsAtMs);
+}
+
 /**
  * Whether the work on a root authenticated its entries through the tip, `seq` among them: no read of that work
  * answered as failed (a failed read stops a walk or a catch-up before anything of it is applied), every answered read
  * ended before the deadline of that work, be it readiness, a round or the reconciliation (phaseOf; a read the engine
- * did not send at its deadline leaves no call in the log), and the chain it applies was delivered whole
- * (chainAuthenticated).
+ * did not send at its deadline leaves no call in the log), the engine did not find that deadline passed as it
+ * applied them (sawDeadlinePass), and the chain it applies was delivered whole (chainAuthenticated).
  */
-function authenticatedFrom(oracle, outcome, read, seq) {
+export function authenticatedFrom(oracle, outcome, read, seq) {
   const { deliveredAt } = outcome;
-  const cutoff = (phaseOf(oracle, read.call)?.endsAtMs ?? Infinity) - MARGIN_MS;
+  const phase = phaseOf(oracle, read.call);
+  const cutoff = (phase?.endsAtMs ?? Infinity) - MARGIN_MS;
   const sent = workOn(oracle, outcome.invocation, read.call, deliveredAt).filter((call) => call.op === 'get');
   const work = sent.filter((call) => seen(call, deliveredAt));
   if (work.some((call) => call.outcome !== 'ok' && call.outcome !== 'missing')) return false;
   if (work.some((call) => !(call.doneAtMs < cutoff))) return false;
+  const count = read.root.tip.seq - Math.min(lowestAsked(sent, read.root), read.root.tip.seq) + 1;
+  if (sawDeadlinePass(oracle, outcome, phase, work, count)) return false;
   const checkedBefore = () => genesisCheckedBefore(oracle, outcome, read.call);
   return chainAuthenticated(sent, read.root, seq, deliveredAt, checkedBefore);
 }
@@ -226,58 +251,35 @@ function authenticatedFrom(oracle, outcome, read, seq) {
  * catch-up its suffix), whatever the deadline. A necessary condition for an answer it gives, never a proof that it
  * applied the record: bytes of the record's entry alone say neither that it is the first record nor how it replays.
  */
-function knowableFrom(oracle, outcome, read, seq) {
+export function knowableFrom(oracle, outcome, read, seq) {
   const sent = workOn(oracle, outcome.invocation, read.call, outcome.deliveredAt).filter((call) => call.op === 'get');
   const checkedBefore = () => genesisCheckedBefore(oracle, outcome, read.call);
   return chainAuthenticated(sent, read.root, seq, outcome.deliveredAt, checkedBefore);
 }
 
 /**
- * The roots an invocation committed or saw committed: its root writes answered ok to it, or sent and then read back
- * by a read answered to it.
+ * The writes of the roots an invocation committed or saw committed: its root writes, the founding one included,
+ * answered as done to it, or sent and then read back by a read answered to it.
  */
-function rootsWritten(oracle, outcome) {
+export function rootWrites(oracle, outcome) {
   const { invocation, deliveredAt } = outcome;
-  const rootWrite = (call) => call.op === 'putIfMatch' && call.key === EPOCH_KEY;
+  const rootWrite = (call) => call.op !== 'get' && call.key === EPOCH_KEY;
   const writes = oracle.callsOf(invocation, deliveredAt).filter(rootWrite);
   const reads = oracle.seenBy(invocation, deliveredAt).filter((call) => bytesSeen(call, deliveredAt));
   const readBack = (write) => reads.some((call) => Buffer.from(call.returned).equals(write.bytes));
-  const committed = (write) => seenOutcome(write, deliveredAt) === 'ok' || readBack(write);
-  return writes.filter(committed).map((write) => parse(write.bytes));
-}
-
-/**
- * The first record of request id `id` (the outcome's own by default) that the invocation's own observations
- * established, if they did: committing its own request, or another one whose replay applied that record.
- */
-export function establishedRecord(oracle, outcome, id = outcome.request.id) {
-  for (const root of rootsWritten(oracle, outcome)) {
-    const record = oracle.held(root) ? oracle.stateOf(root).requests[id] : undefined;
-    if (record !== undefined) return record;
-  }
-  return recordOfReads(oracle, outcome, id, authenticatedFrom);
+  const isDone = (write) => ['ok', 'created'].includes(seenOutcome(write, deliveredAt));
+  const committed = (write) => isDone(write) || readBack(write);
+  return writes.filter(committed).map((call) => ({ call, root: parse(call.bytes) }));
 }
 
 /** The first record of `id` at a root the invocation read, when `holds(oracle, outcome, read, seq)` says so. */
-function recordOfReads(oracle, outcome, id, holds) {
+export function recordOfReads(oracle, outcome, id, holds) {
   for (const read of rootsRead(oracle, outcome.invocation, outcome.deliveredAt)) {
     if (!oracle.held(read.root)) continue;
     const record = oracle.stateOf(read.root).requests[id];
     if (record !== undefined && holds(oracle, outcome, read, record.seq)) return record;
   }
   return undefined;
-}
-
-/**
- * The first record of `id` the invocation could know by its delivery: a root it wrote or read back, or one it read
- * with the entries from the record through the tip delivered after.
- */
-export function knowableRecord(oracle, outcome, id = outcome.request.id) {
-  for (const root of rootsWritten(oracle, outcome)) {
-    const record = oracle.held(root) ? oracle.stateOf(root).requests[id] : undefined;
-    if (record !== undefined) return record;
-  }
-  return recordOfReads(oracle, outcome, id, knowableFrom);
 }
 
 /** Writes of an invocation that may have installed a candidate, or committed one, and have not been seen to fail. */

@@ -21,7 +21,7 @@ import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
 import { FWIX_TYPE, INDEXED_DATA, indexedFile, indexedFileOfSize, withBrokenTail } from './indexed-helpers.js';
 import * as large from './large-helpers.js';
-import { MiB, request, sha256Of, startUploadApi } from './upload-helpers.js';
+import { MiB, batch, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const { LARGE_OVER, asked, completed, downloaded, keyOf, receiptOf } = large;
 const FAKE = new URL('./check-thread-fake.mjs', import.meta.url);
@@ -49,6 +49,19 @@ function gatedPool(inner = new CheckPool({ threads: 1 })) {
     check(each) {
       pool.asked += 1;
       return gate.then(() => inner.check(each));
+    },
+    close: () => inner.close(),
+  };
+  return pool;
+}
+
+/** `inner`, and how many checks it was asked for. */
+function countedPool(inner) {
+  const pool = {
+    asked: 0,
+    check(each) {
+      pool.asked += 1;
+      return inner.check(each);
     },
     close: () => inner.close(),
   };
@@ -111,9 +124,23 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     assert.deepEqual((await completed(t, href)).body, { status: 'unverified', created: false });
   });
 
-  test('a broken tail: refused with its reason, no receipt, not downloadable; a rerun is refused again', async () => {
-    const t = await server();
+  /** Counts the reads of an object that are not of one byte: those of a check, whether it runs in the pool or before. */
+  function countingReads(bytes) {
+    const reads = { count: 0 };
+    const counting = large.withMethod(store, 'getStream', (getStream, [key, options]) => {
+      if (key === keyOf(bytes) && options?.range !== 'bytes=0-0') reads.count += 1;
+      return getStream(key, options);
+    });
+    return { reads, counting };
+  }
+
+  test('a broken tail: refused with its reason, no receipt, no download; asking again starts nothing', async () => {
+    const inner = new CheckPool({ threads: 1 });
+    const pool = countedPool(inner);
+    const t = await server({ pool });
     const broken = withBrokenTail(good);
+    const { reads, counting } = countingReads(broken);
+    t.use(counting, INDEXED_DATA);
     assert.equal((await upload(t, broken)).status, 'verifying');
     for (let round = 0; round < 2; round += 1) {
       const refused = await settled(t, broken);
@@ -121,10 +148,95 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
       assert.match(refused.message, /not a valid indexed file/);
       assert.equal(await statusOf(store, receiptOf(broken)), 'missing');
       assert.deepEqual(await downloaded(t, broken), { status: 409, code: 'FILE_NOT_VERIFIED' });
-      assert.equal((await asked(t, broken, 'upload')).status, 'verifying', 'an upload starts the check again');
+      const before = reads.count;
+      assert.deepEqual(await asked(t, broken, 'upload'), refused, 'an upload is told the same');
+      await sleep(50);
+      assert.deepEqual([pool.asked, reads.count], [1, before], 'no check was started, and nothing of the file read');
     }
-    await settled(t, broken);
     assert.ok(!store.keys().some((key) => key.startsWith('file-facts/')), 'no refusal is stored');
+  });
+
+  test('a refused file that is asked for again and again leaves the check free for others', async () => {
+    const t = await server();
+    const broken = withBrokenTail(good);
+    await upload(t, broken);
+    assert.equal((await settled(t, broken)).status, 'refused');
+    for (let round = 0; round < 3; round += 1) await asked(t, broken, 'upload');
+    await stored(good);
+    assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('an object that replaced a refused one of the same size is checked, not refused for the other', async () => {
+    const t = await server();
+    await store.putCreateOnly(keyOf(good), withBrokenTail(good), FWIX_TYPE);
+    await asked(t, good, 'upload');
+    assert.equal((await settled(t, good)).code, 'FILE_STORED_DIFFERENT');
+    const { token } = await store.get(keyOf(good));
+    assert.equal((await store.putIfMatch(keyOf(good), good, token)).status, 'ok');
+    assert.equal((await asked(t, good)).status, 'unverified', 'nothing is claimed of the new object');
+    assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('on a store that gives no marks an upload has a refused file checked again', async () => {
+    const t = await server();
+    const unmarked = large.withMethod(store, 'getStream', async (getStream, args) => {
+      const found = await getStream(...args);
+      return found.status === 'ok' ? { ...found, token: null } : found;
+    });
+    t.use(unmarked, INDEXED_DATA);
+    await store.putCreateOnly(keyOf(good), withBrokenTail(good), FWIX_TYPE);
+    await asked(t, good, 'upload');
+    assert.equal((await settled(t, good)).code, 'FILE_STORED_DIFFERENT', 'a question is told the refusal');
+    const { token } = await store.get(keyOf(good));
+    await store.putIfMatch(keyOf(good), good, token);
+    assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('a file written anew while another one is checked does not keep the refusal of the one before', async () => {
+    const pool = gatedPool();
+    const checks = new LargeChecks({ pool });
+    open.push(() => checks.close());
+    const site = { store, storage: 'a' };
+    await store.putCreateOnly(keyOf(good), withBrokenTail(good), FWIX_TYPE);
+    pool.open();
+    assert.equal(checks.start(site, blobOf(good), 'unknown'), 'verifying');
+    while (checks.known(site, blobOf(good)).status === 'verifying') await sleep(10);
+    assert.equal(checks.known(site, blobOf(good)).status, 'refused');
+    const other = await large.largeFile();
+    await stored(other);
+    assert.equal(checks.start(site, blobOf(other), 'unknown'), 'verifying');
+    assert.equal(checks.start(site, blobOf(good), 'written-now'), 'busy');
+    assert.equal(checks.known(site, blobOf(good)), null);
+  });
+
+  test('a refusal is forgotten after ten minutes: the next upload has the file checked again', async () => {
+    let clock = Date.now();
+    const t = await server({ now: () => clock });
+    const broken = withBrokenTail(good);
+    await upload(t, broken);
+    await settled(t, broken);
+    clock += 10 * 60 * 1000 - 1;
+    assert.equal((await asked(t, broken, 'upload')).status, 'refused');
+    clock += 1;
+    assert.equal((await asked(t, broken, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, broken)).status, 'refused');
+  });
+
+  test('a completion that finds a refused file stored is refused too, and its session ends', async () => {
+    const t = await server();
+    const broken = withBrokenTail(good);
+    const href = await large.sendParts(t, broken);
+    await stored(broken);
+    const other = await batch(t, [large.declaredOf(broken)], t.authorKey, 'upload');
+    assert.equal(other.body.objects[0].status, 'verifying', 'somebody else has it checked');
+    assert.equal((await settled(t, broken)).status, 'refused');
+    const { status, body } = await completed(t, href);
+    assert.deepEqual([status, body.error.code], [409, 'CONTENT_DATA_INVALID']);
+    const session = await (await request(t, href)).json();
+    assert.equal(session.state, 'refused');
   });
 
   test('only a file this upload wrote is not hashed again; one found in the store is', async () => {

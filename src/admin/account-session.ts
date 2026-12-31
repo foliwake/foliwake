@@ -14,6 +14,7 @@ import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
 import type { ServerAuth } from '../auth/server-auth.js';
 import type { Grant } from '../core/index.js';
 import { clientKeyFor } from '../http/wire.js';
+import { engineIdentity } from '../shared/engine-identity.js';
 
 export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
 
@@ -27,6 +28,17 @@ export interface AdminSession {
 }
 
 export type SessionAnswer = { kind: 'signed-in'; session: AdminSession } | { kind: 'signed-out' } | { kind: 'refused'; message: string };
+
+/** `GET /api/session`: who is signed in, and which engine they use; or where to sign in. */
+export function sessionView(answer: SessionAnswer, signInUrl: () => string): object {
+  if (answer.kind !== 'signed-in') {
+    const refusal = answer.kind === 'refused' ? { error: answer.message } : {};
+    return { authenticated: false, signIn: signInUrl(), ...refusal };
+  }
+  const { csrf, email, grant } = answer.session;
+  const engine = engineIdentity().version;
+  return { authenticated: true, csrf, email, installation: grant.installation, engine };
+}
 
 const SESSION_COOKIE = /(?:^|;\s*)((__Host-)?better-auth\.session_token=([^;]+))/g;
 /**

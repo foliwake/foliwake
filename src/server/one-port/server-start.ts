@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { engineIdentity } from '../../shared/engine-identity.js';
+import type { EngineRecord } from '../backup/manifest.js';
 import { publishFile } from '../../shared/publish-file.js';
 
 const START_FILE = '.server-start.json';
 
 export interface ServerStartRecord {
-  engine: { version: string; build: string | null };
+  /** A record that an older engine wrote has neither the commit nor the position. */
+  engine: EngineRecord;
   startedAt: string;
   /** The image as the instance's settings named it (FOLIWAKE_IMAGE); null outside `foliwake docker`. */
   image: string | null;

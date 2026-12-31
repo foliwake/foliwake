@@ -28,7 +28,13 @@ export {
   type ByteRangeAnswer,
 } from './byte-ranges.js';
 export { MultipartUploadGone, StoreError, type StoreErrorKind } from './errors.js';
-export { putImmutable, putImmutableStream, type StreamSource } from './immutable.js';
+export {
+  createImmutable,
+  putImmutable,
+  putImmutableStream,
+  requireSameStored,
+  type StreamSource,
+} from './immutable.js';
 export { onStoreIntegrityFailure, reportStoreIntegrityFailure } from './integrity-events.js';
 export {
   checkStoredBytes,

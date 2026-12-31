@@ -5,7 +5,7 @@ import { BRAND } from '@foliwake/release-formats/brand';
 /** A command could not settle which configuration to use. */
 export class ConfigSelectionError extends Error {
   constructor(
-    readonly code: 'CONFIG_REQUIRED' | 'CONFIG_UNTRUSTED' | 'CONFIG_UNREADABLE',
+    readonly code: 'CONFIG_REQUIRED' | 'EMPTY_NAME' | 'CONFIG_UNTRUSTED' | 'CONFIG_UNREADABLE',
     message: string,
   ) {
     super(message);
@@ -18,6 +18,14 @@ export class ConfigRequiredError extends ConfigSelectionError {
   constructor() {
     super('CONFIG_REQUIRED', `This command needs a project configuration: pass --config <file>, set ${BRAND.envPrefix}CONFIG, or run it in a folder with ${BRAND.command}.config.json. To create one, run \`${BRAND.command} admin --config ${BRAND.command}.config.json --create\` or follow docs/quickstart.md.`);
     this.name = 'ConfigRequiredError';
+  }
+}
+
+/** `--config` was given with nothing in it. Not CONFIG_REQUIRED: that some commands take as "there is no project". */
+export class ConfigEmptyError extends ConfigSelectionError {
+  constructor() {
+    super('EMPTY_NAME', '--config is empty: name the configuration file.');
+    this.name = 'ConfigEmptyError';
   }
 }
 

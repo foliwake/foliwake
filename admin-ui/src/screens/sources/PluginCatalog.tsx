@@ -1,7 +1,7 @@
 // The plugins on this server: installed, unavailable, disabled by configuration and planned.
 import { useApp } from '../../app-context';
 import { isInstalled, type DisabledPlugin, type UnavailablePlugin } from '../../api/types';
-import { capabilitiesText, notChoosable } from './PluginPicker';
+import { capabilitiesText, notChoosable, pluginVersionText } from './PluginPicker';
 
 import { Note } from '@/components/note';
 import { Badge } from '@/components/ui/badge';
@@ -52,7 +52,7 @@ export function PluginCatalog() {
             </span>
             <div className="grid min-w-0 gap-1 [&_h4]:text-sm [&_h4]:font-semibold [&_p]:text-muted-foreground [&_p]:text-xs">
               <h4>
-                {p.displayName} <span className="text-muted-foreground">{p.packageVersion}</span>
+                {p.displayName} <span className="text-muted-foreground">{pluginVersionText(p)}</span>
               </h4>
               <p>
                 <Badge variant="good">Installed</Badge> {p.package ?? 'bundled'} · API {p.apiVersion} ·{' '}

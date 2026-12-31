@@ -105,7 +105,7 @@ export function PluginPicker({
             />
             <span>
               <strong>{p.displayName}</strong>{' '}
-              {isInstalled(p) ? <span className="text-muted-foreground">{p.packageVersion}</span> : null}
+              {isInstalled(p) ? <span className="text-muted-foreground">{pluginVersionText(p)}</span> : null}
               {!isInstalled(p) ? <NotChoosableText plugin={p} /> : <small>{capabilitiesText(p)}</small>}
             </span>
           </label>
@@ -132,6 +132,10 @@ export const ORIGIN_TEXT: Record<PluginOrigin, string> = {
   shipped: 'shipped with the engine',
   package: 'installed package',
 };
+
+/** A bundled plugin has no version of its own: it is the engine's. */
+export const pluginVersionText = (p: PluginDescriptor): string =>
+  p.origin === 'bundled' ? 'part of Foliwake' : p.packageVersion;
 
 export const capabilitiesText = (p: PluginDescriptor): string =>
   `${p.capabilities.readMode === 'immutable-revision' ? 'Pinned revisions' : 'Reads the current state'} · ${p.capabilities.media ? 'images' : 'no images'} · ${ORIGIN_TEXT[p.origin]}`;

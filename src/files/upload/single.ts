@@ -4,18 +4,20 @@
 // way only, at most its kind's limit, and stored at its key of the private class (originals.ts).
 import { createHash } from 'node:crypto';
 
-import { putImmutable } from '@foliwake/versioned-repository/store';
+import { createImmutable, requireSameStored } from '@foliwake/versioned-repository/store';
 
+import { requireStreamFor } from '../../store/whole-reads.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { memorySource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
 import type { FileFacts } from '../facts.js';
+import { holdingBody } from './body-budget.js';
 import type { UploadContext } from './context.js';
 import { withWayOut } from './catalog-files.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { writeReceipt } from './receipts.js';
 import { inStepTime } from './step-time.js';
-import { checkStored } from './stored.js';
+import { heldByRead } from './stored.js';
 
 export type SingleOutcome = { status: 'present'; created: boolean } | { status: 'refused'; refusal: Refusal };
 
@@ -55,11 +57,25 @@ async function storeBody(
   if (checked.refusal) return { status: 'refused', refusal: checked.refusal } as SingleOutcome;
   ends.throwIfAborted();
   const { store } = context.site;
-  const written = await putImmutable(store, file.key, body, file.format.contentType);
-  // An object that was there already is read and hashed before a receipt names it (stored.ts), never by its ETag.
-  const problem = written.created ? null : await checkStored(store, file, context.run);
-  if (problem) return { status: 'refused', refusal: problem } as SingleOutcome;
+  const { created, digest } = await createImmutable(store, file.key, body, file.format.contentType);
+  if (!created) await requireStoredAlready(context, file, digest, ends);
   ends.throwIfAborted();
   await writeReceipt(store, file, checked.facts);
-  return { status: 'present', created: written.created } as SingleOutcome;
+  return { status: 'present', created } as SingleOutcome;
+}
+
+// An object that was there already is hashed before a receipt names it, never taken by its ETag. With the same hash it
+// has the bytes whose format was checked just now. A file that is never held whole is not read on a store that cannot
+// stream it. What the store holds of it counts beside the body: without room for
+// both the request is refused at once, as it has its body in the budget itself and may not wait.
+async function requireStoredAlready(
+  { site: { store }, bodies }: UploadContext,
+  file: DeclaredFile,
+  digest: Parameters<typeof requireSameStored>[2],
+  signal: AbortSignal,
+): Promise<void> {
+  requireStreamFor(store, file.key);
+  const held = await heldByRead(store, file);
+  signal.throwIfAborted();
+  await holdingBody(bodies, held, () => requireSameStored(store, file.key, digest, { etag: null, signal }));
 }

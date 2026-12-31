@@ -10,6 +10,8 @@ export interface SessionState {
   email?: string;
   /** Whether the account may manage the whole installation (the configuration screens). */
   installation?: boolean;
+  /** The version of the engine, as people read it. */
+  engine?: string;
   /** Signed out: where to sign in; refused: why this account cannot use the dashboard. */
   signIn?: string;
   error?: string;
