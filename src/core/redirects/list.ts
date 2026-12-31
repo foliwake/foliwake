@@ -25,7 +25,8 @@ const result = z.object({
   ...totals,
 });
 
-const cached = listCache();
+// Keep a typical 100,000-row result through its continuation requests.
+const cached = listCache(64 * 1024 * 1024);
 type Head = Awaited<ReturnType<typeof head>>;
 
 function version(release: Head) {

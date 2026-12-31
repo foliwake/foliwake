@@ -68,7 +68,7 @@ export interface SitemapFilesEntry {
 
 /** What a site release serves beside its pages: files of their own, named here by their digests. */
 export interface SiteReleaseFiles {
-  /** Private exact redirects. An older release with no manifest has no redirects. */
+  /** Private redirect table or directory. An older release with no manifest has no redirects. */
   redirects?: RedirectManifest;
   /**
    * Query indexes by target path (query-index.md §2), built with the release

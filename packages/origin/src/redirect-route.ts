@@ -41,11 +41,12 @@ export async function answerRedirect(
   ).catch(() => {
     throw new Unavailable('Could not verify redirects for the pinned release');
   });
-  if (!rule) return false;
+  if (!rule && redirects.format !== PREFIX_SCHEMA) return false;
   // On a public listener with no token verifier, honour an explicit access file for redirects too.
   // Preview credentials already authorize the whole draft, including branch views.
   const authenticatedDraft = state.channel === 'preview' && state.authToken !== null;
   const config = authenticatedDraft ? null : await accessConfigOf(state, code_release);
+  if (!rule) return false;
   let usedToken = false;
   const allowed = await allowedRedirect(path, rule, {
     config,

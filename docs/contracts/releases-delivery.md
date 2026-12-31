@@ -316,6 +316,8 @@ Provenance (Git revision, author) is recorded on the operation and site release,
 
 A site release may also pin a private [redirect table](redirects.md). Older records have no redirects.
 The table is checked on page misses. It is independent of the page record and query indexes.
+Store all private redirect parts before their root and the root before the site release. Retain the
+root and its parts together for every release that names it, including rollback targets.
 
 `site-releases/sr_example_02.json`:
 
