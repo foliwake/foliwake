@@ -34,12 +34,12 @@ an old commit publishes a numbered one. In this order `:main` is published all t
 6. 30 days after the merge, take the entry about `:main` out of `website/reference/limitations.md`. GitHub starts no
    older run again then. Before that it may: GitHub does not say whether such a run sees the new value of a variable.
 
-**If the merge does not publish `:main`** look at the digest first, as in step 4: a job that failed at the very
+**If the merge does not publish `:main`**, look at the digest first, as in step 4: a job that failed at the very
 end may have moved the name. Otherwise `:main` is the image from before.
 
 - **Again:** open the newest run of *Docker image* on `main` and choose **Re-run failed jobs**; after 3 days **Re-run
-  all jobs**, because the built image is kept no longer. An older run does not help: it leaves `:main` alone. Without the
-  variable of step 2 the run says so.
+  all jobs**, because the built image is kept no longer. An older run does not help: it leaves `:main` alone. When the
+  variable of step 2 is missing, the run says so.
 - **Back:** when it fails again and again, revert the merge in a pull request, with `IMAGE_PUBLISH_ENABLED` at `true`.
   The merge of that brings the old workflow back, and its run publishes `:main`. The old variable alone does nothing:
   the workflow on `main` does not read it. Until then `:main` stays where it is.
