@@ -1,72 +1,29 @@
 // The sitemap of site.yaml in the operations that make a site release for live: built from the final pair of content
 // and code each time, never copied, also by a rollback and after a rebase. A site without the line costs nothing
 // here: no request, no field. The files are stored and no route serves them yet.
-import { accessRulesOf } from '@foliwake/release-formats/advertised';
-import { ACCESS_FILE } from '@foliwake/release-formats/access';
-import { SITEMAP_TYPE, sitemapKey } from '@foliwake/release-formats/indexes';
-import {
-  type SitemapManifest,
-  parseSitemapManifest,
-  sitemapManifestKey,
-} from '@foliwake/release-formats/sitemap-files';
 import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
+import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 import * as timings from '../observability/timings.js';
-import { digestBytes } from '../shared/canonical.js';
-import type { CompilationCode } from './compilation-code.js';
+import { canonicalJson } from '../shared/canonical.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { boundedUploads } from './receipts.js';
-import {
-  type CodeReleaseId,
-  type ContentReleaseRecord,
-  type SiteReleaseRecord,
-  JSON_TYPE,
-  codeFileKey,
-  codeReleaseKey,
-} from './records.js';
+import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapBuild, type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
-import { type LiveSitemap, widerSitemap } from './sitemap-wider.js';
-import type { UploadSession } from './upload-session.js';
+import { type SideSteps, sitemapSides } from './sitemap-sides.js';
+import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
+import { widerSitemap } from './sitemap-wider.js';
 
-type Entries = ContentReleaseRecord['entries'];
+export type SitemapStepOptions = SideSteps & SitemapStoreSteps;
 
-/** A pair of content and code. `setting`: its `sitemap` line, when the caller has read the code. */
-interface Pair {
-  code: CodeReleaseId;
-  entries: Entries;
-  setting?: SitemapSetting | null;
-}
+const OFF_NOTE =
+  'The code that was live is damaged, so it is not known which pages its sitemap showed. This release has no ' +
+  'sitemap; the next publication or code release builds it again.';
 
-export interface SitemapStepOptions extends Pick<CompilationCode, 'chromeOf' | 'sitemapOf'> {
-  closedWithoutRules: boolean;
-  uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
-  forEachBounded: ReturnType<typeof boundedUploads>['forEachBounded'];
-}
-
-type SideOf = (pair: Pair) => Promise<SitemapSide | null>;
-
-/** Reads what the sitemap of a pair depends on; null: its code asks for none. */
-function sideReader({ store, readRecord }: PublisherCore, steps: SitemapStepOptions): SideOf {
-  const { chromeOf, sitemapOf, closedWithoutRules } = steps;
-
-  async function accessOf(code: CodeReleaseId) {
-    const { files } = await readRecord('code-release', codeReleaseKey(code));
-    const accessDigest = Object.hasOwn(files, ACCESS_FILE) ? files[ACCESS_FILE]! : null;
-    // A store that cannot answer throws here: only an object that is not there is a missing file.
-    const object = accessDigest === null ? null : await store.get(codeFileKey(code, ACCESS_FILE));
-    return { accessDigest, access: accessRulesOf(accessDigest, object?.status === 'ok' ? object.body : null) };
-  }
-
-  return async ({ code, entries, setting }) => {
-    const asked = setting === undefined ? await sitemapOf(code) : setting;
-    if (asked === null) return null;
-    return { setting: asked, entries, ...(await accessOf(code)), chrome: await chromeOf(code), closedWithoutRules };
-  };
-}
+const originOf = (intent: PublishIntent): string | null => intent.live_origin ?? null;
 
 function planOf(side: SitemapSide, code: CodeReleaseId, origin: string | null): Promise<SitemapPlan> {
   if (side.access.state === 'unreadable') {
@@ -76,45 +33,29 @@ function planOf(side: SitemapSide, code: CodeReleaseId, origin: string | null): 
   return timings.phase('sitemap.build', async () => planSitemap(side, origin));
 }
 
-/** The upload of the files, before the site release that names them. */
-function sitemapUploads({ store }: PublisherCore, { uploadSession, forEachBounded }: SitemapStepOptions) {
-  // What live has now. Without it every file is sent: the store refuses a second copy.
-  async function liveManifest(live: LiveState): Promise<SitemapManifest | null> {
-    const digest = live.sr.sitemap_files?.manifest;
-    if (digest === undefined) return null;
-    const object = await store.get(sitemapManifestKey(digest));
-    if (object.status !== 'ok' || digestBytes(object.body) !== digest) return null;
-    return parseSitemapManifest(object.body);
-  }
-
-  return async function upload({ manifest, files }: SitemapBuild, live: LiveState): Promise<void> {
-    const known = await liveManifest(live);
-    const digests = known === null ? [] : [known.index, ...known.parts.map(([, digest]) => digest)];
-    // The files of live are looked at before anything is sent, and one that is gone is stored again.
-    const session = uploadSession(new Set(digests.map((digest) => sitemapKey(digest))));
-    await forEachBounded(files, async ({ digest, bytes }) => {
-      await session.put(sitemapKey(digest), bytes, SITEMAP_TYPE);
-    });
-    await session.put(sitemapManifestKey(manifest.digest), manifest.bytes, JSON_TYPE);
-  };
+/** What the site release says: always the address, and the files when there are any. */
+function entryOf({ setting }: SitemapSide, origin: string | null, build?: SitemapBuild): SitemapFilesEntry {
+  return build?.entry ?? { origin, target: setting.target, parts: 0, urls: 0 };
 }
 
 const isRollback = ({ kind }: PublishIntent): boolean => kind === 'rollback_full' || kind === 'rollback_code';
 
-/** The live release for the question of a rollback (sitemap-wider.ts). */
-async function liveSitemapOf(sideOf: SideOf, { srId, sr, cr }: LiveState): Promise<LiveSitemap> {
-  const isShown = sr.sitemap_files !== undefined;
-  const sitemap = isShown ? await sideOf({ code: sr.code_release, entries: cr.entries }) : null;
-  return { id: srId, entries: cr.entries, sitemap };
-}
-
 export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
-  const sideOf = sideReader(core, options);
-  const upload = sitemapUploads(core, options);
+  const { sideOf, liveSitemapOf } = sitemapSides(core, options);
+  const { storeSitemap, requireSitemap } = sitemapStore(core, options);
 
-  async function refuseWider(intent: PublishIntent, live: LiveState, side: SitemapSide, build: SitemapBuild) {
-    const wider = widerSitemap(await liveSitemapOf(sideOf, live), side, build);
-    if (wider === null || wider.accept === intent.accept_wider_sitemap) return;
+  /** Whether a rollback may show `build`. False: live is damaged, and the release goes without a sitemap. */
+  async function mayShow(
+    intent: PublishIntent,
+    sr: SiteReleaseRecord,
+    live: LiveState,
+    side: SitemapSide,
+    build: SitemapBuild,
+  ): Promise<boolean> {
+    const now = await liveSitemapOf(live, originOf(intent));
+    if (now === null) return false;
+    const wider = widerSitemap(now, sr, side, build);
+    if (wider === null || wider.accept === intent.accept_wider_sitemap) return true;
     intent.wider_sitemap = wider;
     throw new PublishError(
       'SITEMAP_WIDER',
@@ -126,43 +67,48 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   /**
    * The sitemap of the release `sr` is about to be: its files stored, its field set. A rollback that would show more
    * than live does is refused here, before anything of the release is live. `setting`: the line of the release's code,
-   * when the caller has read it.
+   * when the caller knows it (null: it has none).
    */
   async function releaseSitemap(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
     live: LiveState,
-    entries: Entries,
+    entries: ContentReleaseRecord['entries'],
     setting?: SitemapSetting | null,
   ): Promise<void> {
-    const side = await sideOf({ code: sr.code_release, entries, ...(setting === undefined ? {} : { setting }) });
+    delete intent.sitemap_manifest;
+    delete intent.sitemap_off;
+    const side = await sideOf({ code: sr.code_release, entries, setting });
     if (side === null) return;
-    const { build } = await planOf(side, sr.code_release, intent.live_origin ?? null);
-    if (build) {
-      if (isRollback(intent)) await refuseWider(intent, live, side, build);
-      await timings.phase('sitemap.upload', () => upload(build, live));
-      sr.sitemap_files = build.entry;
+    const origin = originOf(intent);
+    const { build } = await planOf(side, sr.code_release, origin);
+    const isOff = build !== undefined && isRollback(intent) && !(await mayShow(intent, sr, live, side, build));
+    if (isOff) intent.sitemap_off = OFF_NOTE;
+    sr.sitemap_files = isOff ? entryOf(side, null) : entryOf(side, origin, build);
+    if (build && !isOff) {
+      await timings.phase('sitemap.upload', () => storeSitemap(build, live));
+      intent.sitemap_manifest = build.entry.manifest;
     }
-    // Every page names its canonical address, which moved with the origin.
-    const isMoved = sr.sitemap_files?.origin !== live.sr.sitemap_files?.origin;
+    // Every page names its canonical address, which moved with the origin. A release without the field had other code.
+    const before = live.sr.sitemap_files;
+    const isMoved = before !== undefined && before.origin !== sr.sitemap_files.origin;
     if (isMoved) required(intent.invalidation, 'invalidation', intent).all_html = true;
   }
 
   /**
    * Whether live's own content and code would have another sitemap now: its address changed, or was set or removed.
-   * Then an operation that changes nothing else still makes a release.
+   * Then an operation that changes nothing else still makes a release. A site whose code does not ask costs no read:
+   * the release of one that asks has the field, also without files.
    */
-  async function isSitemapStale(
-    intent: PublishIntent,
-    { sr, cr }: LiveState,
-    setting?: SitemapSetting | null,
-  ): Promise<boolean> {
-    const code = sr.code_release;
-    const side = await sideOf({ code, entries: cr.entries, ...(setting === undefined ? {} : { setting }) });
+  async function isSitemapStale(intent: PublishIntent, { sr, cr }: LiveState): Promise<boolean> {
+    if (sr.sitemap_files === undefined) return false;
+    const origin = originOf(intent);
+    if (sr.sitemap_files.origin !== origin) return true;
+    const side = await sideOf({ code: sr.code_release, entries: cr.entries });
     if (side === null) return false;
-    const { build } = await planOf(side, code, intent.live_origin ?? null);
-    return build?.entry.manifest !== sr.sitemap_files?.manifest;
+    const { build } = await planOf(side, sr.code_release, origin);
+    return canonicalJson(entryOf(side, origin, build)) !== canonicalJson(sr.sitemap_files);
   }
 
-  return { releaseSitemap, isSitemapStale };
+  return { releaseSitemap, isSitemapStale, requireSitemap };
 }

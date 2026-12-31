@@ -517,9 +517,14 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
-- `sitemap` in `site.yaml` is checked and then refused: nothing builds a sitemap from it yet. Use the `sitemap` of
+- `sitemap` in `site.yaml` is checked and then refused. The server can build that sitemap, but no site gets one: no
+  address serves it, and neither a preview nor a comparison of releases shows it. Use the `sitemap` of
   [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
   `access.yaml`: leave closed pages out of that index yourself.
+- A rollback that would put pages into such a sitemap that live keeps out of it is refused (`SITEMAP_WIDER`). The
+  dashboard, the command line and the server's API cannot confirm it yet. The way round: roll back to a release whose
+  code has no `sitemap` line. When the live code is damaged, a rollback does not ask: it goes on without a sitemap, and
+  the next publication builds it again.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}

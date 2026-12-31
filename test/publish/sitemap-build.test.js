@@ -189,6 +189,9 @@ test('what does not fit is refused and never cut short', () => {
   refused({ partUrls: 10, parts: 2 }, /would have 3 parts; at most 2 are allowed; nothing is truncated/);
   refused({ partUrls: 1, objectBytes: 1_000 }, /has an index of \d+ bytes; at most 1000/);
   refused({ addressChars: 30 }, /an address of 38 characters; at most 30/);
+  // The addresses of the parts count too: /sitemap-1.xml is longer than the only page.
+  const short = () => plan(entriesOf(['/a']), {}, { ...SITEMAP_BUILD_LIMITS, addressChars: 30 });
+  assert.throws(short, /an address of 37 characters; at most 30/);
   assert.equal(partsOf(plan(entries, {}, { ...SITEMAP_BUILD_LIMITS, partUrls: 10, parts: 3 })).length, 3);
 });
 

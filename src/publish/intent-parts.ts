@@ -1,6 +1,7 @@
 // Parts of a stored publisher intent (db.ts PublishIntent) that other modules name on their own: the
 // source snapshots an operation was pinned with, the version a publication was reviewed against, and the
 // pages a preview left out (re-exported from db.ts), and what its sitemaps are built with.
+import type { Digest } from '../shared/canonical.js';
 import type { WiderSitemap } from './sitemap-wider.js';
 
 /** The selected snapshot a snapshot-mode source's pages were read from. */
@@ -59,4 +60,8 @@ export interface SitemapIntent {
   accept_wider_sitemap?: string;
   /** A rollback refused with SITEMAP_WIDER: what it would have shown. */
   wider_sitemap?: WiderSitemap;
+  /** The manifest the prepared release names: its files are looked at before a commit is sent again. */
+  sitemap_manifest?: Digest | undefined;
+  /** A rollback from damaged code: why its release has no sitemap. */
+  sitemap_off?: string;
 }

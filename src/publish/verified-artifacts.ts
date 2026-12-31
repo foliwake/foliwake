@@ -100,7 +100,8 @@ export async function verifyCodeArtifact(
   const artifact = phase('code.verify', () => readCodeArtifact(store, cdId));
   if (verifiedArtifacts.size >= MAX_VERIFIED) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value as string);
   verifiedArtifacts.set(key, { at: Date.now(), artifact });
-  artifact.catch(() => forgetArtifactsOf(identity)); // a failed verification: nothing of this store is trusted from memory
+  // A failed verification: nothing of this store is trusted from memory.
+  artifact.catch(() => forgetArtifactsOf(identity));
   return artifact;
 }
 
@@ -132,6 +133,7 @@ export async function rememberStoredArtifact(
   };
   const artifact = readCodeArtifact(stored, cdId);
   await artifact;
-  if (storeIntegrityGeneration(store) !== sinceGeneration) return; // a failure since the upload began: verify from the store later
+  // A failure since the upload began: verify from the store later.
+  if (storeIntegrityGeneration(store) !== sinceGeneration) return;
   verifiedArtifacts.set(`${identity}\0${cdId}`, { at: Date.now(), artifact });
 }

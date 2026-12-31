@@ -77,7 +77,8 @@ function resultSteps(core: PublisherCore) {
     if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
-    if (message) out.message = message;
+    const notes = [message, COMMITTED_STATES.has(out.state) ? intent.sitemap_off : undefined].filter(Boolean);
+    if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;

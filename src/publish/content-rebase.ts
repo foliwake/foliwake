@@ -19,7 +19,7 @@ import type { PublisherSteps } from './step-types.js';
 
 export type ContentRebaseSteps = Pick<
   PublisherSteps,
-  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop' | 'policyOf'
+  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop' | 'policyOf' | 'isSitemapStale'
 > &
   ReturnType<typeof contentTarget>;
 
@@ -28,7 +28,10 @@ export type ContentRebaseSteps = Pick<
  * a broken chain, a rollback or migration since its base, a conflicting or satisfied selection, or a
  * reviewed preview whose code is no longer live.
  */
-export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<PublisherSteps, 'terminal' | 'walkChain'>) {
+export function rebaseRefusals(
+  { readRecord }: PublisherCore,
+  steps: Pick<PublisherSteps, 'terminal' | 'walkChain' | 'isSitemapStale'>,
+) {
   const { terminal, walkChain } = steps;
 
   async function refuseRebase(intent: PublishIntent, live: LiveState): Promise<PublishResult | null> {
@@ -61,7 +64,7 @@ export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<Publis
         `Page "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
       );
     }
-    if (outcome.allSatisfied) {
+    if (outcome.allSatisfied && !(await steps.isSitemapStale(intent, live))) {
       return terminal(intent, 'noop', null, 'Live already has the requested state; nothing to commit.');
     }
     // A publication of a reviewed preview never rebases onto other live code.
