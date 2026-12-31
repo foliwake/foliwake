@@ -7,13 +7,15 @@ import {
   contentReleaseKey,
   createRecordReader,
   entryDigest,
+  pagesById as pagesOfContent,
   refKey,
   siteReleaseKey,
 } from '../publish/records.js';
 import type {
   Channel,
-  ContentEntry,
   ContentReleaseRecord,
+  PagesById,
+  PlacedEntry,
   SiteRefRecord,
   SiteReleaseId,
   SiteReleaseRecord,
@@ -37,10 +39,7 @@ export interface ChannelRelease {
   cr: ContentReleaseRecord;
 }
 
-export interface PlacedEntry {
-  path: string;
-  entry: ContentEntry;
-}
+export type { PlacedEntry } from '../publish/records.js';
 
 type Reads = Pick<Store, 'get'>;
 
@@ -65,14 +64,11 @@ export async function readChannelRelease(store: Reads, channel: Channel, id: Sit
   return { id, sr, cr };
 }
 
-/** The pages of a release by ID. */
-export function pagesById(release: ChannelRelease | null): Map<string, PlacedEntry> {
-  const pages = new Map<string, PlacedEntry>();
-  for (const [path, entry] of Object.entries(release?.cr.entries ?? {})) {
-    if (!pages.has(entry.page_id)) pages.set(entry.page_id, { path, entry });
-  }
-  return pages;
-}
+const NO_PAGES: PagesById = new Map();
+
+/** The pages of a release by ID; none without a release. */
+export const pagesById = (release: ChannelRelease | null): PagesById =>
+  release === null ? NO_PAGES : pagesOfContent(release.cr);
 
 /**
  * As the publisher compares: the preview's media keys without their `preview/` prefix, and the page's path too (a move

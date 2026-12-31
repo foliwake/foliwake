@@ -204,6 +204,25 @@ image:
 
 Field order does not matter; unknown, duplicate, missing or wrongly typed fields are errors. Supported components in HTML contract version 1: `hero` (CSS only) and `accordion` (CSS + JS; native `<details>` without JavaScript). Full rules: [content and components contract](contracts/content-components.md).
 
+## Large sites
+
+`tools/large-site` makes a site of any size (pages in several languages with fields and pictures, the same bytes for
+the same options), as a folder of Markdown and as a live release, and works on it in one process with a store in
+memory. No Docker is needed:
+
+```bash
+pnpm build
+node tools/large-site/measure.mjs --pages 5000            # milliseconds of a preview and a publication of one page
+node tools/large-site/measure.mjs --pages 5000 --count    # what they looked at: list entries, rows, JSON, requests
+node tools/large-site/measure.mjs --pages 18800 --files 2 # the work on the releases alone, without the folder
+```
+
+The tests in `test/large-site` compare the counts of the operations and lookups they name at two small sizes, and fail
+in CI when one grows faster than the site. They see walks through arrays, Maps, Sets and `Object.entries`, not a loop by
+index, and only the operations they run: a new operation or lookup over all pages needs a test of its own there.
+`FOLIWAKE_LARGE_SITE_PAGES=6000` runs the same tests at a real size. To find a page of a release by its
+ID use `findEntry` or `pagesById`: they walk the release once.
+
 ## Repository layout
 
 ```text

@@ -242,20 +242,6 @@ export function entryObjectKeys(entry: Pick<ContentEntry, 'body' | 'media' | 'ma
   return objects;
 }
 
-/** {path, entry} of the entry for page_id, or null. */
-export function findEntry(contentRelease: Pick<ContentReleaseRecord, 'entries'>, pageId: string): { path: string; entry: ContentEntry } | null {
-  for (const [entryPath, entry] of Object.entries(contentRelease.entries)) {
-    if (entry.page_id === pageId) return { path: entryPath, entry };
-  }
-  return null;
-}
-
-/** Live entry digest for page_id, or "absent". */
-export function liveEntryDigest(contentRelease: ContentReleaseRecord, pageId: string): Digest | 'absent' {
-  const found = findEntry(contentRelease, pageId);
-  return found ? entryDigest(found.entry, contentRelease.html_contract) : 'absent';
-}
-
 export function liveRefRecord({
   site,
   channel = 'live',

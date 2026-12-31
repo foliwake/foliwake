@@ -1338,6 +1338,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages), always: a site's first release under the gate gets no warning
   instead (a warning is intentionally not built). The budget is not a site setting yet, so a site
   served only by Docker origins cannot raise it, and there is no early warning at 80% of the budget.
+- Checking a picture or a data file that a page names lists the folder it is in, once for each such file, for its exact
+  letter case (`src/content/local-path.ts`). In one flat folder of many thousands of files a full preview does that for
+  every picture, so its time grows faster than the site; folders of a few hundred files do not show it.
 
 ## Delivery
 

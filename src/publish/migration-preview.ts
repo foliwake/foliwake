@@ -186,7 +186,8 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
     assertMigrationPair(withoutProblems(entries), artifact); // pages with problems are shown, and refused by the commit
     const out = await commitMigrationPreview(intent, prepared, entries, artifact, []);
     if (!succeeded(out)) return out; // a conflict or an unknown outcome says itself what to do
-    const leftOut = sourcePages.filter((pageId) => !intent.pages.includes(pageId));
+    const built = new Set(intent.pages);
+    const leftOut = sourcePages.filter((pageId) => !built.has(pageId));
     const pictures = changedPictures(
       live,
       prepared.map((p) => p.entry),
