@@ -43,6 +43,38 @@ Source,Destination,Status
 - Keep credentials and private data out of the table. Service tokens must allow both addresses. A reader without
   access to the destination gets the same answer as if the source had no row.
 
+## Move a section or add a language
+
+Suppose you moved a library into `/guides`, renamed the German folder and retired a campaign.
+Keep the exceptions in the same table as the folder moves.
+
+```csv
+Source,Destination,Status
+/library,/guides,301
+/library/*,/guides/*,301
+/library/*.html,/guides/*,301
+/library/*/index.html,/guides/*,301
+/library/map.html,/contact,302
+/de-de/*,/de/*,308
+/campaigns/*,/offers,301
+/expired/*,,410
+```
+
+- Both `/library/Maps/City.html` and `/library/Maps/City/index.html` go to `/guides/maps/city` if that page
+  is available to the reader. The folder and fixed ending are case sensitive. Only captured letters A to Z
+  become lower case. The star needs at least one segment, so the first row handles the folder itself.
+- `/library/map.html` goes to `/contact`. A missing destination on that exact row leaves the address
+  unanswered, even when a folder rule could have taken it. A page still at an old address wins over any row.
+- For a site moving under `/en`, use `/*` to `/en/*`. Give `/` its own row if needed. To drop a final
+  `.html` across the site, use `/*.html` to `/*`. Target the final page directly. Rules never run in sequence
+  on a request. For example, use `/*.html` to `/en/*` if you need both changes.
+- The longest matching folder wins. Within it a fixed last segment wins over `.html`, then the bare star.
+  A winning rule whose target is unavailable ends the search. It can start working when the page appears.
+- Look at `coverage` on the check notes and stored rows. It shows how many public pages the sample old
+  spellings reach, up to five verified pairs, pages staying in place, exact rows that win and omitted
+  exceptions. Test your own old addresses too, especially when changing case. Review the selection again
+  when taking pages off live. A page removal can expose a rule or remove a destination in the same release.
+
 ## Review and publish
 
 1. Sync the edited source if it uses snapshots. For a working folder, save the file.
@@ -164,3 +196,16 @@ For example, this adds a live Worker for the site `paper`.
 
 Use `{"url":"http://reserve.example.com","host":"paper.example.com"}` for a shared listener. Use the
 `preview` list for preview reserves. Allow HEAD requests to `/.well-known/foliwake-redirects`.
+
+### Upgrades and recovery
+
+Update the broker, delivery Worker and every origin before publishing prefixes. Update the server and finish
+pending publications with compatible readers. Keep all replicas on compatible versions. An older reader can
+return 503 on an eligible uncached redirect lookup while ordinary pages still work. A failed check can leave
+the previous table in place even when the pages publish. Check both acceptance flags.
+
+Before downgrading, publish an exact-only table or clear it, refresh preview to the same compatible format,
+and resolve all pending operations, including migrations and recovery. Keep prefix source rows out of the
+older server's inputs. Avoid rolling back to a release with prefixes on the old installation. If interrupted,
+restore compatible readers and the newer server first, run recovery, then check both channels before retrying.
+An older publisher can mistake an unsupported table for damage and omit it during a page change.

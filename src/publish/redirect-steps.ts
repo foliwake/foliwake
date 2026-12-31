@@ -81,6 +81,7 @@ async function retainedPreview(
   sr: SiteReleaseRecord,
   entries: () => Promise<Entries>,
   live: SiteReleaseRecord,
+  acceptTable: AcceptTable,
 ) {
   // A migration must never adopt a different table waiting in the ordinary preview.
   const parent = sr.parent && (await core.readRecord('site-release', siteReleaseKey(sr.parent, PREVIEW_PREFIX)));
@@ -101,9 +102,13 @@ async function retainedPreview(
   }
   const pages = await entries();
   const paths = await pagePaths(code, sr, pages);
-  const review = recheckRedirects(prior.rules.values(), paths);
+  const review = recheckRedirects(prior.rules.values(), paths, prior.rules.suppressed);
   const build = review.omitted.length ? buildRedirectObject(review) : prior;
   if (!build) return;
+  if (!(await acceptTable(intent, parent, build.manifest, review.rules))) {
+    if (parent?.redirects) throw new PublishError('PUBLISH_REDIRECTS_UNSUPPORTED', intent.redirect_report!.message!);
+    return;
+  }
   if (prefix && build === prior) sr.redirects = prior.manifest;
   else Object.assign(sr, await storeRedirects(core.store, PREVIEW_PREFIX, build));
   if (intent.redirect_report?.accepted === false) return;
@@ -180,7 +185,7 @@ function previewRedirects(
         }
       } else return;
     }
-    await retainedPreview(core, code, intent, sr, entries, live);
+    await retainedPreview(core, code, intent, sr, entries, live, acceptTable);
   }
   async function previewTable(...args: Parameters<typeof prepare>) {
     const [intent] = args;
@@ -197,10 +202,19 @@ function previewRedirects(
   return { previewTable };
 }
 
-async function rollbackRedirects({ readRecord, store }: PublisherCore, sr: SiteReleaseRecord) {
+async function rollbackRedirects(
+  { readRecord, store }: PublisherCore,
+  sr: SiteReleaseRecord,
+  intent: PublishIntent,
+  live: LiveState,
+  acceptTable: AcceptTable,
+) {
   const old = await readRecord('site-release', siteReleaseKey(sr.rollback_to as SiteReleaseId));
   const target = await readReleaseRedirects(store, '', old);
-  if (old.redirects) sr.redirects = old.redirects;
+  if (target) {
+    await acceptTable(intent, live.sr, target.manifest, target.rules.values());
+    sr.redirects = target.manifest;
+  }
   return target?.rules ?? new Map<string, StoredRule>();
 }
 
@@ -233,6 +247,31 @@ function reportLive(
   intent.redirect_report = report;
 }
 
+async function selectedTable(
+  { store, db }: PublisherCore,
+  intent: PublishIntent,
+  live: LiveState,
+  prefix: KeyPrefix,
+  source: Pick<SiteReleaseRecord, 'redirects'>,
+) {
+  try {
+    const previous = await readReleaseRedirects(store, prefix, source);
+    const waiting = occupiedRows(db, intent.redirect_selection?.occupied?.digest);
+    return { previous, waiting };
+  } catch (error) {
+    if (!prefix || onlyRedirects(intent)) throw error;
+    if (error instanceof PublishError && error.code === 'PUBLISH_REDIRECTS_UNSUPPORTED') {
+      reportFallback(intent, 'Kept live redirects. ' + error.message);
+    } else {
+      if (!live.sr.redirects) throw error;
+      damagedTable(intent, error);
+      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
+    }
+    delete intent.redirect_selection;
+    return null;
+  }
+}
+
 function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
   const { store } = core;
   async function prepareLive(
@@ -242,7 +281,7 @@ function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: Acce
     entries: Entries,
     migration?: SiteReleaseRecord,
   ): Promise<ReadonlyMap<string, StoredRule>> {
-    if (sr.operation.kind === 'rollback_full') return rollbackRedirects(core, sr);
+    if (sr.operation.kind === 'rollback_full') return rollbackRedirects(core, sr, intent, live, acceptTable);
     const selected = intent.redirect_selection;
     const current = live.sr.redirects?.digest ?? null;
     if (selected && current !== selected.base && current !== (selected.manifest?.digest ?? null)) {
@@ -259,22 +298,19 @@ function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: Acce
     const prefix = selected || migration ? PREVIEW_PREFIX : '';
     if (source.redirects === undefined) return new Map();
     const paths = await pagePaths(code, sr, entries);
-    let previous;
-    let waiting;
-    try {
-      previous = await readReleaseRedirects(store, prefix, source);
-      waiting = occupiedRows(core.db, selected?.occupied?.digest);
-    } catch (error) {
-      if (!prefix || !live.sr.redirects) throw error;
-      damagedTable(intent, error);
-      delete intent.redirect_selection;
-      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
-      // A page in this publication can still replace a source or remove a destination.
-      return prepareLive(intent, sr, live, entries);
-    }
+    const table = await selectedTable(core, intent, live, prefix, source);
+    if (!table) return prepareLive(intent, sr, live, entries);
+    const { previous, waiting } = table;
     if (!previous) return new Map();
-    const restored = restoreTable(previous.rules.values(), waiting, live.cr.entries, intent.pages, paths);
-    const review = restored?.review ?? recheckRedirects(previous.rules.values(), paths);
+    const restored = restoreTable(
+      previous.rules.values(),
+      waiting,
+      live.cr.entries,
+      intent.pages,
+      paths,
+      previous.rules.suppressed,
+    );
+    const review = restored?.review ?? recheckRedirects(previous.rules.values(), paths, previous.rules.suppressed);
     reportLive(core, intent, review, restored);
     if (restored && !restored.build) {
       delete intent.redirect_selection;
@@ -286,12 +322,13 @@ function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: Acce
     }
     const build = restored?.build ?? (review.omitted.length ? buildRedirectObject(review) : previous);
     if (!build) return new Map();
-    if (prefix && !(await acceptTable(intent, live.sr, build.manifest, review.rules))) {
+    if (!(await acceptTable(intent, live.sr, build.manifest, review.rules))) {
+      if (!prefix) throw new PublishError('PUBLISH_REDIRECTS_UNSUPPORTED', intent.redirect_report!.message!);
       delete intent.redirect_selection;
       return prepareLive(intent, sr, live, entries);
     }
-    // Recovery must verify the prepared object even though unpublishing skips the listener probe.
-    if (restored) intent.redirect_activation = true;
+    // Even an unchanged digest must be verified when recovering a replacement.
+    if (restored) intent.redirect_activation ??= true;
     if (selected?.occupied) selected.occupied.result = build.manifest.digest;
     if (prefix || build !== previous) Object.assign(sr, await storeRedirects(store, '', build));
     else sr.redirects = previous.manifest;

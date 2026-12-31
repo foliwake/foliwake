@@ -28,11 +28,13 @@ export function devMiss(cwd: string, root: string, reading: CollectionReading = 
       const input = await readRedirects(code.redirects, reading, null);
       const entries = Object.fromEntries(site.pages.map((p) => [p.path ?? '', { metadata: { fields: p.fields } }]));
       const pages = new Set(Object.keys(entries));
-      const review = compileRedirects(input, { pages, fragments: fragmentPaths(code.chrome, entries) });
+      const fragments = fragmentPaths(code.chrome, entries);
+      const review = compileRedirects(input, { pages, fragments });
       if (buildRedirectObject(review)) {
         const rules = new Map(review.rules.map((rule) => [rule.source, rule]));
-        const match = matchingRule(rules, source);
-        if (match) {
+        const match = matchingRule(Object.assign(rules, { suppressed: review.suppressed }), source);
+        const target = match?.destination && parts(match.destination).path;
+        if (match && (!target || (pages.has(target) && !fragments.has(target)))) {
           const { status, destination } = match;
           const paths = [raw, source, source.replace(/\/$/, '') || '/', match.source];
           if (destination) paths.push(parts(destination).path);

@@ -1,5 +1,7 @@
 import {
-  matchingRule,
+  exactRule,
+  isPattern,
+  PREFIX_LIMIT,
   otherSlash,
   parts,
   redirectDestination,
@@ -13,6 +15,7 @@ export interface RedirectReview {
   errors: Problem[];
   omitted: Problem[];
   notes: Problem[];
+  suppressed: Set<string>;
 }
 
 export interface PagePaths {
@@ -22,8 +25,15 @@ export interface PagePaths {
 
 function uniqueRows(input: RedirectInput, review: RedirectReview, paths: PagePaths) {
   const rules = new Map<string, LocatedRule>();
+  let patterns = 0;
   for (const rule of input.rows) {
     const { at, source } = rule;
+    if (isPattern(source)) patterns++;
+    if (isPattern(source) && patterns > PREFIX_LIMIT) {
+      const fix = 'Use at most 1,000 prefix rules across all tables.';
+      review.errors.push({ code: 'REDIRECT_PREFIX_LIMIT', at, column: 'Source', fix });
+    }
+    review.suppressed.delete(source);
     const previous = rules.get(source);
     if (previous) {
       const fix = 'Keep only one row for this address.';
@@ -35,6 +45,7 @@ function uniqueRows(input: RedirectInput, review: RedirectReview, paths: PagePat
   for (const [source, { at }] of rules) {
     if (!paths.pages.has(source) && !paths.fragments?.has(source)) continue;
     rules.delete(source);
+    review.suppressed.add(source);
     const fix = paths.fragments?.has(source)
       ? 'Remove the row or move the shared part.'
       : 'Take this page off live with the table for the row to take effect. Its destination must still work.';
@@ -57,7 +68,8 @@ function nextRule(rule: LocatedRule, rules: Map<string, LocatedRule>, paths: Pag
   if (rule.destination === null) return;
   const { path } = parts(rule.destination);
   if (paths.pages.has(path) || paths.fragments?.has(path)) return;
-  return exact ? rules.get(path) : matchingRule(rules, path);
+  if (isPattern(path)) return;
+  return exact ? rules.get(path) : exactRule(rules, path);
 }
 
 function flatten(rule: LocatedRule, end: LocatedRule, review: RedirectReview): LocatedRule {
@@ -110,10 +122,11 @@ function resolve(
 
 function checkTarget(rule: LocatedRule, paths: PagePaths, review: RedirectReview) {
   const { at, destination } = rule;
-  if (destination) {
+  if (destination && !isPattern(parts(destination).path)) {
     const { path, fragment } = parts(destination);
     if (!paths.pages.has(path) || paths.fragments?.has(path)) {
-      const fix = 'Publish the destination page or change the row.';
+      review.suppressed.add(rule.source);
+      const fix = 'Point directly to a published page. A prefix cannot complete a chain.';
       review.omitted.push({ code: 'REDIRECT_TARGET_MISSING', at, column: 'Destination', fix });
       return;
     }
@@ -126,8 +139,19 @@ function checkTarget(rule: LocatedRule, paths: PagePaths, review: RedirectReview
 }
 
 /** Revalidate final addresses without following any newly exposed slash alias. */
-export function recheckRedirects(rules: Iterable<LocatedRule>, paths: PagePaths): RedirectReview {
-  const review: RedirectReview = { accepted: true, rules: [], errors: [], omitted: [], notes: [] };
+export function recheckRedirects(
+  rules: Iterable<LocatedRule>,
+  paths: PagePaths,
+  suppressed?: ReadonlySet<string>,
+): RedirectReview {
+  const review: RedirectReview = {
+    accepted: true,
+    rules: [],
+    errors: [],
+    omitted: [],
+    notes: [],
+    suppressed: new Set(suppressed),
+  };
   const active = uniqueRows({ rows: [...rules], errors: [] }, review, paths);
   for (const rule of active.values()) checkTarget(rule, paths, review);
   return review;
@@ -139,7 +163,14 @@ export function compileRedirects(
   paths: PagePaths,
   targets: 'input' | 'stored' = 'input',
 ): RedirectReview {
-  const review: RedirectReview = { accepted: false, rules: [], errors: [...input.errors], omitted: [], notes: [] };
+  const review: RedirectReview = {
+    accepted: false,
+    rules: [],
+    errors: [...input.errors],
+    omitted: [],
+    notes: [],
+    suppressed: new Set(input.suppressed),
+  };
   const rules = uniqueRows(input, review, paths);
   if (review.errors.length) return review;
   if (targets === 'input') {

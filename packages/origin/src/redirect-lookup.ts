@@ -8,7 +8,7 @@ import {
   requestRedirectPath,
   type RedirectRule,
 } from '@foliwake/release-formats/redirects';
-import { PATH_PATTERN } from '@foliwake/release-formats/constants';
+import { PATH_MAX_LENGTH, PATH_PATTERN } from '@foliwake/release-formats/constants';
 import type { KeyPrefix, RedirectManifest } from '@foliwake/versioned-repository/foliwake-records';
 import { readBounded, type Store } from '@foliwake/versioned-repository/store';
 import type { BoundedMap } from './bounded-map.js';
@@ -31,15 +31,22 @@ export function redirectTables(
     const object = await readBounded(store, key, manifest.bytes);
     const rules = object.status === 'ok' && parseRedirectObject(object.body, manifest);
     if (!rules) throw new Unavailable('Missing or invalid redirect object');
-    // Allow for two-byte strings, the map, row objects and their private source locations.
-    cache.set(id, rules, limited ? manifest.bytes * 2 + manifest.rows * 384 : 1);
-    return rules;
+    // Keep only canonical ASCII addresses and the decision. Budget one byte per input byte
+    // plus map slots, string headers and a small row object per source, including exceptions.
+    const answers = new Map<string, RedirectRule>();
+    for (const { source, status, destination, exactOnly } of rules.values()) {
+      answers.set(source, { source, status, destination, exactOnly });
+    }
+    const table = Object.assign(answers, { suppressed: rules.suppressed });
+    const cost = manifest.bytes + (answers.size + rules.suppressed.size) * 240;
+    cache.set(id, table, limited ? cost : 1);
+    return table;
   }
 
   return async (manifest: RedirectManifest): Promise<Table> => {
     if (!validRedirectManifest(manifest)) throw new Unavailable('Invalid redirect manifest');
     const key = redirectKey(manifest.digest, prefix);
-    const id = key + ':' + manifest.bytes + ':' + manifest.rows;
+    const id = key + ':' + manifest.format + ':' + manifest.bytes + ':' + manifest.rows;
     const cached = cache.get(id) as Table | undefined;
     if (cached) return cached;
     const running = pending.get(id);
@@ -76,7 +83,7 @@ export async function allowedRedirect(path: string, rule: RedirectRule, permissi
     const address = rule.destination;
     if (![301, 302, 308].includes(rule.status) || !address || redirectDestination(address) !== address) return false;
     const target = parts(address).path;
-    if (!PATH_PATTERN.test(target) || target === canonical) return false;
+    if (target.length > PATH_MAX_LENGTH || !PATH_PATTERN.test(target) || target === canonical) return false;
     paths.add(target);
   }
   for (const address of paths) {

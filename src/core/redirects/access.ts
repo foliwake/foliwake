@@ -66,7 +66,7 @@ export function visibility(facts: CodeFacts[]) {
     return !destination || open(parts(destination).path);
   }
 
-  return { open, visible, pause };
+  return { open, visible, pause, check };
 }
 
 export type Visibility = ReturnType<typeof visibility>;

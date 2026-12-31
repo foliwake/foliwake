@@ -1,5 +1,5 @@
 // Matching is deliberately separate from page routing. A decoded legacy spelling never becomes a page request.
-import { PATH_PATTERN, RESERVED_PREFIXES } from './constants.js';
+import { PATH_MAX_LENGTH, PATH_PATTERN, RESERVED_PREFIXES } from './constants.js';
 import { CACHE_PROBE_PATH, unprefixedAssetPath } from './delivery-paths.js';
 
 export const REDIRECT_PROBE = '/.well-known/foliwake-redirects';
@@ -12,6 +12,8 @@ export interface RedirectRule {
   status: RedirectStatus;
   /** An explicit sibling still wins when it was omitted for a missing target. */
   exactOnly?: true;
+  /** Concrete matches keep their originating row for inspection. */
+  pattern?: string;
 }
 
 const RESERVED = [
@@ -56,7 +58,7 @@ export function otherSlash(path: string): string {
   return path.endsWith('/') ? path.slice(0, -1) : path + '/';
 }
 
-export function matchingRule<T extends RedirectRule>(rules: ReadonlyMap<string, T>, path: string): T | undefined {
+export function exactRule<T extends RedirectRule>(rules: ReadonlyMap<string, T>, path: string): T | undefined {
   const exact = rules.get(path);
   if (exact) return exact;
   const sibling = rules.get(otherSlash(path));
@@ -107,5 +109,95 @@ export function redirectLocation(destination: string, request: string): string {
     return withInheritedParts(destination, suffix(query));
   } catch {
     return destination;
+  }
+}
+
+export const PREFIX_LIMIT = 1000;
+const MAX_FOLDERS = 40;
+
+export function isPattern(source: string) {
+  return source.includes('*');
+}
+
+// A placeholder keeps reserved-route checks on the whole path. Replace by position, never by text.
+export function redirectSource(raw: string): string | null {
+  if (!isPattern(raw)) return redirectPath(raw);
+  if (raw.length > MAX_ADDRESS) return null;
+  const match = /^(.*?)\/\*(\.html|\/[^/*]+)?\/?$/u.exec(raw);
+  if (!match) return null;
+  const folder = match[1]!;
+  const depth = folder.split('/').length - 1;
+  if (depth > MAX_FOLDERS) return null;
+  const normalized = redirectPath(folder + '/x' + (match[2] ?? ''));
+  if (!normalized) return null;
+  const segments = normalized.split('/');
+  segments[depth + 1] = segments[depth + 1]!.replace(/^x/, '*');
+  return segments.join('/');
+}
+
+export function ruleDestination(source: string, raw: string): string | null {
+  const { path, query, fragment } = parts(raw);
+  if (!isPattern(path)) return redirectDestination(raw);
+  if (!isPattern(source) || raw.length > MAX_ADDRESS || !/\/\*\/?$/.test(path)) return null;
+  const folder = path.replace(/\/\*\/?$/, '');
+  const sample = redirectDestination(folder + '/x' + query + fragment);
+  if (!sample) return null;
+  const { path: page, query: search, fragment: hash } = parts(sample);
+  if (!PATH_PATTERN.test(page) || page.length > PATH_MAX_LENGTH) return null;
+  const pattern = page.slice(0, -1) + '*';
+  return source === pattern ? null : pattern + search + hash;
+}
+
+export type RuleIndex<T> = ReadonlyMap<string, T> & { suppressed?: ReadonlySet<string> };
+
+function* candidates(path: string) {
+  const bare = path.replace(/\/$/, '');
+  const last = bare.lastIndexOf('/');
+  const suffix = '.html';
+  const ending = bare.endsWith(suffix) && bare.length - last - 1 > suffix.length;
+  const offsets = [];
+  for (let i = 0; i >= 0 && offsets.length <= MAX_FOLDERS; i = bare.indexOf('/', i + 1)) {
+    offsets.push(i);
+  }
+  for (const offset of offsets.reverse()) {
+    const start = offset + 1;
+    if (start >= bare.length) continue;
+    const stem = bare.slice(0, start) + '*';
+    if (last > start) yield { key: stem + bare.slice(last), capture: bare.slice(start, last) };
+    if (ending) yield { key: stem + suffix, capture: bare.slice(start, -suffix.length) };
+    yield { key: stem, capture: bare.slice(start) };
+  }
+}
+
+function expand(address: string, capture: string) {
+  const { path, query, fragment } = parts(address);
+  if (!isPattern(path)) return address;
+  const folded = capture.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const page = path.slice(0, -1) + folded;
+  if (page.length > PATH_MAX_LENGTH || !PATH_PATTERN.test(page)) return;
+  const target = page + query + fragment;
+  if (redirectDestination(target) === target) return target;
+}
+
+/** Only after a page miss, on an eligible normalized path. Never continue past a winning pattern. */
+export function matchingRule<T extends RedirectRule>(rules: RuleIndex<T>, path: string): T | undefined {
+  if (rules.suppressed?.has(path)) return;
+  const exact = exactRule(rules, path);
+  if (exact) return exact;
+  const sibling = otherSlash(path);
+  if (rules.has(sibling) || rules.suppressed?.has(sibling)) return;
+  const winner = prefixWinner(rules, path);
+  if (!winner) return;
+  const { key, capture } = winner;
+  const rule = rules.get(key)!;
+  const destination = rule.destination === null ? null : expand(rule.destination, capture);
+  if (destination === undefined) return;
+  return { ...rule, source: path, pattern: key, destination };
+}
+
+export function prefixWinner(rules: RuleIndex<RedirectRule>, path: string) {
+  for (const candidate of candidates(path)) {
+    if (rules.suppressed?.has(candidate.key)) return;
+    if (rules.has(candidate.key)) return candidate;
   }
 }

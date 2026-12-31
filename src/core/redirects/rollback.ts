@@ -5,6 +5,7 @@ import { readReleaseRedirects } from '../../redirects/object.js';
 import type { Store } from '../../store/types.js';
 import type { Scrub } from '../scrub.js';
 import { type Paging, totals, windowOf } from './page.js';
+import { inspectRules } from './coverage.js';
 import { visibility } from './access.js';
 import { changeSchema, differences, showChange } from './rows.js';
 
@@ -23,7 +24,7 @@ export async function compareRollback(
   allowed: boolean,
 ) {
   const { current, target, live, to } = plan;
-  const changes = current.redirects?.digest !== target.redirects?.digest;
+  const changedTable = current.redirects?.digest !== target.redirects?.digest;
   if (!current.redirects && !target.redirects && !input.cursor) return {};
   // The page comparison stands on its own. A damaged release must not block its own rollback.
   async function read() {
@@ -33,8 +34,10 @@ export async function compareRollback(
       if (plan.code.changes) facts.push(await readCodeFacts(store, target.code_release));
       const before = await readReleaseRedirects(store, '', current);
       const after = await readReleaseRedirects(store, '', target);
-      const items = differences(before?.rules ?? new Map(), after?.rules ?? new Map());
-      return { items, access: visibility(facts) };
+      const access = visibility(facts);
+      const old = await inspectRules(before?.rules, plan.beforeEntries, facts[0], access, scrub);
+      const next = await inspectRules(after?.rules, plan.afterEntries, facts.at(-1)!, access, scrub);
+      return { items: differences(old, next), access };
     } catch {
       return null;
     }
@@ -47,5 +50,6 @@ export async function compareRollback(
   if (comparison) {
     for (const change of page) rows.push(await showChange(change, comparison.access, scrub));
   }
+  const changes = changedTable || counts.total > 0;
   return { redirects: { changes, complete, rows, ...counts } };
 }

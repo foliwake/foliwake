@@ -5,6 +5,7 @@ import { readReleaseRedirects } from '../../redirects/object.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { procedure } from '../trpc.js';
+import { inspectRules } from './coverage.js';
 import { visibility } from './access.js';
 import { listCache, visibleRows } from './list-cache.js';
 import { fingerprint, paging, totals, windowOf } from './page.js';
@@ -60,7 +61,8 @@ export const list = procedure
         if (!release) return entry;
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
-        for (const rule of table?.rules.values() ?? []) {
+        const inspected = await inspectRules(table?.rules, release.cr.entries, facts[0], access, scrub);
+        for (const rule of inspected.values()) {
           await access.pause();
           if (!(await access.visible(rule))) continue;
           const row = rowOf(rule, scrub);
@@ -70,7 +72,9 @@ export const list = procedure
       }
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
-      for (const change of differences(before?.rules ?? new Map(), after?.rules ?? new Map())) {
+      const old = await inspectRules(before?.rules, live?.cr.entries ?? {}, facts[0], access, scrub);
+      const next = await inspectRules(after?.rules, preview?.cr.entries ?? {}, facts.at(-1)!, access, scrub);
+      for (const change of differences(old, next)) {
         await access.pause();
         const row = await showChange(change, access, scrub);
         if (matches(row.before) || matches(row.after)) add(row);

@@ -1,3 +1,4 @@
+import { redirectVersion } from '@foliwake/release-formats/redirect-object';
 import type { RedirectRule } from '@foliwake/release-formats/redirects';
 import { readReleaseRedirects } from '../redirects/object.js';
 import { StoreError } from '../store/errors.js';
@@ -38,12 +39,10 @@ async function needsProbe(
   store: Store,
   intent: PublishIntent,
   prior: SiteReleaseRecord | null,
-  manifest: Manifest,
   rules: Iterable<RedirectRule>,
 ) {
-  if (!manifest.rows || intent.kind === 'unpublish' || intent.kind === 'rollback_full') return false;
   if (!prior?.redirects) return true;
-  if (prior.redirects.digest === manifest.digest) return false;
+
   const prefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
   const old = await readReleaseRedirects(store, prefix, prior).catch(() => null);
   if (!old) return true;
@@ -62,13 +61,15 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
     intent.redirect_report = { ...report, message: warning };
   }
 
-  async function check(intent: PublishIntent) {
+  async function check(intent: PublishIntent, version: number) {
     let why = 'Confirm redirect support on every origin before activation.';
     const explain = (text: string) => {
       why = text;
     };
     try {
-      if (intent.channel && (await settings.redirects?.delivery?.(intent.channel, explain))) {
+      const readers = settings.redirects;
+      const probe = readers?.supportsFormat ?? (version === 1 ? readers?.delivery : undefined);
+      if (intent.channel && (await probe?.(intent.channel, explain, version))) {
         lastFailure.delete(intent.channel);
         return;
       }
@@ -85,13 +86,19 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
     manifest: Manifest,
     rules: Iterable<RedirectRule>,
   ) {
-    if (!(await needsProbe(store, intent, prior, manifest, rules))) return true;
+    const version = redirectVersion(manifest.format);
+    if (version === 1) {
+      if (!manifest.rows || prior?.redirects?.digest === manifest.digest) return true;
+      // Every reader of an already active table supports the exact format, including during emergency rollback.
+      if (intent.kind === 'rollback_full' && prior?.redirects?.format === manifest.format) return true;
+      if (!settings.redirects?.supportsFormat && !(await needsProbe(store, intent, prior, rules))) return true;
+    }
     try {
-      await check(intent);
-      intent.redirect_activation = true;
+      await check(intent, version);
+      intent.redirect_activation = version;
       return true;
     } catch (error) {
-      if (!(error instanceof PublishError) || onlyRedirects(intent)) throw error;
+      if (!(error instanceof PublishError) || onlyRedirects(intent) || intent.kind === 'rollback_full') throw error;
       reportFallback(intent, 'Kept the previous redirects. ' + error.message);
       return false;
     }
@@ -100,8 +107,7 @@ export function activationSteps(store: Store, settings: PublisherSettings) {
   // A recovered write has lost the listener check made while composing the release.
   async function requireRedirectDelivery(intent: PublishIntent) {
     if (!intent.redirect_activation || intent.state === 'prepared') return;
-    if (intent.kind === 'unpublish' || intent.kind === 'rollback_full') return;
-    await check(intent);
+    await check(intent, intent.redirect_activation === true ? 1 : intent.redirect_activation);
   }
 
   return { acceptTable, requireRedirectDelivery, reportKnownIssue };

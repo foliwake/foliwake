@@ -1,4 +1,4 @@
-import { redirectDestination, redirectPath, type RedirectRule } from '@foliwake/release-formats/redirects';
+import { redirectSource, ruleDestination, type RedirectRule } from '@foliwake/release-formats/redirects';
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import type { ColumnRequest, RawRow, RawTable } from '@foliwake/tabular-core';
 
@@ -25,6 +25,7 @@ export interface Problem {
 }
 
 export interface RedirectInput {
+  suppressed?: ReadonlySet<string>;
   rows: LocatedRule[];
   errors: Problem[];
 }
@@ -49,10 +50,10 @@ function addRow(input: RedirectInput, from: RedirectSource, table: RawTable, row
   const statusText = cell(table, row, 'Status');
   if (path === '' && target === '' && statusText === '') return;
   const at = { ...from, row: row.at };
-  const source = path && redirectPath(path);
+  const source = path && redirectSource(path);
   const status = statusText === '' ? 301 : Number(statusText);
   if (!source) {
-    const fix = 'Give a local path outside engine routes without a query or fragment.';
+    const fix = 'Use a local path outside engine routes. A star takes an optional .html or one final segment.';
     input.errors.push({ code: 'REDIRECT_SOURCE_INVALID', at, column: 'Source', fix });
     return;
   }
@@ -65,7 +66,7 @@ function addRow(input: RedirectInput, from: RedirectSource, table: RawTable, row
     input.errors.push({ code: 'REDIRECT_STATUS_INVALID', at, column: 'Status', fix: 'Write the three digits only.' });
     return;
   }
-  const destination = target ? redirectDestination(target) : null;
+  const destination = target ? ruleDestination(source, target) : null;
   if (status === 410 ? target !== '' : !destination) {
     const fix = status === 410 ? 'Leave the destination empty for 410.' : 'Give a safe local path starting with /.';
     input.errors.push({ code: 'REDIRECT_TARGET_INVALID', at, column: 'Destination', fix });
