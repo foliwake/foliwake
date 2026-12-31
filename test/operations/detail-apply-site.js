@@ -87,7 +87,9 @@ export const records = (site) =>
 /** Every row with lists of the database: its times, and its body. */
 export const operationRows = (site) =>
   withDatabase(site, (db) => [
-    ...db.prepare('SELECT operation_id AS id, updated_at AS at, intent AS body, details_removed_at FROM operations').all(),
+    ...db
+      .prepare('SELECT operation_id AS id, updated_at AS at, intent AS body, details_removed_at FROM operations')
+      .all(),
     ...db.prepare('SELECT id, finished_at AS at, result AS body, details_removed_at FROM core_operations').all(),
   ]);
 

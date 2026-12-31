@@ -496,7 +496,10 @@ describe('the command', () => {
     assert.match(stdout, /by age: 7 days \d+\.\d MB, 14 days .*, 30 days .*, 90 days /);
     assert.match(stdout, /Setting "operationDetails": keepDays 90 \(the default\); not approved yet\./);
     assert.match(stdout, /With 90 days: /);
-    assert.match(stdout, /^Nothing was changed\. `--site <id> --apply` removes the lists of one site, after a question\.$/m);
+    assert.match(
+      stdout,
+      /^Nothing was changed\. `--site <id> --apply` removes the lists of one site, after a question\.$/m,
+    );
   });
 
   test('an unknown site is an error', T, async () => {

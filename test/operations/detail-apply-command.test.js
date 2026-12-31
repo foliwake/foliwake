@@ -41,7 +41,10 @@ describe('without somebody to ask', T, () => {
 
   test('--apply needs --site, and --yes needs --apply', async () => {
     const { file } = await filledSite(tmp);
-    for (const args of [['--apply', '--yes'], ['--site', 'docs', '--yes']]) {
+    for (const args of [
+      ['--apply', '--yes'],
+      ['--site', 'docs', '--yes'],
+    ]) {
       const { status, stderr } = gc(file, ...args);
       assert.equal(status, 2, stderr);
       assert.match(stderr, /must be provided when using/);

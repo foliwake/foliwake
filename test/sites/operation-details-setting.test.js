@@ -5,11 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 
-import {
-  daysOf,
-  keepDaysInForce,
-  operationDetailProblems,
-} from '../../dist/operations/detail-removal/retention.js';
+import { daysOf, keepDaysInForce, operationDetailProblems } from '../../dist/operations/detail-removal/retention.js';
 import { ConfigError, parseProjectConfig, selectSite } from '../../dist/sites/config.js';
 import { writeSites } from '../../dist/sites/site-writes.js';
 import { closeSiteStores, serverDatabaseFile } from '../../dist/sites/store/open.js';
@@ -63,7 +59,10 @@ test('a server: its database of sites has the same rules, and the command says w
   const store = new SqliteSiteStore(serverDatabaseFile(file));
   const { entry, revision } = await store.get('gadget');
   const writes = [{ id: 'gadget', entry: { ...entry, operationDetails: { keepDays: 6 } }, expect: { revision } }];
-  await assert.rejects(writeSites({ configFile: file, store, writes, actor: 'test', action: 'update', env }), ConfigError);
+  await assert.rejects(
+    writeSites({ configFile: file, store, writes, actor: 'test', action: 'update', env }),
+    ConfigError,
+  );
   const run = (...args) => {
     const command = ['src/cli/foliwake.js', ...args, '--config', file, '--site', 'gadget'];
     const options = { cwd: REPO, env: { ...process.env, ...env, NODE_NO_WARNINGS: '1' }, encoding: 'utf8' };

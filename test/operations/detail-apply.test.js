@@ -338,9 +338,7 @@ describe('the setting and the approval', T, () => {
       .run(JSON.stringify(sites[0]));
     writeFileSync(made.file, JSON.stringify({ ...settings, siteStore: { kind: 'sqlite' } }));
     const set = (keepDays) =>
-      server
-        .prepare('UPDATE sites SET entry = ?')
-        .run(JSON.stringify({ ...sites[0], operationDetails: { keepDays } }));
+      server.prepare('UPDATE sites SET entry = ?').run(JSON.stringify({ ...sites[0], operationDetails: { keepDays } }));
     return { ...made, server, set };
   }
 

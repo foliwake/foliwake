@@ -96,7 +96,9 @@ test('the lists are removed in batches, and a server commits between them', { ti
     const commits = (await written).trim().split('\n').map(Number);
     const longest = Math.max(...commits.slice(1).map((at, i) => at - commits[i]));
     const { batches, syncs, previews } = cleaning.removed;
-    t.diagnostic(`${batches} batches in ${cleaningMs} ms, ${peakMB} MB of memory; a writer waited ${longest} ms at most`);
+    t.diagnostic(
+      `${batches} batches in ${cleaningMs} ms, ${peakMB} MB of memory; a writer waited ${longest} ms at most`,
+    );
     assert.equal(cleaning.ended, 'done', cleaning.reason);
     assert.deepEqual([syncs, previews], [made.syncs, made.previews - 1]);
     assert.ok(batches > 10 && commits.length > batches, `${commits.length} commits beside ${batches} batches`);
