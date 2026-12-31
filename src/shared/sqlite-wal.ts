@@ -66,3 +66,17 @@ export function useWal(db: DatabaseSync, prepare: () => void = () => {}): void {
     throw error;
   }
 }
+
+/** Turns the write-ahead log on when nobody uses the database at this moment; false: somebody does. */
+export function tryWal(db: DatabaseSync): boolean {
+  const usual = Number(db.prepare('PRAGMA busy_timeout').get()?.timeout);
+  try {
+    waitAtMost(db, 0);
+    return db.prepare('PRAGMA journal_mode = WAL').get()?.journal_mode === 'wal';
+  } catch (error) {
+    if (isBusy(error)) return false;
+    throw error;
+  } finally {
+    waitAtMost(db, usual);
+  }
+}

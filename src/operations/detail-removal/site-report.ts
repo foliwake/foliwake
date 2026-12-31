@@ -8,7 +8,7 @@ import type { Site } from '../../sites/config.js';
 import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
 import type { Candidate } from './batch.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
-import { type Approval, type Cleaning, lastCleaning, readApproval } from './records.js';
+import { type Approval, type Cleaning, automaticKeepDays, lastCleaning, readApproval } from './records.js';
 import { type KeepDays, daysOf, keepDaysInForce } from './retention.js';
 import {
   type Blocker,
@@ -22,6 +22,7 @@ import {
   decide,
   groupOf,
   hasLists,
+  isUncertain,
 } from './rule.js';
 import { type ScannedSite, type StateScan, scanState } from './scan.js';
 
@@ -99,6 +100,13 @@ function numbersOf(scan: StateScan, now: number, keepDays: KeepDays): { numbers:
   return { numbers, candidates: candidatesOf(decision.removable) };
 }
 
+function automaticOf(read: FileScan | null, now: number, setting: KeepDays): InspectedSite['automatic'] {
+  const keepDays = automaticKeepDays(read?.approval ?? null, setting);
+  if (read === null || keepDays === null) return null;
+  const { removable } = decide({ facts: read.scan.facts, waiting: read.scan.waiting, now }, keepDays);
+  return { keepDays, candidates: candidatesOf(removable) };
+}
+
 const EMPTY_SCAN: StateScan = {
   facts: [],
   waiting: new Set(),
@@ -137,9 +145,12 @@ function scanOrProblem(dbPath: string, site: ScannedSite): { read: FileScan | nu
 
 const hasPublications = (facts: readonly OperationFact[]): boolean => facts.some(({ table }) => table === 'operations');
 
-/** The blockers as a report has them; null: none. */
-export const blockedBy = (blockers: readonly Blocker[]): SiteDetailReport['blocked'] =>
-  blockers.length > 0 ? { total: blockers.length, first: blockers.slice(0, NAMED_BLOCKERS) } : null;
+/** The blockers as a report has them, those that time does not solve before unfinished work; null: none. */
+export function blockedBy(blockers: readonly Blocker[]): SiteDetailReport['blocked'] {
+  if (blockers.length === 0) return null;
+  const sorted = [...blockers.filter(isUncertain), ...blockers.filter((blocker) => !isUncertain(blocker))];
+  return { total: blockers.length, first: sorted.slice(0, NAMED_BLOCKERS) };
+}
 
 /** The time before which an operation has to have ended, for lists that stay `keepDays`; null: no time is. */
 export const cutOffOf = (now: Date, keepDays: KeepDays): string | null =>
@@ -149,6 +160,10 @@ export interface InspectedSite {
   report: SiteDetailReport;
   /** The operations that the report counts as removable, the oldest first. */
   candidates: Candidate[];
+  /** What may go without asking anybody, by the setting and the approval together; null: nothing ever does. */
+  automatic: { keepDays: number; candidates: Candidate[] } | null;
+  /** Whether the database can be read and nothing in or beside it says that it may be another site's. */
+  isOwnDatabase: boolean;
 }
 
 export const reportSite = async (site: Site, now?: () => Date): Promise<SiteDetailReport> =>
@@ -161,12 +176,8 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
   const folder = await readStateFolder(site);
   const { read, blockers } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames });
   const found = read?.scan ?? EMPTY_SCAN;
-  const all = [
-    ...blockers,
-    ...folder.blockersWith(hasPublications(found.facts)),
-    ...found.blockers,
-    ...blockersOf(found.facts),
-  ];
+  const ofFolder = folder.blockersWith(hasPublications(found.facts));
+  const all = [...blockers, ...ofFolder, ...found.blockers, ...blockersOf(found.facts)];
   const { numbers, candidates } = numbersOf(found, scannedAt.getTime(), keepDays.value);
   const report = {
     site: site.id,
@@ -180,5 +191,7 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
     scannedAt: scannedAt.toISOString(),
     scanMs: Math.round(performance.now() - started),
   };
-  return { report, candidates };
+  const isForeign = ofFolder.some(isUncertain) || all.some(({ reason }) => reason === 'other-site');
+  const automatic = automaticOf(read, scannedAt.getTime(), keepDays.value);
+  return { report, candidates, automatic, isOwnDatabase: read !== null && !isForeign };
 }

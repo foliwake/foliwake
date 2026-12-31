@@ -202,6 +202,12 @@ function readHolder(db: DatabaseSync): LeaseHolder | null {
   return toHolder(row.get());
 }
 
+/** The lease as it stands, whoever has it, without making or changing anything; null: nobody has it. */
+export function readStateLock(db: DatabaseSync): LeaseHolder | null {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state_lock'").get();
+  return has === undefined ? null : toHolder(db.prepare('SELECT * FROM state_lock WHERE id = 1').get());
+}
+
 /** `db` is the state database (publisher or branch manager). */
 export function createStateLock(
   db: DatabaseSync,
