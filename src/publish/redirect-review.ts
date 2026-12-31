@@ -107,20 +107,24 @@ export function reviewKey(choice: Choice, sr: SiteReleaseRecord, reviewed: Inten
   if (omitted.length !== reviewed.redirect_report?.omitted) {
     throw new PublishError('PUBLISH_BAD_REQUEST', 'Preview the table again to record all omitted rows.');
   }
-  return hash([site, live, preview, [...new Set(pages)].sort(), unpublish, sr.redirects?.digest, grouped(omitted)]);
+  const inputs = [site, live, preview, [...new Set(pages)].sort(), unpublish, sr.redirects?.digest, grouped(omitted)];
+  if (unpublish && reviewed.redirect_occupied_digest) inputs.push(reviewed.redirect_occupied_digest);
+  return hash(inputs);
 }
 
-export function confirmation(key: string, extra: Omission[]) {
-  return hash([key, grouped(extra)]);
+export function confirmation(key: string, extra: Omission[], restored?: string) {
+  return restored ? hash([key, grouped(extra), restored]) : hash([key, grouped(extra)]);
 }
 
 // Check the actual composed release. A boolean from an older client covers only omissions in its preview.
-export function confirmed(intent: PublishIntent, extra: Problem[]) {
+export function confirmed(intent: PublishIntent, extra: Problem[], restored?: string) {
   const selected = intent.redirect_selection;
   if (!selected) return true;
   const proof = selected.proof;
-  const matches = proof ? confirmation(proof.key, extra) === proof.token : !extra.length;
-  if (matches && (!extra.length || selected.acceptOmissions)) return true;
+  const matches = proof ? confirmation(proof.key, extra, restored) === proof.token : !extra.length;
+  const pending = selected.occupied && (restored || proof || selected.occupied.changed);
+  const needsConsent = pending ? intent.redirect_report?.omitted : extra.length;
+  if (matches && (!needsConsent || selected.acceptOmissions)) return true;
   const message = 'Review the omitted redirect rows for these pages and confirm again.';
   if (onlyRedirects(intent)) throw new PublishError('PUBLISH_BAD_REQUEST', message);
   delete intent.redirect_selection;

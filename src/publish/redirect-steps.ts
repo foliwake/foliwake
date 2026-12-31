@@ -15,6 +15,7 @@ import {
   onlyRedirects,
   reportFallback,
 } from './redirect-activation.js';
+import { occupiedRows, restoreTable, retainOccupied } from './redirect-occupied.js';
 import { confirmed, retainOmissions } from './redirect-review.js';
 import { selectionSteps } from './redirect-selection.js';
 import { purgeRedirects } from './redirect-purge.js';
@@ -49,6 +50,7 @@ export interface RedirectSelection {
   manifest: Manifest | null;
   acceptOmissions: boolean;
   proof?: { key: string; token: string };
+  occupied?: { digest: string; changed: boolean; result?: string };
 }
 
 export function redirectReport(review: RedirectReview): RedirectReport {
@@ -67,15 +69,9 @@ function conflict(): never {
   throw new PublishError('PUBLISH_CONFLICT', 'Live redirects changed since review. Preview the table again.');
 }
 
-async function recheck(
-  code: CompilationCode,
-  sr: SiteReleaseRecord,
-  entries: Entries,
-  rules: ReadonlyMap<string, StoredRule>,
-) {
+async function pagePaths(code: CompilationCode, sr: SiteReleaseRecord, entries: Entries) {
   const chrome = await code.chromeOf(sr.code_release);
-  const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(chrome, entries) };
-  return recheckRedirects(rules.values(), paths);
+  return { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(chrome, entries) };
 }
 
 async function retainedPreview(
@@ -103,7 +99,9 @@ async function retainedPreview(
     }
     return;
   }
-  const review = await recheck(code, sr, await entries(), prior.rules);
+  const pages = await entries();
+  const paths = await pagePaths(code, sr, pages);
+  const review = recheckRedirects(prior.rules.values(), paths);
   const build = review.omitted.length ? buildRedirectObject(review) : prior;
   if (!build) return;
   if (prefix && build === prior) sr.redirects = prior.manifest;
@@ -113,13 +111,20 @@ async function retainedPreview(
   intent.redirect_base = old ? (old.redirect_base ?? null) : (live.redirects?.digest ?? null);
   const before = old?.redirect_report;
   intent.redirect_report = before && (!before.accepted || !review.omitted.length) ? before : redirectReport(review);
-  if (intent.redirect_report.accepted) retainOmissions(core.db, intent, old, review.omitted);
+  if (intent.redirect_report.accepted) {
+    retainOmissions(core.db, intent, old, review.omitted);
+    retainOccupied(core.db, intent, old, [...prior.rules.values()], pages, paths, review);
+  }
 }
 
-async function checkConcurrentPreview(core: PublisherCore, intent: PublishIntent, sr: SiteReleaseRecord) {
-  if (!sr.parent) return;
-  const current = await core.readRecord('site-release', siteReleaseKey(sr.parent, PREVIEW_PREFIX));
-  if (current.redirects?.digest !== intent.previous_redirects) {
+function checkConcurrentPreview(core: PublisherCore, intent: PublishIntent, previous: SiteReleaseRecord | null) {
+  const parent = intent.base?.site_release;
+  const prior = parent ? core.db.committedPreview(parent) : null;
+  const digest = previous?.redirects?.digest;
+  const occupied = prior?.redirect_occupied_digest;
+  const revision = occupied ? digest + '/' + occupied : digest;
+  if (!intent.rebase_count) intent.previous_redirects = revision;
+  else if (revision !== intent.previous_redirects) {
     throw new PublishError('PUBLISH_CONFLICT', 'The preview table changed. Review the newer table first.');
   }
 }
@@ -132,11 +137,10 @@ function previewRedirects(
 ) {
   const inputs = new WeakMap<PublishIntent, { input: RedirectInput; code: SiteReleaseRecord['code_release'] }>();
   async function candidate(sr: SiteReleaseRecord, entries: Entries, input: RedirectInput) {
-    const chrome = await code.chromeOf(sr.code_release);
-    const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(chrome, entries) };
+    const paths = await pagePaths(code, sr, entries);
     const review = compileRedirects(input, paths);
     const build = buildRedirectObject(review);
-    return { review, build };
+    return { review, build, paths };
   }
 
   async function prepare(intent: PublishIntent, sr: SiteReleaseRecord, entries: () => Promise<Entries>) {
@@ -148,8 +152,7 @@ function previewRedirects(
         const previous = sr.parent
           ? await core.readRecord('site-release', siteReleaseKey(sr.parent, PREVIEW_PREFIX))
           : null;
-        if (intent.rebase_count) await checkConcurrentPreview(core, intent, sr);
-        else if (previous?.redirects) intent.previous_redirects = previous.redirects.digest;
+        checkConcurrentPreview(core, intent, previous);
         intent.redirect_base = live.redirects?.digest ?? null;
         if (!sources.length) {
           // Removing the setting reviews a removal. No empty object survives on a site without the feature.
@@ -166,10 +169,12 @@ function previewRedirects(
           pinned = { input, code: sr.code_release };
           inputs.set(intent, pinned);
         }
-        const { review, build } = await candidate(sr, await entries(), pinned.input);
+        const pages = await entries();
+        const { review, build, paths } = await candidate(sr, pages, pinned.input);
         intent.redirect_report = redirectReport(review);
         if (build && (await acceptTable(intent, previous, build.manifest, review.rules))) {
           retainOmissions(core.db, intent, null, review.omitted);
+          retainOccupied(core.db, intent, null, pinned.input.rows, pages, paths, review);
           Object.assign(sr, await storeRedirects(core.store, PREVIEW_PREFIX, build));
           return;
         }
@@ -182,6 +187,7 @@ function previewRedirects(
     delete intent.redirect_activation;
     delete intent.redirect_omissions;
     delete intent.redirect_omissions_digest;
+    delete intent.redirect_occupied_digest;
     try {
       await prepare(...args);
     } catch (error) {
@@ -198,7 +204,36 @@ async function rollbackRedirects({ readRecord, store }: PublisherCore, sr: SiteR
   return target?.rules ?? new Map<string, StoredRule>();
 }
 
-function liveSteps(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
+function reportLive(
+  core: PublisherCore,
+  intent: PublishIntent,
+  review: RedirectReview,
+  restored: ReturnType<typeof restoreTable>,
+) {
+  const selected = intent.redirect_selection;
+  if (intent.redirect_report?.accepted === false) return;
+  if (!selected?.occupied && !review.omitted.length) return;
+  // A rebase starts with the preview count again. The previous attempt may have freed different rows.
+  const prior = selected && intent.expect ? core.db.committedPreview(intent.expect.preview)?.redirect_report : null;
+  if (prior && !restored && !review.omitted.length) {
+    intent.redirect_report = prior;
+    return;
+  }
+  const report = redirectReport(review);
+  if (prior) {
+    report.omitted += prior.omitted - (restored?.count ?? 0);
+    const examples = prior.examples.filter((item) => {
+      if (item.code !== 'REDIRECT_SOURCE_OCCUPIED' && item.code !== 'REDIRECT_TARGET_MISSING') return false;
+      return !restored || restored.remains(item);
+    });
+    const count = Math.min(20, review.omitted.length);
+    const after = Math.min(20, review.errors.length) + count;
+    report.examples.splice(after, 0, ...examples.slice(0, 20 - count));
+  }
+  intent.redirect_report = report;
+}
+
+function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
   const { store } = core;
   async function prepareLive(
     intent: PublishIntent,
@@ -222,9 +257,13 @@ function liveSteps(core: PublisherCore, code: CompilationCode, acceptTable: Acce
     }
     const source = selected ? { redirects: selected.manifest! } : (migration ?? live.sr);
     const prefix = selected || migration ? PREVIEW_PREFIX : '';
+    if (source.redirects === undefined) return new Map();
+    const paths = await pagePaths(code, sr, entries);
     let previous;
+    let waiting;
     try {
       previous = await readReleaseRedirects(store, prefix, source);
+      waiting = occupiedRows(core.db, selected?.occupied?.digest);
     } catch (error) {
       if (!prefix || !live.sr.redirects) throw error;
       damagedTable(intent, error);
@@ -234,26 +273,38 @@ function liveSteps(core: PublisherCore, code: CompilationCode, acceptTable: Acce
       return prepareLive(intent, sr, live, entries);
     }
     if (!previous) return new Map();
-    // These are already final addresses. A disappearing page must never turn into a new chain.
-    const review = await recheck(code, sr, entries, previous.rules);
-    if (review.omitted.length && intent.redirect_report?.accepted !== false) {
-      const prior = selected ? (intent.redirect_report?.omitted ?? 0) : 0;
-      intent.redirect_report = redirectReport(review);
-      intent.redirect_report.omitted += prior;
+    const restored = restoreTable(previous.rules.values(), waiting, live.cr.entries, intent.pages, paths);
+    const review = restored?.review ?? recheckRedirects(previous.rules.values(), paths);
+    reportLive(core, intent, review, restored);
+    if (restored && !restored.build) {
+      delete intent.redirect_selection;
+      reportFallback(intent, 'Kept live redirects. Correct the table for the pages left on live.');
+      return prepareLive(intent, sr, live, entries);
     }
-    if (!confirmed(intent, review.omitted)) return prepareLive(intent, sr, live, entries);
-    const build = review.omitted.length ? buildRedirectObject(review) : previous;
+    if (!confirmed(intent, review.omitted, restored?.build?.manifest.digest)) {
+      return prepareLive(intent, sr, live, entries);
+    }
+    const build = restored?.build ?? (review.omitted.length ? buildRedirectObject(review) : previous);
     if (!build) return new Map();
     if (prefix && !(await acceptTable(intent, live.sr, build.manifest, review.rules))) {
       delete intent.redirect_selection;
       return prepareLive(intent, sr, live, entries);
     }
+    // Recovery must verify the prepared object even though unpublishing skips the listener probe.
+    if (restored) intent.redirect_activation = true;
+    if (selected?.occupied) selected.occupied.result = build.manifest.digest;
     if (prefix || build !== previous) Object.assign(sr, await storeRedirects(store, '', build));
     else sr.redirects = previous.manifest;
     if (build === previous) return previous.rules;
     return new Map(review.rules.map((rule) => [rule.source, rule]));
   }
 
+  return prepareLive;
+}
+
+function liveSteps(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
+  const { store } = core;
+  const prepareLive = liveTable(core, code, acceptTable);
   async function liveRedirects(...args: Parameters<typeof prepareLive>) {
     const [intent, sr, live] = args;
     delete intent.redirect_urls;
