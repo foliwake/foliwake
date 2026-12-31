@@ -196,8 +196,8 @@ setting says then, and never when they are younger than this.
 - The command shows beside its question what is approved now, and that a yes replaces it.
 - When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
-**Every site is asked about once.** Nothing is approved without a person, not even for a new site. A new site has nothing
-that is old enough for months, so the question matters only then.
+**Every site is asked about once.** Nothing is approved without a person, not even for a new site. A new site has
+nothing that is old enough for months, so the question matters only then.
 
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
