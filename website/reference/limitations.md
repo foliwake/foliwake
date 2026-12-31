@@ -517,8 +517,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
-- `sitemap` in `site.yaml` is checked and then refused. The server can build that sitemap, but no site gets one: no
-  address serves it, and neither a preview nor a comparison of releases shows it. Use the `sitemap` of
+- `sitemap` in `site.yaml` is checked and then refused. The server can build and deliver that sitemap, but no
+  site gets one yet, and neither a preview nor a comparison of releases shows it. Use the `sitemap` of
   [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
   `access.yaml`: leave closed pages out of that index yourself.
 - A rollback that would put pages into such a sitemap that live keeps out of it is refused (`SITEMAP_WIDER`). The

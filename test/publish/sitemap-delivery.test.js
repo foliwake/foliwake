@@ -12,6 +12,7 @@ import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { codeFileKey, siteReleaseKey } from '../../dist/publish/records.js';
+import { StoreError } from '../../dist/store/errors.js';
 import { cleanupAll, live } from './helpers.js';
 import { ASKS, liveSitemap, sitemapSite } from './sitemap-site.js';
 
@@ -52,7 +53,11 @@ const nodeOrigin = (t, store, options = {}) => listen(t, { store, liveUrl: ORIGI
 async function workerOrigin(t, store, { liveUrl = ORIGIN, verifyToken = async () => false } = {}) {
   const deny = [];
   const broker = createReadBroker({ store, site: 'local', verifyToken, emergencyDeny: deny });
-  const viaBroker = { get: (key) => broker.read(key, readGrants.getStore() ?? null) };
+  // As the Worker's store over the broker: a refusal is a store that does not answer.
+  const refused = (error) => {
+    throw new StoreError('unavailable', error.message);
+  };
+  const viaBroker = { get: (key) => broker.read(key, readGrants.getStore() ?? null).catch(refused) };
   const cache = keepingCache();
   const access = { verifyToken, emergencyDeny: deny };
   const origin = await listen(t, { store: viaBroker, access, responseCache: cache, liveUrl });
@@ -124,7 +129,7 @@ for (const [name, start] of Object.entries({ Node: nodeOrigin, Worker: workerOri
       const stale = { headers: { 'If-None-Match': before['/sitemap-1.xml'] } };
       assert.equal((await origin.ask('/sitemap-1.xml', stale)).status, 200, 'the old copy is not confirmed');
       committed(await publisher.unpublish({ pages: ['a'], requestedBy: 'test' }));
-      await assertNone(origin, now);
+      await assertNoneOrClosed(origin, now);
     });
 
     test('a rollback to code that asks for none, and a deny of one part, take it away', async (t) => {

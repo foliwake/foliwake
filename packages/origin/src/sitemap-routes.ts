@@ -7,7 +7,7 @@ import type { SiteRefRecord } from '@foliwake/versioned-repository/foliwake-reco
 import { accessConfigOf } from './access.js';
 import type { HandlerState } from './handler-state.js';
 import { readSitemap } from './index-reads.js';
-import { type SitemapReads, isSitemapRoute, publicSitemapFile } from './public-sitemap.js';
+import { type SitemapReads, publicSitemapFile, sitemapAtRoute } from './public-sitemap.js';
 import { readCodeRelease, readObject, readSiteRelease } from './release-reads.js';
 import { type Exchange, NO_STORE_TEXT_HEADERS, ifNoneMatchHits, send } from './responses.js';
 
@@ -49,11 +49,11 @@ export async function answeredSitemapFile(
   siteRef: SiteRefRecord,
 ): Promise<boolean> {
   const release = await readSiteRelease(state, siteRef.site_release);
-  if (!isSitemapRoute(release, route)) return false;
-  const { origin } = release.sitemap_files!;
-  if (origin !== state.liveUrl) {
+  const entry = sitemapAtRoute(release, route);
+  if (entry === null) return false;
+  if (entry.origin !== state.liveUrl) {
     const now = state.liveUrl ?? 'not configured';
-    logRefusal(state, siteRef, `it was made for ${origin}, and the live address is ${now}; publish again`);
+    logRefusal(state, siteRef, `it was made for ${entry.origin}, and the live address is ${now}; publish again`);
     answerNone(state, exchange);
     return true;
   }

@@ -341,7 +341,7 @@ The table is checked on page misses. It is independent of the page record and qu
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`) and `sitemap` (`{digest, origin, urls}`). Absent fields mean no index / no sitemap (every release before the amendment).
 - Sitemap of `site.yaml` (§3.7, 2026-12-31): optional `sitemap_files` (`{origin, target, parts, urls, manifest?}`). No
-  release of a site has it while preparing code with that line is refused; no route serves its files.
+  release of a site has it while preparing code with that line is refused.
 - Review binding amendment (§3.4.1): a preview site release may carry `prepared_for_code`. Absent means no other code was named, or the release predates the field.
 
 ### 3.4 Live and preview references
@@ -551,7 +551,7 @@ Additive: no migration of stored records.
   the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
   `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
   no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
-- **The files of that sitemap (2026-12-31, not served).** Every operation that makes a live site release builds them
+- **The files of that sitemap (2026-12-31, no site has them yet).** Every operation that makes a live site release builds them
   from the final pair of content and code, a full rollback and a rebase too; nothing is copied from an earlier release.
   Listed are the pages that may be advertised, below the folder of the target (`/news/map.xml`: `/news/…`, not
   `/news`), in path order. Preview has none.
@@ -585,6 +585,16 @@ Additive: no migration of stored records.
     shows. The rollback goes on without a sitemap (`origin` null, no files) and its message says so; the next
     publication or code release builds it again.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
+- **Delivery of that sitemap (2026-12-31, no site has one yet).** On live, `GET` and `HEAD` of the target and of its
+  parts, `application/xml`. Each answer is decided anew: the emergency restrictions (403
+  while any is in force, because the files do not say whose pages they list), the reference of live, its site release,
+  the access rules of its code, the manifest, and then the XML, each stored file against its digest. The answer is 404
+  when the files are for another origin than the delivery's own live address, when the code has no access rules and the
+  delivery closes pages then, when a `deny` matches one of the addresses, or when the manifest names another
+  `access.yaml`; the log says why, once for a release. A stored file that is missing or damaged is 404 or 503. Every
+  answer, 304 and 404 too, is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`, and no response
+  cache keeps it. A service token opens nothing more. The read broker gives out the manifest and the one file of the
+  route only after the same decision of its own; it does not know the live address, which delivery alone compares.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
   allowed names (`QUERY_CONFIG_INVALID`).

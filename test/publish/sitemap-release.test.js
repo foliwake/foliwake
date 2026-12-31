@@ -1,5 +1,5 @@
 // The sitemap of site.yaml in the operations on live: built again from the final pair of content and code by each of
-// them, named by the site release, stored and served by nobody. A rollback that would show more than live asks first.
+// them, named by the site release and stored with it. A rollback that would show more than live asks first.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -83,7 +83,7 @@ test('a code release with the line builds it; a page that comes or goes changes 
   assert.equal(await liveSitemap(store), null, 'no page: no sitemap');
 });
 
-test('nothing of it is served, and a preview builds none', async (t) => {
+test('it is not served without a live address, nor by its store keys, and a preview builds none', async (t) => {
   const { store, publisher, release } = await sitemapSite(t);
   committed(await release());
   committed(await publisher.preview({ requestedBy: 'test' }));

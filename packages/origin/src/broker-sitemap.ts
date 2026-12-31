@@ -36,7 +36,7 @@ export function brokerSitemap({ records, store, accessRules, emergencyDeny }: Pa
     if (emergencyDeny.length > 0) return false;
     const decision = await publicSitemapFile(release, route, reads);
     if (decision.status !== 'file') return false;
-    const digest = object.kind === 'sitemap' ? decision.digest : release.sitemap_files!.manifest;
+    const digest = object.kind === 'sitemap' ? decision.digest : release.sitemap_files?.manifest;
     return hashOf(digest) === object.hash;
   };
 }

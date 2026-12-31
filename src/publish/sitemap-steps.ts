@@ -1,6 +1,6 @@
 // The sitemap of site.yaml in the operations that make a site release for live: built from the final pair of content
 // and code each time, never copied, also by a rollback and after a rebase. A site without the line costs nothing
-// here: no request, no field. The files are stored and no route serves them yet.
+// here: no request, no field.
 import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 

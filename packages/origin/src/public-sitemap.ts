@@ -12,10 +12,12 @@ import {
   sitemapPartNumber,
   sitemapRoutes,
 } from '@foliwake/release-formats/sitemap-files';
-import { digestBytes } from '@foliwake/versioned-repository/canonical';
+import { type Digest, digestBytes } from '@foliwake/versioned-repository/canonical';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 export type SitemapRelease = { code_release: string; sitemap_files?: SitemapFilesEntry };
+/** The entry of a release that has files. */
+type WithFiles = SitemapFilesEntry & { manifest: Digest; origin: string };
 
 /** How each side reads what the decision needs. A read that fails throws: nothing is shown then. */
 export interface SitemapReads {
@@ -38,14 +40,15 @@ export type SitemapDecision =
 
 const closed = (problem: string): SitemapDecision => ({ status: 'closed', problem });
 
-/** Whether `route` is the index or a part of the release's sitemap, by its release record alone. */
-export function isSitemapRoute({ sitemap_files: entry }: SitemapRelease, route: string): boolean {
-  if (!entry) return false;
+/** What the release says of its sitemap when `route` is the index or a part of it; null: it is none of them. */
+export function sitemapAtRoute({ sitemap_files: entry }: SitemapRelease, route: string): WithFiles | null {
+  if (!entry?.manifest || entry.origin === null) return null;
   const part = sitemapPartNumber(entry.target, route);
-  return route === entry.target || (part !== null && part <= entry.parts);
+  const isFile = route === entry.target || (part !== null && part <= entry.parts);
+  return isFile ? (entry as WithFiles) : null;
 }
 
-async function manifestOf(entry: SitemapFilesEntry, { object }: SitemapReads): Promise<SitemapManifest | null> {
+async function manifestOf(entry: WithFiles, { object }: SitemapReads): Promise<SitemapManifest | null> {
   const bytes = await object(sitemapManifestKey(entry.manifest));
   if (bytes === null || digestBytes(bytes) !== entry.manifest) return null;
   const manifest = parseSitemapManifest(bytes);
@@ -66,8 +69,8 @@ export async function publicSitemapFile(
   route: string,
   reads: SitemapReads,
 ): Promise<SitemapDecision> {
-  const entry = release.sitemap_files;
-  if (!entry || !isSitemapRoute(release, route)) return { status: 'none' };
+  const entry = sitemapAtRoute(release, route);
+  if (entry === null) return { status: 'none' };
   const problem = await closedByRules(release, entry, reads);
   if (problem !== null) return closed(problem);
   const manifest = await manifestOf(entry, reads);
