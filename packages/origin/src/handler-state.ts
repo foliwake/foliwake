@@ -13,7 +13,6 @@ import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repositor
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
-import { admittedReads } from './record-admission.js';
 import { redirectTables } from './redirect-lookup.js';
 import { BoundedMap, createRecordCache } from './bounded-map.js';
 import { liveUrlOrigin } from './live-delivery.js';
@@ -200,8 +199,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,
     log,
-    // The Worker's store has its own limits; a server's reads of large records wait for room (record-admission.ts).
-    reader: createRawReader(readLimits ? store : admittedReads(store)),
+    reader: createRawReader(store),
     // Bounded, with limits or without, by the memory the parsed records hold: see bounded-map.ts.
     records,
     boundedRedirectReads: !!(store.getStream || store.readBounded),

@@ -516,10 +516,12 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   file; when it is restarted, or very many old files are asked for in turn, it may begin again and answer `503` many
   times ([#102](https://github.com/foliwake/foliwake/issues/102)). To be sure of an old file, publish a page that links
   it.
-- **The memory of a server grows with the number of publications.** An origin remembers every file that some live version
-  listed, and the website history every version it has shown. A restart empties both. Site releases are never deleted.
-- When many visitors ask for many different large versions or indexes at once, a server reads a few at a time. Who waits
-  longer than 10 seconds gets a `503`. Try again.
+- **The memory of a server grows with the number of publications.** An origin remembers every file that some live
+  version listed, and the website history every version it has shown. A restart empties both. Site releases are never
+  deleted.
+- **Different large versions read at the same moment have no common limit.** On a site of 20,000 pages each version
+  takes about 52 MB of memory while a server reads it, and the search for one old file reads up to eight at a time,
+  about 420 MB. Give the server of a large site memory for that, or put a CDN in front of it.
 - A page is cached once for each query string: `/a?x=1` and `/a?x=2` are two copies. Limit floods of invented addresses
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your

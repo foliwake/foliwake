@@ -14,7 +14,6 @@ import { PUBLISHED } from '../helpers/download-site.js';
 import { rangesOnlyFiles, request } from '../helpers/ranges-only-site.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
 import { cleanupAll } from '../publish/helpers.js';
-import { answerEdited } from '../helpers/edited-record.js';
 
 const T = { timeout: 120_000 };
 const { large, small, audio } = rangesOnlyFiles();
@@ -110,7 +109,9 @@ describe('the history viewer', () => {
     const key = `content-releases/${content}.json`;
     const record = await read(key);
     record.entries['/'].media.push(large.key, small.key, download.key);
-    answerEdited(seen.store, key, record);
+    const { get } = seen.store;
+    const edited = { status: 'ok', body: Buffer.from(JSON.stringify(record)), token: '"edited"', contentType: null };
+    seen.store.get = (asked) => (asked === key ? Promise.resolve(edited) : get(asked));
   }
 
   before(async () => {

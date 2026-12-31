@@ -26,7 +26,6 @@ import { LISTED_VIDEO } from './download-site.js';
 import { request } from './ranges-only-site.js';
 import { current } from './service-token-fixture.js';
 import { loadWorker, setWorkerEnv } from './worker-runtime/register.js';
-import { answerEdited } from './edited-record.js';
 
 const PREVIEW_TOKEN = 'download-site-preview-token';
 const PREVIEW_LOGIN = { Authorization: `Basic ${Buffer.from(`preview:${PREVIEW_TOKEN}`).toString('base64')}` };
@@ -138,7 +137,9 @@ async function historyResponder() {
     await memory.putCreateOnly(key, bytes);
   }
   const { reads, store } = watchedDownloads(memory);
-  answerEdited(store, contentKey, record);
+  const { get } = store;
+  const edited = { status: 'ok', body: Buffer.from(JSON.stringify(record)), token: '"edited"', contentType: null };
+  store.get = (key, ...rest) => (key === contentKey ? Promise.resolve(edited) : get(key, ...rest));
   const site = { id: SITE, store, liveHosts: [LIVE_HOST], dbPath: fixture.dbPath };
   const service = new HistoryService({ sites: [site], adminAlive: () => true, log: quiet });
   const server = await service.listen({ port: 0 });

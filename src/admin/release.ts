@@ -19,11 +19,11 @@ import { type SourceInputs, readSourceInputs, sameInputs } from '../operations/s
 import { assertCredentials, type Site } from '../sites/config.js';
 import { readIdentityFile } from '../sources/identity.js';
 import type { Store } from '../store/types.js';
-import { admittedReads } from '@foliwake/origin/record-admission';
-import { type RawRecordResult, type SiteReleaseId, type ContentReleaseId, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
+import type { RawRecordResult, SiteReleaseId, ContentReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import { type LinkMode, joinPageUrl, siteLinks } from '../sites/urls.js';
 import { abortableStore, describeFailure } from './checks.js';
 import { isObject } from './config-file.js';
+import { createSharedReader } from '../shared/record-reads.js';
 import { withoutPaths } from '../shared/without-paths.js';
 import { messageText } from './message-text.js';
 import { type Problem, problemOf } from '../shared/problems.js';
@@ -70,7 +70,7 @@ async function readJson(read: Promise<RawRecordResult>): Promise<unknown> {
 
 export async function channel(store: Store, name: 'live' | 'preview'): Promise<Channel | null> {
   const prefix = name === 'preview' ? 'preview/' : '';
-  const reader = createRawReader(admittedReads(store));
+  const reader = createSharedReader(store);
   const ref = await readJson(reader.readRefRecord(name));
   if (!isObject(ref) || typeof ref.site_release !== 'string') return null;
   // IDs are not validated here (as before): the strings go into the keys as they are.

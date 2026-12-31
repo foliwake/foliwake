@@ -1,7 +1,6 @@
 // The preview and live heads of a site as `authors.locate` reads them: each channel's ref and the content
 // release it names (the pages, by path). Read-only. Content releases are immutable, so they are kept in this
 // process's memory by key, for all sites together (bounded by bytes); refs are read on every call.
-import { admittedReads } from '@foliwake/origin/record-admission';
 import {
   type ContentReleaseRecord,
   type KeyPrefix,
@@ -10,12 +9,12 @@ import {
   type SiteReleaseId,
   type SiteReleaseRecord,
   contentReleaseKey,
-  createRecordReader,
   refKey,
   siteReleaseKey,
 } from '../../publish/records.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { KeptValues } from '../../shared/kept-values.js';
+import { createSharedRecordReader } from '../../shared/record-reads.js';
 import { openStore } from '../../store/index.js';
 
 export interface ChannelHead {
@@ -41,7 +40,7 @@ async function readRef(store: Store, channel: 'preview' | 'live'): Promise<SiteR
 
 /** The content release that a site release of the store names. */
 async function readContent(store: Store, release: SiteReleaseId, prefix: KeyPrefix): Promise<ContentReleaseRecord> {
-  const read = createRecordReader(admittedReads(store));
+  const read = createSharedRecordReader(store);
   const { content_release: id } = (await read(siteReleaseKey(release, prefix))) as SiteReleaseRecord;
   return (await read(contentReleaseKey(id, prefix))) as ContentReleaseRecord;
 }

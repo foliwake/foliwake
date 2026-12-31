@@ -10,8 +10,6 @@ import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { asRole } from './helpers.js';
 import { pagesTreeSite } from './pages-tree-site.js';
 
-const READS = new Set(['get', 'head', 'readBounded']);
-
 export const newItem = () => newItemId({ org: 'acme', site: 'acme' });
 export const sha = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -93,14 +91,14 @@ export async function releaseDetailSite() {
     return as().channels.changes({ site: 'acme', preview: id, detail: true, ...input });
   }
 
-  /** The store of the site as another handle: reads call `onGet` first; every other call calls `onOther`. */
+  /** The store of the site as another handle: `get` and `head` call `onGet` first; every other call calls `onOther`. */
   async function watched(onGet, onOther = () => {}) {
     const { store: config } = await site.runtime.siteSettings('acme');
     const real = openStore(config);
     const call =
       (name) =>
       async (key, ...rest) => {
-        await (READS.has(name) ? onGet : onOther)(key, name);
+        await (name === 'get' || name === 'head' ? onGet : onOther)(key, name);
         return real[name](key, ...rest);
       };
     return new Proxy(real, { get: (target, name) => (typeof target[name] === 'function' ? call(name) : target[name]) });

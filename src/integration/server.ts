@@ -17,7 +17,6 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 
 import { tokenMatches } from '../admin/auth.js';
-import { RecordReadsBusy } from '@foliwake/origin/record-admission';
 import { composeReleasePage, insertAfterBodyStart } from '@foliwake/origin/server';
 import { canonicalJson } from '../shared/canonical.js';
 import { escapeHtml } from '../server/html.js';
@@ -492,7 +491,6 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
           res.destroy();
           return;
         }
-        if (error instanceof RecordReadsBusy) return send(res, 503, { error: { code: 'BUSY', message: error.message } });
         if (error instanceof ApiFailure) return send(res, error.status, { error: { code: error.code, message: error.message } });
         log(`[integration] ${req.method} ${pathname.startsWith('/integration/') ? pathname.split('/').slice(0, 5).join('/') : pathname.split('/').slice(0, 3).join('/')}: ${error instanceof Error ? error.message : String(error)}`);
         return send(res, 500, { error: { code: 'INTERNAL', message: 'Internal error; see the integration server log.' } });

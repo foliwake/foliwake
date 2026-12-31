@@ -2,7 +2,6 @@
 // built from it and the review route serves it. Only immutable records and
 // digest-checked bodies are read; the mutable refs/preview.json is never
 // consulted here.
-import { admittedReads } from '@foliwake/origin/record-admission';
 import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
 import { TEMPLATES_FILE } from '@foliwake/release-formats/templates';
 import type { ShellRecord } from '../publish/code.js';
@@ -17,6 +16,7 @@ import {
   trustRecord,
 } from '../publish/records.js';
 import { type Digest, digestBytes, hexOf } from '../shared/canonical.js';
+import { createSharedReader } from '../shared/record-reads.js';
 import type { Store } from '../store/types.js';
 import { type RawRecordResult, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 
@@ -48,7 +48,7 @@ export interface PreviewRelease {
 /** The records of one committed preview site release (immutable keys only). */
 export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease: string): Promise<PreviewRelease> {
   if (!SITE_RELEASE.test(siteRelease)) throw new ReleaseReadError(`${siteRelease} is not a site release ID`);
-  const reader = createRawReader(admittedReads(store));
+  const reader = createSharedReader(store);
   const sr = trustRecord(
     'site-release',
     await readJson(reader.readSiteReleaseRecord('preview', siteRelease as `sr_${string}`)),
@@ -64,7 +64,7 @@ export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease:
 /** A preview body by digest, checked against it (`preview/blobs/sha256/<hex>`). */
 export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest): Promise<Buffer> {
   const key = `${PREVIEW_PREFIX}blobs/sha256/${hexOf(digest)}`;
-  const result = await createRawReader(admittedReads(store)).readObjectRaw(key);
+  const result = await createRawReader(store).readObjectRaw(key);
   if (result.status !== 'ok') throw new ReleaseReadError(`${key} is missing from the store`);
   if (digestBytes(result.body) !== digest) throw new ReleaseReadError(`${key} failed its digest check`);
   return result.body;
@@ -72,7 +72,7 @@ export async function readPreviewBody(store: Pick<Store, 'get'>, digest: Digest)
 
 export async function readShell(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<ShellRecord> {
   return (await readJson(
-    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
+    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.shell}`),
   )) as ShellRecord;
 }
 
@@ -98,7 +98,7 @@ export async function readReviewFrame(
 export async function readDescriptor(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!release.cd.component_assets) return null;
   return readJson(
-    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`),
+    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${release.cd.component_assets}`),
   );
 }
 
@@ -106,7 +106,7 @@ export async function readDescriptor(store: Pick<Store, 'get'>, release: Preview
 export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!Object.hasOwn(release.cd.files, TEMPLATES_FILE)) return null;
   return readJson(
-    createRawReader(admittedReads(store)).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`),
+    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`),
   );
 }
 
@@ -135,7 +135,7 @@ export async function readChannel(
   store: Pick<Store, 'get'>,
   channel: 'live' | 'preview',
 ): Promise<ChannelRelease | null> {
-  const reader = createRawReader(admittedReads(store));
+  const reader = createSharedReader(store);
   const ref = await reader.readRefRecord(channel);
   if (ref.status === 'missing') return null;
   // The ref's SyntaxError propagates unchanged (records translate it; the ref never did).

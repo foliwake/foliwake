@@ -34,9 +34,17 @@ export interface RawReader {
   readCodeReleaseRecord(id: CodeReleaseId): Promise<RawRecordResult>;
 }
 
+/** Between a caller who asks for the record at `key` and `read`, which reads and parses it. */
+export type AroundRecordRead = (key: string, read: () => Promise<RawRecordResult>) => Promise<RawRecordResult>;
+
 /** A reader over `store`. It holds no state: create one wherever a store is at hand. */
-export function createRawReader(store: Pick<Store, 'get'>): RawReader {
-  async function readRecord(key: string): Promise<RawRecordResult> {
+export function createRawReader(
+  store: Pick<Store, 'get'>,
+  around: AroundRecordRead = (key, read) => read(),
+): RawReader {
+  const readRecord = (key: string) => around(key, () => readAndParse(key));
+
+  async function readAndParse(key: string): Promise<RawRecordResult> {
     const got = await store.get(key);
     if (got.status !== 'ok') return { status: 'missing', key };
     const { body, token, contentType } = got;

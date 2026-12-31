@@ -9,6 +9,7 @@ import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import type { Store } from '../store/types.js';
 import { checkStoredBytes, onStoreIntegrityFailure, rememberContentEtag, storeIdentity } from '@foliwake/versioned-repository/store';
 import { mapBounded } from '../shared/bounded.js';
+import { createSharedReader } from '../shared/record-reads.js';
 import { count, phase } from '../observability/timings.js';
 import { policyOnly } from './compilation-policy.js';
 import { PublishError } from './errors.js';
@@ -21,6 +22,7 @@ import {
   type SiteConfig,
   parseSiteConfig,
 } from '@foliwake/release-formats/site-config';
+import { type RawReader, createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 import { TEMPLATES_FILE, type TemplateRegistry, parseTemplateRegistry } from '@foliwake/release-formats/templates';
 import { type CodeReleaseId, type CodeReleaseRecord, codeFileKey, codeReleaseId, codeReleaseKey, optionalPropertyOf, propertyOf, trustRecord } from './records.js';
 
@@ -63,6 +65,13 @@ export interface CodeArtifact {
 const VERIFIED_TTL_MS = 10 * 60 * 1000;
 const MAX_VERIFIED = 64;
 const verifiedArtifacts = new Map<string, { at: number; artifact: Promise<CodeArtifact> }>();
+
+/** Keeps a verification as the newest; over MAX_VERIFIED the oldest goes. */
+function keepVerified(key: string, artifact: Promise<CodeArtifact>): void {
+  verifiedArtifacts.delete(key);
+  verifiedArtifacts.set(key, { at: Date.now(), artifact });
+  if (verifiedArtifacts.size > MAX_VERIFIED) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value as string);
+}
 
 // Integrity failures seen per store configuration (or, for a store without one, per store object):
 // a remembering that began before one of them (rememberStoredArtifact from upload to remember, a
@@ -125,12 +134,14 @@ const CODE_FILE_CONCURRENCY = 16;
  * checked without its bytes when the store's strong MD5 ETag proves them (checkStoredBytes;
  * otherwise read and SHA-256-compared). With `reuse` (the default) a store with a configuration
  * identity reuses a verification of the same release for VERIFIED_TTL_MS; `reuse: false` (every
- * step that makes code live) always checks the store, and its success refreshes the reuse.
+ * step that makes code live) always checks the store, and its success refreshes the reuse. It also
+ * reads the record itself; the others share a read of it that is under way.
  */
 export async function verifyCodeArtifact(store: Pick<Store, 'get' | 'getIfNoneMatch'>, cdId: CodeReleaseId, { reuse = true }: { reuse?: boolean } = {}): Promise<CodeArtifact> {
   const identity = storeIdentity(store as Store);
+  const reader = reuse ? createSharedReader(store) : createRawReader(store);
   if (identity === null) {
-    const unshared = phase('code.verify', () => verifyCodeArtifactNow(store, cdId));
+    const unshared = phase('code.verify', () => verifyCodeArtifactNow(store, cdId, reader));
     unshared.catch(() => countIntegrityFailure(store)); // a failed verification is an integrity failure of the store
     return unshared;
   }
@@ -140,9 +151,8 @@ export async function verifyCodeArtifact(store: Pick<Store, 'get' | 'getIfNoneMa
     count('code.verified-reused');
     return known.artifact;
   }
-  const artifact = phase('code.verify', () => verifyCodeArtifactNow(store, cdId));
-  if (verifiedArtifacts.size >= MAX_VERIFIED) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value as string);
-  verifiedArtifacts.set(key, { at: Date.now(), artifact });
+  const artifact = phase('code.verify', () => verifyCodeArtifactNow(store, cdId, reader));
+  keepVerified(key, artifact);
   artifact.catch(() => forgetArtifactsOf(identity)); // a failed verification: nothing of this store is trusted from memory
   return artifact;
 }
@@ -167,24 +177,24 @@ export async function rememberStoredArtifact(store: Store, cdId: CodeReleaseId, 
       return body === undefined ? { status: 'missing' } : { status: 'ok', body, token: '"stored"', contentType: null };
     },
   };
-  const artifact = verifyCodeArtifactNow(stored, cdId);
+  const artifact = verifyCodeArtifactNow(stored, cdId, createRawReader(stored));
   await artifact;
   if (storeIntegrityGeneration(store) !== sinceGeneration) return; // a failure since the upload began: verify from the store later
-  verifiedArtifacts.set(`${identity}\0${cdId}`, { at: Date.now(), artifact });
+  keepVerified(`${identity}\0${cdId}`, artifact);
 }
 
-async function verifyCodeArtifactNow(store: Pick<Store, 'get' | 'getIfNoneMatch'>, cdId: CodeReleaseId): Promise<CodeArtifact> {
-  const recordObject = await store.get(codeReleaseKey(cdId));
-  if (recordObject.status !== 'ok') {
+async function verifyCodeArtifactNow(
+  store: Pick<Store, 'get' | 'getIfNoneMatch'>,
+  cdId: CodeReleaseId,
+  reader: RawReader,
+): Promise<CodeArtifact> {
+  const stored = await reader.readCodeReleaseRecord(cdId);
+  if (stored.status === 'missing') {
     throw new PublishError('CODE_RELEASE_NOT_PREPARED', `Code release ${cdId} has not been prepared in this store (no ${codeReleaseKey(cdId)}). Run \`code prepare\` first.`);
   }
   const invalid = (message: string): PublishError => new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${message}`);
-  let record: unknown;
-  try {
-    record = JSON.parse(recordObject.body.toString('utf8'));
-  } catch (error) {
-    throw invalid(`record is not JSON (${errorMessage(error)})`);
-  }
+  if (stored.status === 'invalid-json') throw invalid(`record is not JSON (${errorMessage(stored.error)})`);
+  const record = stored.value;
   const files = optionalPropertyOf(record, 'files');
   if (optionalPropertyOf(record, 'schema') !== 'code-release/1' || !files || typeof files !== 'object') throw invalid('not a code-release/1 record');
   if (codeReleaseId(record) !== cdId) throw invalid('the record does not hash to its ID');

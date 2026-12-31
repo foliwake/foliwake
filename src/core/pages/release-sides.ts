@@ -3,16 +3,15 @@
 // records never change once written, so a side read here is kept by its release ID (view-cache.ts).
 import { createHash } from 'node:crypto';
 
-import { admittedReads } from '@foliwake/origin/record-admission';
 import {
   type ContentReleaseId,
   type RawRecordResult,
   type SiteReleaseId,
-  createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
 
 import { isItemIdOf } from '../../catalog/index.js';
 import { readChannelRef } from '../../operations/preview-changes.js';
+import { createSharedReader } from '../../shared/record-reads.js';
 import type { Store } from '../../store/types.js';
 
 type Channel = 'preview' | 'live';
@@ -155,7 +154,7 @@ export function sideOfRecords(
 
 /** The pages of the site release `release` of `channel`; refused (thrown) when its records are unreadable. */
 export async function readSide(store: Pick<Store, 'get'>, channel: Channel, release: string): Promise<Side> {
-  const reader = createRawReader(admittedReads(store));
+  const reader = createSharedReader(store);
   const site = (await readJson(reader.readSiteReleaseRecord(channel, release as SiteReleaseId)))?.value;
   const contentId = isObject(site) ? text(site.content_release) : null;
   const content = contentId

@@ -1,17 +1,21 @@
-// Release records on their way into memory: many requests for one record share one read, and the large records a
-// server reads at once for different requests are bounded by their bytes: a read waits for room, then is refused.
+// Release records on their way into memory: callers who ask for the same record at the same time get one read and one
+// parsed result, a failure is not kept, and a step that must see the store itself reads it itself.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, test } from 'node:test';
 
-import { RECORD_ADMISSION, admittedReads, createRecordAdmission } from '@foliwake/origin/record-admission';
-import { startOrigin } from '@foliwake/origin/server';
-import { createRecordReader } from '../../dist/publish/records.js';
 import { readHeads } from '../../dist/core/authors/heads.js';
 import { readRecord } from '../../dist/history/origin-records.js';
+import { readChannel } from '../../dist/integration/release.js';
 import { startIntegrationServer } from '../../dist/integration/server.js';
+import { readChannelRef, readChannelRelease } from '../../dist/operations/preview-changes.js';
+import { requireShell } from '../../dist/operations/shell-chrome.js';
+import { verifyCodeArtifact } from '../../dist/publish/code.js';
+import { codeReleaseId, createRecordReader } from '../../dist/publish/records.js';
 import { KeptValues } from '../../dist/shared/kept-values.js';
+import { createSharedReader, createSharedRecordReader } from '../../dist/shared/record-reads.js';
+import { openStore } from '../../dist/store/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { digestBytes } from '../../dist/shared/canonical.js';
 import { readIndexObject } from '../../packages/origin/dist/index-reads.js';
@@ -32,122 +36,98 @@ const recordOf = (bytes) => jsonOf({ entries: {}, filler: 'x'.repeat(bytes) });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const many = (count, run) => Promise.all(Array.from({ length: count }, (_, n) => run(n)));
 
-/**
- * A store in memory whose reads take a moment, and what it saw: every request, and the most bytes of admitted
- * records that were under way at once. `isStuck(key)`: that read never ends by itself; `free()` ends them.
- */
-async function slowStore(objects, { isStuck = () => false, ms = () => 5 } = {}) {
+/** A store in memory whose reads take a moment, and the keys it was asked for. */
+async function slowStore(objects) {
   const memory = createMemoryStore();
   for (const [key, bytes] of Object.entries(objects)) await memory.putCreateOnly(key, bytes, 'application/json');
-  const seen = { requests: [], underWay: 0, most: 0 };
-  let free;
-  const freed = new Promise((resolve) => (free = resolve));
-  async function readBounded(key, ceiling, { admit } = {}) {
-    seen.requests.push(key);
-    let admitted = 0;
-    const read = await memory.readBounded(key, ceiling, {
-      admit: (size) => {
-        const isAdmitted = admit === undefined || admit(size);
-        if (isAdmitted) admitted = size;
-        return isAdmitted;
-      },
-    });
-    seen.underWay += admitted;
-    seen.most = Math.max(seen.most, seen.underWay);
-    await (isStuck(key) ? freed : pause(ms(key)));
-    seen.underWay -= admitted;
-    return read;
-  }
+  const requests = [];
   const get = async (key) => {
-    seen.requests.push(key);
+    requests.push(key);
     await pause(5);
     return memory.get(key);
   };
-  return { store: { get, readBounded }, seen, free };
+  return { store: { get }, requests };
 }
 
-const recordsOf = (count, bytes) => {
-  return Object.fromEntries(Array.from({ length: count }, (_, n) => [contentKey(n), recordOf(bytes)]));
-};
+const LIVE = 'refs/live.json';
+const SITE_RELEASE = `site-releases/${idOf('sr', 0)}.json`;
 
-test('large records of different keys: only so many bytes at once, and all of them answered', async () => {
-  const { store, seen } = await slowStore(recordsOf(12, MIB));
-  const roomy = admittedReads(store, createRecordAdmission({ bytesAtOnce: 100 * MIB, waitMs: 1000 }));
-  await many(12, (n) => roomy.get(contentKey(n)));
-  assert.equal(seen.requests.length, 12, 'with room, one request a read');
-  assert.ok(seen.most > 8 * MIB);
-  seen.most = 0;
-  const narrow = admittedReads(store, createRecordAdmission({ bytesAtOnce: 3.5 * MIB, waitMs: 5000 }));
-  const reads = await many(12, (n) => narrow.get(contentKey(n)));
-  assert.ok(reads.every(({ status, body }) => status === 'ok' && body.length > MIB));
-  assert.ok(seen.most <= 3.5 * MIB, `${seen.most} bytes at once`);
-});
-
-test('a read that finds no room in time is refused, and the room comes back to the next one', async () => {
-  const { store, free } = await slowStore(recordsOf(2, MIB), { isStuck: (key) => key === contentKey(0) });
-  const reads = admittedReads(store, createRecordAdmission({ bytesAtOnce: MIB * 1.5, waitMs: 30 }));
-  const stuck = reads.get(contentKey(0));
-  await pause(5);
-  const refused = { name: 'RecordReadsBusy', kind: 'unavailable', message: /reading as many large records as it may/ };
-  await assert.rejects(reads.get(contentKey(1)), refused);
-  free();
-  assert.equal((await stuck).status, 'ok');
-  assert.equal((await reads.get(contentKey(1))).status, 'ok');
-});
-
-test('small records, references and missing ones need no room; one over the bound is read alone', async () => {
-  const objects = { ...recordsOf(2, MIB), 'refs/live.json': jsonOf({}), [contentKey(5)]: recordOf(1000) };
-  const { store, free, seen } = await slowStore(objects, { isStuck: (key) => key === contentKey(0) });
-  const reads = admittedReads(store, createRecordAdmission({ bytesAtOnce: 1000, waitMs: 20 }));
-  assert.equal((await reads.get(contentKey(1))).status, 'ok', 'larger than the bound');
-  await pause(1); // its room is back
-  const stuck = reads.get(contentKey(0));
-  await pause(5);
-  assert.equal((await reads.get(contentKey(5))).status, 'ok');
-  assert.equal((await reads.get('refs/live.json')).status, 'ok');
-  assert.equal((await reads.get(contentKey(9))).status, 'missing');
-  await assert.rejects(reads.get(contentKey(1)), { name: 'RecordReadsBusy' });
-  free();
-  await stuck;
-  assert.equal(seen.underWay, 0);
-});
-
-test('a read that fails gives its room back, and a store that tells no size waits before the parsing', async () => {
-  const admission = createRecordAdmission({ bytesAtOnce: 1.5 * MIB, waitMs: 20 });
-  const failing = {
-    readBounded: async (key, ceiling, { admit }) => {
-      admit(MIB); // the size was told: the answer broke off
-      throw new Error('connection reset');
-    },
+/** What a live release needs to be read: its reference and its records, with code of two files. */
+function liveObjects() {
+  const files = { 'shell.json': jsonOf({ html_contract: 1 }), 'components.json': jsonOf({ htmlContract: 1 }) };
+  const digests = Object.fromEntries(Object.entries(files).map(([file, bytes]) => [file, digestBytes(bytes)]));
+  const names = { shell: 'shell.json', component_assets: 'components.json' };
+  const record = { schema: 'code-release/1', html_contract: 1, ...names, files: digests };
+  const code = codeReleaseId(record);
+  const objects = {
+    [LIVE]: jsonOf({ site_release: idOf('sr', 0), generation: 1 }),
+    [SITE_RELEASE]: jsonOf({ content_release: idOf('cr', 0), code_release: code, parent: null }),
+    [contentKey(0)]: recordOf(1000),
+    [`code-releases/${code}.json`]: jsonOf(record),
   };
-  for (let n = 0; n < 3; n += 1) await assert.rejects(admittedReads(failing, admission).get(contentKey(n)), /reset/);
-  await pause(1);
-  const body = recordOf(MIB);
-  const plain = admittedReads({ get: async () => ({ status: 'ok', body, token: 't' }) }, admission);
-  assert.equal((await plain.get(contentKey(0))).body, body);
-  await pause(1);
-  const held = admission.take(MIB);
-  await assert.rejects(plain.get(contentKey(1)), { name: 'RecordReadsBusy' });
-  held.release();
-  assert.equal((await plain.get(contentKey(1))).body, body);
+  for (const [file, bytes] of Object.entries(files)) objects[`code/${code}/${file}`] = bytes;
+  return { objects, code };
+}
+
+const countOf = (requests, key) => requests.filter((asked) => asked === key).length;
+
+test('the integration and the comparison of releases: a hundred callers read and parse a release once', async () => {
+  const { store, requests } = await slowStore(liveObjects().objects);
+  const channels = await many(100, () => readChannel(store, 'live'));
+  assert.equal(new Set(channels.map(({ cr }) => cr)).size, 1);
+  assert.equal(countOf(requests, contentKey(0)), 1);
+  assert.equal(countOf(requests, LIVE), 100, 'a reference is read for each caller');
+  const releases = await many(100, () => readChannelRelease(store, 'live', idOf('sr', 0)));
+  assert.equal(new Set(releases.map(({ cr }) => cr)).size, 1);
+  assert.equal(countOf(requests, contentKey(0)), 2, 'nothing is kept after the read');
 });
 
-test('a store whose answers tell no size is read as before; one that is down fails in its own words', async () => {
-  const body = recordOf(1000);
-  const asked = [];
-  const silent = {
-    readBounded: async () => {
-      asked.push('readBounded');
-      throw new Error('no size');
-    },
-    get: async () => (asked.push('get'), { status: 'ok', body, token: 't' }),
+test('the shell of the dashboard and the check of code for authors read a code release once', async () => {
+  const { objects, code } = liveObjects();
+  const { store, requests } = await slowStore(objects);
+  const record = `code-releases/${code}.json`;
+  const shells = await many(100, () => requireShell(store, code));
+  assert.equal(new Set(shells.map(({ shell }) => shell.value)).size, 1);
+  assert.equal(countOf(requests, record), 1);
+  await many(100, () => verifyCodeArtifact(store, code));
+  assert.equal(countOf(requests, record), 2);
+  await Promise.all([requireShell(store, code), verifyCodeArtifact(store, code, { reuse: false })]);
+  assert.equal(countOf(requests, record), 4, 'code that goes live is read from the store itself');
+});
+
+test('two handles of one store share a read; two stores do not', async () => {
+  const { config } = await openStage({ pages: 6, inFolder: true });
+  const { site_release: id } = await readChannelRef(openStore(config.store), 'live');
+  const releases = await many(20, () => readChannelRelease(openStore(config.store), 'live', id));
+  assert.equal(new Set(releases.map(({ cr }) => cr)).size, 1);
+  const stores = [await slowStore(liveObjects().objects), await slowStore(liveObjects().objects)];
+  const [first, second] = await Promise.all(stores.map(({ store }) => readChannel(store, 'live')));
+  assert.notEqual(first.cr, second.cr);
+});
+
+test('a shared read that fails fails for all who wait, and the next caller reads again', async () => {
+  let reads = 0;
+  const get = async () => {
+    reads += 1;
+    await pause(5);
+    if (reads === 1) throw new Error('connection reset');
+    return reads === 2 ? { status: 'missing' } : { status: 'ok', body: jsonOf({ entries: {} }), token: 't' };
   };
-  const reads = admittedReads(silent, createRecordAdmission({ bytesAtOnce: MIB, waitMs: 20 }));
-  assert.equal((await reads.get(contentKey(0))).body, body);
-  assert.equal((await reads.get(contentKey(1))).body, body);
-  assert.deepEqual(asked, ['readBounded', 'get', 'get']);
-  const down = { ...silent, get: () => Promise.reject(new Error('store is down')) };
-  await assert.rejects(admittedReads(down).get(contentKey(0)), /store is down/);
+  const store = { get };
+  const ask = () => Promise.allSettled([1, 2, 3].map(() => createSharedRecordReader(store)(contentKey(0))));
+  assert.ok((await ask()).every(({ reason }) => /connection reset/.test(reason.message)));
+  assert.ok((await ask()).every(({ reason }) => /missing from the store/.test(reason.message)));
+  assert.equal(new Set((await ask()).map(({ value }) => value)).size, 1);
+  assert.equal(reads, 3);
+});
+
+test('a shared reader answers as the raw reader does: JSON that is none, and any other object', async () => {
+  const { store } = await slowStore({ [contentKey(0)]: Buffer.from('{'), 'blobs/a': Buffer.from('a') });
+  const reader = createSharedReader(store);
+  const broken = await reader.readContentReleaseRecord('live', idOf('cr', 0));
+  assert.equal(broken.status, 'invalid-json');
+  await assert.rejects(createSharedRecordReader(store)(contentKey(0)), SyntaxError);
+  assert.equal((await reader.readObjectRaw('blobs/a')).body.toString(), 'a');
 });
 
 test('history: a hundred requests for one record read and parse it once; a failure is asked again', async () => {
@@ -220,7 +200,7 @@ function statusOf(port, path) {
 }
 
 test('review pages: many requests for one target read its three records once', async () => {
-  const { store, seen } = await slowStore({
+  const { store, requests } = await slowStore({
     [`preview/site-releases/${idOf('sr', 0)}.json`]: jsonOf({
       content_release: idOf('cr', 0),
       code_release: idOf('cd', 0),
@@ -231,39 +211,10 @@ test('review pages: many requests for one target read its three records once', a
   const port = await reviewOver(store);
   const statuses = await many(40, () => statusOf(port, `/review/${TARGET}/no-such-page`));
   assert.deepEqual([...new Set(statuses)], [404]);
-  assert.equal(seen.requests.length, 3);
+  assert.equal(requests.length, 3);
 });
 
-/** A live history of `count` releases, each with content of `bytes`. */
-function historyOf(count, bytes) {
-  const objects = {
-    ...recordsOf(count, bytes),
-    'refs/live.json': jsonOf({ site_release: idOf('sr', 0), generation: count }),
-    [`code-releases/${idOf('cd', 0)}.json`]: jsonOf({ files: {} }),
-  };
-  for (let n = 0; n < count; n += 1) {
-    const parent = n + 1 < count ? idOf('sr', n + 1) : null;
-    const release = { content_release: idOf('cr', n), code_release: idOf('cd', 0), parent };
-    objects[`site-releases/${idOf('sr', n)}.json`] = jsonOf(release);
-  }
-  return objects;
-}
-
-test('the walk through the history of a site reads eight small releases at once, and four of the largest', async () => {
-  const walked = async (bytes) => {
-    const { store, seen } = await slowStore(historyOf(10, bytes), {
-      ms: (key) => (key.startsWith('content-releases/') ? 100 : 1),
-    });
-    const server = await startOrigin({ port: 0, log() {}, store, channel: 'live' });
-    servers.push(server);
-    assert.equal(await statusOf(server.address().port, `/media/${'0'.repeat(64)}.png`), 404);
-    return Math.round(seen.most / bytes);
-  };
-  assert.ok((await walked(1 * MIB)) >= 7);
-  assert.equal(await walked(11.5 * MIB), Math.floor(RECORD_ADMISSION.bytesAtOnce / (11.5 * MIB)));
-});
-
-test('the parsed records of a publisher are bounded by bytes: one dropped is read again, none missing kept', async () => {
+test('the parsed records of a publisher are bounded by bytes: a dropped one is read again', async () => {
   const reads = [];
   const get = async (key) => {
     reads.push(key);
@@ -275,9 +226,13 @@ test('the parsed records of a publisher are bounded by bytes: one dropped is rea
   assert.equal(reads.length, 8);
   await read(contentKey(0));
   assert.equal(reads.length, 9, 'the first of eight was dropped');
-  const small = createRecordReader({ get: async (key) => (reads.push(key), { status: 'ok', body: recordOf(100) }) });
+  const smallGet = async (key) => {
+    reads.push(key);
+    return { status: 'ok', body: recordOf(100) };
+  };
+  const small = createRecordReader({ get: smallGet });
   reads.length = 0;
-  for (let round = 0; round < 2; round += 1) for (let n = 0; n < 3000; n += 1) await small(contentKey(n));
+  for (let n = 0; n < 6000; n += 1) await small(contentKey(n % 3000));
   assert.equal(reads.length, 3000);
   await assert.rejects(read(contentKey(99)), /missing from the store/);
   await assert.rejects(read(contentKey(99)), /missing from the store/);
