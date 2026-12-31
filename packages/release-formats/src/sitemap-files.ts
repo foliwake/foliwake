@@ -1,6 +1,7 @@
 // The stored files of the sitemap that `sitemap` in site.yaml asks for (docs/contracts/releases-delivery.md §3.7):
 // numbered parts, the index that names them, and the manifest that lists them all. A site release names the manifest
-// (`sitemap_files`). Building them is the publisher's (src/publish/sitemap-build.ts); no route serves them yet.
+// (`sitemap_files`). Building them is the publisher's (src/publish/sitemap-build.ts), showing them the delivery's
+// (packages/origin/src/public-sitemap.ts).
 import { type Digest, hexOf } from '@foliwake/versioned-repository/canonical';
 
 import { publicOrigin } from './discovery.js';
@@ -50,6 +51,13 @@ export function sitemapFileAt({ target, index, parts }: SitemapManifest, route: 
 }
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
+/**
+ * Whether `route` could name a file of the sitemap at `target` in some release: the target itself, or any part. So a
+ * part that is gone, or not there yet, is answered like the others.
+ */
+export const isSitemapAddress = (target: string, route: string): boolean =>
+  route === target || sitemapPartNumber(target, route) !== null;
+
 const FIELDS = ['access', 'index', 'origin', 'parts', 'schema', 'target', 'urls'];
 
 const isDigest = (value: unknown): value is Digest => typeof value === 'string' && DIGEST.test(value);

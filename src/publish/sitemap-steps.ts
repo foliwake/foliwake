@@ -13,6 +13,7 @@ import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapBuild, type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
+import { purgeSitemap } from './sitemap-purge.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
 import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { widerSitemap } from './sitemap-wider.js';
@@ -69,7 +70,13 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
    * than live does is refused here, before anything of the release is live. `setting`: the line of the release's code,
    * when the caller knows it (null: it has none).
    */
-  async function releaseSitemap(
+  async function releaseSitemap(...args: Parameters<typeof buildSitemap>): Promise<void> {
+    await buildSitemap(...args);
+    const [intent, sr, live] = args;
+    purgeSitemap(required(intent.invalidation, 'invalidation', intent), live.sr.sitemap_files, sr.sitemap_files);
+  }
+
+  async function buildSitemap(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
     live: LiveState,

@@ -551,9 +551,9 @@ Additive: no migration of stored records.
   the code release lists one; without one, every page, except on a delivery that closes pages without rules. A listed
   `access.yaml` that is missing, has another digest or is invalid closes everything. The addresses of the sitemap need
   no `allow`; a `deny` that matches its target or one of its parts closes the whole sitemap.
-- **The files of that sitemap (2026-12-31, no site has them yet).** Every operation that makes a live site release builds them
-  from the final pair of content and code, a full rollback and a rebase too; nothing is copied from an earlier release.
-  Listed are the pages that may be advertised, below the folder of the target (`/news/map.xml`: `/news/…`, not
+- **The files of that sitemap (2026-12-31, no site has them yet).** Every operation that makes a live site release
+  builds them from the final pair of content and code, a full rollback and a rebase too; nothing is copied from an
+  earlier release. Listed are the pages that may be advertised, below the folder of the target (`/news/map.xml`: `/news/…`, not
   `/news`), in path order. Preview has none.
   - Parts beside the index, numbered from 1. A part ends after a path whose SHA-256 starts below 2³²/5000, and before
     10,000 addresses or 2 MiB would be passed. So one page more or less changes the part it is in, and can split it,
@@ -585,16 +585,29 @@ Additive: no migration of stored records.
     shows. The rollback goes on without a sitemap (`origin` null, no files) and its message says so; the next
     publication or code release builds it again.
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
-- **Delivery of that sitemap (2026-12-31, no site has one yet).** On live, `GET` and `HEAD` of the target and of its
-  parts, `application/xml`. Each answer is decided anew: the emergency restrictions (403
-  while any is in force, because the files do not say whose pages they list), the reference of live, its site release,
-  the access rules of its code, the manifest, and then the XML, each stored file against its digest. The answer is 404
-  when the files are for another origin than the delivery's own live address, when the code has no access rules and the
-  delivery closes pages then, when a `deny` matches one of the addresses, or when the manifest names another
-  `access.yaml`; the log says why, once for a release. A stored file that is missing or damaged is 404 or 503. Every
-  answer, 304 and 404 too, is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`, and no response
-  cache keeps it. A service token opens nothing more. The read broker gives out the manifest and the one file of the
-  route only after the same decision of its own; it does not know the live address, which delivery alone compares.
+- **Delivery of that sitemap (2026-12-31, not switched on: the origin's option `sitemaps`).** When the code of the live
+  release asks for a sitemap, its addresses are the target and every name a part can have (`/sitemap-1.xml` to
+  `/sitemap-50000.xml`), whether the release has that part or not. `GET` and `HEAD` of them are decided anew for each
+  answer, before a response cache is asked or written: the reference of live, its site release, the declared
+  `access.yaml` as the store has it now, the manifest, and the file, each against its digest. Node, the Worker and the
+  read broker decide with one function:
+
+  | What is found | Answer |
+  |---|---|
+  | The file of the address | `200`, or `304` for its `ETag`; `application/xml` |
+  | The release has no such part, or no sitemap at all | `404` |
+  | A `deny` matches one of its addresses, or the code has no `access.yaml` where the delivery closes pages then | `404` |
+  | The files are for another origin than the delivery's own live address | `404`; the broker does not compare it |
+  | A listed `access.yaml`, the manifest or a file is missing, damaged, or not of this release | `503`, `Retry-After: 30` |
+  | The store does not answer, or live changed between delivery and broker | `503`, `Retry-After: 30` |
+  | Any emergency restriction is in force: the files do not say whose pages they list | `403` |
+
+  Every one of them is `Cache-Control: no-store` without `CDN-Cache-Control` or `Cache-Tag`. The log says once for a
+  release why its files are not shown. A service token opens nothing more. The read broker gives out the manifest and the
+  one file of the route.
+  - **Refresh.** A commit that brings the first sitemap, takes it away or moves its target refreshes everything that can
+    change (`all_mutable`), because a cache may still have what those addresses answered before. Another number of parts
+    refreshes the target and the parts that come or go; more than 100 of them, everything that can change.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There are two, `image.src` and `image.srcset`; any other is refused with the
   allowed names (`QUERY_CONFIG_INVALID`).

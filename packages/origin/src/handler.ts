@@ -47,7 +47,7 @@ import {
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
 import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
-import { answeredSitemapFile } from './sitemap-routes.js';
+import { answeredSitemap } from './sitemap-routes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -115,14 +115,20 @@ async function answerRoute(
   // Public site facts, no release read: not behind the release's access rules (live) or a branch.
   if (pathname === DISCOVERY_PATH) return serveDiscovery(state, exchange, pathname);
 
+  // Before any cache is asked or written: the site that is live decides whether this is an address of its sitemap.
+  let live: SiteRefRecord | undefined;
+  if (state.sitemaps.isOn && state.channel === 'live' && isSitemapShaped(pathname)) {
+    const siteRef = await readChannelRef(state);
+    if (!siteRef) return answerNotPublished(state, exchange);
+    if (await answeredSitemap(state, exchange, pathname, siteRef)) return;
+    live = siteRef;
+  }
+
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
     const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
-    // A sitemap of site.yaml is decided anew for each answer, before the rules for ordinary addresses.
-    const sitemapRef = isSitemapShaped(pathname) ? await readChannelRef(state) : null;
-    if (sitemapRef && (await answeredSitemapFile(state, exchange, pathname, sitemapRef))) return;
-    const pin = await pinRelease(state, exchange, pathname, escaped ?? sitemapRef ?? undefined);
+    const pin = await pinRelease(state, exchange, pathname, escaped ?? live);
     if (pin.answered) return;
     pinnedRef = pin.siteRef;
   }
