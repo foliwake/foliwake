@@ -3,14 +3,13 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { chooseConfig, chooseOptionalConfig, requireConfigChoice } from '../../dist/cli/config-file.js';
-import { emptyNameIn } from '../../dist/cli/empty-names.js';
 import { errorJson, refusalJson } from '../../dist/cli/error-json.js';
 import { siteOnServer } from '../../dist/cli/site-on-server.js';
 import { chooseSite, loadProjectConfig, selectSite } from '../../dist/sites/config.js';
@@ -61,6 +60,8 @@ const WITH_SITE = [
 ];
 
 describe('an empty site', T, () => {
+  const message = '--site is empty: name the site.';
+
   test('is refused where a site is chosen; no site at all still means the only one', async () => {
     const project = await loadProjectConfig({ file: configOf(['docs']), env: {} });
     const { sites } = await loadProjectConfig({ file: configOf(['docs', 'blog']), env: {} });
@@ -77,47 +78,17 @@ describe('an empty site', T, () => {
   for (const words of WITH_SITE) {
     test(`foliwake ${words.join(' ')}`, () => {
       const file = configOf(['docs']);
-      const { status, stdout, stderr } = run(file, ...words, '--site', '');
-      assert.deepEqual([status, stdout, stderr], [2, '', '--site is empty: name the site.\n']);
+      for (const empty of [['--site='], ['--site', '']]) {
+        const plain = run(file, ...words, ...empty);
+        assert.deepEqual([plain.status, plain.stdout, plain.stderr], [2, '', `${message}\n`]);
+        const { status, stdout, stderr } = run(file, ...words, ...empty, '--json');
+        assert.deepEqual([status, stderr], [2, `${message}\n`]);
+        const error = { code: 'EMPTY_NAME', message, category: 'invalid', retryable: false };
+        assert.deepEqual(JSON.parse(stdout), { error });
+      }
       assert.deepEqual(readdirSync(path.dirname(file)).sort(), ['content', 'foliwake.config.json']);
     });
   }
-});
-
-describe('the entrance of the command line', T, () => {
-  test('reads the names as the parser does', () => {
-    const [site, config] = ['--site is empty: name the site.', '--config is empty: name the configuration file.'];
-    const refused = [
-      [['source', 'gc', '--site='], site],
-      [['source', 'gc', '--site', ''], site],
-      [['--site', ' ', 'source', 'gc'], site],
-      [['page', 'check', '--json', '--config', '\t'], config],
-      [['asset', 'add', 'a.png', '--config='], config],
-      [['create', 'x', '--config='], config],
-      [['site', 'create', 'x', '--site='], site],
-    ];
-    for (const [argv, message] of refused) assert.equal(emptyNameIn(argv), message, argv.join(' '));
-    const accepted = [
-      ['source', 'gc'],
-      ['source', 'gc', '--site', 'docs', '--config=a=b.json'],
-      ['source', 'gc', '--site'], // the parser says that the value is missing
-      ['page', 'check', '--', '--site='],
-      ['site', 'set', 'title', ''],
-      ['create', 'x', '--site', ''],
-      ['--site=', 'create'],
-    ];
-    for (const argv of accepted) assert.equal(emptyNameIn(argv), null, argv.join(' '));
-  });
-
-  test('with --json: the documented object, with a code of its own', () => {
-    const { status, stdout, stderr } = run(configOf(['docs']), 'asset', 'usage', '--site=', '--json');
-    assert.equal(status, 2);
-    const message = '--site is empty: name the site.';
-    assert.deepEqual(JSON.parse(stdout), {
-      error: { code: 'EMPTY_NAME', message, category: 'invalid', retryable: false },
-    });
-    assert.equal(stderr, `${message}\n`);
-  });
 });
 
 describe('an empty --config', T, () => {
@@ -189,7 +160,7 @@ describe('an error with --json', T, () => {
     assert.ok(!refused.includes(folder), refused);
   });
 
-  test('a preview whose sync did not succeed answers with the result of that sync', async () => {
+  test('a preview whose sync did not succeed answers with the reason of that sync', async () => {
     const dir = mkdtempSync(path.join(tmp, 'sync-'));
     const plugins = await installPlugins(dir);
     const item = { nativeId: 'doc:a', path: '/docs/a', title: 'Doc A', body: 'Text.' };
@@ -220,9 +191,14 @@ describe('an error with --json', T, () => {
     rmSync(path.join(dir, 'up', 'pages.json'));
     const { status, stdout, stderr } = cli('preview', page, '--sync');
     assert.equal(status, 1, stderr);
-    const result = JSON.parse(stdout);
-    assert.deepEqual([result.source, result.accepted], ['docs', false]);
-    assert.ok(result.code && result.message, stdout);
+    const { error, ...rest } = JSON.parse(stdout);
+    assert.deepEqual(rest, {});
+    assert.deepEqual(Object.keys(error).sort(), ['category', 'code', 'message', 'retryable']);
+    assert.match(error.code, /^SOURCE_/);
+    assert.match(error.message, /scan failed: ENOENT: no such file or directory, open$/);
+    for (const folder of [dir, realpathSync(dir), os.tmpdir()]) assert.ok(!stdout.includes(folder), stdout);
+    assert.ok(stderr.startsWith(`Not synced docs (${error.code}): `), stderr);
+    assert.match(stderr, /pages\.json.*the new changes were NOT accepted/);
   });
 
   test('every command with --json: a wrong command line is INVALID_INPUT', () => {
@@ -267,7 +243,7 @@ describe('an error with --json', T, () => {
     assert.match(stderr, /^Error: .*[^]*unknown site "nobody"/);
   });
 
-  test('codes and categories: core’s; of what the command refuses itself, the code that its text begins with', async () => {
+  test('codes and categories: core’s, or the code that the text of a refusal begins with', async () => {
     const { error } = await errorJson(new StoreError('unavailable', 'no answer from /srv/store'));
     assert.deepEqual([error.code, error.category, error.retryable], ['STORE_UNAVAILABLE', 'unavailable', true]);
     assert.doesNotMatch(error.message, /srv/);

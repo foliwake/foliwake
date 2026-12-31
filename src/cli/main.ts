@@ -10,7 +10,6 @@ import { Config, flush, handle, run, settings } from '@oclif/core';
 
 import { commandWordsFirst, projectCommand } from './command-words.js';
 import { applyDefaultConfig } from './default-config.js';
-import { emptyNameIn, emptyNameJson, optionsPart } from './empty-names.js';
 import { nameShellOfUnknownUser } from './unnamed-user.js';
 
 /** The command line for oclif: as given, or with the command words moved before the flags given first. */
@@ -34,19 +33,10 @@ async function registerEngine(): Promise<void> {
   registerLocalRuntime(engineRuntime);
 }
 
-/** Exit status 2, as for every wrong command line. */
-function refuseEmptyName(message: string, argv: string[]): number {
-  if (optionsPart(argv).includes('--json')) console.log(JSON.stringify(emptyNameJson(message), null, 2));
-  console.error(message);
-  return 2;
-}
-
 /** Runs one command line; resolves to its exit code (a server process keeps running after it). */
 export async function main(argv: string[]): Promise<number> {
   // The engine runs from dist/; oclif must not look for TypeScript sources beside it.
   settings.enableAutoTranspile = false;
-  const emptyName = emptyNameIn(argv);
-  if (emptyName !== null) return refuseEmptyName(emptyName, argv);
   nameShellOfUnknownUser();
   applyDefaultConfig();
   await registerEngine();

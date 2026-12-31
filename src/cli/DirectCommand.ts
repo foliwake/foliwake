@@ -5,12 +5,17 @@
 import { Command, Errors, Flags } from '@oclif/core';
 
 import { UsageError, describeError } from './describe-error.js';
-import { optionsPart } from './empty-names.js';
 import { type ErrorJson, errorJson, refusalJson } from './error-json.js';
 import { type StopListeners, flushTraces, stopOnSignals } from './signal-stop.js';
 
 /** Not `logToStderr`: with --json that says nothing, and a refused script would not learn why. */
 const printError = (text: string): void => void process.stderr.write(`${text}\n`);
+
+/** The arguments before `--`: after it oclif takes nothing for an option. */
+function optionsPart(argv: readonly string[]): readonly string[] {
+  const end = argv.indexOf('--');
+  return end === -1 ? argv : argv.slice(0, end);
+}
 
 export abstract class DirectCommand extends Command {
   static baseFlags = {
