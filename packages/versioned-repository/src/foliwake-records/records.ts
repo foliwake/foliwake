@@ -126,6 +126,8 @@ export interface SiteRefRecord {
   committed_at: string;
   /** The operation that rewrote this ref to stop its own timed-out CAS from landing (contract §6.6). Nothing else changes. */
   fenced_by?: OperationId;
+  /** How many times this ref was rewritten so, from the second time on: each fence has other bytes. */
+  fences?: number;
 }
 
 /** code-provenance/<cd>/<sha>.json (`source_repository` is optional). */
