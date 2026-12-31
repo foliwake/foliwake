@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { matchingRule, parts, redirectLocation, requestRedirectPath } from '@foliwake/release-formats/redirects';
+import { parts, redirectLocation, requestRedirectPath } from '@foliwake/release-formats/redirects';
 import { PublishError } from '../../publish/errors.js';
 import { PREVIEW_PREFIX } from '../../publish/records.js';
-import { readReleaseRedirects } from '../../redirects/object.js';
+import { redirectIndex } from '../../redirects/object.js';
 import { siteReleaseId } from '../release-ids.js';
 import { fieldScrubberFor } from '../scrub.js';
 import { type CoreContext, procedure } from '../trpc.js';
@@ -39,7 +39,7 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
   const prefix = channel === 'preview' ? PREVIEW_PREFIX : '';
   const scrub = fieldScrubberFor(site.privateValues);
   // Even in a mixed batch, hits never depend on an intact redirect object.
-  let table: ReturnType<typeof readReleaseRedirects> | undefined;
+  const { find } = redirectIndex(store, prefix, release.sr);
   async function resolve(value: string): Promise<z.output<typeof answer>> {
     const raw = parts(value).path;
     const normalized = requestRedirectPath(raw);
@@ -49,9 +49,7 @@ export function lookup(reads: Awaited<ReturnType<typeof pinned>>, channel: Input
       if (!(await open(path))) return absent;
     }
     if (pages.has(raw)) return fragments.has(raw) ? absent : { ...base, reason: 'page', status: 200 };
-    table ??= readReleaseRedirects(store, prefix, release.sr);
-    const object = await table;
-    const rule = object && matchingRule(object.rules, normalized);
+    const rule = await find(normalized);
     if (!rule || !(await visible(rule))) return absent;
     const target = rule.destination && parts(rule.destination).path;
     if (target && (!pages.has(target) || fragments.has(target))) return absent;

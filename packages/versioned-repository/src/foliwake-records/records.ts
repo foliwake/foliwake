@@ -104,7 +104,7 @@ export interface SiteReleaseRecord {
    * sequence is superseded (src/publish/index.ts codeSequenceMark).
    */
   code_sequence?: number;
-  /** Private exact redirects. An older release with no manifest has no redirects. */
+  /** Private redirect table or directory. An older release with no manifest has no redirects. */
   redirects?: import('./release-fields.js').RedirectManifest;
   /**
    * Query indexes by target path (query-index.md §2), built with the release

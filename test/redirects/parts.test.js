@@ -1,0 +1,161 @@
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
+import { BROKER_CONTRACT, WORKER_READ_LIMITS } from '@foliwake/origin/server';
+import { parseRedirectObject, redirectKey, redirectSlot } from '@foliwake/release-formats/redirect-object';
+import { canonicalBytes, digestBytes } from '@foliwake/versioned-repository/canonical';
+import { createMemoryStore } from '@foliwake/versioned-repository/store';
+import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
+import { buildRedirectObject, readReleaseRedirects, storeRedirects } from '../../dist/redirects/object.js';
+import { cleanupAll } from '../publish/helpers.js';
+import { origin } from './origin.js';
+import { committed, workspace } from './publisher.js';
+
+after(cleanupAll);
+
+const access = 'version: 1\nallow: ["/**"]\ndeny: ["/locked"]\n';
+const source = (i) => '/article-' + String(i).padStart(6, '0');
+const moves = (count) => Array.from({ length: count }, (_, i) => source(i) + ',/new,');
+const redirects = (store) => store.log.filter(([, key]) => key.includes('redirects/'));
+const writes = (store) =>
+  redirects(store)
+    .filter(([op]) => op === 'putCreateOnly')
+    .map(([, key]) => key);
+
+test('100,000 exact rows, parts before root before release, one edit and page-only reads', async (t) => {
+  const { store, publisher, page, publish, table, release } = await workspace(t);
+  const rows = moves(100000);
+  await table(rows.join('\n'));
+  const preview = committed(await publisher.preview());
+  const first = writes(store);
+  assert.equal(first.length, 129);
+  const root = first.at(-1);
+  const position = store.log.findIndex(([, key]) => key === root);
+  const record = 'preview/site-releases/' + preview + '.json';
+  assert.ok(store.log.findIndex(([, key]) => key === record) > position);
+  const live = committed(await publish(preview, ['new']));
+  rows[1234] += '302';
+  await table(rows.join('\n'));
+  store.log.length = 0;
+  const next = committed(await publisher.preview({ pages: [], includeRedirects: true }));
+  assert.equal(writes(store).length, 2);
+  store.log.length = 0;
+  committed(await publish(next));
+  assert.equal(writes(store).length, 2);
+  const current = await release();
+  assert.equal(current.rules.get(source(1234)).status, 302);
+  assert.equal(writes(store).at(-1), redirectKey(current.sr.redirects.digest));
+  await page('new', 'Changed');
+  store.log.length = 0;
+  committed(await publisher.preview({ pages: ['new'] }));
+  assert.equal(redirects(store).length, 1);
+  store.log.length = 0;
+  committed(await publisher.publish({ pages: ['new'] }));
+  assert.equal(redirects(store).length, 1);
+  await page('another');
+  committed(await publisher.preview({ pages: ['another'] }));
+  store.log.length = 0;
+  committed(await publisher.publish({ pages: ['another'] }));
+  assert.equal(redirects(store).length, 2);
+  assert.deepEqual(writes(store), []);
+  const key = first[0].slice('preview/'.length);
+  const old = await store.get(key);
+  await store.putIfMatch(key, Buffer.alloc(old.body.length), old.token);
+  assert.equal((await publisher.rollback({ to: live })).code, 'PUBLISH_REDIRECTS_INVALID');
+});
+
+function buildPair() {
+  const make = (source, row) => ({
+    source,
+    destination: '/new',
+    status: 301,
+    at: { path: 'moves.csv', tab: null, source: 'content', row },
+  });
+  const rules = [make('/*', 2), make('/a', 3), make('/b', 4)];
+  return buildRedirectObject({ accepted: true, rules, suppressed: new Set(['/a/']), errors: [] });
+}
+
+test('a directory binds slot, counts, byte limits, omissions and terminal destinations across parts', async () => {
+  const build = buildPair();
+  const root = JSON.parse(build.bytes);
+  assert.equal(root.parts.length, 2);
+  const first = root.parts[0];
+  const second = root.parts[1];
+  for (const parts of [
+    undefined,
+    [],
+    [second, first],
+    [first, first],
+    [{ ...first, omitted: 9000 }, second],
+    [{ ...first, bytes: 3000000 }, second],
+  ]) {
+    const bytes = Buffer.from(JSON.stringify({ ...root, parts }));
+    const ref = { ...build.manifest, digest: digestBytes(bytes), bytes: bytes.length };
+    assert.equal(parseRedirectObject(bytes, ref), null);
+  }
+  const part = build.parts.find(({ ref }) => ref.slot === redirectSlot('/a'));
+  assert.equal(redirectSlot('/a/'), part.ref.slot);
+  assert.equal(parseRedirectObject(part.bytes, { ...part.ref, omitted: 0 }), null);
+  assert.equal(parseRedirectObject(part.bytes, { ...part.ref, slot: redirectSlot('/b') }), null);
+  const changed = JSON.parse(part.bytes);
+  changed.rows[0][1] = '/b';
+  part.bytes = canonicalBytes(changed);
+  Object.assign(part.ref, { bytes: part.bytes.length, digest: digestBytes(part.bytes) });
+  build.bytes = canonicalBytes({ ...root, parts: build.parts.map(({ ref }) => ref) });
+  Object.assign(build.manifest, { bytes: build.bytes.length, digest: digestBytes(build.bytes) });
+  const store = createMemoryStore();
+  const release = await storeRedirects(store, '', build);
+  await assert.rejects(readReleaseRedirects(store, '', release), { code: 'PUBLISH_REDIRECTS_INVALID' });
+});
+
+async function listener(t, raw, worker, cache) {
+  const verifyToken = async (token) => token === 'yes';
+  const options = { access: { verifyToken }, responseCache: cache, readLimits: WORKER_READ_LIMITS };
+  if (!worker) return origin(t, raw, options);
+  const broker = createReadBroker({ store: raw, site: 'local', verifyToken, limits: WORKER_READ_LIMITS });
+  const rpc = brokerEntrypoint(() => broker);
+  options.access.redirect = (...args) => rpc.redirect(BROKER_CONTRACT, ...args);
+  return origin(t, createBrokerStore(rpc, WORKER_READ_LIMITS.maxObjectBytes), options);
+}
+
+for (const worker of [false, true]) {
+  test((worker ? 'broker' : 'direct') + ' never caches a missing or damaged part or falls through it', async (t) => {
+    const site = await workspace(t, undefined, { files: { access } });
+    await site.page('locked');
+    await site.table('/*,/new,\n/a,/locked,\n/a/,/absent,\n/b,,410');
+    const preview = committed(await site.publisher.preview());
+    committed(await site.publish(preview, ['new', 'locked'], { acceptRedirectOmissions: true }));
+    const { store } = site;
+    const { sr } = await site.release();
+    const { parts } = await readReleaseRedirects(store, '', sr);
+    const key = redirectKey(parts.find(({ ref }) => ref.slot === redirectSlot('/a')).ref.digest);
+    let failure = 'missing';
+    const raw = {
+      ...store,
+      async readBounded(name, ...args) {
+        if (name === key && failure === 'missing') return { status: 'missing' };
+        const answer = await store.readBounded(name, ...args);
+        if (name === key && failure) answer.body.fill(0);
+        return answer;
+      },
+    };
+    const cached = [];
+    const get = await listener(t, raw, worker, { put: (...args) => cached.push(args), match: async () => undefined });
+    for (failure of ['missing', 'damaged']) {
+      for (const path of ['/a', '/a/']) {
+        const answer = await get(path);
+        assert.equal(answer.status, 503);
+        assert.match(answer.headers['cache-control'], /no-store/);
+      }
+      assert.equal((await get('/b')).status, 410);
+      assert.deepEqual(cached, []);
+    }
+    failure = null;
+    assert.equal((await get('/a')).status, 404);
+    assert.equal((await get('/a/')).status, 404);
+    const allowed = await get('/a', { authorization: 'Bearer yes' });
+    assert.equal(allowed.headers.location, '/locked');
+    assert.equal((await get('/new')).status, 200);
+  });
+}

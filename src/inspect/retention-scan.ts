@@ -5,6 +5,7 @@
 //
 // The channels are the publisher's own (src/publish/retained-channels.ts), read nearest first, so a budget that runs
 // out costs the oldest history. A content release several site releases share is read and scanned once.
+import { validRedirectManifest } from '@foliwake/release-formats/redirect-object';
 import type { Channel } from '../publish/records.js';
 import {
   type RetainedChannel,
@@ -14,6 +15,7 @@ import {
 } from '../publish/retained-channels.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { redirectObjects } from './redirects.js';
 import { readEntry } from './entry-objects.js';
 import type { GraphNode, RetentionReason } from './graph-model.js';
 import { GRAPH_SOURCES, type GraphSource } from './graph-sources.js';
@@ -114,6 +116,7 @@ class RetentionScan {
   readonly #parsed: ReadonlyMap<string, ReleaseContent>;
   /** Per scanned content release, so one that several channels share is walked once. */
   readonly #matched = new Map<string, Referenced>();
+  readonly #tables = new Map<string, Referenced>();
   readonly #drawn: ReadonlySet<string>;
   readonly #parts: RetainedParts;
 
@@ -207,8 +210,23 @@ class RetentionScan {
     const referenced = known ?? (await this.#references(channel, name, key));
     if (key !== null) this.#matched.set(key, referenced);
     this.#options.latch.write(() => this.#addReason(channel, key, referenced.keys));
-    if (!referenced.whole) this.#problem('RECORD_INVALID');
-    return referenced.whole;
+    // A table-only release shares its content ID but has independent retention reasons.
+    const redirects = await this.#redirects(channel);
+    this.#options.latch.write(() => this.#addReason(channel, null, redirects.keys));
+    if (!referenced.whole || !redirects.whole) this.#problem('RECORD_INVALID');
+    return referenced.whole && redirects.whole;
+  }
+
+  async #redirects({ prefix, redirects }: RetainedChannel): Promise<Referenced> {
+    if (redirects === undefined) return { keys: new Set(), whole: true };
+    if (!validRedirectManifest(redirects)) return { keys: new Set(), whole: false };
+    const key = [prefix, redirects.format, redirects.digest, redirects.bytes, redirects.rows].join(':');
+    const known = this.#tables.get(key);
+    if (known) return known;
+    const { objects, whole } = await redirectObjects(this.#options.records, prefix, redirects);
+    const keys = new Set([...objects.keys()].filter((key) => this.#drawn.has(key)));
+    if (whole) this.#tables.set(key, { keys, whole });
+    return { keys, whole };
   }
 
   /** The drawn objects the channel's entries reference, over all its pages. */

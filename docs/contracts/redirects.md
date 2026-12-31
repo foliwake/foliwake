@@ -2,7 +2,9 @@
 
 ## Input and validation
 
-The optional `redirects.from` in `site.yaml` names 1 to 32 source tables. Each entry gives a source ID
+The optional `redirects.from` in `site.yaml` names 1 to 32 source tables. A site has one allowance across all
+tables and languages of 100,000 nonempty input rows, including up to 1,000 prefix rules. A compiled table
+can occupy up to 24 MiB in total. Exceeding a limit rejects the table with a diagnostic. Each entry gives a source ID
 (default `content`) and a relative CSV path or a Sheet path and tab. A sync reserves CSV inputs and uses the
 selected snapshots for remote sources. When a collection uses the same input, its live projection is kept first.
 The union of columns must fit the remaining budget and agree with the first read. Failure to add redirect
@@ -56,15 +58,44 @@ The optional `redirects` in a site release contains `format` (`foliwake-redirect
 5. Zero-based index in the table dictionary of source, path and tab.
 6. Physical CSV line or Sheet row, starting at 2.
 
-An active prefix selects `/2`. It keeps these tuples, with normalized patterns in the address fields and false
-for exact-only on a pattern. A separate sorted, unique `suppressed` array holds omitted source spellings,
-including unavailable fixed rules. These count against the limits but not the manifest's active row count.
-Rechecks carry them forward. Restoring a saved replacement removes its suppression. Without active prefixes
-the writer emits the original `/1` bytes, including for empty tables.
+### Choosing the format
 
-The limits are 20,000 input rows and 4 MiB of compiled bytes. The reader verifies the length, digest, schema,
-row count, order, addresses and terminal destinations before lookup. Missing or damaged objects fail with 503 on
-an eligible uncached lookup. Ordinary page hits never need the object. Parsed tables share the record budget.
+With no active prefix, at most 20,000 active rows and at most 4 MiB in the original representation, write
+`/1`. These are format thresholds. The tuple order, dictionary in first-use order, absence of a suppression
+list, canonical bytes and digest stay unchanged, including for an empty table. Otherwise write `/2`.
+Both formats use the same manifest. Its `rows` counts active rules across the whole table. Its `digest`
+and `bytes` describe the root alone.
+
+### Parts in `/2`
+
+The root holds the prefix tuples, a sorted unique `suppressed` array of omitted patterns and a `parts`
+array. A prefix uses normalized patterns in the address fields and false for exact-only. The root can
+occupy up to 5 MiB. Each nonempty part has one descriptor in ascending `slot` order, containing the slot,
+SHA-256 `digest`, `bytes`, active `rows` count and `omitted` count. Slots are unique integers from 0 to 127.
+Use the first byte of SHA-256 of the normalized UTF-8 source without its final slash, modulo 128.
+Both slash spellings and any omissions therefore share a slot. An absent slot has no rules.
+
+Each part uses `schema: "foliwake-redirects/2"`, its own `tables`, exact `rows` and a sorted unique
+`suppressed` array of omitted exact sources. A part has no directory. Each dictionary follows first use
+within that object, so changing one file location cannot renumber tables in unrelated parts. A part
+can occupy up to 2 MiB with at most 8,192 active and suppressed sources together. All objects count
+toward the 24 MiB total. Suppressions count toward the row and pattern limits. Rechecks preserve them
+and restoring a saved replacement removes its suppression.
+
+Each channel stores parts under the same private digest key scheme as its root. Verify existing parts
+and create missing ones before writing the root, then write the release. Changing one exact answer in
+place writes one part and the root. A source move, line renumbering, chain changes or a change of format
+can affect more objects. A prefix-only edit can change just the root. Storage moves and local data backups
+include both namespaces. Back up external buckets separately. The storage graph reads the directory,
+checks sizes and tracks retention by site release even when content is shared. It exposes no addresses.
+
+Readers verify length, digest, schema, ordering, addresses and counts for every object read, including
+slot membership and the directory totals. Full readers also check terminal destinations across parts.
+Delivery checks only the root and at most one exact part on a cold lookup, even for slash fallback.
+It checks the actual target page independently. A missing or invalid required object gives an uncached
+503 before prefix fallback. Page hits need neither object. Parsed rules share the record cache budget.
+
+### Activation
 
 The one-port server registers the address it bound for the lifetime of the listener. The publisher probes the
 site's configured live hosts or preview host on that address. Checks in the same process wait for the server
@@ -112,11 +143,11 @@ rules still win. When a rule cannot be shown the normal answer for the same path
 status, body and cache headers. The broker independently pins live and checks both ends. Its lookup returns at
 most one authorized rule with no provenance. Delivery cannot request the table as an object or a stream.
 
-On a release with prefixes, ordinary page misses that reach lookup use `no-store` regardless of the rule,
+On any `/2` release, ordinary page misses that reach lookup use `no-store` regardless of the rule,
 target or grant. Both the broker and delivery check the resolved addresses and exclude shell fragments.
-Changing the prefix table, its code or its content release purges all mutable entries, including on rollback.
+Changing the partitioned table, its code or its content release purges all mutable entries, including on rollback.
 
-For exact tables, changed old addresses and slash spellings join the durable invalidation before activation.
+For `/1` tables, changed old addresses and slash spellings join the durable invalidation before activation.
 More than 100 changed paths or a spelling unsafe for a literal BAN cause a purge of all mutable entries.
 This removes cached misses, including query variants. On a site with redirects, a token can retry
 an anonymous negative cache entry.
@@ -135,8 +166,8 @@ have deployment restrictions and emergency rules that core cannot see.
 - `redirects.test({ site, channel, address })` remains a query. The channel is `live` or `preview`.
 - POST `redirects.testBatch({ site, channel, addresses })` takes 1 to 1,000 paths starting with `/`, each at most
   8,192 characters. The entire serialized request must fit in 1,000,000 bytes. The server reads one release
-  and loads its table at most once, on demand. It neither saves nor logs the list. The result has `release`
-  and `answers`, one per input in order, including duplicates.
+  and loads the root and each needed part at most once, on demand. It neither saves nor logs the list.
+  The result has `release` and `answers`, one per input in order, including duplicates.
 - Each answer gives `release`, `status`, `reason` (page, redirect, gone or absent), `source` and `destination`.
   The last two are null when inapplicable. A matching rule adds `match` with the explicit source and its `at`
   location. The effective destination includes any inherited query. A chain points to its final page while
@@ -249,5 +280,9 @@ A rejected table can leave a successful page operation. Check the operation stat
   If the reviewed object is missing or damaged, a combined publication rechecks the live rules against the
   resulting pages. A damaged live table can be left out to release code or remove a page. The operation reports this in
   `redirects.message` and `warnings`. A full rollback still verifies the object it restores.
-- A full rollback restores the matching table. Page or code changes recheck retained rules. Removing a target
-  removes the rule from the resulting release. Rebuilding the table can restore it after the page returns.
+- A full rollback verifies and restores the matching table and its parts. On unchanged code a page-only
+  edit can reuse a retained `/2` root if all previously displayable paths remain displayable. Check each
+  added path in its own part for an occupied explicit source. If none is occupied, retain the same digest
+  without loading unrelated parts. This does not check the health of every part. Losing a path, hiding a
+  target, displacing a rule or changing code causes a full recheck. Removing a target removes the rule
+  from the resulting release. Rebuilding the table can restore it after the page returns.

@@ -3,8 +3,16 @@ import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PagesRequest } from './publisher-requests.js';
-import { PREVIEW_PREFIX, type SiteReleaseId, siteReleaseKey } from './records.js';
-import { onlyRedirects, reportFallback } from './redirect-activation.js';
+import { readReleaseRedirects } from '../redirects/object.js';
+import { occupiedRows } from './redirect-occupied.js';
+import {
+  type KeyPrefix,
+  type SiteReleaseRecord,
+  PREVIEW_PREFIX,
+  type SiteReleaseId,
+  siteReleaseKey,
+} from './records.js';
+import { damagedTable, onlyRedirects, reportFallback } from './redirect-activation.js';
 import { recordedOmissions, reviewedBase, reviewKey } from './redirect-review.js';
 
 export function selectionSteps({ readRecord, db }: PublisherCore) {
@@ -52,4 +60,29 @@ export function selectionSteps({ readRecord, db }: PublisherCore) {
     }
   }
   return { selectRedirects };
+}
+
+export async function selectedTable(
+  { store, db }: PublisherCore,
+  intent: PublishIntent,
+  live: LiveState,
+  prefix: KeyPrefix,
+  source: Pick<SiteReleaseRecord, 'redirects'>,
+) {
+  try {
+    const previous = await readReleaseRedirects(store, prefix, source);
+    const waiting = occupiedRows(db, intent.redirect_selection?.occupied?.digest);
+    return { previous, waiting };
+  } catch (error) {
+    if (!prefix || onlyRedirects(intent)) throw error;
+    if (error instanceof PublishError && error.code === 'PUBLISH_REDIRECTS_UNSUPPORTED') {
+      reportFallback(intent, 'Kept live redirects. ' + error.message);
+    } else {
+      if (!live.sr.redirects) throw error;
+      damagedTable(intent, error);
+      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
+    }
+    delete intent.redirect_selection;
+    return null;
+  }
 }

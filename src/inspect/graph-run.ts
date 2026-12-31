@@ -115,7 +115,8 @@ export class GraphBuild {
     const { parent } = resolved.record;
     const selection = new Selection(this.context.request.selectors, selected, diff && parent !== null);
     await this.#draw(graph, selection);
-    const base = diff ? await this.#compare(graph, selection, parent) : null;
+    await graph.redirects(storage, resolved.record.redirects);
+    const base = diff ? await this.#compare(graph, selection, parent, resolved.record.redirects) : null;
     return base === null || base === selected ? [selected] : [selected, base];
   }
 
@@ -128,13 +129,19 @@ export class GraphBuild {
     if (seeds !== null) await graph.expand(seeds);
   }
 
-  #compare(graph: ReleaseGraph, selection: Selection, parent: string | null): Promise<ReleaseContent | null> {
+  #compare(
+    graph: ReleaseGraph,
+    selection: Selection,
+    parent: string | null,
+    redirects: unknown,
+  ): Promise<ReleaseContent | null> {
     const { request, budget, lanes, inspection } = this.context;
     const queue = lanes.queue('comparison', { deadline: budget.phaseDeadline(budget.limits.comparisonShare) });
     return compareWithBefore({
       site: request.site.id,
       channel: request.channel,
       parent,
+      redirects,
       storage: inspection.forPhase(queue),
       memory: this.#memory,
       queue,
