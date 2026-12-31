@@ -50,7 +50,8 @@ import { SetupDrafts, defaultDraftsDir } from './drafts.js';
 import { Initializations } from './initialize.js';
 import { CodeRollout, adminRuntime } from './code-rollout.js';
 import { coreHandler } from '../http/rpc.js';
-import { needsCsrf, isSessionMediaPath, sessionMediaRoutes } from '../http/session-media.js';
+import { needsCsrf, isSessionMediaPath } from '../http/session-media.js';
+import { openMediaListener, requireMethod } from './media-listener.js';
 import type { Grant } from '../core/index.js';
 import { noMail } from '../auth/mail.js';
 import { openPeople } from '../accounts/people.js';
@@ -141,7 +142,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });
-  const sessionMedia = sessionMediaRoutes({ runtime: coreRuntime, limits: options.filesLimits });
+  const media = openMediaListener(coreRuntime, options);
   const resolvedSite = async (siteId: string) => {
     const { state, entry } = await entryOf(siteId);
     if (!entry.site || entry.problem) throw new ApiError(422, 'SITE_UNRESOLVED', `The configuration of site "${siteId}" could not be resolved: ${entry.problem?.message ?? 'unknown problem'}`);
@@ -165,7 +166,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
 
   async function api(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     const method = req.method ?? 'GET';
-    if (method !== 'GET' && method !== 'POST' && method !== 'PUT') throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
+    requireMethod(method, pathname);
     // Session, CSRF and Origin are checked BEFORE the body is read.
     const answer = await accounts.session(req);
     if (pathname === '/api/session' && method === 'GET') {
@@ -182,8 +183,8 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       rpcGrants.set(req, current.grant);
       return rpc(req, res);
     }
-    // Pictures, with the account's grant too; their bodies are read by the route.
-    if (isMedia) return sessionMedia(req, res, pathname, current.grant);
+    // Files of Media, with the account's grant too; their bodies are read by the route.
+    if (isMedia) return media.handle(req, res, pathname, current.grant);
     const body = method === 'GET' ? {} : await readBody(req);
     const route = `${method} ${pathname}`;
     if (route === 'POST /api/logout') return accounts.signOut(req, res, current);
@@ -378,7 +379,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     stopCleaning: background.stopCleaning,
     close: async () => {
       await stopWork(server, requests, allWork(operations, coreRuntime), background.stopCleaning);
-      await Promise.all([history?.close(), background.stop()]);
+      await Promise.all([history?.close(), background.stop(), media.close()]);
       people.close();
       await serverAuth?.close();
     },

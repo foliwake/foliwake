@@ -8,11 +8,14 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { declareForCatalog } from '../../dist/files/upload/catalog-files.js';
-import { checkLarge, checkStored, storedState } from '../../dist/files/upload/stored.js';
+import { BodyBudget } from '../../dist/files/upload/body-budget.js';
+import { storeSingle } from '../../dist/files/upload/single.js';
+import { checkLarge, storedState } from '../../dist/files/upload/stored.js';
 import { requireSharedObject } from '../../dist/publish/object-copy.js';
 import { putFileVerified } from '../../dist/publish/upload-files.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { NotStreamed, checkStoredFile, getWhole } from '../../dist/store/whole-reads.js';
+import { smallVideo } from '../helpers/video.js';
 import { mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const GiB = 1024 ** 3;
@@ -97,7 +100,6 @@ const READS = {
     return { ...made, work: storedState(made.store, videoOf(5000), false) };
   },
   'the check of a small object': (made) => ({ ...made, work: storedState(made.store, videoOf(5000), true) }),
-  'the check right after its upload': (made) => ({ ...made, work: checkStored(made.store, videoOf(5000)) }),
   'the check of a large object': (made) => ({ ...made, work: checkLarge(made.store, videoOf(2 * GiB), {}, 'unknown') }),
   'the same without its hash': (made) => ({
     ...made,
@@ -118,3 +120,22 @@ for (const [what, start] of Object.entries(READS)) {
     assert.deepEqual(asked, []);
   });
 }
+
+test('a whole upload of a video that is stored already: refused, the stored one unread', async () => {
+  const body = smallVideo('again');
+  const declared = { sha256: sha256Of(body), bytes: body.length, ext: 'mp4' };
+  const { file } = declareForCatalog({ settings: SETTINGS }, declared);
+  const { getStream: _streams, get, ...rest } = createMemoryStore();
+  const asked = [];
+  const store = {
+    ...rest,
+    get(at, options) {
+      if (at === file.key) asked.push(at);
+      return get(at, options);
+    },
+  };
+  const context = { site: { id: 'acme', store }, purpose: 'catalog', bodies: new BodyBudget(), run: {} };
+  assert.deepEqual(await storeSingle(context, file, body), { status: 'present', created: true });
+  await assert.rejects(storeSingle(context, file, body), NotStreamed);
+  assert.deepEqual(asked, []);
+});

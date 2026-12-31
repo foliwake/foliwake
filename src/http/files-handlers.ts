@@ -138,7 +138,7 @@ async function single(req: IncomingMessage, context: UploadContext, request: Sin
     );
   }
   const store = async () => storeSingle(context, file, await readBody(req, file.bytes));
-  const outcome = await holdingBody(context.bodies, file, store);
+  const outcome = await holdingBody(context.bodies, file.bytes, store);
   if (outcome.status === 'refused') throw new UploadProblem(422, outcome.refusal.code, outcome.refusal.message);
   return outcome;
 }

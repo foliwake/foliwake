@@ -15,7 +15,7 @@ import { type Unaccepted, startCheck, stateOf } from './large-state.js';
 import { sweepUploadsNow } from './open-uploads.js';
 import { scratchRefusal } from './scratch-space.js';
 import { sweepScratchNow } from './scratch-sweep.js';
-import { storedState } from './stored.js';
+import { storedOf } from './stored.js';
 
 /** At most this many objects per batch (file-layer §6.1). */
 export const MAX_BATCH_OBJECTS = 1000;
@@ -83,7 +83,7 @@ type ClaimedSession = Extract<ClaimAnswer, { use: UploadSessionRecord }>;
 // A new session for a file another upload stored between the first look and the claim: ended, and what the store has.
 async function storedMeanwhile(context: UploadContext, file: DeclaredFile, claimed: ClaimedSession) {
   if (!claimed.fresh) return null;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  const stored = await storedOf(context, file);
   if (stored.status !== 'present' && stored.status !== 'unverified') return null;
   await dropUnneeded(context, claimed.use);
   return stored.status;
@@ -121,9 +121,13 @@ async function storeRefusal(context: UploadContext, file: DeclaredFile): Promise
 }
 
 // A file that is stored: accepted, or a large one whose check this upload starts.
-function storedAnswer(context: UploadContext, file: DeclaredFile, status: 'present' | 'unverified'): ObjectAnswer {
+async function storedAnswer(
+  context: UploadContext,
+  file: DeclaredFile,
+  status: 'present' | 'unverified',
+): Promise<ObjectAnswer> {
   const { sha256 } = file;
-  return status === 'present' ? { sha256, status } : { sha256, ...startCheck(context, file, 'unknown') };
+  return status === 'present' ? { sha256, status } : { sha256, ...(await startCheck(context, file)) };
 }
 
 // A session this call began, for a file the server's disk has no room for: ended again. One that goes on was promised
@@ -178,7 +182,7 @@ async function answerFor(
   const declared = declaredIn(context, input);
   if (!declared.ok) return refusedAnswer(input.sha256, declared.refusal);
   const { file } = declared;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  const stored = await storedOf(context, file);
   if (stored.status === 'refused') return refusedAnswer(file.sha256, stored.refusal);
   if (stored.status === 'missing') return missingAnswer(context, links, file);
   await endUnfinished(context, file);

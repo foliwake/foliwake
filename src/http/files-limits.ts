@@ -7,8 +7,8 @@ import type { FilesBudget } from './files-handlers.js';
 const MINUTE_MS = 60_000;
 
 export interface FilesLimits extends Record<FilesBudget, RateLimit> {
-  /** The bytes of originals' bodies held at once. */
-  originalBodies: BodyBudget;
+  /** The bytes of files held whole at once. */
+  bodies: BodyBudget;
 }
 
 /**
@@ -16,8 +16,8 @@ export interface FilesLimits extends Record<FilesBudget, RateLimit> {
  * each is 9.6 GB a minute, far above any normal upload, while a client that sends rejected parts over and over is
  * stopped).
  */
-export const newFilesLimits = (originalBodies = new BodyBudget()): FilesLimits => ({
+export const newFilesLimits = (bodies = new BodyBudget()): FilesLimits => ({
   files: new RateLimit(120, MINUTE_MS),
   sessions: new RateLimit(600, MINUTE_MS),
-  originalBodies,
+  bodies,
 });
