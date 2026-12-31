@@ -1403,9 +1403,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Assets and engine routes are reserved. Regular expressions and automatic moves are unsupported.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
-- Core keeps up to four visible redirect lists per process, charging the UTF-8 size of each serialized row
-  plus 128 bytes against a shared 64 MiB budget. It drops the least recently used lists first. A larger list
-  still works, but each page rebuilds it. A new release, filter or set of private values gets its own list.
+- List, check, publication review and rollback share up to four kept results per process, 96 MiB together.
+  Each visible row and the summary are charged at their JSON size in UTF-8 plus 128 bytes. A result of
+  100,000 rows took 26 to 30 MiB with short addresses and 61 MiB with addresses of 86 characters.
+  The least recently used result goes first. A check of 100,000 rows gives other requests a turn between
+  its stages; the longest stage, reading the rows of the table, took about 200 ms.
+  A result over the budget is kept in parts and computes once for each part. A first page always computes.
+  Another process or a restart computes again. A check reads working files and credential values only
+  when it computes. A following page notices an edited file by its file number, size and times alone.
   Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
@@ -1413,7 +1418,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   tables with active prefixes use a root up to 5 MiB and 128 slots. A slot holds up to 8,192 sources
   and 2 MiB. Unusually concentrated addresses can reach that limit before the site totals.
 - A cold eligible lookup reads the root and one part when any parts exist. For an empty slot the reader
-  loads the first listed part and ignores its result. Delivery drops provenance after validation.
+  takes the slot number modulo the directory size as a zero-based index and ignores the part's result.
+  Warm misses can differ in read count depending on the cached parts. Delivery drops provenance after validation.
   The record cache charges object bytes plus 240 bytes per active source, suppressed source or directory
   entry. Even the largest allowed root and one largest part cost under 9.2 MiB together, beside 21 MiB
   for a 12 MiB content record in the 32 MiB cache. Other records and more parts can cause eviction.

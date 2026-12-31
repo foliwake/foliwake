@@ -5,7 +5,7 @@ import { isOpenPath, parseAccessConfig } from '@foliwake/release-formats/access'
 import { visibility } from '../../dist/core/redirects/access.js';
 import { listCache, visibleRows } from '../../dist/core/redirects/list-cache.js';
 import { cleanupAll } from '../publish/helpers.js';
-import { configured } from './site.js';
+import { configured, publishFirst } from './site.js';
 
 after(cleanupAll);
 const site = 'local';
@@ -20,7 +20,8 @@ function deepBatch() {
   return input;
 }
 
-async function measure(t, name, run) {
+// `share`: the longest gap as a part of the whole run, which does not depend on the speed of the computer.
+async function measure(t, name, run, share) {
   const start = performance.now();
   let last = start;
   let longest = 0;
@@ -42,6 +43,7 @@ async function measure(t, name, run) {
     // Without giving way the scans held it for seconds, and no timer ran. A busy computer adds pauses of its own.
     if (!name.endsWith(' next')) assert.ok(ticks > 4, 'timers ran throughout ' + name);
     assert.ok(longest < 250, name + ' held the event loop for ' + longest + ' ms');
+    if (share) assert.ok(longest < (last - start) * share, name + ' ran mostly in one piece of ' + longest + ' ms');
   }
 }
 
@@ -66,6 +68,17 @@ test('large lists and deep batches let timers run between groups of access check
   const deep = deepBatch();
   const misses = await measure(t, 'deep', () => batch(deep));
   assert.ok(misses.answers.every((answer) => answer.status === 404));
+});
+
+test('a check of a large table with a problem in every row gives way between its stages', async (t) => {
+  const { author, table } = await publishFirst(t);
+  await table(Array.from({ length: 20000 }, (_, i) => '/old-' + i + ',/missing,').join('\n'));
+  const check = (cursor) => author.redirects.check({ site, channel, cursor });
+  // In one piece, reading the rows, compiling and ordering took almost half of the check.
+  const first = await measure(t, 'check', () => check(), 1 / 3);
+  assert.equal(first.total, 20000);
+  const second = await measure(t, 'check next', () => check(first.cursor));
+  assert.equal(second.fingerprint, first.fingerprint);
 });
 
 test('one decision per path and policy, including denials, across pages', async (t) => {

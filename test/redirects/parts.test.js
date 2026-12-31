@@ -189,6 +189,37 @@ for (const reader of ['Node', 'Node with tokens', 'broker']) {
   });
 }
 
+test('empty slots spread cold reads across the directory and reuse warm parts', async (t) => {
+  const site = await workspace(t);
+  await site.table('/a,,410\n/b,,410\n/archive/*,,410');
+  const preview = committed(await site.publisher.preview());
+  committed(await site.publish(preview, ['new']));
+  const { store } = site;
+  const { sr } = await site.release();
+  const root = redirectKey(sr.redirects.digest);
+  const { parts } = await readJson(store, root);
+  assert.equal(parts.length, 2);
+  const get = await origin(t, store);
+  const paths = Array.from({ length: 128 }, (_, i) => '/missing-' + i);
+  const first = redirectKey(parts[0].digest);
+  const second = redirectKey(parts[1].digest);
+  for (const [index, expected] of [
+    [1, [root, second]],
+    [0, [first]],
+    [1, []],
+  ]) {
+    const path = paths.find((path) => {
+      const slot = redirectSlot(path);
+      return slot % parts.length === index && parts.every((part) => part.slot !== slot);
+    });
+    assert.ok(path);
+    store.log.length = 0;
+    assert.equal((await get(path)).status, 404);
+    const keys = redirects(store).map(([, name]) => name);
+    assert.deepEqual(keys, expected);
+  }
+});
+
 for (const worker of [false, true]) {
   test((worker ? 'broker' : 'direct') + ' never caches a missing or damaged part or falls through it', async (t) => {
     const site = await workspace(t, undefined, { files: { access } });

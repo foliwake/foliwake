@@ -91,7 +91,10 @@ checks sizes and tracks retention by site release even when content is shared. I
 
 Readers verify length, digest, schema, ordering, addresses and counts for every object read, including
 slot membership and the directory totals. Full readers also check terminal destinations across parts.
-Delivery checks only the root and at most one exact part on a cold lookup, even for slash fallback.
+A cold lookup reads the root and, if any parts exist, one part even for slash fallback or an empty slot.
+For an empty slot the reader chooses the directory entry at the slot number modulo the number of parts,
+counting from zero. It ignores that part's answer and any failure to read it. On a warm reader the root
+and individual parts can be cached independently. Storage read counts and latency can differ between misses.
 It checks the actual target page independently. A missing or invalid required object gives an uncached
 503 before prefix fallback. Page hits need neither object. Parsed rules share the record cache budget.
 
@@ -182,15 +185,33 @@ Give an optional `limit` from 1 to 100 (default 100). Repeat the request with th
 is null. `total` counts the whole list. A cursor holds a fingerprint and position. A changed release, input
 or filter gives `CURSOR_STALE`. Start over. A malformed position is invalid.
 
+List, check, publication review and rollback comparison compute a result on the first page and can keep its
+visible rows and summary in memory for the following pages. A first page always computes, or waits for the
+same computation already running. Each request checks permissions and reads the release references, site
+releases and, for a review, the preview's saved evidence again. A continuation takes a kept result only for
+the same procedure, site, storage, grant, private values, release IDs with their code, content and redirect
+table, and the same selection: the list channel and filter, the review pages and action with the evidence
+digests, the rollback target and whether the caller may see the rows, the check's sources, snapshot
+selections and working files. Anything else computes again. A kept result is not reopened in storage, so
+damage that appears between pages shows on the next first page. A failed computation is not kept.
+A process keeps at most four results and 96 MiB. A larger result is kept in parts, from the requested
+position on, and computes once for each part instead of each page. After eviction, on another process or
+after a restart a continuation computes again and answers from the same position, or gives `CURSOR_STALE`
+if the result differs.
+
 - `redirects.check({ site, channel, limit?, cursor? })` checks the selected inputs against that release's code
   and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. The paged
   `problems` cover every diagnostic produced, ordered by kind (error, omitted, note), table identity, physical
   row and code, with routine prefix summaries last. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes
   `related`. Diagnostic messages exclude cell text.
-  The `fingerprint` covers snapshot selections, bytes read from working folders and diagnostics. Continuations
-  recheck those inputs and the release. `skipped` names each unrun stage and its reason. The stages are input,
-  duplicates and occupied sources, chains, targets and object validation. Independent cycles are reported
-  together. A read or syntax error can prevent later checks. Fix it and check again.
+  The `fingerprint` covers snapshot selections, bytes read from working folders and diagnostics. Working files
+  and credential values are read when a result is computed. A following page compares the file number, size
+  and times of each working file with those of the first page, without reading its rows. If one differs, the
+  check computes again and an edit gives `CURSOR_STALE`. An edit that keeps all of them, and a credential
+  changed meanwhile, show on the next first page. Answers with the same `fingerprint` describe one reading.
+  `skipped` names each unrun stage and its reason. The stages are input, duplicates and occupied sources,
+  chains, targets and object validation. Independent cycles are reported together. A read or syntax error
+  can prevent later checks. Fix it and check again.
 - `redirects.list({ site, channel, find?, limit?, cursor? })` returns both release IDs (`live`, `preview`,
   null for a missing head) and `rows` in normalized source order. Both IDs pin all three views. The channel
   selects `live`, `preview` or `changes` from live to preview. An optional case-sensitive substring matches
