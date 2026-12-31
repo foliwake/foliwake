@@ -41,9 +41,7 @@ function read(argv: readonly string[]): Given {
 /** Why a command line is refused, as one line; null: it names no empty site or configuration. */
 export function emptyNameIn(argv: readonly string[]): string | null {
   const { options, words } = read(argv);
-  const empty = options.find(
-    ({ name, value }) => value.trim() === '' && !(name === '--site' && maySiteBeEmpty(words)),
-  );
+  const empty = options.find(({ name, value }) => value.trim() === '' && !(name === '--site' && maySiteBeEmpty(words)));
   return empty === undefined ? null : `${empty.name} is empty: name ${NAMED[empty.name]}.`;
 }
 
