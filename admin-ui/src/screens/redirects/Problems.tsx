@@ -109,9 +109,7 @@ export function Problems({ channel, check }: ProblemsProps) {
         <h2 id={id} className="font-semibold">
           The table in the source
         </h2>
-        <p className="text-muted-foreground text-sm">
-          As it is now, checked against the pages of {CHECKED[channel]}.
-        </p>
+        <p className="text-muted-foreground text-sm">As it is now, checked against the pages of {CHECKED[channel]}.</p>
       </div>
       {first === null && failure === null ? (
         <p role="status" className="text-muted-foreground text-sm">
