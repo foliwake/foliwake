@@ -465,11 +465,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - `foliwake dev`, `page check` and `page changes` on a site with several sources still link every file of the synced
   ones for each run.
 - A file of a synced source that somebody changes or removes by hand on the server is noticed only when its page is
-  built, and no command repairs it. A sync with nothing new keeps the snapshot as it is. A removed file comes back
-  with the next sync after any change in the source. A file that was written over stays damaged in every later
-  snapshot, until that very page changes in the source. To repair it by hand, stop the server, remove
-  `sources/<source>`, `objects` and `cache/pages` in the site's state folder, start it and sync the source: all three,
-  or the damaged bytes come back. Tried on a site with one source.
+  built: the page is then read as it is, and the log of the server names the file. No command repairs it. A sync with
+  nothing new keeps the snapshot as it is. A removed file comes back with the next sync after any change in the
+  source. A file that was written over stays damaged in every later snapshot, until that very page changes in the
+  source. To repair it by hand, stop the server, remove `sources/<source>` and `objects` in the site's state folder,
+  start it and sync the source: both, or the damaged bytes come back. Tried on a site with one source.
 - The website history shows pictures, but no data files, videos or downloads.
 
 ## Releasing code {#code}

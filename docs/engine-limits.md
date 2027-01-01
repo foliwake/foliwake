@@ -1260,10 +1260,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       snapshot. A removed file is read again by the next sync that finds any change. A file written over in place is
       its stored object (`objects/sha256/…`, one file under two names), and a sync keeps a file by its digest without
       hashing it again: every later snapshot has the damaged bytes, until that very page changes upstream; changed
-      back, the old damaged snapshot is selected again. And when the page cache had no entry for the page while it was
-      damaged, it now has the facts of the damaged bytes under the digest of the right ones. What repaired it when
-      tried (one source, one laptop): `sources/<source>`, `objects` and `cache/pages` of the site's state removed,
-      then a sync. With the objects kept the damage came back, with the page cache kept the page was still not found.
+      back, the old damaged snapshot is selected again. What repaired it when tried (one source, one laptop):
+      `sources/<source>` and `objects` of the site's state removed, then a sync; with the objects kept the damage
+      came back.
+    - The page cache keeps a result only under the digest of the bytes it was made from. When a file of a snapshot is
+      parsed, its bytes are hashed; if they are not those of the manifest, the page is built from what is there, one
+      line in the log of the server names the file (`[content] <file>: this file of a synced source was changed by
+      hand on the server …`), and nothing of it is kept. A page that is already in the cache under the manifest's
+      digest is not opened, so its damage is not seen until it is built.
     - For each page that did not change, one small file of the page cache is still opened (two on a site with several
       sources, which are read twice: for the check of their owners and by the publisher). The first preview and the
       first publication after new code or a new engine find nothing in the cache and read every page once.

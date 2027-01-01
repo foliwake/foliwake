@@ -116,3 +116,39 @@ test('a page the cache does not have under its known digest is read and parsed f
   const twin = first.site.pages.find(({ source }) => source === 'guides/twin-1.md');
   assert.equal(twin.id, 'twin', 'not in the cache under that digest: read and parsed from its file');
 });
+
+/** What is written to the log of the server while `work` runs. */
+async function loggedBy(work) {
+  const lines = [];
+  const { error } = console;
+  console.error = (...told) => lines.push(told.join(' '));
+  try {
+    return { result: await work(), lines };
+  } finally {
+    console.error = error;
+  }
+}
+
+test('a page damaged before its first parse is read as it is, told and not kept; repaired, it is right', async () => {
+  const file = path.join(cwd, 'content', 'index.md');
+  const idOf = ({ site }) => site.pages.find(({ source }) => source === 'index.md').id;
+  await writeFile(file, '# Written over by hand\n');
+  try {
+    const damaged = await loggedBy(() => inPlace('mounted-damaged', ['a']));
+    const copy = await copied('copied-damaged', ['a']);
+    assert.deepEqual(damaged.result.site, copy.site, 'what a copy of the damaged folder gives');
+    assert.equal(idOf(damaged.result), null);
+    assert.equal(damaged.lines.length, 1, damaged.lines.join('\n'));
+    assert.match(damaged.lines[0], /content\/index\.md: this file of a synced source was changed by hand/);
+  } finally {
+    await writeFile(file, PAGES['index.md']);
+  }
+  const repaired = await loggedBy(() => inPlace('mounted-damaged', ['a']));
+  assert.equal(
+    idOf(repaired.result),
+    'home',
+    'nothing of the damaged bytes was kept under the digest of the right ones',
+  );
+  assert.deepEqual(repaired.lines, []);
+  assert.deepEqual(repaired.result.site, (await copied('copied-repaired', ['a'])).site);
+});

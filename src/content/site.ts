@@ -243,7 +243,9 @@ function processFile(cache: PageCache | null, digestOf: DigestOf, options: Proce
   // A page that was read already for this build is compiled from that reading: its digest is of those bytes.
   const digest = options.sourceRead === undefined ? digestOf?.(absoluteFile) : undefined;
   const input = { ...place, mapping: options.mapping ?? null, renderPages, digest };
-  return cachedPage(cache, input, () => processPage(options));
+  // The cache may have read the file to know its bytes: the page is then made from that reading.
+  const compute = (read?: SourceRead) => processPage(read === undefined ? options : { ...options, sourceRead: read });
+  return cachedPage(cache, input, compute);
 }
 
 /** The options of one file of buildSite: its mapping and where its art keys resolve (art-keys.ts artRootOf). */
