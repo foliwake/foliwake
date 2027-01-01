@@ -44,7 +44,7 @@ const LANGUAGES_KEYS = ['default', 'folders', 'endings'];
 const scalarOf = (node: unknown): unknown => (isScalar(node) ? node.value : undefined);
 const quoted = (value: unknown): string => JSON.stringify(value ?? null);
 
-function folderProblem(folder: unknown): string | null {
+export function folderProblem(folder: unknown): string | null {
   if (typeof folder !== 'string') return 'must be a path such as / or /de';
   if (!folder.startsWith('/')) return 'is no path: the path comes first and its tag second, as in `/de: de`';
   const isFolder = folder.length <= PATH_MAX_LENGTH && PATH_PATTERN.test(folder);

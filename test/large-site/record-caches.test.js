@@ -1,6 +1,7 @@
 // What a process keeps of release records is bounded by the memory it holds, by one rule, and not by a number of
 // records: a small site keeps as many as before, and a few releases of a large one do not fill a server.
 import '../isolate-ledger.js';
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, test } from 'node:test';
@@ -93,9 +94,10 @@ function storeOfReleases(count, bytes) {
   const reads = [];
   const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
   const show = (n) => put('refs/live.json', { site_release: idOf('sr', n), generation: n + 1 });
-  put(`code-releases/${idOf('cd', 0)}.json`, { files: {}, html_contract: 1, shell: 'shell.json' });
+  const code = { schema: 'code-release/1', files: {}, html_contract: 1, shell: 'shell.json' };
+  put(`code-releases/${codeReleaseId(code)}.json`, code);
   for (let n = 0; n < count; n += 1) {
-    const ids = { content_release: idOf('cr', n), code_release: idOf('cd', 0), parent: null, html_contract: 1 };
+    const ids = { content_release: idOf('cr', n), code_release: codeReleaseId(code), parent: null, html_contract: 1 };
     put(`site-releases/${idOf('sr', n)}.json`, ids);
     put(`content-releases/${idOf('cr', n)}.json`, { entries: {}, filler: 'x'.repeat(bytes) });
   }

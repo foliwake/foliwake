@@ -141,6 +141,10 @@
       "types": "./dist/sitemap-setting.d.ts",
       "default": "./dist/sitemap-setting.js"
     },
+    "./site-settings": {
+      "types": "./dist/site-settings.d.ts",
+      "default": "./dist/site-settings.js"
+    },
     "./site-config": {
       "types": "./dist/site-config.d.ts",
       "default": "./dist/site-config.js"

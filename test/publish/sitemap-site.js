@@ -1,6 +1,7 @@
 // Sites whose live code asks for a sitemap. A test stores such code directly, without a Git commit for each variant:
 // a prepared code release with other settings files, and the record of its revision.
-import { SITE_FILE } from '@foliwake/release-formats/site-config';
+import assert from 'node:assert/strict';
+import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { parseSitemapManifest, sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
 import { sitemapKey } from '@foliwake/release-formats/indexes';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -18,9 +19,17 @@ export const ASKS = 'version: 1\nsitemap: true\n';
 export const REVISION = `git:${'5'.repeat(40)}`;
 
 /** Stores the code release `base` with `files` in place of its own; the ID of the new one. */
-export async function storeCode(store, base, files) {
+export async function storeCode(store, base, files, { prepared = false } = {}) {
   const record = await readJson(store, codeReleaseKey(base));
   const bodies = new Map(Object.entries(files).map(([file, text]) => [file, Buffer.from(text)]));
+  if (prepared) {
+    const { config, problems } = parseSiteConfig(bodies.get(SITE_FILE));
+    assert.ok(config, problems?.join('\n'));
+    record.site_settings = { version: 1, min_reader: 1, config };
+  } else if (bodies.has(SITE_FILE)) {
+    // File-only variants exercise the legacy reader, including its exact read counts.
+    delete record.site_settings;
+  }
   for (const [file, bytes] of bodies) record.files[file] = digestBytes(bytes);
   const id = codeReleaseId(record);
   for (const file of Object.keys(record.files)) {
@@ -48,8 +57,8 @@ export async function sitemapSite(
   const plain = (await live(store)).sr.code_release;
   const write = (id, how) => writeContent(ws, `${id}.md`, page(id, how));
   const publish = async (...ids) => publisher.publish({ pages: ids, requestedBy: 'test' });
-  const release = async (files = { [SITE_FILE]: ASKS }) => {
-    const codeRelease = await storeCode(store, plain, files);
+  const release = async (files = { [SITE_FILE]: ASKS }, settings) => {
+    const codeRelease = await storeCode(store, plain, files, settings);
     const result = await publisher.promoteCode({ codeRelease, sourceRevision: REVISION, requestedBy: 'test' });
     return { ...result, codeRelease };
   };

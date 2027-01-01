@@ -139,10 +139,35 @@ everybody who may update the preview:
   until that one ends, and try again. If something gets in the way later, part of the work may be done; the dashboard
   reads again what is recorded and tells you that.
 
-`foliwake operation recover --wait` does the same for the same site, but it does not ask: whatever stopped on its way
-to live may go live. Three cases need it, because the dashboard cannot decide them safely:
+`foliwake operation recover --wait` does the same for the same site. When something may go live, it names it and
+asks first too:
 
-- What may go live cannot be read.
+```text
+This stopped on its way to live, and whether it arrived is not known:
+  - Taking off live 1 page: old-page (started 2027-01-01 08:49 UTC)
+…
+To agree to it:
+  foliwake operation recover --site mysite --allow-live op_… --yes
+```
+
+- **When nothing may go live**, for example when only cache updates wait, it asks nothing. A timer or a deploy job
+  that runs it for the cache goes on as before.
+- **Without a terminal, or with `--json`**, nobody can be asked. The command then settles nothing, prints the list and
+  the full command to agree, and exits with code 2. With `--json` the list is in `mayGoLive` and the command in
+  `command`.
+- **`--allow-live <op_…,op_…>`** names the changes that may go live, as the command listed them. When another one
+  may go live by the time it runs, nothing is settled and the new list is printed. It is no yes by itself: in a
+  script it goes with `--yes`.
+- **`--yes` alone** agrees to whatever stopped on its way. Write `operation recover --wait --yes` only in a script
+  where an interrupted change should go live without anybody looking at it.
+- A yes is for the list that was shown. When another change stops while the command runs, a terminal asks again,
+  and a script stops with exit code 2.
+- A server that is older than this question cannot tell what may go live. The command says so and goes on without a
+  yes; with `--allow-live` it refuses.
+
+Three cases need the command, because the dashboard cannot decide them safely:
+
+- What may go live cannot be read. A yes then covers whatever stopped on its way.
 - The site stays in use although nothing runs: its lock is held by a process on another host name, for example in a
   container that was replaced. Make sure that process is gone, then run `operation recover --break-lock --wait`.
 - A preview or publication of this server is past its deadline and does not end. The server itself still holds the
@@ -150,7 +175,8 @@ to live may go live. Three cases need it, because the dashboard cannot decide th
 
 See [troubleshooting](/reference/troubleshooting) for state and storage failures.
 
-`operation recover --wait` has a bounded wait; exit code 3 means cache work remains pending for a later attempt. You can set `--wait-timeout <seconds>`.
+`operation recover --wait` has a bounded wait; exit code 3 means cache work remains pending for a later attempt. You
+can set `--wait-timeout <seconds>`.
 
 ## When does a visitor see the new version?
 

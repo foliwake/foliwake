@@ -1,6 +1,7 @@
 // Plain HTML URLs: `<page>.plain.html` on the live and
 // preview listeners answers the page's stored body blob without the shell. Memory store,
 // real publisher, real origin.
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
@@ -475,8 +476,9 @@ describe('plain HTML URLs', () => {
     // Preview also checks the pinned code release record.
     const { sr } = await channelState(store, 'preview');
     const cd = await readJson(store, `code-releases/${sr.code_release}.json`);
-    const otherCd = `cd_${randomBytes(16).toString('hex')}`;
-    await store.putCreateOnly(`code-releases/${otherCd}.json`, canonicalBytes({ ...cd, html_contract: 99 }), 'application/json');
+    const otherCd = codeReleaseId({ ...cd, html_contract: 99 });
+    const record = canonicalBytes({ ...cd, html_contract: 99 });
+    await store.putCreateOnly(`code-releases/${otherCd}.json`, record, 'application/json');
     await craft(store, 'preview', () => {}, { site: { code_release: otherCd } });
     assert.equal((await pget('/help.plain.html')).status, 500);
   });

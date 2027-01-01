@@ -25,7 +25,7 @@ import { type ConnectionSecrets, INTEGRATION_PROTOCOL } from './config.js';
 import { FRESHNESS_PROTOCOL, RelatedNotVerifiable } from './freshness.js';
 import { type PreviewRelease, readChannel, readPreviewBody, readReviewFrame, readTemplates } from './release.js';
 import { createReviewRecords } from './review-records.js';
-import { pageInChannel, pinnedEntry, reviewMediaKey } from './release.js';
+import { pageInChannel, pinnedEntry, reviewCodeFile, reviewMediaKey } from './release.js';
 import { type Actor, type CommandRow, IdempotencyConflict, type PageRef, type ReviewRecord, type ReviewTarget, newId } from './store.js';
 import { type ConnectionRuntime, type Worker } from './worker.js';
 import { publishReviewedView } from './worker-publish.js';
@@ -427,11 +427,11 @@ export function startIntegrationServer({ runtimes, worker, reviewBaseUrl = null,
     const release = await records.releaseOf(reviewSource(rt), target.previewRelease);
     const code = /^\/code\/(cd_[0-9a-f]{32,64})\/(.+)$/.exec(rest);
     if (code) {
-      if (code[1] !== target.codeRelease || !Object.hasOwn(release.cd.files, code[2])) return sendText(res, 404, 'Not found\n', method);
+      if (code[1] !== target.codeRelease || !reviewCodeFile(release, code[2]))
+        return sendText(res, 404, 'Not found\n', method);
       return sendStored(res, method, rt.engine.store, `code/${code[1]}/${code[2]}`);
     }
-    // Preview Markdown URLs are not offered on pinned review links in this slice: refuse
-    // explicitly (never fall through to refs/preview.json or another release).
+    // A pinned link must never fall through to refs/preview.json or another release.
     if (rest.endsWith('.md')) {
       return sendText(res, 404, 'The Markdown view (<page>.md) is not available on review links. Open <page>.md on the protected preview host instead.\n', method, { 'X-Markdown-Unavailable': 'review-route' });
     }

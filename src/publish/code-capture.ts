@@ -45,7 +45,7 @@ import {
   optionalPropertyOf,
   propertyOf,
 } from './records.js';
-import { sitemapSettingOf, sitemapWarnings } from './sitemap-warnings.js';
+import { sitemapWarnings } from './sitemap-warnings.js';
 import type { PublisherSteps } from './step-types.js';
 import { knownCodeFileKeys } from './upload-session.js';
 import { sectionsSourceProblem } from '../content/site-code.js';
@@ -114,7 +114,7 @@ export function codeCapture({ db, ts }: PublisherCore, steps: CaptureSteps) {
         },
       );
     }
-    refuseDefaultForSources(code.authoring);
+    refuseDefaultForSources(code.settings.authoring);
     const cdId = codeReleaseId(code.record);
     intent.code_release = cdId;
     db.saveIntent(intent, ts());
@@ -314,7 +314,7 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       };
       if (intent.source_repository) srRecord.source_repository = intent.source_repository;
       Object.assign(srRecord, indexFields(builtIndexes));
-      rememberSettings({ id: cdId, ...sitemapSettingOf(captured.code.files) });
+      rememberSettings({ id: cdId, ...captured.code.settings });
       await releaseSitemap(intent, srRecord, NOTHING_BEFORE, crRecord.entries);
       await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
       db.saveIntent(intent, ts(), 'prepared');
@@ -361,7 +361,7 @@ export function prepareCodeOp({ db, ts }: PublisherCore, steps: PrepareCodeSteps
         created,
       };
       if (intent.source_repository) out.sourceRepository = intent.source_repository;
-      const sitemap = sitemapWarnings(captured.code.files, intent.live_origin ?? null, closedWithoutRules);
+      const sitemap = sitemapWarnings(captured.code, intent.live_origin ?? null, closedWithoutRules);
       const warnings = [...(captured.code.warnings ?? []), ...sitemap];
       if (warnings.length) out.warnings = warnings;
       return out;

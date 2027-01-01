@@ -5,12 +5,13 @@
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, type QueryConfig, parseQueryConfig } from '@foliwake/release-formats/query';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
-import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import { type SiteHead, faviconFile } from '@foliwake/release-formats/site-head';
 import { checkAccessFile } from '@foliwake/origin/route-access';
 
-import { type CodeReleaseId, type CodeReleaseRecord, codeFileKey, codeReleaseId } from '../../publish/records.js';
+import { readCodeSiteConfig } from '../../publish/code-artifact.js';
+import { type CodeReleaseId, type CodeReleaseRecord, codeFileKey } from '../../publish/records.js';
 import { digestBytes } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
 import { chromeIn, requireShell } from '../shell-chrome.js';
@@ -55,8 +56,8 @@ async function readAccess(store: Pick<Store, 'get'>, code: string, files: Files)
 /** The facts of a code release; rejects when one of its records cannot be read, or is damaged. */
 export async function readCodeFacts(store: Pick<Store, 'get'>, code: string): Promise<CodeFacts> {
   const { record, shell } = await requireShell(store, code);
-  if (codeReleaseId(record) !== code) throw damaged('record');
-  const { files, shell: file } = record as unknown as CodeReleaseRecord; // the record its own ID names
+  const checked = verifiedCodeSettings(code, record, (reason) => new Error(`Code release ${code}: ${reason}`));
+  const { files, shell: file } = checked.record;
   if (digestBytes(shell.body) !== files[file]) throw damaged('shell file');
   return {
     chrome: chromeIn(shell.value),
@@ -72,11 +73,6 @@ export async function readCodeFacts(store: Pick<Store, 'get'>, code: string): Pr
  */
 export async function readSitemapSetting(store: Pick<Store, 'get'>, code: string): Promise<SitemapSetting | null> {
   const { record } = await requireShell(store, code);
-  if (codeReleaseId(record) !== code) throw damaged('record');
-  const { files } = record as unknown as CodeReleaseRecord;
-  const file = await readListed(store, code, files, SITE_FILE);
-  if (file === null) return null;
-  const { config } = parseSiteConfig(file.body);
-  if (config === undefined) throw damaged(SITE_FILE);
+  const config = await readCodeSiteConfig(store, code as CodeReleaseId, record);
   return config.sitemap ?? null;
 }

@@ -4,7 +4,7 @@ A coding or writing agent can work on a Foliwake site with the same files and co
 the person who lets it, and for the agent. It says what an agent can do, what stops it and what does not, and which
 commands answer a program.
 
-It describes version 0.31.0 of the `foliwake` command from npm. Where a command needs the engine itself, from a
+It describes version 0.33.0 of the `foliwake` command from npm. Where a command needs the engine itself, from a
 [checkout of the repository](https://github.com/foliwake/foliwake), the page says so.
 
 ## Who does what
@@ -37,6 +37,11 @@ terminal. Without a terminal, or with `--json`, they stop with exit code 2 and c
 command line: `--yes`, `--confirm <id>` or `--approved <SHA-256>`. (`release rollback --json` without a release only shows its plan.) This prevents accidents. It does not prove that a
 person agreed, since an agent can write these flags too.
 
+- `operation recover` asks only when a change that stopped on its way may go live now. It names each one, and the
+  command that agrees: `--allow-live <op_…>` with `--yes`. When only the cache waits, it asks nothing.
+- `publish --redirects` and `page unpublish --redirects` show which [redirects](/guide/redirects) change. When rows of
+  the table would be left out, `--yes` is not enough: they want `--accept-omissions` too.
+
 **Some commands do not ask at all**, because pipelines run them. `code release` and `migration commit` change
 the live site at once, and so does `code deploy` when the site releases code automatically and its checks pass. `code release` and `migration commit` have to name the release they expect; `code release`
 can fill it in with `--latest-live`. `asset trash`, `asset mv` and `asset tag` change Media at once,
@@ -67,7 +72,8 @@ Such an account may:
 - add files to Media, and also replace, rename and put them in the trash. Pages that are live keep the picture they were
   published with;
 - cancel most operations that wait or run, remove branch previews, and finish an interrupted operation
-  (`operation recover`), also a publication that somebody else had confirmed;
+  (`operation recover`), also a publication that somebody else had confirmed: the command names it and wants a
+  `--yes` for it, which an agent can write;
 - see the list of members of the organisation;
 - make release 1 of a new site: its first code, without pages.
 
@@ -131,19 +137,23 @@ an agent should read that line before it goes on.
 | --- | --- | --- |
 | `foliwake page check --json` | `pages`, `errors`, `warnings`, and `diagnostics` with file, line, code and fix | 1 with errors |
 | `npx @foliwake/site-check --json` | The problems of the site's code: definitions, templates, settings. No Docker, no server | 1 with errors |
-| `foliwake preview --json` | `siteRelease`, `previewUrl`, `notSent` (files left out) and `problems` | 1 when refused |
+| `foliwake preview --json` | `siteRelease`, `previewUrl`, `notSent` (files left out), `problems`, and what the server reports in `redirects` and `leftOutLanguages` | 1 when refused |
 | `foliwake release diff --json` | How the preview differs from live: pages, pictures and files, `warnings`, and in `publish` the command that publishes this preview | 1 when not all could be compared; with `--exit-code`, 2 when there are warnings |
 | `foliwake asset check --json` | Every wrong `asset:` name on the pages here, with its places. Needs the engine | 1 when a name is wrong or something was not checked |
 | `foliwake asset drafts --json` | Each draft of a picture: new, different, or the same as a version | 1 unless all are in Media |
-| `foliwake publish --json` | `outcome`: `published`, `nothing`, `refused` or `unknown` | 1 for the last two; 2 when nobody agreed |
-| `foliwake site status --json` | The live release and the preview | |
+| `foliwake publish --json` | `outcome`: `published`, `nothing`, `refused` or `unknown`; with `--redirects` also `partial`, and the review in `review` | 1 for `refused`, `unknown` and `partial`; 2 when nobody agreed |
+| `foliwake redirects check --json` | The rows of the redirect table that are wrong or left out, with file, row and fix | 1 when the table is refused; with `--exit-code`, 2 when rows are left out |
+| `foliwake redirects test <address> --json` | What the release answers at an old address, and the row that says so | With `--exit-code`, 2 for a 404 |
+| `foliwake operation recover --json` | What it settled; when it needs a yes, `mayGoLive` and the `command` that agrees | 2 when nobody agreed; 3 while the cache waits |
+| `foliwake site status --json` | The live release and the preview, `live.sitemap` and the `notes` of the server | |
 
 In general 0 is done, 1 failed, 2 a wrong command line, and 3 says that live changed while a cache still has to be
 cleared ([all codes](/reference/cli#how-every-command-works)).
 
 **Look before you change.** These show a plan and change nothing: `asset send --list <file> --dry-run`,
-`asset import <folder> --dry-run`, `source remove <id> --dry-run`, `source add --check-only`, and
-`release rollback --json` without `--yes`, without a release and without `--input`.
+`asset import <folder> --dry-run`, `source remove <id> --dry-run`, `source add --check-only`,
+`publish --redirects --json` without `--yes`, and `release rollback --json` without `--yes`, without a release and
+without `--input`.
 
 **What `page check` looks at depends on the folder.** In a project that is not linked to a site it checks the files
 there, in Docker. In a linked folder, with `--server` or when `FOLIWAKE_SERVER` is set, it checks the pages as the
@@ -254,6 +264,7 @@ same. To take it back, `foliwake release rollback` goes one step back.
   every live page. Protect the branch, or set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand).
 - **`outcome` is `unknown`, or the exit code is 3.** Do not repeat the command. Look at `foliwake site status` first;
   with 3, the change is live, and `foliwake operation recover --wait` tries again to clear the cache. It can end with 3
-  too, when the cache does not answer: repair that first.
+  too, when the cache does not answer: repair that first. When it ends with 2, it has named a change that may go live:
+  that yes is the person's.
 - **A secret in a page, a commit or a chat.** Pass keys by the name of an environment variable, and do not paste the
   output of `--debug`, which can hold paths and secrets.

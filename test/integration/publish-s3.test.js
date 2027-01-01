@@ -138,7 +138,7 @@ describe('publication against SeaweedFS', { skip }, () => {
       await serve.stop();
     }
 
-    const recover = await cli('operation', 'recover', '--wait', '--json');
+    const recover = await cli('operation', 'recover', '--wait', '--yes', '--json');
     assert.equal(recover.code, 0, recover.stdout + recover.stderr);
     const status = JSON.parse((await cli('site', 'status', '--json')).stdout);
     assert.equal(status.pendingInvalidations, 0);

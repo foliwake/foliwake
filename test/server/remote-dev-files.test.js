@@ -11,7 +11,7 @@ import { createMemoryStore } from '@foliwake/versioned-repository/store';
 import { askedOf } from '../../dist/server/remote-dev-files.js';
 import { classifyRemoteRoute, createRemoteDevServer } from '../../dist/server/remote-dev.js';
 import { deployedSite } from '../helpers/download-responders.js';
-import { CODE_RELEASE, chainRecords, putRecords } from '../helpers/download-site.js';
+import { CODE_RELEASE, EMPTY_CODE, chainRecords, putRecords } from '../helpers/download-site.js';
 import { recording, sha256Of } from './linked-site.js';
 
 const T = { timeout: 60_000 };
@@ -80,7 +80,7 @@ describe('over an origin', T, () => {
       [LARGE, 'fwix'],
     ].map(([bytes, ext]) => [pathOf(bytes, ext).slice(1), bytes]);
     await putRecords(store, chainRecords('', 'refs/live.json', [files.map(([key]) => key)]));
-    await putRecords(store, { [`code-releases/${CODE_RELEASE}.json`]: { files: {} } });
+    await putRecords(store, { [`code-releases/${CODE_RELEASE}.json`]: EMPTY_CODE });
     for (const [key, bytes] of files) await store.putCreateOnly(key, bytes, 'application/octet-stream');
     site = await deployedSite(store);
   });

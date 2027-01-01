@@ -2,7 +2,7 @@
 // it: whether a page may be listed is known only at a release.
 import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import { accessRulesOf, sitemapClosedProblem } from '@foliwake/release-formats/advertised';
-import { SITE_FILE, type SiteConfig, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import { SITE_FILE, type SiteConfig } from '@foliwake/release-formats/site-config';
 import { sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
 
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -26,21 +26,12 @@ const warning = (message: string, fix: string): Diagnostic => ({
   fix,
 });
 
-type AskedSettings = Pick<SiteConfig, 'sitemap' | 'languages'>;
-
-/** The `sitemap` and `languages` lines of captured code, as `CompilationCode.rememberSettings` takes them. */
-export function sitemapSettingOf(files: ReadonlyMap<string, Buffer>): AskedSettings {
-  const bytes = files.get(SITE_FILE);
-  const { sitemap, languages } = (bytes === undefined ? undefined : parseSiteConfig(bytes).config) ?? {};
-  return { ...(sitemap ? { sitemap } : {}), ...(languages ? { languages } : {}) };
-}
-
 export function sitemapWarnings(
-  files: ReadonlyMap<string, Buffer>,
+  { files, settings }: { files: ReadonlyMap<string, Buffer>; settings: SiteConfig },
   liveOrigin: string | null,
   closedWithoutRules: boolean,
 ): Diagnostic[] {
-  const { sitemap: setting } = sitemapSettingOf(files);
+  const { sitemap: setting } = settings;
   if (setting === undefined) return [];
   if (liveOrigin === null) {
     const fix = 'Set "liveUrl" of the site to its public address, such as "https://www.example.com".';

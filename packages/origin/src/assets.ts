@@ -13,7 +13,7 @@ import {
   rangesOnlyAbove,
 } from '@foliwake/release-formats/data-files';
 import { downloadOnlyHeaders, isDownloadOnly, isNeverHeldWhole } from '@foliwake/release-formats/download-only';
-import { IMMUTABLE_CACHE_CONTROL, MEDIA_FILE_NAME, UNSERVED_CODE_FILES, UNSERVED_CODE_FOLDERS } from './asset-urls.js';
+import { IMMUTABLE_CACHE_CONTROL, MEDIA_FILE_NAME, publicCodeFile } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
 import { answerAssetFromCache } from './cached-responses.js';
@@ -113,11 +113,8 @@ function answerAssetUnlessRange(state: HandlerState, exchange: Exchange, cacheKe
 }
 
 function isServableCodeFile(codeReleaseId: string, fileSegments: string[]): boolean {
-  const filePath = fileSegments.join('/');
-  const hasHiddenOrEmptySegment = fileSegments.some((segment) => segment === '' || segment.startsWith('.'));
   const isCodeRelease = RELEASE_ID_PATTERN.test(codeReleaseId) && codeReleaseId.startsWith('cd_');
-  const unserved = UNSERVED_CODE_FILES.includes(filePath) || UNSERVED_CODE_FOLDERS.some((f) => filePath.startsWith(f));
-  return isCodeRelease && filePath !== '' && !unserved && !hasHiddenOrEmptySegment;
+  return isCodeRelease && publicCodeFile(fileSegments.join('/'));
 }
 
 /** GET/HEAD /code/<code release>/<file>. */

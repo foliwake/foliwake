@@ -69,6 +69,7 @@ export interface CodeReleaseRecord {
   html_contract: number;
   shell: string;
   component_assets: string;
+  site_settings?: unknown;
   files: Record<string, Digest>;
 }
 

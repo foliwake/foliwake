@@ -2,6 +2,7 @@
 // its raw reader, verified against their recorded digests, the release view, the page list of a
 // version and the availability check of a release.
 
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import { type RawRecordResult, memoryOfRecord } from '@foliwake/versioned-repository/foliwake-records';
 
 import { digestBytes } from '../shared/canonical.js';
@@ -184,6 +185,7 @@ export async function readView(state: SiteState, release: string): Promise<Relea
     throw new HistoryProblem(500, 'integrity', `content release ${sr.content_release} has no entries`);
   if (!cd.files || typeof cd.files !== 'object')
     throw new HistoryProblem(500, 'integrity', `code release ${sr.code_release} has no files`);
+  verifiedCodeSettings(sr.code_release, cd, (reason) => new HistoryProblem(500, 'integrity', `${cdKey}: ${reason}`));
   return { entry, sr, cr, cd };
 }
 

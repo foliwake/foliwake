@@ -6,11 +6,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import { HistoryService } from '../../dist/history/origin.js';
 import { startIntegrationServer } from '../../dist/integration/server.js';
 import { canonicalBytes, digestBytes, hexOf } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
+import { LIVE_HOST, SITE, buildHistoryFixture, codeVariant } from '../history/fixture.js';
 import { cleanupAll, readJson } from '../publish/helpers.js';
 import { createWorkspace, startServer } from '../integration/helpers.js';
 
@@ -57,24 +58,20 @@ describe('history', () => {
       record.entries['/'].metadata.components = [];
       return Buffer.from(JSON.stringify(record));
     });
-    transform.set(`code-releases/${r1.code_release}.json`, (bytes) => {
-      const record = JSON.parse(bytes.toString('utf8'));
+    fx.codeX = await codeVariant(memory, transform, fx.releases.R1, (record) => {
       record.files['templates.json'] = digestBytes(REGISTRY);
-      return Buffer.from(JSON.stringify(record));
     });
-    extra.set(`code/${r1.code_release}/templates.json`, REGISTRY);
+    extra.set(`code/${fx.codeX}/templates.json`, REGISTRY);
     const r3 = await readJson(memory, `site-releases/${fx.releases.R3}.json`);
     transform.set(`content-releases/${r3.content_release}.json`, (bytes) => {
       const record = JSON.parse(bytes.toString('utf8'));
       record.entries['/'].metadata.template = 'lesson';
       return Buffer.from(JSON.stringify(record));
     });
-    transform.set(`code-releases/${r3.code_release}.json`, (bytes) => {
-      const record = JSON.parse(bytes.toString('utf8'));
+    fx.codeY = await codeVariant(memory, transform, fx.releases.R3, (record) => {
       record.files['templates.json'] = digestBytes(REGISTRY);
-      return Buffer.from(JSON.stringify(record));
     });
-    extra.set(`code/${r3.code_release}/templates.json`, Buffer.from('{"altered":true}'));
+    extra.set(`code/${fx.codeY}/templates.json`, Buffer.from('{"altered":true}'));
     const store = {
       async get(key) {
         if (extra.has(key)) return { status: 'ok', body: extra.get(key), token: '"x"', contentType: 'application/json' };
@@ -131,7 +128,14 @@ describe('history', () => {
 });
 
 describe('integration review', () => {
-  const CD = `cd_${'a'.repeat(64)}`;
+  const code = {
+    schema: 'code-release/1',
+    html_contract: 1,
+    shell: 'shell.json',
+    component_assets: 'components/components.json',
+    files: { 'templates.json': digestBytes(REGISTRY) },
+  };
+  const CD = codeReleaseId(code);
   const CR = `cr_${'2'.repeat(64)}`;
   const SR = `sr_${'a'.repeat(32)}`;
   const USER = 'reviewer';
@@ -155,7 +159,7 @@ describe('integration review', () => {
         '/about': { page_id: 'p2', body: digestBytes(BODY), media: [], metadata: { title: 'A', description: null, components: [] } },
       },
     });
-    await put(store, `code-releases/${CD}.json`, { html_contract: 1, shell: 'shell.json', component_assets: 'components/components.json', files: { 'templates.json': digestBytes(REGISTRY) } });
+    await put(store, `code-releases/${CD}.json`, code);
     await put(store, `code/${CD}/shell.json`, SHELL);
     await put(store, `code/${CD}/templates.json`, REGISTRY);
     await put(store, `preview/blobs/sha256/${hexOf(digestBytes(BODY))}`, BODY);

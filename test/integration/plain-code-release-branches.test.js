@@ -1,6 +1,7 @@
 // plain/2 on branch hosts, failure cases (contract §3.4.4, §7): the body is checked against the code
 // the branch selects, not the preview's pinned code. A mismatch is the controlled 500, an unreadable
 // selection or code record a 503; neither names a code release.
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
@@ -44,8 +45,9 @@ describe('plain/2: branch host failures', () => {
 
   // A code release record like the live one but with another html_contract; selectable (only its record is checked).
   async function codeWithContract(htmlContract) {
-    const id = `cd_${randomBytes(32).toString('hex')}`;
     const record = { ...(await read(`code-releases/${liveCode}.json`)), html_contract: htmlContract };
+    record.variant = randomBytes(16).toString('hex');
+    const id = codeReleaseId(record);
     await store.putCreateOnly(`code-releases/${id}.json`, canonicalBytes(record), 'application/json');
     return id;
   }

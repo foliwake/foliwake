@@ -16,9 +16,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   first file in the trash of [Media](#media-catalog), [removing a source](#remove-a-source) and the first file over 4
   MiB in a storage on the server's disk all write what an older engine refuses. Update every engine of the site first,
   and keep a backup from before.
-- **Update what delivers the site before you use something new**: the server, and the Worker with its read broker. An
-  older Worker answers `503` for live pages when `site.yaml` has a setting it does not know, such as `chrome` or `head`.
-  An older one also does not send indexed files, or files that are only downloaded, as it should.
+- **Update every server, Worker, read broker and reserve origin before using new settings.** Older versions
+  still parse `site.yaml` and can answer `503` for every live page on an unknown key. Updated readers ignore
+  optional additions to saved settings. They refuse a release that requires a newer reader. Promotion does
+  not yet check each listener's reader level. Check all replicas before changing live or preview.
+  Older Workers can also mishandle indexed files and files that are only downloaded.
 - **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
   previews as missing.
 - **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know which of
@@ -93,8 +95,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - While `foliwake operation gc --apply` runs, or a server removes such lists, do not run an older engine on the
   same state folder: it does not know that an operation can be without its lists.
   The command needs to write in the folder of the configuration file.
-- The command line up to 0.31 does not know such a removal: when a retried `foliwake source sync` gets an old sync
-  without its lists, it prints "0 page(s)". `--json` has the counts, in `removedCounts`.
+- A command line older than 0.32 does not know such a removal: when a retried `foliwake source sync` gets an old sync
+  without its lists, it prints "0 page(s)". Update it: a newer one takes the numbers from the counts that the server
+  keeps, and says since when the lists are gone. `--json` has the counts, in `removedCounts`.
 
 ## People and sign-in {#people-and-sign-in}
 
@@ -435,8 +438,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   pages. For one page, change its source and publish again.
 - **`foliwake publish` does not name the live version you saw.** When other pages went live meanwhile, yours are
   published on top; only a change of the same page is refused.
-- **Finishing an interrupted operation can bring it live now**, as it was confirmed then. The dashboard names it and
-  asks; `foliwake operation recover` does not ask. Everybody who may update the preview may finish.
+- **Finishing an interrupted operation can bring it live now**, as it was confirmed then. The dashboard and
+  `foliwake operation recover` name it and ask; a command line older than 0.32 does not ask. Everybody who may update
+  the preview may finish, and in a script `--yes` is the answer.
 - **After an interrupted publication was recovered, its notices are not repeated**, for example which pages got another
   picture ([#223](https://github.com/foliwake/foliwake/issues/223)), and missing files are not looked for again. Look at
   the live pages.
@@ -570,9 +574,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - After an emergency deny, or when a purge fails, a kept copy of a page can name a counterpart that was closed for up
   to 5 minutes, longer in Varnish or a CDN while the origin is down. An operation that refreshes more
   than 100 addresses refreshes all HTML instead: a page in 100 languages does, together with one more page.
-- The pages that `languages` leaves out are named by the dashboard and by `foliwake dev`. The result of a preview, a
-  publication, a code release and a rollback has them in its field `leftOutLanguages`; the `foliwake` command line
-  does not print that field yet. A preview and a code release look at every page for it, and `foliwake page check`
+- The pages that `languages` leaves out are named by the dashboard, by `foliwake dev` and, from 0.33 on, by the
+  `foliwake` command line after a preview, a publication, a code release and a rollback; their results have them in
+  the field `leftOutLanguages`. A preview and a code release look at every page for it, and `foliwake page check`
   does not warn of such pages.
 - [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
   others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
@@ -589,9 +593,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   does not show it.
 - The sitemap knows only `access.yaml`. Pages that your app or proxy protects are listed unless they are closed there.
 - While an emergency deny is in force on a Worker, the whole sitemap answers `403`.
-- A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
-  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
-  it.
+- A code-only rollback needs the live release's settings to compare compilation policies. If those settings
+  are damaged, roll back the whole version (`release rollback`). Only older releases read the captured
+  `site.yaml` for that comparison. Full verification still checks every file of the target release.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
@@ -622,9 +626,12 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.
-- The command line lacks redirect controls. The dashboard shows the tables, problems and rows of a site and tries
-  one address at a time, and cannot preview, publish or roll back a table. Its publication dialog and its rollback
-  plan do not mention redirects. Use the [server API](/guide/redirects) for those steps and for lists of addresses.
+- The dashboard shows the tables, problems and rows of a site and tries one address at a time. It cannot preview, publish
+  or roll back a table, and its publication dialog and rollback plan do not mention redirects. Use the
+  [`foliwake` command](/guide/redirects), from 0.32 on, or the server API for those steps and for lists of addresses.
+  `foliwake preview --redirects` and `foliwake publish --redirects` need a folder that is linked to the site; in the
+  engine's own `foliwake`, as `foliwake docker exec` runs it, `preview` and `publish` outside such a folder do not know
+  the flag.
 - With both releases present, Redirects opens with three list requests and a separate source check.
   The displayed list supplies one count. Refreshing with a search needs a fourth list request for the
   unfiltered count. Each request can scan the whole table. Search is case-sensitive.

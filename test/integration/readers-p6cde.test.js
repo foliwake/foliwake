@@ -1,8 +1,8 @@
 // The integration release reads
 // and engine.ref (P6c), the admin channel()/comparePage reads (P6d) and the site binding's ref and
 // site-release reads (P6e) go through the package's raw reader. Per row of the reader matrix
-// (§4–§6), the new code returns or throws exactly what the old
-// code did and makes the same store GETs, with missing, malformed, falsy and failing objects.
+// (§4–§6), compare results, errors and store GETs for missing, malformed, falsy and failing objects.
+// Damaged code releases have their own expectations below.
 //
 // engine.ref and comparePage build their own S3 store from the site configuration: they are driven
 // against a small in-memory S3 endpoint in this file (fault injection at the HTTP level, every GET
@@ -33,7 +33,14 @@ const oldSkip = !OLD
     ? `FOLIWAKE_OLD_ENGINE=${OLD} has no built dist/; SKIPPED, not passed`
     : false;
 
-const MODULES = ['integration/release.js', 'integration/engine.js', 'admin/release.js', 'admin/compare.js', 'sites/binding.js', 'store/errors.js'];
+const MODULES = [
+  'integration/release.js',
+  'integration/engine.js',
+  'admin/release.js',
+  'admin/compare.js',
+  'sites/binding.js',
+  'store/errors.js',
+];
 async function load(root) {
   const mods = {};
   for (const file of MODULES) mods[file] = await import(pathToFileURL(path.join(root, 'dist', file)).href);
@@ -93,7 +100,8 @@ async function faulted(faults, key, StoreErrorClass) {
   if (fault === 'missing') return { status: 'missing' };
   if (fault?.throw) throw new StoreErrorClass(fault.throw, `injected ${fault.throw}`);
   if (fault?.throwPlain) throw new TypeError(fault.throwPlain);
-  if (typeof fault?.text === 'string') return { status: 'ok', body: Buffer.from(fault.text), token: '"fault"', contentType: 'application/json' };
+  if (typeof fault?.text === 'string')
+    return { status: 'ok', body: Buffer.from(fault.text), token: '"fault"', contentType: 'application/json' };
   const got = await memory.get(key);
   if (got.status !== 'ok' || fault === undefined) return got;
   if (fault === 'tamper') return { ...got, body: Buffer.concat([got.body, Buffer.from(' tampered')]) };
@@ -110,7 +118,8 @@ function faultyStore(faults, StoreErrorClass) {
       kind: 'faulty',
       async get(key) {
         calls.push(`get ${key}`);
-        if (overlay.has(key)) return { status: 'ok', body: overlay.get(key), token: '"overlay"', contentType: 'application/json' };
+        if (overlay.has(key))
+          return { status: 'ok', body: overlay.get(key), token: '"overlay"', contentType: 'application/json' };
         return faulted(faults, key, StoreErrorClass);
       },
       async putCreateOnly(key, bytes) {
@@ -153,7 +162,15 @@ async function fakeS3() {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   // Placeholder credentials for the fake endpoint only (it never checks signatures).
-  const config = { endpoint: `http://127.0.0.1:${server.address().port}`, bucket: 'fake', region: 'us-east-1', accessKeyId: 'fake-id', secretAccessKey: 'fake-secret', timeoutMs: 5000, throttleRetries: 0 };
+  const config = {
+    endpoint: `http://127.0.0.1:${server.address().port}`,
+    bucket: 'fake',
+    region: 'us-east-1',
+    accessKeyId: 'fake-id',
+    secretAccessKey: 'fake-secret',
+    timeoutMs: 5000,
+    throttleRetries: 0,
+  };
   return { server, state, config };
 }
 
@@ -161,9 +178,20 @@ async function fakeS3() {
 async function outcome(fn, tmp = null) {
   const scrub = (text) => (tmp ? String(text).replaceAll(tmp, '<TMP>') : String(text));
   try {
-    return { ok: JSON.parse(scrub(JSON.stringify((await fn()) ?? null, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))) };
+    return {
+      ok: JSON.parse(
+        scrub(JSON.stringify((await fn()) ?? null, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v))),
+      ),
+    };
   } catch (error) {
-    return { throws: { name: error?.name, code: error?.code ?? error?.kind ?? null, status: error?.status ?? null, message: scrub(error?.message) } };
+    return {
+      throws: {
+        name: error?.name,
+        code: error?.code ?? error?.kind ?? null,
+        status: error?.status ?? null,
+        message: scrub(error?.message),
+      },
+    };
   }
 }
 
@@ -180,9 +208,15 @@ const REF_FAULTS = (key) => ({
   [`${key} JSON "x"`]: { [key]: text('"x"') },
   [`${key} []`]: { [key]: text('[]') },
   [`${key} {}`]: { [key]: text('{}') },
-  [`${key} site_release not a string`]: { [key]: text({ schema: 'site-ref/1', site: SITE, site_release: 7, generation: 1 }) },
-  [`${key} site_release "nope"`]: { [key]: text({ schema: 'site-ref/1', site: SITE, site_release: 'nope', generation: 1 }) },
-  [`${key} site_release "../x"`]: { [key]: text({ schema: 'site-ref/1', site: SITE, site_release: '../x', generation: 1 }) },
+  [`${key} site_release not a string`]: {
+    [key]: text({ schema: 'site-ref/1', site: SITE, site_release: 7, generation: 1 }),
+  },
+  [`${key} site_release "nope"`]: {
+    [key]: text({ schema: 'site-ref/1', site: SITE, site_release: 'nope', generation: 1 }),
+  },
+  [`${key} site_release "../x"`]: {
+    [key]: text({ schema: 'site-ref/1', site: SITE, site_release: '../x', generation: 1 }),
+  },
   [`${key} other schema`]: { [key]: text({ schema: 'other/1', site: SITE, site_release: 'sr_x', generation: 1 }) },
   [`${key}: store unavailable`]: { [key]: { throw: 'unavailable' } },
   [`${key}: non-StoreError`]: { [key]: { throwPlain: 'socket gone' } },
@@ -205,7 +239,9 @@ const CHANNEL_SCENARIOS = () => ({
   ...RECORD_FAULTS('preview head release', k.phead),
   ...RECORD_FAULTS('preview content release', k.pcr),
   'live content release without entries': { [k.cr]: text({ schema: 'content-release/1' }) },
-  'live head release without a content release': { [k.head]: text({ schema: 'site-release/1', site: SITE, parent: null }) },
+  'live head release without a content release': {
+    [k.head]: text({ schema: 'site-release/1', site: SITE, parent: null }),
+  },
   // Page bodies (comparePage only).
   'live body missing': { [k.body]: 'missing' },
   'live body tampered': { [k.body]: 'tamper' },
@@ -232,10 +268,24 @@ const BINDING_SCENARIOS = () => ({
   ...RECORD_FAULTS('live parent release', k.parent),
   ...RECORD_FAULTS('preview head release', k.phead),
   'live parent with another schema': { [k.parent]: text({ schema: 'other/1', parent: null }) },
-  'live parent pointing at itself (chain bound)': { [k.parent]: text({ schema: 'site-release/1', parent: k.parent.slice('site-releases/'.length, -'.json'.length), content_release: 'cr_x', code_release: 'cd_x' }) },
+  'live parent pointing at itself (chain bound)': {
+    [k.parent]: text({
+      schema: 'site-release/1',
+      parent: k.parent.slice('site-releases/'.length, -'.json'.length),
+      content_release: 'cr_x',
+      code_release: 'cd_x',
+    }),
+  },
   'live content release missing': { [k.cr]: 'missing' },
   'live code release missing': { [k.cd]: 'missing' },
-  'site.json present (bound to this site)': { [k.siteJson]: text({ schema: 'site-binding/1', site: SITE, storage_target: 'target-a', created_at: '2026-10-01T00:00:00.000Z' }) },
+  'site.json present (bound to this site)': {
+    [k.siteJson]: text({
+      schema: 'site-binding/1',
+      site: SITE,
+      storage_target: 'target-a',
+      created_at: '2026-10-01T00:00:00.000Z',
+    }),
+  },
 });
 
 // ------------------------------------------------------------------ runs (per module set)
@@ -251,7 +301,10 @@ async function runIntegration(mods, faults) {
   };
   for (const round of [1, 2]) {
     let release = null;
-    await step(`readPreviewRelease #${round}`, async () => (release = await readPreviewRelease(store, k.previewRelease)));
+    await step(
+      `readPreviewRelease #${round}`,
+      async () => (release = await readPreviewRelease(store, k.previewRelease)),
+    );
     await step(`readShell #${round}`, () => (release ? readShell(store, release) : 'no release'));
     await step(`readPreviewBody #${round}`, async () => (await readPreviewBody(store, k.pbodyDigest)).length);
     await step(`readChannel live #${round}`, () => readChannel(store, 'live'));
@@ -263,12 +316,21 @@ async function runIntegration(mods, faults) {
 /** P6c: engine.ref(live/preview) through the S3 endpoint. */
 async function runEngineRef(mods, faults) {
   s3.state.faults = faults;
-  const engine = await mods['integration/engine.js'].createSiteEngine({ id: SITE, store: { ...s3.config }, cache: {}, sources: [] });
+  const engine = await mods['integration/engine.js'].createSiteEngine({
+    id: SITE,
+    store: { ...s3.config },
+    cache: {},
+    sources: [],
+  });
   const results = [];
   for (const round of [1, 2]) {
     for (const channel of ['live', 'preview']) {
       const before = s3.state.gets.length;
-      results.push({ name: `ref ${channel} #${round}`, result: await outcome(() => engine.ref(channel)), gets: s3.state.gets.slice(before) });
+      results.push({
+        name: `ref ${channel} #${round}`,
+        result: await outcome(() => engine.ref(channel)),
+        gets: s3.state.gets.slice(before),
+      });
     }
   }
   engine.close();
@@ -283,12 +345,22 @@ async function runAdmin(mods, faults) {
   for (const round of [1, 2]) {
     for (const name of ['live', 'preview']) {
       const before = calls.length;
-      results.push({ name: `channel ${name} #${round}`, result: await outcome(() => channel(store, name)), calls: calls.slice(before) });
+      results.push({
+        name: `channel ${name} #${round}`,
+        result: await outcome(() => channel(store, name)),
+        calls: calls.slice(before),
+      });
     }
     s3.state.faults = faults;
     const before = s3.state.gets.length;
     const site = { id: SITE, missingCredentials: [], store: { ...s3.config } };
-    const compared = await outcome(() => mods['admin/compare.js'].comparePage(site, 'home', { expectedPreview: null, signal: new AbortController().signal, timeoutMs: 5000 }));
+    const compared = await outcome(() =>
+      mods['admin/compare.js'].comparePage(site, 'home', {
+        expectedPreview: null,
+        signal: new AbortController().signal,
+        timeoutMs: 5000,
+      }),
+    );
     results.push({ name: `comparePage home #${round}`, result: compared, gets: s3.state.gets.slice(before) });
   }
   return results;
@@ -300,7 +372,13 @@ async function runBinding(mods, faults) {
   const { store, calls } = faultyStore(faults, mods['store/errors.js'].StoreError);
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'foliwake-p6e-'));
   dirs.push(tmp);
-  const site = { id: SITE, storageTarget: 'target-a', stateDir: path.join(tmp, 'state'), dbPath: path.join(tmp, 'state', 'publisher.sqlite'), store: { bucket: 'fixture-bucket' } };
+  const site = {
+    id: SITE,
+    storageTarget: 'target-a',
+    stateDir: path.join(tmp, 'state'),
+    dbPath: path.join(tmp, 'state', 'publisher.sqlite'),
+    store: { bucket: 'fixture-bucket' },
+  };
   const now = () => new Date('2026-10-28T00:00:00.000Z');
   const results = [];
   const step = async (name, fn) => {
@@ -317,10 +395,28 @@ async function runBinding(mods, faults) {
 
 const RUNS = {
   'P6c integration release': [runIntegration, PREVIEW_RELEASE_SCENARIOS],
-  'P6c integration readChannel/engine.ref': [async (mods, faults) => ({ integration: await runIntegration(mods, faults), engine: await runEngineRef(mods, faults) }), CHANNEL_SCENARIOS],
+  'P6c integration readChannel/engine.ref': [
+    async (mods, faults) => ({
+      integration: await runIntegration(mods, faults),
+      engine: await runEngineRef(mods, faults),
+    }),
+    CHANNEL_SCENARIOS,
+  ],
   'P6d admin channel/comparePage': [runAdmin, CHANNEL_SCENARIOS],
   'P6e binding': [runBinding, BINDING_SCENARIOS],
 };
+
+// Changed by design. A damaged code record now stops the release read before the shell is requested.
+const DAMAGED_CODE = ['preview code release JSON null', 'preview code release JSON 42', 'preview code release {}'];
+
+function expectedDamagedCode(row) {
+  if (row.name.startsWith('readShell #')) return { name: row.name, result: { ok: 'no release' }, calls: [] };
+  if (!row.name.startsWith('readPreviewRelease #')) return row;
+  const id = k.pcd.slice('code-releases/'.length, -'.json'.length);
+  const message = `Code release ${id}: the record does not hash to its ID (including site_settings)`;
+  const result = { throws: { name: 'ReleaseReadError', code: null, status: null, message } };
+  return { ...row, result };
+}
 
 // ------------------------------------------------------------------ expectations on the new code
 
@@ -331,22 +427,46 @@ describe('P6c–e through the raw reader: expected behaviour per matrix row', ()
   });
   const at = (results, name) => results.find((r) => r.name === name);
 
-  test('P6c: healthy reads; a missing or non-JSON record is a ReleaseReadError naming the key; the ref keeps its SyntaxError', async () => {
+  test('damaged code stops both release reads and neither attempts to read the shell', async () => {
+    for (const name of DAMAGED_CODE) {
+      const rows = await runIntegration(mods, PREVIEW_RELEASE_SCENARIOS()[name]);
+      for (const round of [1, 2]) {
+        const release = at(rows, `readPreviewRelease #${round}`);
+        assert.deepEqual(release.calls, [`get ${k.phead}`, `get ${k.pcr}`, `get ${k.pcd}`], name);
+        assert.deepEqual(release, expectedDamagedCode(release), name);
+        const shell = at(rows, `readShell #${round}`);
+        assert.deepEqual(shell, expectedDamagedCode(shell), name);
+      }
+    }
+  });
+
+  test('release errors name the missing or invalid key and a malformed ref keeps its SyntaxError', async () => {
     const healthy = await runIntegration(mods, {});
     assert.ok(at(healthy, 'readPreviewRelease #1').result.ok);
     assert.ok(at(healthy, 'readChannel live #1').result.ok);
     const missing = await runIntegration(mods, { [k.pcr]: 'missing' });
-    assert.deepEqual(at(missing, 'readPreviewRelease #1').result.throws, { name: 'ReleaseReadError', code: null, status: null, message: `${k.pcr} is missing from the store` });
+    assert.deepEqual(at(missing, 'readPreviewRelease #1').result.throws, {
+      name: 'ReleaseReadError',
+      code: null,
+      status: null,
+      message: `${k.pcr} is missing from the store`,
+    });
     const bad = await runIntegration(mods, { [k.phead]: text('[') });
     assert.equal(at(bad, 'readPreviewRelease #1').result.throws.message, `${k.phead} is not valid JSON`);
     const badRef = await runIntegration(mods, { [k.ref]: text('{') });
     assert.equal(at(badRef, 'readChannel live #1').result.throws.name, 'SyntaxError');
     const nullRef = await runIntegration(mods, { [k.ref]: text('null') });
-    assert.equal(at(nullRef, 'readChannel live #1').result.throws.name, 'TypeError', 'a JSON null ref is trusted and fails on its field, as before');
-    assert.deepEqual(at(await runIntegration(mods, { [k.ref]: 'missing' }), 'readChannel live #1').result, { ok: null });
+    assert.equal(
+      at(nullRef, 'readChannel live #1').result.throws.name,
+      'TypeError',
+      'a JSON null ref is trusted and fails on its field, as before',
+    );
+    assert.deepEqual(at(await runIntegration(mods, { [k.ref]: 'missing' }), 'readChannel live #1').result, {
+      ok: null,
+    });
   });
 
-  test('P6c: engine.ref — missing → null, the ref SyntaxError propagates, a store failure is a StoreError', async () => {
+  test('engine.ref distinguishes a missing ref, a syntax error and a store failure', async () => {
     assert.deepEqual((await runEngineRef(mods, { [k.ref]: 'missing' }))[0].result, { ok: null });
     assert.equal((await runEngineRef(mods, { [k.ref]: text('{') }))[0].result.throws.name, 'SyntaxError');
     assert.equal((await runEngineRef(mods, { [k.ref]: { throw: 'unavailable' } }))[0].result.throws.name, 'StoreError');
@@ -355,28 +475,43 @@ describe('P6c–e through the raw reader: expected behaviour per matrix row', ()
     assert.deepEqual(healthy[0].gets, [k.ref], 'one GET per call');
   });
 
-  test('P6d: channel() — falsy or shapeless ref → null; a non-JSON record keeps its SyntaxError (the message reaches the API)', async () => {
+  test('channel returns null for an unusable ref and preserves a JSON syntax error', async () => {
     for (const fault of [text('null'), text('false'), text('[]'), text('{}'), 'missing']) {
-      assert.deepEqual(at(await runAdmin(mods, { [k.ref]: fault }), 'channel live #1').result, { ok: null }, JSON.stringify(fault));
+      assert.deepEqual(
+        at(await runAdmin(mods, { [k.ref]: fault }), 'channel live #1').result,
+        { ok: null },
+        JSON.stringify(fault),
+      );
     }
     const bad = at(await runAdmin(mods, { [k.head]: text('[') }), 'channel live #1').result.throws;
     assert.equal(bad.name, 'SyntaxError');
-    assert.equal(at(await runAdmin(mods, { [k.cr]: 'missing' }), 'channel live #1').result.throws.message, 'the release records of live are unreadable');
+    assert.equal(
+      at(await runAdmin(mods, { [k.cr]: 'missing' }), 'channel live #1').result.throws.message,
+      'the release records of live are unreadable',
+    );
     const compared = at(await runAdmin(mods, { [k.head]: text('[') }), 'comparePage home #1').result.throws;
     assert.deepEqual([compared.status, compared.code], [500, 'INTEGRITY']);
     assert.match(compared.message, /JSON/);
-    for (const [fault, message] of [['missing', /missing from storage/], ['tamper', /failed its digest check/]]) {
+    for (const [fault, message] of [
+      ['missing', /missing from storage/],
+      ['tamper', /failed its digest check/],
+    ]) {
       const body = at(await runAdmin(mods, { [k.body]: fault }), 'comparePage home #1').result.throws;
       assert.deepEqual([body.status, body.code], [500, 'INTEGRITY'], fault);
       assert.match(body.message, message);
     }
-    const unavailable = at(await runAdmin(mods, { [k.pref]: { throw: 'unavailable' } }), 'comparePage home #1').result.throws;
+    const unavailable = at(await runAdmin(mods, { [k.pref]: { throw: 'unavailable' } }), 'comparePage home #1').result
+      .throws;
     assert.deepEqual([unavailable.status, unavailable.code], [503, 'STORE_UNAVAILABLE']);
   });
 
-  test('P6e: adoption reads both chains; a non-JSON record is "malformed", a missing one "missing"; an unreadable live ref still counts as present', async () => {
+  test('adoption distinguishes missing and malformed records and detects unreadable live refs', async () => {
     const healthy = await runBinding(mods, {});
-    assert.equal(at(healthy.results, 'adoptSite #1').result.ok.state, 'adopted', JSON.stringify(at(healthy.results, 'adoptSite #1').result));
+    assert.equal(
+      at(healthy.results, 'adoptSite #1').result.ok.state,
+      'adopted',
+      JSON.stringify(at(healthy.results, 'adoptSite #1').result),
+    );
     const malformed = at((await runBinding(mods, { [k.parent]: text('[') })).results, 'adoptSite #1').result.throws;
     assert.equal(malformed.code, 'SITE_BINDING_CONFLICT');
     assert.match(malformed.message, new RegExp(`${k.parent.replace(/[.]/g, '\\.')} is malformed`));
@@ -384,13 +519,16 @@ describe('P6c–e through the raw reader: expected behaviour per matrix row', ()
     assert.match(missing.message, / is missing\)/);
     const badRef = await runBinding(mods, { [k.ref]: text('{') });
     assert.equal(at(badRef.results, 'inspectBinding adopt #1').result.ok.live, true, 'status only: present');
-    assert.match(at(badRef.results, 'adoptSite #1').result.throws.message, /refs\/live\.json is not a site-ref\/1 record/);
+    assert.match(
+      at(badRef.results, 'adoptSite #1').result.throws.message,
+      /refs\/live\.json is not a site-ref\/1 record/,
+    );
   });
 });
 
 // ------------------------------------------------------------------ old vs new
 
-describe('P6c–e: old and new are identical per matrix row (results, errors and store calls)', { skip: oldSkip }, () => {
+describe('compare results, errors and store calls per matrix row', { skip: oldSkip }, () => {
   for (const [label, [run, scenarios]] of Object.entries(RUNS)) {
     test(label, async () => {
       const oldMods = await load(OLD);
@@ -398,7 +536,8 @@ describe('P6c–e: old and new are identical per matrix row (results, errors and
       for (const [name, faults] of Object.entries(scenarios())) {
         const before = await run(oldMods, faults);
         const after = await run(newMods, faults);
-        assert.deepEqual(after, before, `${label}: ${name}`);
+        const expected = DAMAGED_CODE.includes(name) ? before.map(expectedDamagedCode) : before;
+        assert.deepEqual(after, expected, `${label}: ${name}`);
       }
     });
   }
