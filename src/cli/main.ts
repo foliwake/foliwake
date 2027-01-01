@@ -10,19 +10,30 @@ import { Config, flush, handle, run, settings } from '@oclif/core';
 
 import { engineIdentity } from '../shared/engine-identity.js';
 import { commandWordsFirst, projectCommand } from './command-words.js';
+import { isProjectWord, projectByFlags } from './project-flags.js';
 import { applyDefaultConfig } from './default-config.js';
 import { nameShellOfUnknownUser } from './unnamed-user.js';
 import { versionLine } from './version-text.js';
 
-/** The command line for oclif: as given, or with the command words moved before the flags given first. */
+function normalize(argv: string[], config: Config): string[] {
+  const valueFlags = new Set(
+    config.commands.flatMap((command) =>
+      Object.entries(command.flags)
+        .filter(([, flag]) => flag.type === 'option')
+        .map(([name]) => name),
+    ),
+  );
+  const ids = new Set(config.commands.map((command) => command.id));
+  return commandWordsFirst(argv, (name) => valueFlags.has(name), ids) ?? argv;
+}
+
+/** Resolve leading flags before choosing between the engine and the project commands. */
 async function forOclif(argv: string[]): Promise<string[]> {
-  const project = projectCommand(argv);
-  if (project) return project;
-  // Words first already (or no flag among the first two arguments): nothing to look up.
-  if (!argv.slice(0, 2).some((arg) => arg.startsWith('-'))) return argv;
+  const leadingFlags = argv.slice(0, 2).some((arg) => arg.startsWith('-'));
+  if (!leadingFlags && !isProjectWord(argv[0])) return argv;
   const config = await Config.load(import.meta.url);
-  const valueFlags = new Set(config.commands.flatMap((command) => Object.entries(command.flags).filter(([, flag]) => flag.type === 'option').map(([name]) => name)));
-  return commandWordsFirst(argv, (name) => valueFlags.has(name), new Set(config.commands.map((command) => command.id))) ?? argv;
+  const line = leadingFlags ? normalize(argv, config) : argv;
+  return projectCommand(line) ?? projectByFlags(line, config) ?? line;
 }
 
 /**

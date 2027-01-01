@@ -117,6 +117,7 @@ test('access checks include both ends, slash aliases, search and comparisons', a
   await table('/closed/,,410\n/public,/new,\n/another,/new#section,');
   const check = await author.redirects.check(preview);
   assert.equal(check.notes, 1);
+  assert.deepEqual(check.tables, [{ source: 'content', path: 'moves.csv', tab: null }]);
   assert.doesNotMatch(JSON.stringify(check), /closed|private|another|public|\/new/);
   const addresses = ['/public', '/new', '/closed/', '/closed'];
   const batch = await author.redirects.testBatch({ ...preview, addresses });
@@ -128,9 +129,12 @@ test('access checks include both ends, slash aliases, search and comparisons', a
   for (const channel of ['preview', 'changes']) {
     const list = await author.redirects.list({ site, channel });
     assert.equal(list.total, 1);
+    assert.equal(list.withheld, 2);
     assert.doesNotMatch(JSON.stringify(list), /closed|public|\/new/);
-    assert.equal((await author.redirects.list({ site, channel, find: 'new' })).total, 0);
+    const found = await author.redirects.list({ site, channel, find: 'new' });
+    assert.deepEqual([found.total, found.withheld], [0, 2]);
   }
+  assert.equal((await author.redirects.list({ site, channel: 'live' })).withheld, 0);
 });
 
 test('list pins both releases and check pins the chosen release across 20,000 rows', async (t) => {

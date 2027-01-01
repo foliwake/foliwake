@@ -2,6 +2,7 @@
 //
 //   #/sites/<id>/pages[/<pageId>]          Pages (default): review and publish; a page ID opens its drawer
 //   #/sites/<id>/pages?graph=<pageId>,…   The storage graph of up to 5 pages (graph-route.ts)
+//   #/sites/<id>/redirects                 Redirects: old addresses, the check of their table, the rows
 //   #/sites/<id>/media[/<itemId>]          Media: the site's pictures; an item ID opens its drawer
 //   #/sites/<id>/media[/…]?pages=none…    The files that stand on no page (no-page-route.ts)
 //   #/sites/<id>/sources[/<sourceId>]      Sources; a source ID focuses that source
@@ -22,6 +23,7 @@ import { type NoPageRoute, noPageQuery, parseNoPageQuery } from './no-page-route
 
 export const SECTIONS = {
   pages: 'Pages',
+  redirects: 'Redirects',
   media: 'Media',
   sources: 'Sources',
   code: 'Code',
@@ -44,7 +46,7 @@ const ALIASES: Record<string, [Section, string | null]> = {
 const SETTINGS_ALIASES: Record<string, SettingsTab> = { media: 'images' };
 
 /** Destinations that take no sub-path. */
-const WITHOUT_SUB: readonly Section[] = ['code'];
+const WITHOUT_SUB: readonly Section[] = ['code', 'redirects'];
 
 export const SETTINGS_TABS = {
   addresses: 'Addresses',
