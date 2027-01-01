@@ -51,6 +51,10 @@ after(() => browser?.close());
 const LINKS = `[...document.querySelectorAll('[data-component="languages"] + ul a')].map((link) =>
   [link.textContent, link.getAttribute('href'), link.getAttribute('hreflang'), link.getAttribute('aria-current')])`;
 
+/** The text of the element that names the list of the switcher for a screen reader. */
+const NAME = `document.getElementById(
+  document.querySelector('[data-component="languages"] + ul').getAttribute('aria-labelledby'))?.textContent`;
+
 async function linksOn(t, url, options) {
   const { context, page, consoleMessages } = await openPage(browser, options);
   t.after(() => context.close());
@@ -62,6 +66,7 @@ async function linksOn(t, url, options) {
   if (options?.javaScriptEnabled !== false) {
     await page.waitForSelector('[data-component="languages"][data-component-status="ready"]');
     assert.deepEqual(await page.evaluate('window.refused'), [], 'the policy refuses nothing of the page');
+    assert.equal(await page.evaluate(NAME), 'Language', 'the list has a name for a screen reader');
   }
   // The browser also asks for /favicon.ico, which this site does not have: only what the policy refuses counts here.
   assert.deepEqual(
@@ -76,19 +81,19 @@ for (const [form, at] of Object.entries(FORMS)) {
     const origin = await strictSite(t, form);
     assert.deepEqual(await linksOn(t, origin + at.prices.de), [
       ['English', at.prices.en, 'en', null],
-      ['Deutsch', at.prices.de, 'de', 'true'],
+      ['Deutsch', at.prices.de, 'de', 'page'],
     ]);
     assert.deepEqual(await linksOn(t, origin + at.en), [
-      ['English', at.en, 'en', 'true'],
+      ['English', at.en, 'en', 'page'],
       ['Deutsch', at.de, 'de', null],
     ]);
     assert.deepEqual(
       await linksOn(t, origin + at.alone),
       [
         ['English', at.en, 'en', null],
-        ['Deutsch', at.de, 'de', 'true'],
+        ['Deutsch', at.alone, 'de', 'page'],
       ],
-      'a page in one language: the other link leads to the start page',
+      'a page in one language: its own link stays on it, the other leads to the start page',
     );
   });
 

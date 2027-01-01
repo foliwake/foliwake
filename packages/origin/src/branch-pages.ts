@@ -179,7 +179,7 @@ async function serveBranchPage(
   const isFragment = isFragmentPage(records.shell.chrome, entries, pathname);
   if (!entry && !isFragment && (await answerRedirect(state, exchange, pathname, previewRef, records, headers))) return;
   if (!entry || isFragment) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...headers }, NOT_FOUND_PAGE);
-  const linked = { path: pathname, entries, codeReleaseId, chrome: records.shell.chrome };
+  const linked = { path: pathname, entries, chrome: records.shell.chrome };
   return respondPage(state, exchange, {
     path: pathname,
     entry,
@@ -192,7 +192,7 @@ async function serveBranchPage(
     siteRef: previewRef,
     descriptor: records.descriptor,
     templates: records.templates,
-    languages: await previewPageLanguages(state, records.codeRelease, linked),
+    languages: previewPageLanguages(records.shell.languages, linked),
   });
 }
 

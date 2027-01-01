@@ -73,7 +73,8 @@ languages:
 `/prices`, `/de/prices` and `/uk/prices` are one page in three languages: the folder is taken off, and what is left
 must be the same. **Every page needs its own `lang`** in its front matter, or from a path mapping rule of its source,
 in the language of its folder (`lang: en` is right for `en-GB`). A page without it, or with another language, is left
-out, and the result of the publication or code release says so with what to write. Only pages that anybody may read
+out: `foliwake dev` warns on the page, and the dashboard names such pages after a preview, a publication and a code
+release, with what to write. Only pages that anybody may read
 are named, and none with `robots: noindex`. A page that is alone keeps its one link to itself. The links need the
 site's `liveUrl`.
 

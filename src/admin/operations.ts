@@ -57,7 +57,7 @@ import { runSyncStep } from './sync-step.js';
 import { contentProblems, describeError, pendingRefreshText, resultMessage } from './job-messages.js';
 import { jobResult } from './job-result.js';
 import { messageText } from './message-text.js';
-import { type ComparedOutcome, runComparedPreview } from './preview-result.js';
+import { type ComparedOutcome, runComparedPreview, withLeftOutLines } from './preview-result.js';
 import { adminLog, adminTimingsDir, observeJob } from '../observability/admin.js';
 
 export type { Job, JobKind, JobState, JobStep, ProgressStep, ProgressStepId, PublishDelivery } from './jobs.js';
@@ -467,7 +467,7 @@ export class Operations {
         job.message = 'Publishing…';
         const run = this.#options.contentOperation ?? runContentOperation;
         const outcome = await run(site as CredentialedSite, { kind: 'publish', pages, expect, useSelected, requestedBy: 'admin', onProgress: this.#progress(job, site), onCommitted: (result) => this.#committedResult(job, result), wait: true, ...(this.#options.refreshTimeoutMs ? { refreshTimeoutMs: this.#options.refreshTimeoutMs } : {}) });
-        this.#record(job, 'publish', outcome, site);
+        this.#record(job, 'publish', withLeftOutLines(outcome), site);
       } catch (error) {
         this.#thrown(job, 'publish', error, site);
       }

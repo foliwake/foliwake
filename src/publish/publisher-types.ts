@@ -218,6 +218,8 @@ export interface PublishResult {
   objectWarnings?: ObjectWarning[];
   /** What the release, or a preview if it went live, has as a sitemap; absent: its code asks for none. */
   sitemap?: import('./sitemap-report.js').SitemapReport;
+  /** The pages that `languages` of the code leaves out of their groups, by place and reason; absent: none. */
+  leftOutLanguages?: import('@foliwake/release-formats/language-changes').LeftOutReport;
 }
 
 /**

@@ -20,3 +20,6 @@ whose addresses end with the language (`endings` in `site.yaml`).
 
 The tests `test/blocks/language-switcher.test.js` and `test/blocks/language-switcher-browser.test.js` run the example
 in both forms of address, the second in a browser under the strict Content-Security-Policy of live pages.
+
+The page `/blocks` that a created site comes with has no `lang`, so `foliwake dev` warns of it
+(`CONTENT_LANGUAGE_LEFT_OUT`): write `lang: en` into it, or remove the page.

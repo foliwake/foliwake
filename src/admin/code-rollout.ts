@@ -7,6 +7,7 @@ import { keptCheckoutOf } from '../core/runtime.js';
 import { coreSiteOf, openStatusReaderOf } from '../operations/core-sites.js';
 import { type CredentialedSite, type Site, assertCredentials } from '../sites/config.js';
 import { ApiError } from './errors.js';
+import { withLeftOutWarnings } from './language-lines.js';
 import { detailLog } from '../observability/logging.js';
 import { samePageInputs } from '../bindings/review.js';
 import { channel } from './release.js';
@@ -282,7 +283,7 @@ export class CodeRollout {
     const run: Run = { kind, startedAt: new Date().toISOString() };
     this.#runs.set(siteId, run);
     call.then(
-      (result) => Object.assign(run, { result, finishedAt: new Date().toISOString() }),
+      (result) => Object.assign(run, { result: withLeftOutWarnings(result), finishedAt: new Date().toISOString() }),
       (error: unknown) => {
         const { coreError } = toCoreFailure(error);
         Object.assign(run, { error: { code: coreError.code, message: coreError.message }, finishedAt: new Date().toISOString() });

@@ -4,10 +4,14 @@
 // for a language the page is not written in, a link leads to the start page of its language, as the author wrote it.
 import { defineBlock } from '@foliwake/block-kit';
 
+/** Whether a value is one language of the page: a tag, and a path of this site. Nothing else becomes an address. */
+const isFact = (fact) => typeof fact?.lang === 'string' && typeof fact.path === 'string' && fact.path.startsWith('/');
+
 /** The languages of this page as the engine tells them, itself too: [{ lang, path }]. None for a page alone. */
 function translations() {
   const told = document.head.querySelector('script[data-foliwake="translations"]');
-  return told ? JSON.parse(told.textContent) : [];
+  const facts = told ? JSON.parse(told.textContent) : [];
+  return Array.isArray(facts) ? facts.filter(isFact) : [];
 }
 
 const sameTag = (one, other) => one.toLowerCase() === other.toLowerCase();
@@ -27,17 +31,28 @@ function entryOf(item) {
 
 /** Points the link to this page in its language, when there is one, and says which language it is. */
 function point({ link, tag }, facts, here) {
+  const isHere = sameTag(tag, here);
   const counterpart = facts.find((fact) => sameTag(fact.lang, tag));
-  if (counterpart) link.setAttribute('href', counterpart.path);
+  // The link of the present language leads to this very page, also on a page that is in one language only.
+  const address = isHere ? location.pathname : counterpart?.path;
+  if (address) link.setAttribute('href', address);
   link.setAttribute('hreflang', tag);
   link.setAttribute('lang', tag);
-  if (sameTag(tag, here)) link.setAttribute('aria-current', 'true');
+  if (isHere) link.setAttribute('aria-current', 'page');
 }
 
 /** Gives the link back as the author wrote it. */
 function release({ link, start }) {
   link.setAttribute('href', start);
   for (const name of ['hreflang', 'lang', 'aria-current']) link.removeAttribute(name);
+}
+
+/** Names the list for a screen reader with the label of the block; the returned function takes the name back. */
+function nameList(list, label, id) {
+  if (!label) return () => {};
+  label.id ||= id;
+  list.setAttribute('aria-labelledby', label.id);
+  return () => list.removeAttribute('aria-labelledby');
 }
 
 export default defineBlock('languages', (fields, ctx) => {
@@ -47,5 +62,9 @@ export default defineBlock('languages', (fields, ctx) => {
   const facts = translations();
   const here = languageHere(facts);
   for (const entry of entries) point(entry, facts, here);
-  return () => entries.forEach(release);
+  const unname = nameList(list, ctx.field('label'), ctx.id('label'));
+  return () => {
+    entries.forEach(release);
+    unname();
+  };
 });

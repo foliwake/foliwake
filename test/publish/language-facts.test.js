@@ -12,6 +12,8 @@ import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { parseTranslations, translationsScript, translationsText } from '@foliwake/release-formats/translations';
 import { branchLabel, createBranchManager } from '../../dist/branches/index.js';
+import { shellRecord } from '../../dist/publish/page-shell.js';
+import { codeFileKey } from '../../dist/publish/records.js';
 import { renderPageShell } from '../../dist/server/html.js';
 import { extractRemotePage } from '../../dist/server/remote-dev-page.js';
 import { BOTH, ORIGIN, listen, nodeOrigin, workerOrigin } from './delivery-origins.js';
@@ -42,10 +44,19 @@ function toldBy(html) {
 const toldOn = async ({ ask }, route, options) => toldBy((await ask(route, options)).text);
 const linksIn = (html) => [...html.matchAll(/<link rel="alternate" hreflang="([^"]*)"/g)].map(([, tag]) => tag);
 
-/** A site with `languages` live and the page `/prices` in English and German. */
-async function languageSite(t, files = code()) {
+const { languages: SETTINGS } = parseSiteConfig(Buffer.from(LANGUAGES)).config;
+
+/** The shell of the code release `base` as code preparation writes it for a site.yaml with the lines. */
+async function shellWithLanguages(store, base) {
+  const shell = JSON.parse((await store.get(codeFileKey(base, 'shell.json'))).body.toString('utf8'));
+  return JSON.stringify({ ...shell, languages: SETTINGS });
+}
+
+/** A site with `languages` live and the page `/prices` in English and German. `more`: other files of its code. */
+async function languageSite(t, more = {}) {
   const site = await sitemapSite(t);
-  committed(await site.release(files));
+  const shell = await shellWithLanguages(site.store, site.plain);
+  committed(await site.release(code({ 'shell.json': shell, ...more })));
   await site.write('en', EN);
   await site.write('de', DE);
   committed(await site.publish('en', 'de'));
@@ -153,7 +164,7 @@ test('a page alone has the same bytes with the lines as without them', async (t)
 
 test('the strict policy is sent with the element, and allows no script for it: there is none to allow', async (t) => {
   const strict = `${LANGUAGES}delivery:\n  csp: strict\n`;
-  const { store } = await languageSite(t, code({ [SITE_FILE]: strict }));
+  const { store } = await languageSite(t, { [SITE_FILE]: strict });
   const res = await (await nodeOrigin(t, store)).ask('/prices');
   const codeBase = `/code/${(await live(store)).sr.code_release}/`;
   assert.equal(res.headers.get('content-security-policy'), livePageCsp(codeBase));
@@ -162,8 +173,7 @@ test('the strict policy is sent with the element, and allows no script for it: t
 });
 
 test('a preview and a branch host tell of every page of the preview, closed ones too', async (t) => {
-  const closed = code({ 'access.yaml': 'version: 1\n' });
-  const { ws, store, publisher, write } = await languageSite(t, closed);
+  const { ws, store, publisher, write } = await languageSite(t, { 'access.yaml': 'version: 1\n' });
   await write('new', { path: '/de/a', more: 'lang: de\n' });
   await write('a', { more: 'lang: en\n' });
   committed(await publisher.preview({ requestedBy: 'test' }));
@@ -202,13 +212,23 @@ test('a header or footer page of a preview is no language of a page', () => {
   assert.deepEqual(told(new Set(['/fr/prices', '/de/prices'])), []);
 });
 
-test('a preview whose site.yaml is lost serves its pages, without the element', async (t) => {
-  const { store, publisher } = await languageSite(t);
+test('a preview goes by the shell of its code: no settings file is read, and a shell without the lines tells none', async (t) => {
+  const { store, publisher, release } = await languageSite(t);
   committed(await publisher.preview({ requestedBy: 'test' }));
   const { store: lost, gone } = losingStore(store);
   gone.add(`code/${(await live(store)).sr.code_release}/${SITE_FILE}`);
-  const preview = await listen(t, { store: lost, channel: 'preview' });
-  const res = await preview.ask('/prices');
-  assert.deepEqual([res.status, toldBy(res.text)], [200, null]);
-  assert.match(preview.logged.join('\n'), /preview: no languages of a page: site\.yaml of .* is missing/);
+  const res = await (await listen(t, { store: lost, channel: 'preview' })).ask('/prices');
+  assert.deepEqual([res.status, toldBy(res.text)], [200, [de, en]]);
+
+  // A code release whose shell has no such part, as every one from before has: its preview tells nothing.
+  committed(await release(code()));
+  committed(await publisher.preview({ requestedBy: 'test' }));
+  assert.equal(await toldOn(await listen(t, { store, channel: 'preview' }), '/prices'), null);
+  assert.deepEqual(await toldOn(await nodeOrigin(t, store), '/prices'), [de, en], 'live reads site.yaml as before');
+});
+
+test('code preparation writes the languages into the shell, and no shell without the lines changes', () => {
+  assert.deepEqual(shellRecord(2, [], null, null, SETTINGS).languages, SETTINGS);
+  assert.equal('languages' in shellRecord(2), false);
+  assert.deepEqual(shellRecord(2, [], null, null, null), shellRecord(2));
 });

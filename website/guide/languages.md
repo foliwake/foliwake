@@ -49,7 +49,8 @@ write it for a whole folder, so that no author has to:
 ```
 
 A page without `lang`, or with the `lang` of another language, is left out, and the pages in the other languages do
-not name it. The result of a publication and of a code release says which pages these are, and what to write.
+not name it. `foliwake dev` warns on each such page (`CONTENT_LANGUAGE_LEFT_OUT`), with what to write. The dashboard
+names them after a preview, a publication, a code release and a rollback.
 
 ## 3. Keep an unfinished translation out of search engines
 
@@ -94,10 +95,24 @@ preview and in `foliwake dev` alike:
 It lists every language of the page, itself too, also one with `noindex`. A page in one language has no such element.
 A browser runs nothing in it, so a strict Content-Security-Policy does not stand in its way.
 
-The switcher is a block of your site. Write it on the [header page](/guide/header-and-footer), followed by an
-ordinary list: a link to the start page of each language, named in that language, and its tag from `site.yaml`.
+The switcher is a block of your site, written once on the [header page](/guide/header-and-footer). These five files
+are all of it. They are the example
+[`examples/languages`](https://github.com/foliwake/foliwake/tree/main/examples/languages) of the engine's repository,
+which also has a few pages in two languages.
 
-`content/nav.md`:
+`site.yaml` names the header page beside the languages:
+
+```yaml
+version: 1
+chrome:
+  header: /nav
+languages:
+  default: en
+  folders: { /: en, /de: de }
+```
+
+`content/nav.md`, the header page: the block, then an ordinary list with a link to the start page of each language,
+named in that language, and its tag from `site.yaml`:
 
 ```markdown
 ---
@@ -118,11 +133,24 @@ Language
 - [Deutsch](/de) `de`
 ```
 
-Without JavaScript these links work as they are written. The block's script then points each link to the page the
-reader is on, in that language, and marks the present language with `aria-current`. Where a page is not written in
-a language, the link keeps leading to the start page of that language.
+`components/languages/languages.json`, the definition of the block. Without it the page says that `languages` is no
+block of the site:
 
-`components/languages/languages.js`:
+```json
+{
+  "$schema": "../../.foliwake/schemas/block-1.schema.json",
+  "label": { "en": "Language switcher" },
+  "description": {
+    "en": "Makes the list of links right after it the language switcher: each link leads to this page in its language."
+  },
+  "fields": [{ "name": "label", "type": "text", "label": { "en": "Label" } }]
+}
+```
+
+`components/languages/languages.js`. Without JavaScript the links work as they are written. The script points each
+link to the page the reader is on, in that language, names the list for a screen reader and marks the present
+language with `aria-current`. Where a page is not written in a language, the link keeps leading to the start page of
+that language:
 
 ```js
 // languages: the list of links right after this block is the site's language switcher.
@@ -131,10 +159,14 @@ a language, the link keeps leading to the start page of that language.
 // for a language the page is not written in, a link leads to the start page of its language, as the author wrote it.
 import { defineBlock } from '@foliwake/block-kit';
 
+/** Whether a value is one language of the page: a tag, and a path of this site. Nothing else becomes an address. */
+const isFact = (fact) => typeof fact?.lang === 'string' && typeof fact.path === 'string' && fact.path.startsWith('/');
+
 /** The languages of this page as the engine tells them, itself too: [{ lang, path }]. None for a page alone. */
 function translations() {
   const told = document.head.querySelector('script[data-foliwake="translations"]');
-  return told ? JSON.parse(told.textContent) : [];
+  const facts = told ? JSON.parse(told.textContent) : [];
+  return Array.isArray(facts) ? facts.filter(isFact) : [];
 }
 
 const sameTag = (one, other) => one.toLowerCase() === other.toLowerCase();
@@ -154,17 +186,28 @@ function entryOf(item) {
 
 /** Points the link to this page in its language, when there is one, and says which language it is. */
 function point({ link, tag }, facts, here) {
+  const isHere = sameTag(tag, here);
   const counterpart = facts.find((fact) => sameTag(fact.lang, tag));
-  if (counterpart) link.setAttribute('href', counterpart.path);
+  // The link of the present language leads to this very page, also on a page that is in one language only.
+  const address = isHere ? location.pathname : counterpart?.path;
+  if (address) link.setAttribute('href', address);
   link.setAttribute('hreflang', tag);
   link.setAttribute('lang', tag);
-  if (sameTag(tag, here)) link.setAttribute('aria-current', 'true');
+  if (isHere) link.setAttribute('aria-current', 'page');
 }
 
 /** Gives the link back as the author wrote it. */
 function release({ link, start }) {
   link.setAttribute('href', start);
   for (const name of ['hreflang', 'lang', 'aria-current']) link.removeAttribute(name);
+}
+
+/** Names the list for a screen reader with the label of the block; the returned function takes the name back. */
+function nameList(list, label, id) {
+  if (!label) return () => {};
+  label.id ||= id;
+  list.setAttribute('aria-labelledby', label.id);
+  return () => list.removeAttribute('aria-labelledby');
 }
 
 export default defineBlock('languages', (fields, ctx) => {
@@ -174,13 +217,55 @@ export default defineBlock('languages', (fields, ctx) => {
   const facts = translations();
   const here = languageHere(facts);
   for (const entry of entries) point(entry, facts, here);
-  return () => entries.forEach(release);
+  const unname = nameList(list, ctx.field('label'), ctx.id('label'));
+  return () => {
+    entries.forEach(release);
+    unname();
+  };
 });
 ```
 
-The whole example, with the block's definition and its styles, is in
-[`examples/languages`](https://github.com/foliwake/foliwake/tree/main/examples/languages) of the engine's
-repository. It works with both forms of address, since it goes by the tags and not by the addresses.
+`components/languages/languages.css`. The loader links the stylesheet of a block of the header after the page has
+appeared; put these rules into `styles/styles.css` instead if the header must not move while a page loads:
+
+```css
+/* languages: the label of the language switcher, and the list of links right after it.
+   Definition: languages.json. HTML: <div data-component="languages"><p data-field="label">…</div>
+   <ul><li><a href="/de">Deutsch</a> <code>de</code></li>…</ul> */
+
+@layer blocks {
+  [data-component="languages"],
+  [data-component="languages"] + ul {
+    display: inline-flex;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  [data-component="languages"] [data-field="label"] {
+    margin: 0;
+  }
+
+  [data-component="languages"] + ul code {
+    font-size: 0.75em;
+    text-transform: uppercase;
+  }
+
+  [data-component="languages"] + ul a[aria-current] {
+    font-weight: 700;
+    text-decoration: none;
+  }
+}
+```
+
+The block goes by the tags and not by the addresses, so it is the same for both forms of address. One header page
+serves every language here, so its label is in one language; a page can name
+[another header](/guide/header-and-footer#another-header-for-some-pages), such as one for each language.
+
+**To see it:** `foliwake dev` shows the switcher at once. The preview of a site composes its pages with the code that
+is live, so it shows no switcher, and no header, until the code with these files is released; a
+[branch preview](/guide/branch-previews) shows them before.
 
 ## What is not there yet
 

@@ -90,6 +90,15 @@ function UnknownRun({ siteId, rollout }: { siteId: string; rollout: CodeRollout 
   );
 }
 
+/** What a run that ended well warns of, one line each: the pages its languages leave out, blocks shown as text. */
+function Warnings({ run }: { run: Run | null }) {
+  return (run?.result?.warnings ?? []).map((warning) => (
+    <p key={warning} className="basis-full break-words" data-testid="rollout-warning">
+      {warning}
+    </p>
+  ));
+}
+
 export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollout: CodeRollout; onUndo: () => void }) {
   const run = rollout.run;
   const outcome = run ? outcomeOf(run, liveSha(rollout)) : null;
@@ -106,6 +115,7 @@ export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollou
             <CircleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
           ) : null}
           <p data-testid={outcome.tone === 'running' ? 'rollout-running' : 'rollout-result'}>{outcome.text}</p>
+          {outcome.tone === 'ok' ? <Warnings run={run} /> : null}
           {undo ? (
             <Button type="button" variant="outline" className="ml-auto" data-testid="rollout-undo" onClick={onUndo}>
               Undo: make {back ?? 'the previous code'} live again

@@ -12,6 +12,7 @@ import {
   readerFacts,
   releaseGroupReads,
 } from '@foliwake/release-formats/language-groups';
+import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import type { Alternate } from '@foliwake/release-formats/release-page';
 import { type SiteChrome, fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
@@ -20,10 +21,6 @@ import type { ContentEntry } from '@foliwake/versioned-repository/foliwake-recor
 import { accessConfigOf, emergencyRestriction } from './access.js';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
-import { siteSettingsOf } from './live-delivery.js';
-
-/** The files of a code release, by which its site.yaml is found. */
-type CodeFiles = Parameters<typeof siteSettingsOf>[2];
 
 /** The page that asks, and the release it is of. */
 export interface LinkedPage {
@@ -89,27 +86,15 @@ export async function livePageLanguages(
   };
 }
 
-/** The `languages` of a preview's code. A site.yaml that cannot be used gives none, and never fails the page. */
-async function previewSettings(state: HandlerState, codeReleaseId: string, codeRelease: CodeFiles) {
-  try {
-    return (await siteSettingsOf(state, codeReleaseId, codeRelease)).languages;
-  } catch (error) {
-    if (!(error instanceof Unavailable)) throw error;
-    state.log(`[origin] preview: no languages of a page: ${error.message}`);
-    return undefined;
-  }
-}
-
 /**
  * What a page of a preview, or of a branch host, is sent with: no links, and as facts every language of it among the
- * pages of this preview. Whoever sees a preview may see all of it, so no rule closes a page here.
+ * pages of this preview. Whoever sees a preview may see all of it, so no rule closes a page here. `languages`: those
+ * of the shell of the code the page is composed with, so a preview reads no settings file for them.
  */
-export async function previewPageLanguages(
-  state: HandlerState,
-  codeRelease: CodeFiles,
-  { path, entries, codeReleaseId, chrome }: LinkedPage,
-): Promise<PageLanguages> {
-  const languages = await previewSettings(state, codeReleaseId, codeRelease);
+export function previewPageLanguages(
+  languages: LanguageSettings | undefined,
+  { path, entries, chrome }: Pick<LinkedPage, 'path' | 'entries' | 'chrome'>,
+): PageLanguages {
   if (languages === undefined) return NO_LANGUAGES;
   const reads = previewGroupReads(entries, fragmentPaths(chrome, entries));
   return { alternates: [], translations: readerFacts(groupOf(languages, path, reads), path) };

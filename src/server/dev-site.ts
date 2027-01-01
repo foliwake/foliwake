@@ -28,6 +28,7 @@ import type { DevServerOptions } from './dev-options.js';
 import type { PictureName, PictureOf } from './dev-assets.js';
 import { createDraftReporter } from './dev-drafts.js';
 import { type LinkedFileOf, type LinkedName, linkedAddress } from './dev-linked.js';
+import { withLeftOutWarnings } from './dev-languages.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
 import { type ObservedTree, SETTLED_AFTER_MS, observeFiles } from './observed-files.js';
@@ -237,7 +238,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const code = await readCode();
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
-    const site = await buildSite({
+    const built = await buildSite({
       cwd,
       contentRoot,
       media,
@@ -252,6 +253,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       data: data && withReserved(data, reservedRedirects(code.redirects ?? [], sourceRoots)),
       assets,
     });
+    const site = withLeftOutWarnings(built, code);
     report(
       site,
       otherIssues.map((issue) => `${issue.file}: ${issue.message}`),

@@ -6,6 +6,9 @@
 import type { ContentOperationOutcome, runContentOperation } from '../operations/content-operation.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { unreadBlockLines } from '../publish/unread-block-warnings.js';
+import { withLeftOutLines } from './language-lines.js';
+
+export { withLeftOutLines };
 import { type PreviewChanges, mergeChanges } from './preview-changes.js';
 import { abortableStore } from './checks.js';
 import { type Channel, channel, sameEntry } from './release.js';
@@ -51,11 +54,12 @@ async function baseline(site: CredentialedSite): Promise<{ entries: Entries | nu
   return live ? { entries: live.entries, against: 'live' } : { entries: null, against: 'nothing' };
 }
 
-/** The outcome with the blocks its pages show as text among the warnings: the dashboard shows lines. */
-const withUnreadBlocks = (outcome: ContentOperationOutcome): ContentOperationOutcome => ({
-  ...outcome,
-  warnings: [...outcome.warnings, ...unreadBlockLines(outcome.result)],
-});
+/**
+ * The outcome with the blocks its pages show as text, and the pages its languages leave out, among the warnings: the
+ * dashboard shows lines.
+ */
+const withUnreadBlocks = (outcome: ContentOperationOutcome): ContentOperationOutcome =>
+  withLeftOutLines({ ...outcome, warnings: [...outcome.warnings, ...unreadBlockLines(outcome.result)] });
 
 /**
  * Runs a preview and compares its pages with the baseline read before it. Reading either side never

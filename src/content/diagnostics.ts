@@ -62,6 +62,8 @@ const WARNING_CODES = new Set([
   'CONTENT_DATA_PARTLY_CHECKED',
   // An item of the media catalog that could not be looked up where the page is worked on (page-assets.ts).
   'CONTENT_ASSET_UNCHECKED',
+  // A page that `languages` of site.yaml leaves out of its group, told by `foliwake dev` (server/dev-languages.ts).
+  'CONTENT_LANGUAGE_LEFT_OUT',
 ]);
 
 export function severityOf(code: string): Severity {

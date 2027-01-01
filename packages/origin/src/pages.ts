@@ -328,7 +328,7 @@ async function serveEntry(
   const linked = { path: pathname, entries: contentRelease.entries, codeReleaseId, chrome: shell.chrome };
   const languages =
     settings === null
-      ? await previewPageLanguages(state, codeRelease, linked)
+      ? previewPageLanguages(shell.languages, linked)
       : await livePageLanguages(state, settings, linked);
   return respondPage(state, exchange, {
     path: pathname,
