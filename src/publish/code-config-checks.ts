@@ -1,8 +1,9 @@
 // The configuration files of a code release that refuse it when invalid (moved out of code.ts): the query index
-// configuration (query-index.md §1), the access rules, and the models and collections of structured content, which
-// are checked together before any row is read (structured-content.md §3.6).
+// configuration (query-index.md §1), the access rules, robots.txt, and the models and collections of structured
+// content, which are checked together before any row is read (structured-content.md §3.6).
 import { ACCESS_FILE, parseAccessConfig } from '@foliwake/release-formats/access';
 import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
+import { ROBOTS_FILE, robotsFileProblem } from '@foliwake/release-formats/robots-file';
 
 import { codePictureOf, collectionFilesProblem, isCollectionFile } from '../collections/site-code.js';
 
@@ -45,6 +46,9 @@ export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[]
   }
   const access = files.get(ACCESS_FILE);
   if (access !== undefined) problems.push(...(parseAccessConfig(access).problems ?? []));
+  const robots = files.get(ROBOTS_FILE);
+  const robotsProblem = robots === undefined ? null : robotsFileProblem(robots);
+  if (robotsProblem !== null) problems.push(robotsProblem);
   const collections = collectionFilesProblem(collectionFilesOf(files));
   if (collections !== null) problems.push(collections);
   problems.push(...sharedNameProblems(files), ...pictureFolderProblems(files));

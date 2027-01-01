@@ -2,25 +2,22 @@
 // answer is decided from what is live at that moment, and no copy outlives a page that was closed or unpublished.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, describe, test } from 'node:test';
 
-import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
-import { WORKER_READ_LIMITS, startOrigin, startSitesOrigin } from '@foliwake/origin/server';
+import { startSitesOrigin } from '@foliwake/origin/server';
 import { sitemapKey } from '@foliwake/release-formats/indexes';
 import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { sitemapManifestKey, sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
 import { canonicalBytes, digestBytes, sha256Hex } from '../../dist/shared/canonical.js';
 import { codeFileKey, siteReleaseKey } from '../../dist/publish/records.js';
-import { createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { BOTH, ORIGIN, keepingCache, listen, nodeOrigin, request, workerOrigin } from './delivery-origins.js';
 import { cleanupAll, live } from './helpers.js';
 import { ASKS, liveSitemap, losingStore, sitemapSite } from './sitemap-site.js';
 
 after(cleanupAll);
 
-const ORIGIN = 'https://www.example.com';
 const OPEN = 'version: 1\nallow: ["/**"]\n';
 const rules = (access) => ({ [SITE_FILE]: ASKS, 'access.yaml': access });
 const committed = (result) => {
@@ -28,76 +25,6 @@ const committed = (result) => {
   return result;
 };
 
-/** A cache that keeps everything it may, for ever; `calls`: how often it was asked and written. */
-function keepingCache() {
-  const entries = new Map();
-  const cache = {
-    entries,
-    calls: 0,
-    async match(key) {
-      cache.calls += 1;
-      return entries.get(key) ?? null;
-    },
-    put(key, response) {
-      cache.calls += 1;
-      entries.set(key, response);
-    },
-  };
-  return cache;
-}
-
-/** One request; `fetch` would not send a Host of its own. */
-function request(port, route, { method = 'GET', headers = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: route, method, headers }, (res) => {
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve({ status: res.statusCode, headers: new Headers(res.headers), text });
-      });
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
-
-async function listen(t, options) {
-  const logged = [];
-  const server = await startOrigin({ port: 0, channel: 'live', log: (text) => logged.push(text), ...options });
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const { port } = server.address();
-  const ask = (route, options) => request(port, route, options);
-  return { ask, logged };
-}
-
-const nodeOrigin = (t, store, options = {}) => listen(t, { store, liveUrl: ORIGIN, ...options });
-
-/**
- * The origin as the delivery Worker runs it, over the framed broker and its limits. `deny`: its emergency
- * restrictions, which a test may change.
- */
-async function workerOrigin(t, store, options = {}) {
-  const { liveUrl = ORIGIN, verifyToken = async () => false, cache = keepingCache() } = options;
-  const deny = [];
-  const readLimits = WORKER_READ_LIMITS;
-  const broker = createReadBroker({
-    store,
-    site: 'local',
-    verifyToken,
-    emergencyDeny: deny,
-    limits: readLimits,
-  });
-  const viaBroker = createBrokerStore(
-    brokerEntrypoint(() => broker),
-    readLimits.maxObjectBytes,
-  );
-  const access = { verifyToken, emergencyDeny: deny };
-  const origin = { store: viaBroker, access, responseCache: cache, liveUrl, readLimits };
-  return { ...(await listen(t, origin)), broker, cache, deny };
-}
-
-const BOTH = Object.entries({ Node: nodeOrigin, Worker: workerOrigin });
 const FILES = ['/sitemap.xml', '/sitemap-1.xml'];
 const ANSWERS = { 403: 'Forbidden\n', 404: 'Not found\n' };
 

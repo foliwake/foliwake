@@ -308,6 +308,12 @@ Preview compiles against live code unless the operation names prepared code (`pr
 
 **Query index amendment (2026-11-04, §3.7).** Exactly one root file is captured besides the code roots: `query.yaml` (an exact-name exception in the dirty check and the committed-file listing, not general YAML capture). It is validated when the code release is prepared (schema `foliwake-query/1`); an invalid file refuses the release. It is stored as `code/<cd>/query.yaml` and listed in `files` like every code file. A release without it has no indexes; releases from before this amendment are unchanged.
 
+**`robots.txt` amendment (2027-01-01, §3.8).** `robots.txt` is the fourth root file that is captured by its exact name,
+after `query.yaml`, `access.yaml` and `site.yaml`. It must be text in UTF-8 of at most 512,000 bytes (500 KiB, what the
+large search engines read); another file refuses the release. It is stored as `code/<cd>/robots.txt` and listed in
+`files` like every code file. A release without it is unchanged, and so is the ID of its code. An engine from before
+this amendment does not capture the file, and serves a release that lists it without the route of §3.8.
+
 A code release supports exactly one HTML contract version. This engine prepares code for the current version only, 2; stored contract 1 code stays valid and servable.
 
 Provenance (Git revision, author) is recorded on the operation and site release, not inside the code release record, so identical files produce an identical code release ID.
@@ -671,6 +677,56 @@ Additive: no migration of stored records.
   - So every publisher of the site, and `@foliwake/site-check`, is updated before a code release uses one. Before a
     publisher is downgraded, a code release that has none is live again.
 
+### 3.8 `robots: noindex` and `robots.txt` (2027-01-01)
+
+Both are read from the release that answers, at the moment of the answer. No record has a new field, no operation
+builds or purges anything for them, and a release of any age and by any engine is served by the same rule.
+
+- **`robots: noindex`.** A composed live page whose entry has the page field (`isNoindex` of
+  `@foliwake/release-formats/advertised`, the rule that keeps it out of the sitemap: the word `noindex` or `none`, in
+  any case, alone or among other words) is sent with `X-Robots-Tag: noindex`, on `200` and `304`, by Node and by the
+  Worker. A publication that changes only the field changes the entry, so the ETag, and refreshes the page like any
+  other change of it. Other words of the field are not sent. The plain body, a preview and a closed page had the
+  header before, for every page.
+  - **The validator says what the answer says.** The `h1-` validator of a page has a part `added` for what the engine
+    adds to its answer on top of the entry and the code: here `{"X-Robots-Tag": "noindex"}`. Only a page that is sent
+    with such an addition has the part, so every other page keeps its ETag byte for byte. A page that had the field
+    before the delivery was updated gets a new ETag with the update, though its entry is the same: a copy from the
+    engine before is not confirmed with `304`, and the header reaches whoever asks again. Whatever else the engine
+    comes to add to an answer goes into the same part.
+  - A cache that kept such a page from before the update sends its copy, without the header, until the copy ends:
+    at most 5 minutes in a Worker's cache (§8.6.3), in Varnish and in a CDN in front (`max-age=300`), longer only
+    while the origin is down. `foliwake docker update` refreshes all HTML in its caches. No cache format is raised.
+- **The route.** On live, `GET` and `HEAD /robots.txt` answer with the file `robots.txt` of the live code release
+  (§3.2), when that release lists one. Anybody may read it: the access rules for pages are not asked, and a service
+  token changes nothing. It comes before a redirect from the address, which a table stored earlier may have.
+  - **Without the file nothing answers there but what answered before**: the page that is not found (`404`, kept as
+    one), a redirect from the address, or `401` from a delivery that closes pages. The decision is made where a
+    missing page is found, from the records that request has read anyway, so such a site makes the same store reads
+    in the same order. Preview and branch hosts have no such route, whatever their code lists.
+  - **The `Sitemap:` line.** When the release has files of a sitemap (§3.7) and this delivery would answer `200` for
+    its index at that moment, by the decision of the sitemap's own route and under the same emergency restrictions,
+    the body ends with `Sitemap: <origin><target>`, after a line break if the file does not end with one. A file that
+    has a line `sitemap:` of its own, in any case, is sent as it is. In every other case the file is sent as it is too:
+    no sitemap, one that is closed, one for another live address, an emergency restriction, or records of it that are
+    lost or cannot be read. The log says once for a release why the sitemap is not shown. A failure of the sitemap
+    never fails the file: crawlers read a `robots.txt` that answers `5xx` as "fetch nothing".
+  - **Answers.** `200` or `304` with `Content-Type: text/plain; charset=utf-8`, `ETag: "r1-<sha256 of the body>"`,
+    `X-Site-Generation`, `nosniff` and `Cache-Control: no-store`, without `CDN-Cache-Control` or `Cache-Tag`: the last
+    line can change with any publication, and nothing is purged for it. The file is read from the store for each
+    answer and checked against its digest; missing or damaged is `503` with `Retry-After: 30`. An emergency restriction
+    that matches `/robots.txt` is `403`.
+  - **Caches.** The answer is never kept. What a cache kept of the address before the file came is the page that was
+    not found; the code release that brings the file refreshes all HTML, and without that purge the copy ends after
+    60 seconds in Varnish and 5 minutes in a Worker's cache. No Varnish rule is needed.
+  - **The read broker** gives a delivery that serves `/robots.txt` the manifest of the sitemap, and only when its own
+    decision would show the index to anybody; never the index or a part. The file itself is a code file, which is
+    public like every code file (`/code/<cd>/robots.txt` answers too).
+  - **Redirects.** A row from `/robots.txt` is still accepted and still stored. It answers while the live code has no
+    file, and is passed over without a word while it has one.
+  - **The working folder.** The file is an input of the code like `site.yaml`: one that is not committed, or changed
+    since, refuses `code prepare` (`CODE_INPUTS_DIRTY`, which names the file) until it is committed or removed.
+
 ## 4. The commit point
 
 **The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.
@@ -1005,6 +1061,7 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
 | Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
 | Live sitemap 200, 304, and 404 of any other `.xml` address (§3.7) | `Cache-Control: no-store`; no `CDN-Cache-Control`, no `Cache-Tag`<br>200 and 304: `ETag: "s2-<hex>"`, `X-Site-Generation`, `nosniff`, `Content-Type: application/xml; charset=utf-8` | Decided anew for each answer. Preview and branch hosts: 404. |
+| Live `/robots.txt` 200, 304 of code that has the file (§3.8) | `Cache-Control: no-store`; no `CDN-Cache-Control`, no `Cache-Tag`<br>`ETag: "r1-<hex>"`, `X-Site-Generation`, `nosniff`, `Content-Type: text/plain; charset=utf-8` | Decided anew for each answer. Without the file, and on preview and branch hosts: as any page that is not found. |
 | Live query index 200, 304 (§3.7) | as live HTML 200; `Content-Type: application/json; charset=utf-8`<br>`ETag: "q1-…"` per representation (index digest, `offset`, `limit`, serializer version)<br>`X-Index-Digest` (indexes), `X-Site-Generation`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`, `nosniff` | EDS sheet `{total, offset, limit, columns, data, ":type": "sheet"}`; `offset` `^[0-9]{1,9}$` (default 0), `limit` 1–1000 (default 1000); repeated or malformed → `400 no-store`; unknown parameters ignored. RFC 9110 `If-None-Match`; the object is digest-checked before a 304. |
 | Index not in the selected release | as live HTML 404, with the `Cache-Tag` | Legacy releases answer this for every target. No live reference: `404 no-store`. Missing or corrupt object: `503 no-store`, `Retry-After: 30`. |
 | Eligible `/code/<cd-id>/…`, `/media/…` | `Cache-Control: public, max-age=31536000, immutable` | Never changes at this URL ([RFC 8246](https://www.rfc-editor.org/rfc/rfc8246)). Requires committed-history eligibility (§2.1); object existence alone is insufficient. |
@@ -1015,6 +1072,10 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Plain body `<page>.plain.html` 200/304 (§3.4.4) | Live: as live HTML 200 (`public, max-age=0`, `CDN-Cache-Control: max-age=300, stale-if-error=86400`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:page:<page_id>`); preview: as preview HTML. Both: `Content-Type: text/html; charset=utf-8`, `ETag: "p2-…"`, `X-Code-Release`, `X-Site-Generation`, `X-Html-Contract`, `X-Page-Id`, `Content-Language` (the entry's authored `lang` only, absent otherwise), `X-Foliwake-Blocks` (since 2026-11-19, only when the named code release's `components/components.json` has `blocks`, content-components.md §8.1: an RFC 8941 dictionary `entry="scripts/blocks.js", contract=2, prefix="demo"`; a function of `code_release`, so the ETag is unchanged; a missing or unreadable descriptor gives no header, logged once), `X-Robots-Tag: noindex`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; img-src 'self'; sandbox` (on live, an entry with `metadata.image_cdn` adds that CDN origin to `img-src`: [plain-html-urls.md](plain-html-urls.md) §1); the plain preview host adds `X-Preview-Release`; a branch host adds the branch diagnostic headers and no `X-Preview-Release` (§3.4.1) | `"p2-" + sha256(canonical {page_id, body, media, html_contract, lang, code_release, compose: "plain/2", env})` (`lang` or null, and `code_release`, because both are sent as headers and a 304 cannot remove a stored header): no generation, no Markdown provenance. `If-None-Match` follows RFC 9110 §13.1.2 (weak comparison, `*`, lists); the body is read and digest-checked before a 304, which carries the 200's headers. No title or description (no head) and no CORS. The CSP keeps the body inert when opened as a document; once a consumer inserts it into its own document, that document's rules apply. |
 | Plain body 404 / 409 | Page missing: live as live HTML 404 (`CDN-Cache-Control: max-age=60`), preview `no-store, private`; `/index.plain.html` ambiguous: 409 `no-store` (preview `no-store, private`) | |
 
+
+**`X-Robots-Tag` on a live page (2027-01-01, §3.8).** A composed live page whose entry has the page field
+`robots: noindex` sends `X-Robots-Tag: noindex` on 200 and 304, and its `h1-` validator has the part `added` with
+that header. No other page's validator changes.
 
 **Page identity on full HTML pages (amended 2026-12-22).** A composed page 200 or 304 (live, preview and a branch
 host; Docker origin and Worker alike) sends the same two identity headers as its plain body:

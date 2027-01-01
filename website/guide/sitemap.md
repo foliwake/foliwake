@@ -18,9 +18,8 @@ the pages that anybody may read, and keeps the list right with each publication.
 3. Release the code. The result says how many addresses the sitemap has, or why there is none.
 4. Open `https://www.example.com/sitemap.xml`. It names one or more parts, such as `/sitemap-1.xml`, and the parts name
    your pages.
-5. Tell the search engines once: add the address in their webmaster tools, or write
-   `Sitemap: https://www.example.com/sitemap.xml` into the `robots.txt` that your domain serves. Foliwake serves no
-   `robots.txt`.
+5. Tell the search engines once: add the address in their webmaster tools, or give the site a
+   [`robots.txt`](#robots-txt), which names the sitemap by itself.
 
 A section of a larger site has its sitemap under its own path. It then lists only the pages below that folder:
 
@@ -36,8 +35,7 @@ Every page that is live, except:
 - pages that `access.yaml` does not open to everybody. Without that file all pages are listed. On the Cloudflare Worker
   all pages are closed without it, and so is the sitemap;
 - the pages used as [header and footer](/guide/header-and-footer);
-- pages with `robots: noindex` in their front matter. This only keeps them out of the sitemap: the page itself does not
-  tell search engines to stay away yet;
+- pages with [`robots: noindex`](#noindex) in their front matter;
 - with a target in a folder, pages outside that folder. The page `/news` is not below `/news/`.
 
 **If only your app or your proxy protects some pages, close them in `access.yaml` before you add the line.** Foliwake
@@ -46,6 +44,51 @@ cannot know of a protection in front of it, and would list them.
 The sitemap needs no `allow` in `access.yaml`. A `deny` that matches its address, or the address of one of its parts,
 turns the whole sitemap off. `code prepare` warns when it matches the sitemap or its first part; a deny of a later part
 is told by the release.
+
+## Keep one page out of search engines {#noindex}
+
+Write the page field into the front matter of the page, and publish it:
+
+```yaml
+---
+title: Thank you
+robots: noindex
+---
+```
+
+From then on the live page is sent with the header `X-Robots-Tag: noindex`, and the sitemap leaves it out. Search
+engines that follow the header drop the page the next time they fetch it. Remove the line and publish again, and the
+page is as before.
+
+- Anybody can still open the page. To close it, use `access.yaml`.
+- A search engine has to fetch the page to see the header. Do not block the same page in `robots.txt`.
+- Only `noindex` does something, alone or beside other words, and `none` means the same. Other words, such as
+  `nofollow`, are not sent, and a misspelt word is not reported.
+- A [path mapping rule](/guide/connect-google-drive#map-folders-to-page-paths) of the source can write the field for
+  many pages at once: `"metadata": { "robots": "noindex" }`. A Google Docs document and a Drupal article have no front
+  matter that you write, so for them a rule is the only way; it is not tried out for these two sources yet.
+
+## `robots.txt` {#robots-txt}
+
+Put a file `robots.txt` at the root of the site's code, beside `site.yaml`, and release the code. Foliwake serves it
+at `/robots.txt` of the live site, to everybody, as you wrote it:
+
+```
+User-agent: *
+Disallow: /search
+```
+
+When the site has a sitemap, Foliwake adds the line `Sitemap: https://www.example.com/sitemap.xml` at the end, with
+the address the sitemap really has. The line is there only while the sitemap can be read: not while it is closed, has
+no pages, or was made for another `liveUrl`. If your file has a `Sitemap:` line of its own, nothing is added. An empty
+file is enough to get the line.
+
+- **Without the file nothing changes.** The address answers what it answered before, and a `robots.txt` that your
+  proxy or another system serves for the domain stays in charge. Foliwake makes up no file.
+- The file must be text of at most 500 KiB. The preview host does not serve it: every answer of a preview says
+  `noindex` by itself.
+- No cache keeps the file, so a new one holds from the release on.
+- If a [redirect](/guide/redirects) starts at `/robots.txt`, the file wins while the code has one.
 
 ## When it changes
 
