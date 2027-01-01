@@ -655,9 +655,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - A normal sync reads tables declared by live code. If new code adds a table, the first release can keep the
   previous redirects, or none on a new site. A standalone `foliwake code release` can do this without returning
   `redirects.accepted: false`. Check the live rules after releasing code.
-  - **Project CSV.** In a linked folder, `foliwake preview` from the npm CLI newer than 0.33.0 syncs the pushed
-    source against the prepared code and rebuilds if its snapshot changes. Retry if the table cannot be verified.
-    With an older CLI, run `foliwake preview` again after the setting goes live and publish the redirects.
+  - **Project CSV.** In a linked folder, run `foliwake preview` and `foliwake publish --redirects` once more after the
+    setting is live. The npm CLI newer than 0.33.0 says so before you publish, when it can tell.
   - **Connected Google Sheet.** Project preview does not sync the sheet. Before releasing code, run
     `foliwake source sync --source news --code cd_…` with the source name and prepared code ID, then rebuild the
     preview. After a release that kept the old rules, sync the sheet against live code with
