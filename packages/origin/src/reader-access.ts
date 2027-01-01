@@ -93,11 +93,11 @@ export const versionAdded = ({ name }: { name: string | null }): { version?: str
   name === null ? {} : { version: name };
 
 /**
- * The headers of a live answer that depends on the reader: no cache keeps it, and it has no validator, so a copy from
- * another session, or from before the page had closed blocks, is never confirmed with 304.
+ * The headers of a live answer that depends on the reader: no cache keeps it. Its caller gives it no validator and no
+ * cache tags, so a copy from another session, or from before the page had closed blocks, is never confirmed with 304.
  */
 export function perReaderHeaders(headers: Record<string, string>): Record<string, string> {
-  const { ETag: _etag, 'Cache-Tag': _tags, 'CDN-Cache-Control': _cdn, ...kept } = headers;
+  const { 'CDN-Cache-Control': _cdn, ...kept } = headers;
   return { ...kept, 'Cache-Control': 'private, no-store' };
 }
 

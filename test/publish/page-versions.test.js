@@ -7,7 +7,8 @@ import { after, test } from 'node:test';
 
 import { comparePages } from '../../dist/core/content/changes.js';
 import { readLiveSiteBlocks } from '../../dist/operations/site-content.js';
-import { canonicalJson } from '../../dist/shared/canonical.js';
+import { blobKey, codeFileKey } from '../../dist/publish/records.js';
+import { canonicalJson, digestBytes } from '../../dist/shared/canonical.js';
 import { CLUB, GOLD, preparedCode, refusal, siteYaml } from './closed-pages.js';
 import { NEXT, SECRETS, TEXT, clubSite, entryOf, html, preview, previewEntry, reviewed, write } from './club-site.js';
 import { nodeOrigin } from './delivery-origins.js';
@@ -16,18 +17,27 @@ import { done } from './settings-listener.js';
 
 after(cleanupAll);
 
+/** The live page has the two bodies that the preview showed, stored byte for byte on both sides. */
+async function assertBodiesAsShown(site, shown) {
+  const entry = await entryOf(site);
+  assert.deepEqual([entry.body, entry.full], [shown.body, shown.full]);
+  for (const digest of [entry.body, entry.full.body]) {
+    for (const prefix of ['', 'preview/']) {
+      const { body } = await site.store.get(`${prefix}${blobKey(digest)}`);
+      assert.equal(digestBytes(body), digest, prefix);
+    }
+  }
+  return entry;
+}
+
 test('both bodies go from the preview to live as they are, and a rollback brings the text back', async (t) => {
   const site = await clubSite(t);
   await write(site, {});
   const first = await preview(site);
   const shown = await previewEntry(site);
   const firstLive = await reviewed(site, first);
-  const a = await entryOf(site);
-  assert.deepEqual([a.body, a.full], [shown.body, shown.full]);
+  const a = await assertBodiesAsShown(site, shown);
   assert.equal(a.full.right, CLUB);
-  for (const digest of [a.body, a.full.body]) {
-    assert.equal(await html(site, digest), await html(site, digest, 'preview/'));
-  }
   assert.match(
     await html(site, a.full.body),
     /<details data-component="explanation"[^>]*>\n<summary [^>]*><h3 [^>]*>SecretTitle/,
@@ -42,7 +52,8 @@ test('both bodies go from the preview to live as they are, and a rollback brings
   assert.notEqual(b.full.body, a.full.body);
   assert.notEqual(b.source_digest, a.source_digest);
   await reviewed(site, second);
-  assert.match(await html(site, (await entryOf(site)).full.body), /SecretTwo/);
+  await assertBodiesAsShown(site, b);
+  assert.match(await html(site, b.full.body), /SecretTwo/);
 
   done(await site.publisher.rollback({ to: firstLive }));
   assert.deepEqual(await entryOf(site), a);
@@ -66,6 +77,12 @@ test('the last closed block taken out leaves an ordinary page; a rollback closes
   assert.doesNotMatch(await html(site, again.body), /SecretOne/);
 });
 
+/** `expected`: what the text matches, or a whole text. */
+function assertText(text, expected, label) {
+  if (typeof expected === 'string') assert.equal(text, expected, label);
+  else assert.match(text, expected, label);
+}
+
 test('no public or preview address, index, sitemap or code file has a closed phrase', async (t) => {
   const site = await clubSite(t);
   const { store } = site;
@@ -77,17 +94,19 @@ test('no public or preview address, index, sitemap or code file has a closed phr
   const ROUTES = [
     ['/quiz', 200, 200, /Members see why/],
     ['/quiz.plain.html', 200, 200, /Members see why/],
-    ['/quiz.md', 404, 404, /^/],
+    ['/quiz.md', 404, 404, /Not found|served by a preview with a password only/],
     ['/quizzes.json', 200, 200, /"Camera quiz"/],
     ['/sitemap.xml', 200, 404, /^<\?xml|Not found/],
     ['/nowhere', 404, 404, /Not found/],
   ];
   const isServed = (file) => !file.startsWith('site.yaml');
-  const files = code.map((file) => [
-    `/code/${sr.code_release}/${file}`,
-    ...Array(2).fill(isServed(file) ? 200 : 404),
-    /^/,
-  ]);
+  const storedText = async (file) => (await store.get(codeFileKey(sr.code_release, file))).body.toString('utf8');
+  const files = await Promise.all(
+    code.map(async (file) => {
+      const route = `/code/${sr.code_release}/${file}`;
+      return isServed(file) ? [route, 200, 200, await storedText(file)] : [route, 404, 404, /Not found/];
+    }),
+  );
   assert.ok(files.length > 5);
   const liveUrl = 'https://club.example.com';
   for (const [at, options] of [
@@ -100,7 +119,7 @@ test('no public or preview address, index, sitemap or code file has a closed phr
         const { status, text, headers } = await ask(route, { method });
         const label = `${options.channel} ${method} ${route}`;
         assert.equal(status, expected[at], label);
-        if (method === 'GET') assert.match(text, expected[2], label);
+        if (method === 'GET') assertText(text, expected[2], label);
         const said = `${text}\n${JSON.stringify([...headers])}`;
         for (const secret of SECRETS) assert.ok(!said.includes(secret), `${label}: ${secret}`);
       }
@@ -138,7 +157,7 @@ test('another right is a rebuild: the texts keep their digests, the right change
   assert.equal(review.contract, null);
 
   done(await publisher.commitMigration({ preview: prepared }));
-  assert.deepEqual((await entryOf(site)).full, y.full);
+  await assertBodiesAsShown(site, y);
   assert.equal((await live(store)).sr.code_release, gold);
   done(await publisher.rollback({ to: before }));
   assert.deepEqual(await entryOf(site), x);
