@@ -5,12 +5,18 @@ import { test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 const { continuePage } = await importSource('screens/redirects/use-paged.ts');
-const { readScreen, rowsFor } = await importSource('screens/redirects/use-redirects.ts');
+const { compatible, readers, readScreen, rowsFor, tryAddress } = await importSource(
+  'screens/redirects/use-redirects.ts',
+);
 const { headText } = await importSource('screens/redirects/words.ts');
-const query = { version: 0, sent: { path: null }, view: 'preview', find: '' };
+const query = { version: 0, view: 'preview', find: '' };
 
-function read(core, question = query, previous = null, signal = new AbortController().signal) {
-  return readScreen(core, 'paper', question, previous, signal, () => {});
+function read(core, question = query, show, signal = new AbortController().signal) {
+  return readScreen(core, 'paper', question, signal, show);
+}
+
+function filter(core, question) {
+  return readers(core, 'paper').page(question, new AbortController().signal);
 }
 
 function server() {
@@ -47,7 +53,11 @@ test('publication between the counts cannot combine the old live count with the 
     if (input.channel === 'live') heads.live = 'L2';
     return page;
   };
-  const reading = await read(core);
+  const early = [];
+  const reading = await read(core, query, (part) => early.push(headText(part.counts)));
+  assert.ok(early.includes('Preview: 2 rows.'));
+  assert.ok(early.includes('Live: 1 row. Preview: 2 rows.'));
+  assert.ok(early.every((text) => !text.includes('same')));
   assert.equal(headText(reading.counts), 'Live: 2 rows. Preview: 2 rows. They are the same.');
   assert.equal(reading.rows.answer.live, 'L2');
   assert.equal(lists.filter(({ channel }) => channel === 'live').length, 2);
@@ -66,30 +76,38 @@ test('a late check against another preview is read again', async () => {
   assert.equal(reading.check.answer.told.release, 'P2');
 });
 
-test('a changed release on a filter or a Try refreshes the other parts too', async () => {
-  const { core, heads, checks, tries } = server();
+test('a changed release on a filter needs a new reading, while Try answers on its own', async () => {
+  const { core, heads, checks, tries, lists } = server();
   const first = await read(core);
   heads.preview = 'P2';
-  const filtered = await read(core, { ...query, find: 'bridge' }, first);
+  const page = await filter(core, { ...query, find: 'bridge' });
+  assert.equal(compatible(first, page.rows.answer), false);
+  const filtered = await read(core, page.question);
   assert.equal(filtered.check.answer.told.release, 'P2');
   assert.equal(filtered.counts.heads.preview, 'P2');
   heads.live = 'L2';
-  const sent = { path: '/news/soon' };
-  const tried = await read(core, { ...filtered.question, sent }, filtered);
-  assert.equal(tried.rows.answer.live, 'L2');
-  assert.equal(tried.tried.answer.live.release, 'L2');
+  const count = lists.length;
+  const path = '/news/soon';
+  const tried = await tryAddress(core, 'paper', path);
+  assert.equal(tried.live.release, 'L2');
+  assert.equal(filtered.rows.answer.live, 'L1');
+  assert.equal(lists.length, count);
+  assert.equal(checks.length, 2);
+  assert.equal(tries.length, 2);
+  const [again, repeated] = await Promise.all([read(core, filtered.question), tryAddress(core, 'paper', path)]);
+  assert.equal(again.rows.answer.live, 'L2');
+  assert.equal(repeated.live.release, 'L2');
   assert.equal(checks.length, 3);
   assert.equal(tries.length, 4);
 });
 
 test('a refresh repeats the submitted address and replaces its live miss', async () => {
   const { core, heads, tries } = server();
-  const question = { ...query, sent: { path: '/news/soon' } };
-  const before = await read(core, question);
+  const before = await tryAddress(core, 'paper', '/news/soon');
   heads.live = 'L2';
-  const after = await read(core, { ...question, version: 1 }, before);
-  assert.equal(before.tried.answer.live.reason, 'absent');
-  assert.equal(after.tried.answer.live.reason, 'redirect');
+  const after = await tryAddress(core, 'paper', before.path);
+  assert.equal(before.live.reason, 'absent');
+  assert.equal(after.live.reason, 'redirect');
   assert.deepEqual(tries.slice(2), [
     ['live', '/news/soon'],
     ['preview', '/news/soon'],
@@ -116,11 +134,13 @@ test('the displayed page contributes its count and visibility, but a search neve
     const first = await read(core, { ...query, view });
     assert.deepEqual(lists.map(({ channel }) => channel).sort(), ['changes', 'live', 'preview']);
     assert.equal(first.counts[view].withheld, 3);
-    const next = await read(core, { ...query, view, find: 'missing' }, first);
+    const next = await filter(core, { ...query, view, find: 'missing' });
     assert.equal(next.rows.answer.total, 0);
-    assert.equal(next.counts, first.counts);
+    assert.ok(compatible(first, next.rows.answer));
+    assert.equal(first.counts[view].withheld, 3);
+    assert.equal(lists.at(-1).find, 'missing');
     assert.equal(lists.length, 4);
-    const refreshed = await read(core, { ...next.question, version: 1 }, next);
+    const refreshed = await read(core, { ...next.question, version: 1 });
     assert.equal(refreshed.counts.preview.rows, 2);
     assert.equal(lists.length, 8);
   }
@@ -166,13 +186,13 @@ test('a settled page, even empty or failed, is visible only for the same view an
   for (const view of ['changes', 'live']) assert.equal(rowsFor(before, { ...query, view }), undefined);
   const changed = { ...query, find: 'missing' };
   assert.equal(rowsFor(before, changed), undefined);
-  const empty = await read(core, changed, before);
+  const empty = await filter(core, changed);
   assert.equal(rowsFor(empty, changed).answer.total, 0);
   assert.equal(rowsFor(empty, query), undefined);
   core.redirectsList = async () => {
     throw new Error('damaged');
   };
-  const failed = await read(core, query, empty);
+  const failed = await filter(core, query);
   assert.equal(rowsFor(failed, query).failure.message, 'damaged');
   assert.equal(rowsFor(failed, changed), undefined);
 });
@@ -215,13 +235,16 @@ test('a check that finishes first cannot settle the counts until the comparison 
     return answer;
   };
   let settled = false;
-  const reading = read(core).then((answer) => {
+  let shown;
+  const reading = read(core, query, (part) => (shown = part)).then((answer) => {
     settled = true;
     return answer;
   });
   await checked.promise;
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(settled, false);
+  assert.equal(shown.check.answer.told.release, 'P1');
+  assert.equal(shown.counts.changes, null);
   waiting.resolve();
   assert.equal((await reading).counts.changes.rows, 1);
 });
@@ -240,4 +263,22 @@ test('the default view on a live-only site reads live once, as a full page', asy
     ],
   );
   assert.deepEqual(checks, ['live']);
+});
+
+test('rows and counts arrive while the source is held, with the comparison still pending', async () => {
+  const { core } = server();
+  const gate = Promise.withResolvers();
+  const check = core.redirectsCheck;
+  core.redirectsCheck = async (...args) => {
+    await gate.promise;
+    return check(...args);
+  };
+  let shown;
+  const reading = read(core, query, (part) => (shown = part));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(shown.rows.answer.total, 2);
+  assert.equal(shown.check, undefined);
+  assert.equal(headText(shown.counts), 'Live: 1 row. Preview: 2 rows.');
+  gate.resolve();
+  assert.equal(headText((await reading).counts), 'Live: 1 row. Preview: 2 rows. 1 row differs.');
 });

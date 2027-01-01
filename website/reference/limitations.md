@@ -628,8 +628,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - With both releases present, Redirects opens with three list requests and a separate source check.
   The displayed list supplies one count. Refreshing with a search needs a fourth list request for the
   unfiltered count. Each request can scan the whole table. Search is case-sensitive.
-- If the releases disagree, the screen retries twice. If they still disagree, it warns you and keeps any
-  previous results for the same question. Press **Read again** after publication finishes.
+- If the lists and source check disagree on releases, the screen retries twice. If they still disagree,
+  it warns you and keeps any previous results for the same question. **Try an address** reads the releases
+  separately. Press **Read again** after publication finishes.
 - With access rules, rows at closed addresses stay hidden from every account. Older servers may omit the
   hidden counts. In that case zero visible changes cannot establish that the tables are identical.
   Folder rules without a fault are not listed among the notes.

@@ -288,6 +288,8 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
   const refusal = (code, message) => ({ error: { message, code: -32603, data: { coreError: { code, message } } } });
   const inputOf = (request) => JSON.parse(new URL(request.url()).searchParams.get('input') ?? '{}');
   const LISTS = /[/]api[/]rpc[/]redirects[.]list/;
+  const CHECKS = /[/]api[/]rpc[/]redirects[.]check/;
+  const TRIES = /[/]api[/]rpc[/]redirects[.]testBatch/;
   const READS = /[/]api[/]rpc[/]redirects[.](list|check)/;
 
   /** Hold one specific response until the assertions on the pending screen finish. */
@@ -352,6 +354,28 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
       .waitFor();
   });
 
+  test('a filtered page from another release triggers reconciliation before its rows are shown', async () => {
+    const opened = await open(WIDE);
+    try {
+      await heard('8 rows differ.', opened);
+      const requests = [];
+      opened.on('request', (request) => {
+        if (READS.test(request.url())) requests.push(inputOf(request));
+      });
+      const stale = { preview: 'earlier', live: 'older', rows: [], total: 0, withheld: 0, cursor: null };
+      await opened.route(LISTS, (route) => route.fulfill({ json: { result: { data: stale } } }), { times: 1 });
+      await search(opened).fill('bridge');
+      await said(opened).filter({ hasText: '3 rows' }).waitFor();
+      assert.equal(requests.filter(({ find }) => find === 'bridge').length, 2);
+      assert.equal(requests.filter(({ limit }) => limit === 1).length, 3);
+      assert.equal(requests.length, 6, 'two pages, three counts and a new source check');
+      assert.equal(await rows(opened).count(), 3);
+      assert.equal(await opened.getByTestId('rows-empty').count(), 0);
+    } finally {
+      await opened.context().close();
+    }
+  });
+
   test('a malformed successful list becomes a readable failure and the next read recovers', async () => {
     await page.route(LISTS, (route) => route.fulfill({ status: 200, body: '{' }), { times: 1 });
     await page.getByTestId('redirects-read').click();
@@ -383,21 +407,145 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     assert.equal(await rows().count(), 100);
   });
 
-  test('the address field is there before any list has answered', async () => {
+  test('Try answers before the first list, without restarting it', async () => {
     const opened = await signedIn(WIDE);
+    const gate = Promise.withResolvers();
+    const lists = [];
     try {
-      await opened.route(READS, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await route.continue().catch(() => {});
+      await opened.route(LISTS, async (route) => {
+        lists.push(inputOf(route.request()).channel);
+        await gate.promise;
+        await route.continue();
       });
+      const first = opened.waitForRequest(LISTS);
       await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+      await first;
       const answer = await tryAddress('/news/bridge.html', opened);
       assert.match(answer.live, /Goes to \/news\/new-bridge/);
       assert.equal(await rows(opened).count(), 0, 'the rows were still on their way');
+      assert.deepEqual(lists, ['preview']);
+      gate.resolve();
+      await heard('8 rows differ.', opened);
+      assert.deepEqual(lists, ['preview', 'live', 'changes']);
     } finally {
+      gate.resolve();
       await opened.context().close();
     }
   });
+
+  test('rows appear and can be filtered while the first source check is still pending', async () => {
+    const opened = await signedIn(WIDE);
+    const gate = Promise.withResolvers();
+    const requests = [];
+    try {
+      await opened.route(READS, async (route) => {
+        const request = route.request();
+        const check = CHECKS.test(request.url());
+        requests.push(check ? 'check' : inputOf(request).channel);
+        if (check) await gate.promise;
+        await route.continue();
+      });
+      const comparison = opened.waitForResponse((response) => inputOf(response.request()).channel === 'changes');
+      await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+      await comparison;
+      await heard(`Live: ${LIVE} rows.`, opened);
+      await rows(opened).first().waitFor();
+      assert.equal(await rows(opened).count(), 100);
+      assert.equal(await opened.getByTestId('check-said').count(), 0);
+      const head = opened.getByTestId('redirects-head');
+      assert.equal(await head.innerText(), `Live: ${LIVE} rows. Preview: ${PREVIEW} rows.`);
+      await view('Live', opened).click();
+      await said(opened)
+        .filter({ hasText: `${LIVE} rows` })
+        .waitFor();
+      await search(opened).fill('bridge');
+      await said(opened).filter({ hasText: '3 rows' }).waitFor();
+      gate.resolve();
+      await heard('8 rows differ.', opened);
+      assert.equal(await rows(opened).count(), 3);
+      assert.deepEqual(requests.sort(), ['changes', 'check', 'live', 'live', 'live', 'preview']);
+    } finally {
+      gate.resolve();
+      await opened.context().close();
+    }
+  });
+
+  test('an early Try survives three conflicting source checks', async () => {
+    const opened = await signedIn(WIDE);
+    const gate = Promise.withResolvers();
+    let checks = 0;
+    try {
+      await opened.route(CHECKS, async (route) => {
+        checks++;
+        await gate.promise;
+        const data = { release: 'different-preview', problems: [], total: 0, cursor: null };
+        await route.fulfill({ json: { result: { data } } });
+      });
+      await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+      await rows(opened).first().waitFor();
+      const answer = await tryAddress('/news/soon', opened);
+      assert.match(answer.live, /No answer \(404\)/);
+      assert.match(answer.preview, /Goes to \/news\/fresh/);
+      await heard(`Live: ${LIVE} rows.`, opened);
+      gate.resolve();
+      await heard('The releases keep changing.', opened);
+      assert.equal(checks, 3);
+      assert.equal(await opened.getByTestId('try-live').innerText(), answer.live);
+      assert.equal(await opened.getByTestId('try-preview').innerText(), answer.preview);
+      assert.equal(
+        await opened.getByTestId('redirects-head').innerText(),
+        `Live: ${LIVE} rows. Preview: ${PREVIEW} rows.`,
+      );
+    } finally {
+      gate.resolve();
+      await opened.context().close();
+    }
+  });
+
+  for (const source of [false, true]) {
+    const panel = source ? 'redirects-problems' : 'redirects-rows';
+    const message = source ? 'It was checked again.' : 'They were read again.';
+    test(`${panel} announces a restart only when a replacement page arrives`, async () => {
+      const first = await t.operator.redirects.check({ site: 'paper', channel: 'preview', limit: 1 });
+      assert.ok(first.cursor);
+      const opened = await signedIn(WIDE);
+      let disagree = false;
+      let attempts = 0;
+      try {
+        await opened.route(READS, (route) => {
+          const request = route.request();
+          const check = CHECKS.test(request.url());
+          if (inputOf(request).cursor) {
+            const data = check ? { ...first, release: 'changed' } : { preview: 'changed', rows: [] };
+            return route.fulfill({ json: { result: { data } } });
+          }
+          if (!check) return route.continue();
+          if (disagree) attempts++;
+          const data = disagree ? { ...first, release: 'different-preview' } : first;
+          return route.fulfill({ json: { result: { data } } });
+        });
+        await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+        await heard('8 rows differ.', opened);
+        const list = opened.getByTestId(panel);
+        const more = list.getByRole('button', { name: 'Show more' });
+        const before = await list.innerText();
+        const tried = await tryAddress('/news/bridge.html', opened);
+        disagree = true;
+        await more.click();
+        await heard('The releases keep changing.', opened);
+        assert.equal(attempts, 3);
+        assert.equal(await opened.getByTestId('try-live').innerText(), tried.live);
+        assert.equal(await list.innerText(), before);
+        assert.ok(!(await list.innerText()).includes(message));
+        disagree = false;
+        await more.click();
+        await heard(message, opened);
+        assert.equal(await opened.getByText(/releases keep changing/).count(), 0);
+      } finally {
+        await opened.context().close();
+      }
+    });
+  }
 
   test('a preview table that cannot be read is told in the rows, and live and the field stay', async () => {
     const message = 'The publisher refused this operation.';
@@ -415,6 +563,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
       await damaged.waitForFunction(() =>
         document.querySelector('[data-testid="redirects-head"]').innerText.includes('Preview: the rows cannot'),
       );
+      await heard(`Live: ${LIVE} rows.`, damaged);
       const head = await damaged.getByTestId('redirects-head').innerText();
       assert.equal(head, `Live: ${LIVE} rows. Preview: the rows cannot be read.`);
       const answer = await tryAddress('/news/bridge.html', damaged);
@@ -525,7 +674,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     }
   });
 
-  test('a publication refreshes the submitted address and all counts together, with paging locked', async () => {
+  test('a publication refreshes Try independently while the lists stay locked', async () => {
     const soon = await tryAddress('/news/soon');
     assert.match(soon.live, /No answer \(404\)/);
     const field = page.getByLabel('Old address');
@@ -547,15 +696,29 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     assert.equal(end.state, 'succeeded');
     const head = page.getByTestId('redirects-head');
     const more = page.getByTestId('redirects-rows').getByRole('button', { name: 'Show more' });
-    await duringRead(
-      ({ channel }) => channel === 'changes',
-      () => page.getByTestId('redirects-read').click(),
-      async () => {
-        assert.equal(await head.innerText(), `Live: ${LIVE} rows. Preview: ${PREVIEW} rows. 8 rows differ.`);
-        assert.equal(await more.isDisabled(), true);
-        assert.match(await page.getByTestId('try-live').innerText(), /No answer \(404\)/);
-      },
-    );
+    const gate = Promise.withResolvers();
+    await page.route(TRIES, async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    try {
+      await duringRead(
+        ({ channel }) => channel === 'changes',
+        () => page.getByTestId('redirects-read').click(),
+        async () => {
+          assert.equal(await head.innerText(), `Live: ${LIVE} rows. Preview: ${PREVIEW} rows. 8 rows differ.`);
+          assert.equal(await more.isDisabled(), true);
+          assert.match(await page.getByTestId('try-live').innerText(), /No answer \(404\)/);
+          gate.resolve();
+          await page.getByTestId('try-live').filter({ hasText: 'Goes to /news/fresh' }).waitFor();
+          assert.equal(await more.isDisabled(), true);
+          assert.equal(await field.inputValue(), '/unfinished');
+        },
+      );
+    } finally {
+      gate.resolve();
+      await page.unroute(TRIES);
+    }
     await head.filter({ hasText: 'They are the same.' }).waitFor();
     assert.equal(await head.innerText(), `Live: ${PREVIEW} rows. Preview: ${PREVIEW} rows. They are the same.`);
     assert.equal(await field.inputValue(), '/unfinished');

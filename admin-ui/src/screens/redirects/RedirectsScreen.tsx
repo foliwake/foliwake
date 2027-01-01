@@ -1,7 +1,7 @@
 // Redirects: the old addresses of a site that lead to its pages. The rows are edited in a table in a content source;
 // this screen reads them. From top to bottom: how many rows live and the preview have and which tables they come from,
 // what one address answers, what the check of the source found, and the rows themselves.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { RowsView } from '../../api/redirects-types';
 import type { SiteView } from '../../api/types';
@@ -11,7 +11,7 @@ import { GuideLink, NoRelease, NoTables } from './NoTables';
 import { Problems } from './Problems';
 import { RowsPanel } from './RowsPanel';
 import { TryAddress } from './TryAddress';
-import { type CheckPage, type Submission, useRedirects } from './use-redirects';
+import { type CheckPage, useRedirects } from './use-redirects';
 import { type Counts, headText, isEmpty, tableName } from './words';
 
 import { PageHeader } from '@/components/page-header';
@@ -20,7 +20,7 @@ import { textButtonClass } from '@/lib/classes';
 /** The list follows the search field when nobody has typed for this long. */
 const TYPING_MS = 500;
 
-function useSearch(): { typed: string; find: string; setTyped: (text: string) => void } {
+function useSearch() {
   const [typed, setTyped] = useState('');
   const [find, setFind] = useState('');
   useEffect(() => {
@@ -70,10 +70,12 @@ export function RedirectsScreen({ site }: { site: SiteView }) {
   useWhenPagesChange(site.id, again);
   const [chosen, setChosen] = useState<RowsView | null>(null);
   const { typed, find, setTyped } = useSearch();
-  const [sent, setSent] = useState<Submission>({ path: null, problem: null });
-  const question = { view: chosen ?? 'preview', automatic: chosen === null, find, sent, version };
-  const { query, counts, check, rows, tried, error } = useRedirects(core, site.id, question, typed, again);
-  const instead = insteadOf(counts, check.first);
+  const question = useMemo(
+    () => ({ view: chosen ?? 'preview', automatic: chosen === null, find, version }),
+    [chosen, find, version],
+  );
+  const { check, error, ...panel } = useRedirects(core, site.id, question, typed, again);
+  const instead = insteadOf(panel.counts, check.first);
   return (
     <>
       <PageHeader title="Redirects" description={DESCRIPTION} actions={<GuideLink>Guide</GuideLink>} />
@@ -82,19 +84,11 @@ export function RedirectsScreen({ site }: { site: SiteView }) {
         {instead === 'no-table' ? <NoTables /> : null}
         {instead === null ? (
           <>
-            <Head counts={counts} check={check.first} onAgain={again} />
+            <Head counts={panel.counts} check={check.first} onAgain={again} />
             {error ? <p role="alert">{error}</p> : null}
-            <TryAddress sent={sent} onSend={setSent} asked={tried} />
+            <TryAddress site={site.id} version={version} />
             <Problems check={check} />
-            <RowsPanel
-              query={query}
-              typed={typed}
-              counts={counts}
-              rows={rows}
-              onType={setTyped}
-              onView={setChosen}
-              onClear={() => setTyped('')}
-            />
+            <RowsPanel {...panel} typed={typed} onType={setTyped} onView={setChosen} />
           </>
         ) : null}
       </div>

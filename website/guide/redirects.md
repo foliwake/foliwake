@@ -135,10 +135,13 @@ Open **Redirects** in the rail of a site. The screen reads and changes nothing. 
   Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
   100 rows at a time.
 
-If a part cannot be read, for example a damaged preview table, it says so in its place and the others
-keep working. Press **Read again** after editing a table or publishing elsewhere. The previous results
-stay until the new ones agree on the releases. This also retries the last address you submitted and
-leaves your typing alone. Changing the view or search clears the previous rows while the new list loads.
+When you open Redirects, the rows, counts and source check appear as they arrive. The comparison waits
+until the releases agree. If one part fails, the others keep working. Changing the view or search clears
+the previous rows while the new list loads.
+
+Press **Read again** after editing a table or publishing elsewhere. The previous lists and source check
+stay until their replacements agree on the releases. **Try an address** answers independently, so it can
+show a newer release first. **Read again** repeats the last address you submitted and leaves your typing alone.
 Publish and roll back through the API as described below.
 
 ## Check the source and try addresses

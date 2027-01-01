@@ -22,18 +22,7 @@ export async function result<T>(request: Promise<T>): Promise<Result<T>> {
   }
 }
 
-export interface Paged<R, P extends Page<R>> {
-  first: P | null;
-  rows: R[];
-  total: number;
-  hasMore: boolean;
-  isReading: boolean;
-  isAdding: boolean;
-  failure: Failure | null;
-  addFailure: Failure | null;
-  wasRestarted: boolean;
-  more: () => void;
-}
+export type Paged<R, P extends Page<R>> = ReturnType<typeof usePaged<R, P>>;
 
 interface Continuation<R, P> {
   first: P;
@@ -60,25 +49,26 @@ export async function continuePage<R, P extends Page<R>>(
 
 export function usePaged<R, P extends Page<R>>(
   start: Result<P> | undefined,
-  isReading: boolean,
+  refreshing: boolean,
   read: (first: P, cursor: string, signal: AbortSignal) => Promise<P>,
   matches: (first: P, next: P) => boolean,
   restart: () => void,
-): Paged<R, P> {
+) {
+  const isReading = refreshing || !start;
   const first = start?.answer ?? null;
   const [extra, setExtra] = useState<Continuation<R, P> | null>(null);
   const [adding, setAdding] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const [stale, setStale] = useState(false);
+  const stale = useRef<P | null>(null);
   const [restarted, setRestarted] = useState<P | null>(null);
   const shown = extra?.first === first ? extra : null;
   const rows = shown?.rows ?? first?.rows ?? [];
   const cursor = shown ? shown.cursor : first?.cursor;
   useEffect(() => {
     setAdding(false);
-    if (stale && !isReading) {
-      setRestarted(first);
-      setStale(false);
+    if (!isReading || !first) {
+      setRestarted(stale.current && stale.current !== first ? first : null);
+      stale.current = null;
     }
     return () => pending.current?.abort();
   }, [first, isReading]);
@@ -93,7 +83,7 @@ export function usePaged<R, P extends Page<R>>(
     if (next === null || control.signal.aborted) return;
     setAdding(false);
     if (next === 'restart') {
-      setStale(true);
+      stale.current = first;
       return restart();
     }
     setExtra(next);

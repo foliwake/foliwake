@@ -8,7 +8,7 @@ import { RowsTable } from './Rows';
 import { ShowMore } from './ShowMore';
 import type { Paged } from './use-paged';
 import type { AnyRow, RowsQuery } from './use-redirects';
-import { type Counts, UNREAD, VIEWS, countLabel, noRowsText } from './words';
+import { type Counts, UNREAD, VIEWS, countLabel, noRowsText, rowsOf } from './words';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -90,7 +90,7 @@ function saidOf({ query, rows }: ListProps): string {
   if (rows.failure !== null) return '';
   if (rows.first === null || rows.isReading) return 'Reading the rows…';
   if (rows.total === 0) return noRowsText(query.view, query.find, rows.first?.withheld);
-  return `${rows.total.toLocaleString('en-US')} ${rows.total === 1 ? 'row' : 'rows'}`;
+  return rowsOf(rows.total);
 }
 
 function Empty({ query, rows, onClear }: ListProps) {
@@ -138,9 +138,9 @@ function List(list: ListProps) {
   );
 }
 
-export function RowsPanel({ rows, onClear, ...head }: HeadProps & Pick<ListProps, 'rows' | 'onClear'>) {
+export function RowsPanel({ rows, ...head }: HeadProps & Pick<ListProps, 'rows'>) {
   const id = useId();
-  const list = { query: head.query, rows, onClear };
+  const list = { query: head.query, rows, onClear: () => head.onType('') };
   return (
     <section className="grid gap-3" aria-labelledby={id} data-testid="redirects-rows">
       <h2 id={id} className="font-semibold">

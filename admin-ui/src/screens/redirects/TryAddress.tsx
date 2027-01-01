@@ -1,10 +1,11 @@
 // "Does the old address work?": one address, asked of live and of the preview. Each answer says what a visitor gets and
 // which row or folder rule gives it. A 404 says where the reason can be.
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 
 import type { AddressAnswer } from '../../api/redirects-types';
-import type { Result } from './use-paged';
-import type { Submission, Tried } from './use-redirects';
+import { useCore } from '../live-change/use-live-change';
+import { type Result, result } from './use-paged';
+import { tryAddress } from './use-redirects';
 import { ADDRESS_MAX, NO_RELEASE, afterAnswers, answerSaid, pathOf, ruleText } from './words';
 
 import { ICON, TONE_ICON, TONE_TEXT, type Tone } from '@/components/icons';
@@ -15,6 +16,8 @@ import { codeClass, panelClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 type Channel = 'live' | 'preview';
+type Submission = { path: string | null; problem: string | null };
+type Tried = Awaited<ReturnType<typeof tryAddress>>;
 
 const TONES: Record<'ok' | 'none' | 'failed', Tone> = { ok: 'ok', none: 'warning', failed: 'failed' };
 const TITLES: Record<Channel, string> = { live: 'Live', preview: 'Preview' };
@@ -54,7 +57,7 @@ function Answer({ channel, answer }: { channel: Channel; answer: AddressAnswer |
   );
 }
 
-function Answers({ asked }: { asked: Result<Tried | null> }) {
+function Answers({ asked }: { asked: Result<Tried> }) {
   const { answer: tried, failure } = asked;
   if (failure !== null) return <p className="text-destructive">{failure.message}</p>;
   if (tried === null) return null;
@@ -85,19 +88,24 @@ function readPath(typed: string): Submission {
   return { path, problem: null };
 }
 
-interface TryProps {
-  sent: Submission;
-  onSend: (sent: Submission) => void;
-  asked: Result<Tried | null> | undefined;
-}
-
-export function TryAddress({ sent, onSend, asked }: TryProps) {
+export function TryAddress({ site, version }: { site: string; version: number }) {
+  const core = useCore();
   const id = useId();
   const [typed, setTyped] = useState('');
+  const [sent, setSent] = useState<Submission>({ path: null, problem: null });
+  const [asked, setAsked] = useState<Result<Tried>>();
+  useEffect(() => {
+    if (sent.path === null) return;
+    let current = true;
+    result(tryAddress(core, site, sent.path)).then((answer) => current && setAsked(answer));
+    return () => void (current = false);
+  }, [core, site, sent, version]);
   const isAsking = sent.path !== null && !asked;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!isAsking) onSend(readPath(typed));
+    if (isAsking) return;
+    setAsked(undefined);
+    setSent(readPath(typed));
   };
   return (
     <section className={panelClass} aria-labelledby={`${id}-title`} data-testid="redirects-try">
