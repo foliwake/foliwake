@@ -126,13 +126,17 @@ describe('the first steps', { timeout: 300_000 }, () => {
     await tick('/garden/trees').uncheck();
     await write('garden/trees.md', 'Cut them in spring instead.');
     await write('garden/moss.md', 'Leave it alone.');
+    const release = `**/api/sites/${SITE}/release`;
+    await page.route(release, (route) => route.fulfill({ json: { available: false, reason: 'No answer.' } }));
     await server.run(['preview'], folder);
-    await at('newer-preview').filter({ hasText: 'A newer preview is ready. Show it' }).waitFor(soon);
+    await at('read-error').filter({ hasText: 'No answer.' }).waitFor(soon);
+    assert.equal(await tick('/garden/trees').isChecked(), false, 'the storage did not answer: the screen stays');
+    await page.unroute(release);
+    await at('newer-preview').filter({ hasText: 'A newer preview is ready. Show it' }).waitFor({ timeout: 40_000 });
     assert.equal(await row('/garden/moss').count(), 0);
     assert.equal(await tick('/garden/trees').isChecked(), false);
     assert.equal(await at('publish-button').isDisabled(), true);
     await shoot('newer-preview');
-    const release = `**/api/sites/${SITE}/release`;
     await page.route(release, (route) =>
       route.fulfill({ status: 503, json: { error: { code: 'BUSY', message: 'No' } } }),
     );
@@ -207,7 +211,10 @@ describe('the first steps', { timeout: 300_000 }, () => {
     await button.and(page.locator(':enabled')).waitFor(soon);
     await writeFile(path.join(folder, 'content/garden/roses.md'), moved);
     await server.run(['preview'], folder);
+    await server.run(['publish', 'content/garden/roses.md', '--yes'], folder);
     await at('take-off-live-reason').filter({ hasText: 'A newer preview is ready' }).waitFor(soon);
+    await at('compare-preview-changed').waitFor(soon);
+    refusedWith(409);
     assert.equal(await button.isDisabled(), true);
     await page.getByRole('button', { name: 'Close page details' }).click();
     await at('newer-preview').getByRole('button', { name: 'Show it' }).click();
@@ -219,7 +226,7 @@ describe('the first steps', { timeout: 300_000 }, () => {
     await at('all-list').locator('li button').last().click();
     await at('make-live-button').click();
     const dialog = at('make-live-dialog');
-    await dialog.getByTestId('rollback-no-pages').filter({ hasText: 'visitors find none' }).waitFor();
+    await dialog.getByTestId('rollback-no-pages').filter({ hasText: 'No page will be live.' }).waitFor();
     assert.equal(await dialog.getByRole('heading').first().innerText(), 'Take the site offline?');
     const confirm = dialog.getByTestId('make-live-confirm');
     assert.equal(await confirm.innerText(), 'Take the site offline');

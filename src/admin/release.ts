@@ -32,7 +32,7 @@ import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
 import { type LiveDelivery, liveDelivery } from './release-delivery.js';
-import { livePageFacts, publishedOver } from './release-live.js';
+import { livePageFacts } from './release-live.js';
 import { samePageInputs } from '../bindings/review.js';
 import { waitingPages } from './release-waiting.js';
 import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
@@ -54,8 +54,8 @@ export interface Channel {
   code: string | null;
   /** The operation that committed the ref (live: its cache refresh is looked up in the state database). */
   operation: string | null;
-  /** The release that a publication of pages replaced with this one; null: something else made it. */
-  publishedOver: string | null;
+  /** The record of the site release. */
+  record: unknown;
   entries: Map<string, { path: string; entry: Entry }>;
   /** Preview: `migration` when every page was rebuilt against its code (new code waiting while that code is not live). */
   update?: 'selected' | 'migration' | null;
@@ -87,7 +87,7 @@ export async function channel(store: Store, name: 'live' | 'preview'): Promise<C
   }
   const code = isObject(sr) && typeof sr.code_release === 'string' ? sr.code_release : null;
   const update = isObject(sr) && (sr.preview_update === 'selected' || sr.preview_update === 'migration') ? sr.preview_update : null;
-  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, publishedOver: publishedOver(sr), entries, update };
+  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, record: sr, entries, update };
 }
 
 export const sameEntry = (a: Entry, b: Entry): boolean => a.body === b.body && JSON.stringify(a.metadata) === JSON.stringify(b.metadata) && JSON.stringify(a.media) === JSON.stringify(b.media);

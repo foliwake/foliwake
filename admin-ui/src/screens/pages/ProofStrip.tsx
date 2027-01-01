@@ -166,13 +166,15 @@ const CACHE_TEXT = {
 } as const;
 
 /** «yet» only before anything was live: a new site starts with an empty version 1. */
-const nothingLiveText = (generation: number | null): string =>
-  generation === null || generation <= 1 ? 'Nothing is live yet' : 'Nothing is live now';
+function nothingLiveText({ liveGeneration, isLiveEmpty }: PathStripProps): string {
+  if (isLiveEmpty === null) return 'Not known: the code of live could not be read';
+  return liveGeneration === null || liveGeneration <= 1 ? 'Nothing is live yet' : 'Nothing is live now';
+}
 
 function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
   const { three, runningPublish } = props;
   const elapsed = useElapsed(runningPublish?.startedAt, runningPublish?.finishedAt ?? null);
-  const none = props.liveGeneration === null || props.isLiveEmpty;
+  const none = props.liveGeneration === null || props.isLiveEmpty !== false;
   const cache = three.cache && !none && three.state !== 'publishing' ? CACHE_TEXT[three.cache] : null;
   return (
     <Station
@@ -188,7 +190,7 @@ function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActi
         </p>
       ) : (
         <p className="text-sm">
-          {none ? nothingLiveText(props.liveGeneration) : `Version · ${whenPrepared(props.liveAt).replace(/^on /, '')}`}
+          {none ? nothingLiveText(props) : `Version · ${whenPrepared(props.liveAt).replace(/^on /, '')}`}
         </p>
       )}
       {cache ? (

@@ -117,7 +117,7 @@ export function PublishBanners({
       {shown === 'change' && change ? (
         <LiveChangeResult
           change={change}
-          liveUrl={view?.links.live.base && !path.strip.isLiveEmpty ? `${view.links.live.base}/` : null}
+          liveUrl={view?.links.live.base && path.strip.isLiveEmpty === false ? `${view.links.live.base}/` : null}
           onDismiss={changes.live.dismiss}
           onSettled={() => void changes.live.reread()}
         />

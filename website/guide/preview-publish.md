@@ -47,10 +47,10 @@ under **Live**.
 
 ::: tip Pages notices a new preview
 A preview or publication made in a terminal, in another tab or from CI normally shows up within a few seconds, while the
-tab is visible. If you have changed a tick, searched, chosen a source, or opened a page or the confirmation, the screen
-stays as it is and says "A newer preview is ready. **Show it**". The older preview can no longer be published, and the
-newer one comes with every page to publish ticked. If you have done none of these, the newer one shows by itself: look
-at the list again before you publish.
+tab is visible. If you have changed a tick, searched, chosen a source, or opened a page or the confirmation, the pages
+and your choice stay and the screen says "A newer preview is ready. **Show it**". The older preview can no longer be
+published, and the newer one comes with every page to publish ticked. If you have done none of these, the newer one
+shows by itself: look at the list again before you publish.
 :::
 
 ## With the command line {#commands}
@@ -169,10 +169,10 @@ edit again.
 
 Every publication makes a new version of the site, and the earlier ones stay in **History**.
 
-- **In the dashboard**: **Undo** under **Live** on **Pages**, as long as a publication of pages is the last change of
-  live and the version before it has pages. Otherwise open **History**, choose a version and press **Make live again…**.
-  The confirmation lists each page that changes and says whether the code changes too. It is called **Take the site
-  offline** when that version has no pages, as the first version of every site.
+- **In the dashboard**: **Undo** under **Live** on **Pages**, when the last change of live was a publication of pages
+  that changed no redirects, and the version before it has pages. Otherwise open **History**, choose a version and press
+  **Make live again…**. The confirmation lists each page that changes and says whether the code changes too. When the
+  return takes the last pages off live, it is called **Take the site offline**.
 - **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes, the
   [redirects](/guide/redirects#undo) too, and asks.
 
@@ -194,8 +194,8 @@ the dashboard.
 
 ### Take a page off live {#take-off-live}
 
-- **In the dashboard**: open the page's details and press **Take off live…**. For the only live page the confirmation is
-  called **Take the site offline**.
+- **In the dashboard**: open the page's details and press **Take off live…**. When no page would be live without it, the
+  confirmation is called **Take the site offline**.
 - **In a project folder**: `foliwake project unpublish content/old.md`. It asks first.
 - **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`. It asks first; add `--yes` in a script.
 

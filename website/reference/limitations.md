@@ -149,8 +149,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **Pages** shows a preview or publication made elsewhere within a few seconds. Waiting edits and running work of other
   people show there after up to a minute, or at **Check now**. Other screens show them when you open them again. Edits in
   a local folder that nobody sent are not known.
-- **Undo** on **Pages** takes back a publication of pages only. After a release of code, a page taken off live or a
-  return to an earlier version, use [History](/guide/preview-publish#earlier-version).
+- **Undo** on **Pages** takes back a publication of pages only, one that changed no redirects. After a release of code,
+  a page taken off live or a return to an earlier version, use [History](/guide/preview-publish#earlier-version).
 
 ## Writing pages and blocks {#content}
 

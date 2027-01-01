@@ -27,7 +27,7 @@ export interface UnpublishOffer {
 interface Unpublishing {
   page: ReleasePage;
   expectLive: string;
-  /** It is the only page of live. */
+  /** Without it no page is live. */
   isLast: boolean;
 }
 
@@ -61,7 +61,7 @@ export function usePagesLiveChanges(site: SiteView, { view, newer, runningPublis
     if (page.livePath === null) return null;
     const notNow = newer ? 'A newer preview is ready: show it first.' : liveNow ? null : 'Nothing is live yet.';
     const reason = roleReason(access, 'publish.live') ?? busy ?? notNow;
-    const isLast = view?.live?.ownPages === 1 && !page.shared;
+    const isLast = view?.live?.lastPage === page.livePath;
     return { reason, onOpen: () => liveNow && setUnpublishing({ page, expectLive: liveNow, isLast }) };
   };
   const confirmUndo = (to: string, expectLive: string) => {
@@ -76,7 +76,6 @@ export function usePagesLiveChanges(site: SiteView, { view, newer, runningPublis
   return {
     site,
     live,
-    liveNow,
     undo,
     setUndo,
     unpublishing,

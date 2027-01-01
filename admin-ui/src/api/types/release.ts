@@ -216,9 +216,11 @@ export type ReleaseView =
         at: string;
         code: string | null;
         pages: number;
-        /** Without the header and footer; 0: every page address answers «not found». Null: not known. */
-        ownPages?: number | null;
-        /** A publication of pages made it, over a version that has pages. */
+        /** It has no page beside a header and footer. Null: not known. Absent from older servers. */
+        isEmpty?: boolean | null;
+        /** The address of the page without which no page is live (null: there is no such page, or it is not known). */
+        lastPage?: string | null;
+        /** A publication of pages made it, without other redirects, over a version that has pages. */
         undoable?: boolean;
         /** Absent from older servers. */ delivery?: LiveDelivery | null;
       } | null;

@@ -59,12 +59,8 @@ export const TAKE_OFFLINE = 'Take the site offline';
 export const takesOffline = ({ pages, pagesAfter }: Pick<RollbackChanges, 'pages' | 'pagesAfter'>): boolean =>
   pagesAfter === 0 && pages.some((page) => page.change === 'removed' && !page.shared);
 
-/** Said in place of which pages change, when the version has none; null: it has some. */
-export function noPagesText(plan: Pick<RollbackChanges, 'pages' | 'pagesAfter'>): string | null {
-  if (plan.pagesAfter !== 0) return null;
-  if (!takesOffline(plan)) return 'That version has no page either: the site stays offline.';
-  return 'That version has no page: visitors find none until you publish again.';
-}
+/** Said of a change that leaves no page on live, whatever was there before. */
+export const NO_PAGE_LEFT = 'No page will be live.';
 
 /** The actions of the role table the dashboard gates (src/core/permissions.ts). */
 export type GatedAction = 'release.rollback' | 'publish.live';

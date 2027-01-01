@@ -9,7 +9,7 @@ import { importSource } from './ts-source.js';
 const texts = await importSource('screens/live-change/texts.ts');
 const { changesNothing, codeChangeText, liveHostOf, pageChangeText, refusalText, roleReason, undoLabel, versionName } =
   texts;
-const { noPagesText, takesOffline } = texts;
+const { takesOffline } = texts;
 
 const plan = (pages, changes = false) => ({
   live: 'sr_a',
@@ -26,16 +26,11 @@ test('one noun: a site release is a "version"', () => {
   assert.equal(undoLabel(null), 'Undo (make the previous version live)');
 });
 
-test('a rollback to a version without pages: the site goes offline, or stays offline', () => {
+test('only a rollback that takes the last pages off live is called so', () => {
   const gone = { change: 'removed', shared: null };
-  const to = (pagesAfter, pages) => ({ pagesAfter, pages });
-  assert.equal(takesOffline(to(0, [gone])), true);
-  assert.match(noPagesText(to(0, [gone])), /^That version has no page: visitors find none/);
-  for (const pages of [[], [{ ...gone, shared: 'header' }]]) {
-    assert.equal(takesOffline(to(0, pages)), false, 'no page is live now either');
-    assert.match(noPagesText(to(0, pages)), /stays offline/);
-  }
-  assert.deepEqual([takesOffline(to(1, [gone])), noPagesText(to(1, [gone]))], [false, null]);
+  assert.equal(takesOffline({ pagesAfter: 0, pages: [gone] }), true);
+  assert.equal(takesOffline({ pagesAfter: 1, pages: [gone] }), false);
+  for (const pages of [[], [{ ...gone, shared: 'header' }]]) assert.equal(takesOffline({ pagesAfter: 0, pages }), false);
 });
 
 test('what a rollback changes, page by page and in the code', () => {

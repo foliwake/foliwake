@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 import type { RollbackChanges, RollbackPageChange } from '../../api/core';
 import { plural } from '../shared';
-import { PAGE_MARK, everyPageText, noPagesText, pageChangeText, shortCode } from './texts';
+import { NO_PAGE_LEFT, PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
 
 import { ICON, PAGE_STATE_ICON } from '@/components/icons';
 import { CaretMark, DeleMark } from '@/components/proof-marks';
@@ -106,13 +106,12 @@ function CodeRow({ code }: { code: RollbackChanges['code'] }) {
 
 /** The changes of a rollback that changes something (see changesNothing). */
 export function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHost: string }) {
-  const noPages = noPagesText(plan);
   const everyPage = everyPageText(plan);
   const count = plan.pages.length;
   return (
     <div className="grid gap-3" data-testid="rollback-changes">
-      {noPages ? (
-        <p data-testid="rollback-no-pages">{noPages}</p>
+      {plan.pagesAfter === 0 ? (
+        <p data-testid="rollback-no-pages">{NO_PAGE_LEFT}</p>
       ) : everyPage ? (
         <EveryPageWarning text={everyPage} />
       ) : (

@@ -1,4 +1,4 @@
-// What the path strip shows, read the same way on Pages and Overview (design 2026-11-13 §6, owner
+// What the path strip of Pages shows (design 2026-11-13 §6, owner
 // decision 7): the release view, the site's jobs and the sources' pending edits. No «Reload»: the
 // screen reads its state itself — the cheap pending check every 60 s while the tab is visible (and on
 // return to it, use-pending.ts), the release view again within seconds of a preview or publication made
@@ -100,8 +100,9 @@ function useReadOrder() {
 }
 
 /**
- * The release view, read on demand and when the preview or live moved; a failed read keeps the previous one and says
- * when it was read. While `isChosen`, the preview on the screen stays there (site-refs.ts).
+ * The release view, read on demand and when the preview or live moved; a failed read, also one whose answer is that the
+ * storage cannot be read, keeps the previous one and says when it was read. While `isChosen`, the preview on the
+ * screen stays there (site-refs.ts).
  */
 function useReleaseRead(siteId: string, isEnabled: boolean, isChosen: () => boolean, onRead: () => void) {
   const { api } = useApp();
@@ -110,8 +111,9 @@ function useReleaseRead(siteId: string, isEnabled: boolean, isChosen: () => bool
   const [loadError, setLoadError] = useState<string | null>(null);
   const [releaseOkAt, setReleaseOkAt] = useState<string | null>(null);
   const [releaseReadAt, setReleaseReadAt] = useState<string | null>(null);
-  const latest = useRef({ isChosen, onRead });
-  latest.current = { isChosen, onRead };
+  const hasView = shown.release?.available === true;
+  const latest = useRef({ isChosen, onRead, hasView });
+  latest.current = { isChosen, onRead, hasView };
   const { begin, isNewest, accept, dropAll } = useReadOrder();
   const loadRelease = useCallback(async (isAsked = false) => {
     latest.current.onRead();
@@ -120,6 +122,10 @@ function useReleaseRead(siteId: string, isEnabled: boolean, isChosen: () => bool
     try {
       const answer = await api.release(siteId);
       if (!accept(mine)) return answer;
+      if (!answer.available && latest.current.hasView) {
+        setLoadError(answer.reason);
+        return answer;
+      }
       const stays = !isAsked && latest.current.isChosen();
       setShown((before) => shownAfter(before, answer, stays));
       const at = new Date().toISOString();
@@ -145,7 +151,7 @@ function useReleaseRead(siteId: string, isEnabled: boolean, isChosen: () => bool
 
 /**
  * `onReread` runs whenever the release view is read again (opening, an operation that ended, refs
- * that moved, «Check now», Retry): a screen reads what else it shows then (Overview: the code).
+ * that moved, «Check now», Retry): a screen reads what else it shows then (the code).
  * `isChosen`: whether a person has chosen something about the preview on the screen.
  */
 export function useSitePath(site: SiteView, isChosen: () => boolean, onReread: () => void): SitePath {
@@ -224,7 +230,7 @@ export function useSitePath(site: SiteView, isChosen: () => boolean, onReread: (
     cacheDueAt: view?.live?.delivery?.finalDueAt ?? null,
     previewBase: view?.links.preview.base ?? null,
     liveBase: view?.links.live.base ?? null,
-    isLiveEmpty: view?.live?.ownPages === 0,
+    isLiveEmpty: view?.live?.isEmpty === undefined ? false : view.live.isEmpty,
     runningPreview,
     runningPublish,
     jobs: ops.jobs,

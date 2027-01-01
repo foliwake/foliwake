@@ -7,7 +7,7 @@ import { useState } from 'react';
 import type { ReleasePage } from '../../api/types';
 import { pageName } from '../pages/status';
 import { plural } from '../shared';
-import { TAKE_OFFLINE } from './texts';
+import { NO_PAGE_LEFT, TAKE_OFFLINE } from './texts';
 
 import { ICON } from '@/components/icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -36,7 +36,7 @@ export function UnpublishDialog({
   liveHost: string;
   /** The live version the screen showed. */
   expectLive: string;
-  /** It is the only page of live: without it the site is offline. */
+  /** Without it no page is live. */
   isLast: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -62,7 +62,7 @@ export function UnpublishDialog({
             </p>
           )}
           {isLast ? (
-            <p data-testid="unpublish-last">It is the only live page: visitors find none until you publish again.</p>
+            <p data-testid="unpublish-last">{NO_PAGE_LEFT}</p>
           ) : null}
           <p className="text-muted-foreground text-xs" data-testid="unpublish-guard">
             {isLast ? null : 'Other pages stay as they are; links to this page from them stop working. '}

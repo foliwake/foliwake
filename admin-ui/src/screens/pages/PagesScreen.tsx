@@ -132,7 +132,8 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const onStale = useCallback(() => void loadRelease(), [loadRelease]);
   const showNewer = () => void loadRelease(true);
   const { query, setQuery } = usePagesQuery(site.id, view?.pages.length ?? null);
-  const releases = { site: site.id, preview: view?.preview?.release ?? null, live: view?.expect?.live ?? null };
+  const live = view?.expect?.live ?? view?.live?.release ?? null;
+  const releases = { site: site.id, preview: view?.preview?.release ?? null, live };
   const data = usePagesData(core, releases, query, onStale);
   const summaries = data.tree.data.summaries;
   const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish, data.rowsOf);

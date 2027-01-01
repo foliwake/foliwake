@@ -18,8 +18,8 @@ export interface PathStripProps {
   cacheDueAt: string | null;
   previewBase: string | null;
   liveBase: string | null;
-  /** The live version has no page: nothing is live, whatever its number, and its address answers «not found». */
-  isLiveEmpty: boolean;
+  /** The live version has no page: nothing is live, whatever its number. Null: not known, and nothing is claimed. */
+  isLiveEmpty: boolean | null;
   runningPreview: Job | null;
   runningPublish: Job | null;
   jobs: readonly Job[];
