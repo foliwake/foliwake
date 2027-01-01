@@ -50,7 +50,10 @@ function assertPerReader({ headers }, label) {
 test('guest, member, guest and the other way round: only the member gets the full version', async (t) => {
   const { ask, logged } = await openClub(t);
   for (const address of ADDRESSES) {
-    for (const turns of [[{}, member, member, {}], [member, {}, {}, member]]) {
+    for (const turns of [
+      [{}, member, member, {}],
+      [member, {}, {}, member],
+    ]) {
       for (const turn of turns) {
         const answer = await ask(address, turn);
         assertPerReader(answer, address);
@@ -393,7 +396,10 @@ test('a provider is refused for a preview listener and beside a cache that every
   const host = { id: 'club', store, liveHosts: ['club.example.com'] };
   const both = [{ ...host, readers, responseCache: keepingCache() }];
   assert.throws(() => createSitesOrigin({ sites: both }), /readers and responseCache exclude each other/);
-  await assert.rejects(nodeOrigin(t, store, { channel: 'preview', liveUrl: null, readers }), /only supported for the live/);
+  await assert.rejects(
+    nodeOrigin(t, store, { channel: 'preview', liveUrl: null, readers }),
+    /only supported for the live/,
+  );
 });
 
 test('two sites of one listener have providers of their own, and a replaced one is used at once', async (t) => {
