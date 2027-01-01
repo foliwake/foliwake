@@ -212,7 +212,7 @@ test('a header or footer page of a preview is no language of a page', () => {
   assert.deepEqual(told(new Set(['/fr/prices', '/de/prices'])), []);
 });
 
-test('a preview goes by the shell of its code: no settings file is read, and a shell without the lines tells none', async (t) => {
+test('a preview goes by the shell of its code, not by a settings file; an older shell tells none', async (t) => {
   const { store, publisher, release } = await languageSite(t);
   committed(await publisher.preview({ requestedBy: 'test' }));
   const { store: lost, gone } = losingStore(store);
