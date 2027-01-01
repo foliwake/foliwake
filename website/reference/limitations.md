@@ -574,8 +574,12 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   than 100 addresses refreshes all HTML instead: a page in 100 languages does, together with one more page.
 - The pages that `languages` leaves out are named by the dashboard, by `foliwake dev` and, from 0.33 on, by the
   `foliwake` command line after a preview, a publication, a code release and a rollback; their results have them in
-  the field `leftOutLanguages`. A preview and a code release look at every page for it, and `foliwake page check`
-  does not warn of such pages.
+  the field `leftOutLanguages`. `foliwake page check` does not warn of such pages.
+- That field counts the pages of its operation, not of the site. A preview looks at every page, and so does an
+  operation that brings other site code: a code release, a publication with new code, a rollback to a release with
+  other code. Any other publication, unpublication or rollback looks at the pages it changes. So a rollback can name
+  fewer pages than the publication of the same release did, while as many pages are left out on live. For the
+  number of the whole site, build a preview.
 - [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
   others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
   matter that an author writes, so the field cannot be set in them: only a path mapping rule of the source can add it,
@@ -626,8 +630,16 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   Changes beyond that sample can go unreported. Test important addresses individually.
 - The dashboard lacks redirect controls. Use the [`foliwake` command](/guide/redirects), from 0.32 on, or the
   server API to check or publish a table and to compare redirects before rolling back. `foliwake preview --redirects`
-  and `foliwake publish --redirects` need a folder that is linked to the site; in the engine's own `foliwake`, as
-  `foliwake docker exec` runs it, `preview` and `publish` outside such a folder do not know the flag.
+  and `foliwake publish --redirects` need a folder that is linked to the site. Outside such a folder they say that
+  the link is missing, also in the engine's own `foliwake`, as `foliwake docker exec` runs it; with `--config`,
+  `--site` or `--content` the line is the engine's own command, which does not know the flag.
+- A source sync reads a redirect table as the live code names it. A table that only new code names is not in the
+  selected snapshot. The release of that code then keeps the live rules, which are none on a new site, and its
+  result has `redirects.accepted: false` with an example that names the table. This hurts whoever releases the first
+  code with `redirects.from`. Before the release, sync the source against the prepared code
+  (`foliwake source sync --code cd_…`) and build the preview of the release again. `foliwake preview` of the npm
+  command line newer than 0.33.0 does both by itself in a project folder. A code release from CI and the dashboard do
+  not: after such a release sync the source, then preview and publish the table alone.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the
