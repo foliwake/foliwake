@@ -4,14 +4,13 @@
 // an ordinary table (GFM). Sidekick's edit link («✎») next to the block name is ignored (edit-link.ts).
 import type { Origin } from 'foliwake/plugin-api';
 
-import { accessMarkProblems } from '../access-mark.js';
 import { quoted, variantOf } from './block-variants.js';
 import { captionText } from './edit-link.js';
 import { cellParagraphs, fieldMarkdown } from './fields.js';
 import type { CellParagraph, FieldDefinition } from './fields.js';
 import { formChunks, isForm } from './form-table.js';
 import { originOf, plainText } from './doc-model.js';
-import type { ReadContext, Segment } from './doc-model.js';
+import type { ReadContext } from './doc-model.js';
 import { renderInline } from './inline.js';
 import { readSegments } from './doc-model.js';
 
@@ -205,9 +204,7 @@ function gfmTable(ctx: ReadContext, rows: any[], at: Origin): Chunk {
   const width = Math.max(1, ...rows.map((r) => (Array.isArray(r?.tableCells) ? r.tableCells.length : 0)));
   const cellText = (cell: any) => {
     const parts = (Array.isArray(cell?.content) ? cell.content : []).filter((e: any) => e?.paragraph);
-    const segments = parts.map((e: any) => readSegments(ctx, e.paragraph, at).segments);
-    for (const { message, fix } of segments.flatMap(accessMarkProblems)) ctx.issues.error(at, message, fix);
-    const texts = segments.map((each: Segment[]) => renderInline(each).text);
+    const texts = parts.map((e: any) => renderInline(readSegments(ctx, e.paragraph, at).segments).text);
     return texts
       .join(' ')
       .replace(/\\\n|\n/g, ' ')

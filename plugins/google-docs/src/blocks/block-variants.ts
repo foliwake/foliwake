@@ -10,9 +10,6 @@ import type { BlockDefinition } from './block-table.js';
 // and every message is read again by the redaction of temporary URLs.
 const QUOTED_MAX = 200;
 
-/** The mark of a closed block: a last word that begins with `{access`, as in an opening line of Markdown. */
-const ACCESS_MARK = /(?:^|\s)\{access\S*\s*$/;
-
 /** `text` in double quotes, cut to QUOTED_MAX characters (an ellipsis marks the cut). */
 export const quoted = (text: string): string =>
   `"${text.length > QUOTED_MAX ? `${text.slice(0, QUOTED_MAX)}…` : text}"`;
@@ -26,11 +23,6 @@ const folded = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowe
  * several, which is reported with the block's variants and their labels.
  */
 export function variantOf(ctx: ReadContext, definition: BlockDefinition, word: string, at: Origin): string | null {
-  if (ACCESS_MARK.test(word)) {
-    const message = `${quoted(word)}: a block of a Google Docs document cannot be closed for some readers.`;
-    ctx.issues.error(at, message, 'Remove `{access=…}`, or keep the page in Markdown.');
-    return null;
-  }
   if (definition.argument !== null) return argumentOf(ctx, definition, word, at);
   if (word === '') return word;
   const byName = definition.variants?.find((variant) => folded(variant) === folded(word));

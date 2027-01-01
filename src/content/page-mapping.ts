@@ -23,8 +23,9 @@ export type PageMapping =
   /**
    * A rule matched: its values are the file's defaults; the front matter wins key by key. `pageId`: as in
    * `assigned`, when the engine bound the file's page (never part of `values`, so not of its input digest).
+   * `isConverted`: its source made the Markdown of a document (access-marks.ts reads such a page in its own way).
    */
-  | { kind: 'page'; rule: string; values: MappedValues; ruleFields: readonly string[]; pageId?: string }
+  | { kind: 'page'; rule: string; values: MappedValues; ruleFields: readonly string[]; pageId?: string; isConverted?: boolean }
   /** An `ignore` rule matched: the file is not a page. */
   | { kind: 'ignore'; rule: string }
   /** No rule matched (`SOURCE_PATH_UNMAPPED`) or a captured value broke a rule (`SOURCE_MAPPING_VALUE_INVALID`): an error. */
@@ -33,7 +34,7 @@ export type PageMapping =
    * No rule applies, but the engine bound the file's page (a synced document of a source that needs the
    * page ledger): the file may leave `id` out, and then its page ID is `pageId` (a written `id` must equal it).
    */
-  | { kind: 'assigned'; pageId: string };
+  | { kind: 'assigned'; pageId: string; isConverted?: boolean };
 
 /**
  * The mapping of a content-root-relative `.md` file (`help/intro.md`, `<source-id>/…` in a combined root),
@@ -55,6 +56,10 @@ export function frontMatterOptions(mapping: PageMapping | null): FrontMatterOpti
   if (mapping.pageId !== undefined) provided.add('id');
   return { provided, ruleFields: mapping.ruleFields, rule: mapping.rule };
 }
+
+/** Whether the source of the file made its Markdown of a document. */
+export const isConvertedPage = (mapping: PageMapping | null): boolean =>
+  (mapping?.kind === 'assigned' || mapping?.kind === 'page') && mapping.isConverted === true;
 
 /** The page ID the engine assigned to the file (`assigned`, or `page` with `pageId`); null: none. */
 export function assignedPageId(mapping: PageMapping | null): string | null {

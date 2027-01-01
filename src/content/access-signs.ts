@@ -1,19 +1,14 @@
-// Where the source of a page has a mark of a closed block, on a site with `readers`: on the line that opens a block, or
-// anywhere else. The source is read as its author reads it (source-fold.ts), so what only looks like a mark is one.
+// Where a page has a mark of a closed block, on a site with `readers`. The text is read as its author reads it
+// (source-fold.ts), so what only looks like a mark is one.
 //
-// A page shows a mark as text in four places only: inline code, a code fence whose closing line is there, behind a
-// backslash (`\{access=…}`), and the front matter, which has checks of its own.
-import type { Code, Nodes, Root } from 'mdast';
-import { visitParents } from 'unist-util-visit-parents';
+// A mark as an author writes it, `{access=…` or `{access:…`, is found everywhere, in code too: whether a code fence was
+// meant to end where it does, nobody can tell. Only a backslash outside code, `\{access=…}`, shows it as text. What is a
+// mark with a mistake in it (no braces, no equals sign, the right alone behind a block's name) is found the same way,
+// but in code it is only told, since code is full of such words.
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { markerTextOf, withoutPrefixes } from './block-opener.js';
+import { markerTextOf } from './block-opener.js';
 import { type FoldedSource, foldSource } from './source-fold.js';
-
-/** A part of a text, by its offsets. */
-export interface Span {
-  start: number;
-  end: number;
-}
+import type { Span, WrittenText } from './written-text.js';
 
 export interface AccessSign {
   /** The line from its `:::` on, or the mark itself where it stands elsewhere. */
@@ -21,113 +16,64 @@ export interface AccessSign {
   position: SourcePosition;
   /** Whether its line begins with `:::`. */
   onOpener: boolean;
-  /** Whether it stands in code that does not show it as text: an indented one, or a fence that is not closed. */
-  inOpenCode: boolean;
-}
-
-interface SignedSource {
-  tree: Root;
-  text: string;
-  right: string;
-  /** Places that are refused already, each with an error of its own. */
-  told: readonly Span[];
+  inCode: boolean;
+  /** Whether it is written as a mark is; false: with a mistake. */
+  isMark: boolean;
 }
 
 const LINE_BREAK = /\r\n|\n|\r/g;
-const FENCE = /^(`{3,}|~{3,})[ \t]*$/;
-const FENCE_OPENER = /^ {0,3}(`{3,}|~{3,})[^`]*$/;
-/** How far from its brace the right of a misspelled mark is looked for. */
-const NEAR = 80;
+
+/** A word and every spelling that is one letter away from it, as an expression. */
+function spellingsOf(word: string): string {
+  const spellings = Array.from({ length: word.length + 1 }, (_, at) => {
+    const [before, after] = [word.slice(0, at), word.slice(at)];
+    const missing = before + after.slice(1);
+    const other = `${before}\\p{L}${after.slice(1)}`;
+    const extra = `${before}\\p{L}${after}`;
+    const swapped = before + after.slice(0, 2).split('').reverse().join('') + after.slice(2);
+    return [extra, other, swapped, missing];
+  });
+  return `(?:${[...new Set([word, ...spellings.flat()])].join('|')})`;
+}
+
+const ACCESS = spellingsOf('access');
+const MARK = new RegExp(`\\{[\\s!]*${ACCESS}\\s*[=:]`, 'gu');
 
 interface Patterns {
-  /** On an opening line: any brace, `access=`, `access:` and the right alone. */
-  onOpener: RegExp;
-  /** Anywhere: `{access`, a brace with the right near it, and `access=` or `access:` with the right. */
+  /** Anywhere: the right behind a brace, behind `access=`, or behind `access` in other brackets. */
   anywhere: RegExp;
+  /** On an opening line: a brace with `access`, `access=`, `access:` and the right alone. */
+  onOpener: RegExp;
 }
 
 function patternsOf(right: string): Patterns {
-  const name = `${right.replace(/[.-]/g, '\\$&')}(?![\\w-])`;
+  const name = `${right.replace(/\./g, '\\.')}(?![\\w-])`;
+  const alone = `(?<![\\w-])${name}`;
   const anywhere = [
-    '\\{(?:\\s*!)?\\s*access(?![\\w-])',
-    `\\{(?!\\s*#)[^{}\\n]{0,${NEAR}}?(?<![\\w-])${name}`,
-    `(?<![\\w-])access\\s*[=:](?:\\s*!)?[\\s"'“”‘’]*${name}`,
+    // Not an anchor, `{#club.read}`, nor another key, `{user: club.read}`.
+    `\\{(?!\\s*#|\\s*[\\w-]+\\s*:)[^{}\\n]{0,80}?(?:${alone}|${ACCESS}[-_]?${name})`,
+    // Not in the query of an address, `?access=club.read`.
+    `(?<![\\w?&-])${ACCESS}\\s*[=:]*=[^\\w]{0,9}${name}`,
+    `[([]\\s*${ACCESS}[^\\w]{1,9}${name}`,
   ];
-  return {
-    onOpener: new RegExp(`\\{|\\baccess\\s*[=:]|(?<![\\w-])${name}`),
-    anywhere: new RegExp(anywhere.join('|'), 'g'),
-  };
+  const onOpener = [`\\{[^{\\p{L}\\d]*${ACCESS}`, `(?<![\\w-])${ACCESS}\\s*[=:]`, alone];
+  return { anywhere: new RegExp(anywhere.join('|'), 'gu'), onOpener: new RegExp(onOpener.join('|'), 'u') };
 }
 
 /** Whether a word of an opening line is a mark, or a part of one. */
 export const isRightWord = (word: string, right: string): boolean =>
   patternsOf(right).onOpener.test(foldSource(word).text);
 
-/** Whether the closing line of a fence is there, and no line in it that looks like the beginning of another one. */
-function isClosedFence({ value }: Code, source: string): boolean {
-  const lines = source.split(LINE_BREAK);
-  const fence = FENCE.exec(withoutPrefixes(lines.at(-1) ?? ''))?.[1];
-  const opening = /^(`{3,}|~{3,})/.exec(source)?.[1];
-  if (lines.length < 2 || fence === undefined || opening === undefined) return false;
-  if (fence[0] !== opening[0] || fence.length < opening.length) return false;
-  const content = value === '' ? [] : value.split(LINE_BREAK);
-  // Without a closing line the last line is a part of the content, however much it looks like one.
-  if (content.length > 0 && lines.length !== content.length + 2) return false;
-  return !content.some((line) => {
-    const inner = FENCE_OPENER.exec(line)?.[1];
-    return inner !== undefined && inner[0] === opening[0] && inner.length >= opening.length;
-  });
-}
-
-interface CodeOfPage {
-  /** Code that shows a mark as text. */
-  shown: Span[];
-  /** The same without inline code: a line that begins with `:::` is never a part of one. */
-  blocks: Span[];
-  /** All other code. */
-  open: Span[];
-}
-
-/** A ```component fence is no code: the page shows what it describes. */
-const isComponent = ({ lang }: Code): boolean => lang?.toLowerCase() === 'component';
-
-function codeOf({ tree, text, told }: SignedSource): CodeOfPage {
-  const inline: Span[] = [];
-  const blocks: Span[] = [...told];
-  const fences: Span[] = [];
-  const open: Span[] = [];
-  visitParents(tree, (node: Nodes) => {
-    const [start, end] = [node.position?.start.offset, node.position?.end.offset];
-    if (start === undefined || end === undefined) return;
-    if (node.type === 'inlineCode') inline.push({ start, end });
-    else if (node.type === 'yaml') blocks.push({ start, end });
-    else if (node.type === 'code' && !isComponent(node)) {
-      const source = text.slice(start, end);
-      // What stands behind the opening fence, on its line, is not shown.
-      if (isClosedFence(node, source)) fences.push({ start: start + source.search(/[\r\n]/), end });
-      else open.push({ start, end });
-    }
-  });
-  const isFenceOpen = open.some(({ start }) => /^(?:```|~~~)/.test(text.slice(start, start + 3)));
-  // With one fence that is not closed nobody can say which lines the others were meant to hold.
-  (isFenceOpen ? open : blocks).push(...fences);
-  return { shown: [...inline, ...blocks], blocks, open };
-}
-
-/** Tells for places in their order whether one of `ranges` holds them whole; ranges do not overlap. */
-function holderOf(ranges: readonly Span[]): (start: number, end: number) => boolean {
-  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+/** Tells for spans in their order whether one of `ranges` holds them whole; ranges are in order and do not overlap. */
+function holderOf(ranges: readonly Span[]): (span: Span) => boolean {
   let at = 0;
-  return (start, end) => {
-    while (at < sorted.length && sorted[at].end <= start) at += 1;
-    return at < sorted.length && sorted[at].start <= start && end <= sorted[at].end;
+  return ({ start, end }) => {
+    while (at < ranges.length && ranges[at].end <= start) at += 1;
+    return at < ranges.length && ranges[at].start <= start && end <= ranges[at].end;
   };
 }
 
-interface Line {
-  /** Its first and its last character in the folded text. */
-  start: number;
-  end: number;
+interface Line extends Span {
   /** Where its `:::` is; null: it does not begin with it, or a backslash makes it text. */
   marker: number | null;
 }
@@ -149,54 +95,57 @@ function markerIn(line: string, start: number, escaped: ReadonlySet<number>): nu
   return [at, at + 1, at + 2].some((sign) => escaped.has(sign)) ? null : at;
 }
 
-/** Whether the author wrote a backslash for a mark between two places of the folded text, to show it as text. */
-function isEscaped({ text, escaped }: FoldedSource, start: number, end: number): boolean {
+/** Whether the author wrote a backslash for a mark, to show it as text. */
+function isEscaped({ text, escaped }: FoldedSource, { start, end }: Span): boolean {
   if (text[start] === '{') return escaped.has(start);
   for (let at = start; at < end; at += 1) if (escaped.has(at)) return true;
   return false;
 }
 
-/** The marks of a page that it does not show as text, at most one for each line, in their order. */
-export function accessSigns(page: SignedSource): AccessSign[] {
-  const folded = foldSource(page.text);
-  const patterns = patternsOf(page.right);
-  const lines = linesOf(folded);
-  const isMarked = ({ marker, end }: Line): boolean =>
-    marker !== null && patterns.onOpener.test(folded.text.slice(marker, end));
-  const strays = [...folded.text.matchAll(patterns.anywhere)].map(({ 0: { length }, index }): Span => ({
-    start: index,
-    end: index + length,
-  }));
-  if (strays.length === 0 && !lines.some(isMarked)) return [];
+interface Found extends Span, Omit<AccessSign, 'text' | 'position'> {}
 
-  const code = codeOf(page);
-  const [isShown, isInBlock, isInOpen] = [holderOf(code.shown), holderOf(code.blocks), holderOf(code.open)];
+/** Whether a page may show it: in code, with a mistake in it. */
+export const isOnlyTold = ({ inCode, isMark }: Pick<AccessSign, 'inCode' | 'isMark'>): boolean => inCode && !isMark;
+
+/** The sign that a line is told for: one that stops the page first. */
+const chosenOf = (found: readonly Found[]): Found | undefined => found.find((each) => !isOnlyTold(each)) ?? found[0];
+
+/** The signs of a text, at most one for each line, in their order. */
+export function accessSigns({ text, code, position }: WrittenText, right: string): AccessSign[] {
+  const folded = foldSource(text);
+  const patterns = patternsOf(right);
   const sourceOf = ({ start, end }: Span): Span => ({ start: folded.offsets[start], end: folded.offsets[end] });
-  const isStray = (span: Span): boolean => {
-    const { start, end } = sourceOf(span);
-    return !isShown(start, end) && !isEscaped(folded, span.start, span.end);
+
+  const matchesOf = (pattern: RegExp, isMark: boolean): Found[] => {
+    const isInCode = holderOf(code);
+    const found = [...folded.text.matchAll(pattern)].map(({ 0: { length }, index: start }): Found => {
+      const span = { start, end: start + length };
+      return { ...span, onOpener: false, inCode: isInCode(sourceOf(span)), isMark };
+    });
+    return found.filter((each) => each.inCode || !isEscaped(folded, each));
   };
-  const signOf = (line: Line, strayMarks: readonly Span[]): Span | null => {
-    if (line.marker === null) return strayMarks.find(isStray) ?? null;
-    const opener = { start: line.marker, end: line.end };
-    const { start, end } = sourceOf(opener);
-    return isMarked(line) && !isInBlock(start, end) ? opener : null;
+  const strays = [...matchesOf(MARK, true), ...matchesOf(patterns.anywhere, false)].sort((a, b) => a.start - b.start);
+
+  const isOpenerInCode = holderOf(code);
+  const openerOf = ({ marker, end }: Line, own: readonly Found[]): Found[] => {
+    if (marker === null || !patterns.onOpener.test(folded.text.slice(marker, end))) return [];
+    const opener = { start: marker, end };
+    const isMark = own.some((each) => each.isMark);
+    return [{ ...opener, onOpener: true, inCode: isOpenerInCode(sourceOf(opener)), isMark }];
   };
 
   const signs: AccessSign[] = [];
   let next = 0;
-  for (const [index, line] of lines.entries()) {
+  for (const [index, line] of linesOf(folded).entries()) {
     const first = next;
     while (next < strays.length && strays[next].start < line.end) next += 1;
-    const sign = signOf(line, strays.slice(first, next));
-    if (sign === null) continue;
+    const own = strays.slice(first, next);
+    const sign = chosenOf([...openerOf(line, own), ...own]);
+    if (sign === undefined) continue;
     const { start, end } = sourceOf(sign);
-    signs.push({
-      text: page.text.slice(start, end),
-      position: { line: index + 1, column: start - folded.offsets[line.start] + 1 },
-      onOpener: line.marker !== null,
-      inOpenCode: isInOpen(start, start + 1),
-    });
+    const { onOpener, inCode, isMark } = sign;
+    const place = { line: index + 1, column: start - folded.offsets[line.start] + 1 };
+    signs.push({ text: text.slice(start, end), position: position ?? place, onOpener, inCode, isMark });
   }
   return signs;
 }

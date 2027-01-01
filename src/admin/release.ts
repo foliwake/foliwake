@@ -32,21 +32,11 @@ import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
 import { type LiveDelivery, liveDelivery } from './release-delivery.js';
+import { type Entry, entryOf, sameEntry } from './release-entry.js';
 import { livePageFacts } from './release-live.js';
 import { samePageInputs } from '../bindings/review.js';
 import { waitingPages } from './release-waiting.js';
 import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
-
-export interface Entry {
-  page_id: string;
-  body: string;
-  /** The other version of a page with closed blocks, as the record has it; absent on every other page. */
-  full?: unknown;
-  metadata: unknown;
-  media: string[];
-  /** Digest of the page's source: equal on both channels when the text is the same (null: not recorded). */
-  source_digest: string | null;
-}
 
 export interface Channel {
   release: string;
@@ -83,26 +73,13 @@ export async function channel(store: Store, name: 'live' | 'preview'): Promise<C
   if (!isObject(cr) || !isObject(cr.entries)) throw new Error(`the release records of ${name} are unreadable`);
   const entries = new Map<string, { path: string; entry: Entry }>();
   for (const [pagePath, raw] of Object.entries(cr.entries)) {
-    if (!isObject(raw) || typeof raw.page_id !== 'string') continue;
-    const media = Array.isArray(raw.media) ? raw.media.filter((m): m is string => typeof m === 'string').map((m) => (m.startsWith(prefix) ? m.slice(prefix.length) : m)) : [];
-    const entry: Entry = {
-      page_id: raw.page_id,
-      body: String(raw.body),
-      ...(raw.full === undefined ? {} : { full: raw.full }),
-      metadata: raw.metadata ?? null,
-      media,
-      source_digest: typeof raw.source_digest === 'string' ? raw.source_digest : null,
-    };
-    entries.set(raw.page_id, { path: pagePath, entry });
+    const entry = entryOf(raw, prefix);
+    if (entry !== null) entries.set(entry.page_id, { path: pagePath, entry });
   }
   const code = isObject(sr) && typeof sr.code_release === 'string' ? sr.code_release : null;
   const update = isObject(sr) && (sr.preview_update === 'selected' || sr.preview_update === 'migration') ? sr.preview_update : null;
   return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, record: sr, entries, update };
 }
-
-const renderingOf = ({ body, full, metadata, media }: Entry): string => JSON.stringify({ body, full, metadata, media });
-
-export const sameEntry = (a: Entry, b: Entry): boolean => renderingOf(a) === renderingOf(b);
 
 const titleOf = (entry: Entry | undefined): string | null => {
   const title = isObject(entry?.metadata) ? entry.metadata.title : null;

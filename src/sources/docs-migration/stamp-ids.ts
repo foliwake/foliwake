@@ -96,6 +96,7 @@ export async function compilationOf(codeRoot: string): Promise<Compilation> {
     authoringDefault: site.authoringDefault,
     references: localReferences(site.references),
     mapping: null,
+    ...(site.settings.readers ? { readers: site.settings.readers } : {}),
   };
 }
 
