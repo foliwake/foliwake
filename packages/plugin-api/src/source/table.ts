@@ -92,6 +92,10 @@ export type TableResult =
  * no Sheets: a collection of the live code that names one fails the sync.
  */
 export interface TableReading {
+  /** Lists the source-relative input files inside one declared collection root from this full scan. */
+  listCollectionDocuments?(scanId: string, root: string, op: OperationContext): Promise<string[]>;
+  /** Reads only a listed document. The ready bytes are UTF-8 Markdown from the scan. */
+  readCollectionDocument?(request: ReadTableFileRequest, op: OperationContext): Promise<TableFileResult>;
   readTableFile?(request: ReadTableFileRequest, op: OperationContext): Promise<TableFileResult>;
   readTable?(request: ReadTableRequest, op: OperationContext): Promise<TableResult>;
 }

@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
+import type { DocumentSyncPlan } from '../collections/document-sync.js';
 import type { TablePlan } from '../collections/sync-tables.js';
 import { sessionTables } from '../collections/requests.js';
 import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
@@ -105,6 +106,7 @@ export interface JobContext {
   acquisition: AcquisitionSession | null;
   /** The table files this sync reads (structured-content.md §5.5), planned before the session opens; absent: none. */
   tables?: TablePlan | null;
+  documents?: DocumentSyncPlan | undefined;
   /** Requests and bytes spent for the code waiting in preview, counted apart from the job's (request-budget.ts). */
   waitingBudget?: FetchBudget;
 }
@@ -224,6 +226,7 @@ export async function openSession(
     dataExtensions: job.options.dataExtensions,
     ignoresPath: sourceIgnores(job.source),
     ...sessionTables(job.tables?.requests),
+    collectionDocumentRoot: job.documents?.rootOf,
   });
   let created: unknown;
   try {

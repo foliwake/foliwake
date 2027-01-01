@@ -109,7 +109,7 @@ function checkSecrets(table: RawTable, model: Model, collection: Collection, lea
 }
 
 async function pageCollection(
-  tables: CollectionTables,
+  tables: Pick<CollectionTables, 'read'>,
   model: Model,
   collection: Collection,
   leaksSecret: LeaksSecret | null,
@@ -132,7 +132,7 @@ async function pageCollection(
  */
 export async function loadPageEntities(
   site: CollectionSite | null,
-  tables: CollectionTables,
+  tables: Pick<CollectionTables, 'read'>,
   defaultLanguage: string,
   leaksSecret: LeaksSecret | null = null,
   pictures: CodePictures | null = null,

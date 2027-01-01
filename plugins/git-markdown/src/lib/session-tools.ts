@@ -56,6 +56,7 @@ export function createSessionTools(settings: GitSettings, ctx: SessionContext, r
     target: targetOf(settings),
     binding: bindingOf(settings),
     scans,
+    collectionDocumentRoot: ctx.collectionDocumentRoot ?? (() => null),
     redact,
     diagnostic,
 

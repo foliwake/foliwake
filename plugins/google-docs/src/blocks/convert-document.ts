@@ -52,6 +52,8 @@ export interface DocumentOutput {
   ids: IdSlot[];
 }
 
+export type CollectionDocumentInput = Omit<DocumentInput, 'fallbackTitle' | 'authoringDefault'>;
+
 /**
  * The lesson as Markdown. Outside tables the document is an ordinary document:
  *   - Title → the page title (front matter `title` and the `# …` heading); Subtitle → front matter `description`;
@@ -67,6 +69,15 @@ export interface DocumentOutput {
  * Horizontal lines are dropped with a warning (slides start at Heading 2).
  */
 export function convertDocument(input: DocumentInput): DocumentOutput {
+  return convert(input, false);
+}
+
+/** Converts headings, body and explicit metadata for a collection document rather than a page. */
+export function convertCollectionDocument(input: CollectionDocumentInput): DocumentOutput {
+  return convert({ ...input, fallbackTitle: '', authoringDefault: null }, true);
+}
+
+function convert(input: DocumentInput, collection: boolean): DocumentOutput {
   const { warnings, errors, issues } = collector();
   const ctx: ReadContext = {
     documentId: input.documentId,
@@ -77,18 +88,25 @@ export function convertDocument(input: DocumentInput): DocumentOutput {
     imageOrigins: new Map(),
     siteHosts: input.siteHosts ?? [],
   };
-  ctx.named = namedIds(input.tab, input.tabId);
+  if (!collection) ctx.named = namedIds(input.tab, input.tabId);
   ctx.slots = [];
   const parts = readBody(ctx);
   const blocks = input.blocks === null ? null : new Map(input.blocks.map((b) => [b.name, b]));
-  const head = headOf(ctx, parts, input.fallbackTitle);
-  ctx.typedIds = typedIds(parts);
-  const state: BodyState = { slides: 0, section: null, fields: null };
-  const body = bodyChunks(ctx, parts, blocks, head.titlePart, state);
-  const front = frontMatter(ctx, head, input.authoringDefault, state.fields?.fields ?? []);
-  const { markdown, ranges } = written([front, ...body]);
-  warnUnused(ctx, originOf(ctx, 'named ranges'));
+  if (!collection) ctx.typedIds = typedIds(parts);
+  const head = collection ? null : headOf(ctx, parts, input.fallbackTitle);
+  const state: BodyState = { slides: 0, section: null, fields: null, collection };
+  const body = bodyChunks(ctx, parts, blocks, head?.titlePart ?? null, state);
+  const front = head
+    ? frontMatter(ctx, head, input.authoringDefault, state.fields?.fields ?? [])
+    : collectionMetadata(state.fields);
+  const { markdown, ranges } = written(front ? [front, ...body] : body);
+  if (!collection) warnUnused(ctx, originOf(ctx, 'named ranges'));
   return { markdown, ranges, warnings, errors, imageOrigins: ctx.imageOrigins, ids: ctx.slots };
+}
+
+function collectionMetadata(fields: BodyState['fields']): Chunk | null {
+  if (!fields?.fields.length) return null;
+  return { lines: ['---', ...fieldLines(fields.fields), '---'], at: fields.at };
 }
 
 /** Every `{#id}` typed at the end of a heading, so no slug takes one. */

@@ -12,6 +12,7 @@ import { entityBinder } from '../collections/entity-binder.js';
 import { loadPageEntities, type PageEntities, withRemoved } from '../collections/page-entities.js';
 import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
+import { documentRootsBelow, documentRoots as rootsOfDocuments, reserveDocumentPages } from '../collections/document-roots.js';
 import type { CollectionReading } from '../collections/reading.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
@@ -144,15 +145,16 @@ function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepare
  * The record is read through the operation's record cache: a site without collections reads nothing more.
  */
 async function reservedData(
-  core: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
   pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
+  site: CollectionSite | null,
+  documentRoots: readonly string[],
   compilation: CodeReleaseId,
   steps: PinPrepareSteps,
 ) {
   if (!pin.data) return {};
-  const reserved = await reservedInputs(core.store, compilation, pin.sourceRoots ?? null, core.readStoredRecord);
+  const reserved = reservedInputs(site, pin.sourceRoots ?? null);
   const paths = reservedRedirects(await steps.redirectsOf(compilation), pin.sourceRoots ?? null);
-  return { data: withReserved(pin.data, [...reserved, ...paths]) };
+  return { data: withReserved(pin.data, [...reserved, ...paths], documentRoots) };
 }
 
 /** How the entities of a preparation are bound: by a preview, by live, or from versions pinned per page. */
@@ -216,12 +218,12 @@ async function compilationPictures(readStoredRecord: PublisherCore['readStoredRe
  */
 async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
+  site: CollectionSite | null,
   reading: CollectionReading | null | undefined,
   intent: PublishIntent,
   { compilation, keyPrefix, pinned: pins }: EntityMode,
 ) {
   if (!reading) return {};
-  const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
   const previous = pins === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
   // Live and preview bindings together, also when pins replace the previous entries (§6.8).
   const removed = removedCollections(site, await boundCollectionNames(core.readRecord, intent, keyPrefix));
@@ -290,11 +292,14 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     const [policy, externalLinks] = await Promise.all([policyOf(compilation), externalLinksOf(compilation)]);
     intent.compilation_policy = policy;
     const references = await referencesOf(compilation);
-    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation, steps);
-    const entities = await compiledEntities(core, collections, intent, mode);
+    const site = collections || pinOptions.data ? await readCodeCollections(store, compilation, readStoredRecord) : null;
+    const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
+    const data = await reservedData(pinOptions, site, documentRoots, compilation, steps);
+    const entities = await compiledEntities(core, site, collections, intent, mode);
     const snapshot = await pinSnapshot({
       ...pinOptions,
       ...data,
+      mapper: reserveDocumentPages(pinOptions.mapper ?? null, documentRoots),
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),

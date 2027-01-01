@@ -8,7 +8,6 @@ import type { Collection } from './collection.js';
 import { inFile, invalid, item, member, notPublic } from './json-reader.js';
 import type { ModelField } from './model-field.js';
 import { fieldOf, fieldPath, type Model } from './model.js';
-import type { Output } from './outputs.js';
 
 /** Collections of one site. */
 export const SITE_COLLECTIONS = 50;
@@ -26,6 +25,25 @@ function fieldAtPath(model: Model, name: string, path: string): ModelField {
 
 function checkMapping(collection: Collection, model: Model): void {
   for (const name of Object.keys(collection.fields)) fieldAtPath(model, name, member('$.fields', name));
+}
+
+function checkDocumentMapping(collection: Collection, model: Model): void {
+  const docs = collection.from.documents;
+  if (!docs) return;
+  if (model.key === null) throw invalid('$.from.documents', 'the model needs a key for the record folder name');
+  for (const [mapping, names] of Object.entries({ metadata: docs.metadata, sections: docs.sections, defaults: docs.defaults })) {
+    for (const name of Object.keys(names)) {
+      const at = member(`$.from.documents.${mapping}`, name);
+      const field = fieldAtPath(model, name, at);
+      if (name === model.key) throw invalid(at, 'the key comes from the record folder name');
+      if (mapping === 'sections' && !field.localized) throw invalid(at, 'a section maps to a localized field');
+      if (mapping !== 'sections' && field.localized) throw invalid(at, 'a shared field cannot be localized');
+      const source = mapping === 'metadata' ? docs.metadata[name] : undefined;
+      if (source && field.public && looksPersonal(source) && !model.acknowledgePersonal.includes(name)) {
+        throw notPublic(at, `this source field looks like personal data (P4); list "${name}" in the model's acknowledgePersonal`);
+      }
+    }
+  }
 }
 
 /** P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement. */
@@ -62,22 +80,33 @@ function outputPath(index: number): string {
   return item('$.outputs', index);
 }
 
-function checkOutput(output: Output, model: Model, path: string): void {
-  output.fields.forEach((name, i) => {
+function checkExportFields(fields: readonly string[], model: Model, path: string): void {
+  fields.forEach((name, i) => {
     const at = item(member(path, 'fields'), i);
     if (!fieldAtPath(model, name, at).public)
       throw notPublic(at, `"${name}" is exported, so it must say "public": true`);
   });
 }
 
+function checkDelivery(collection: Collection, model: Model): void {
+  if (!collection.delivery) return;
+  if (model.key === null) throw invalid('$.delivery', 'keyed delivery needs a model key');
+  if (collection.scope && !fieldOf(model, collection.scope.field)!.public) {
+    throw notPublic('$.delivery', 'a lookup scope must be a public model field');
+  }
+  checkExportFields(collection.delivery.fields, model, '$.delivery');
+}
+
 function checkCollection(collection: Collection, models: ReadonlyMap<string, Model>): void {
   const model = models.get(collection.model);
   if (model === undefined) throw invalid('$.model', `there is no models/${collection.model}.json`);
   checkMapping(collection, model);
+  checkDocumentMapping(collection, model);
   checkPersonalColumns(collection, model);
   checkRows(collection, model);
   checkScope(collection, model);
-  collection.outputs.forEach((output, i) => checkOutput(output, model, outputPath(i)));
+  checkDelivery(collection, model);
+  collection.outputs.forEach((output, i) => checkExportFields(output.fields, model, outputPath(i)));
 }
 
 /** A `ref` field names a collection with keys and a display: a reference shows the target's display. */
@@ -140,6 +169,14 @@ export function checkCollectionSite(models: Model[], collections: Collection[]):
   };
   for (const collection of collections) {
     inFile(`collections/${collection.name}.json`, () => checkCollection(collection, site.models));
+    if (collection.from.documents) {
+      const { source } = collection.from;
+      const path = collection.from.path.toLowerCase();
+      if (collections.some((other) => other !== collection && other.from.source === source &&
+        (other.from.path.toLowerCase() === path || other.from.path.toLowerCase().startsWith(`${path}/`)))) {
+        inFile(`collections/${collection.name}.json`, () => { throw invalid('$.from.path', 'overlaps another collection input'); });
+      }
+    }
   }
   for (const model of models) inFile(`models/${model.name}.json`, () => checkRefs(model, site));
   return site;

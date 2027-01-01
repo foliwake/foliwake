@@ -107,6 +107,8 @@ export interface DataSettings {
    * link as data files (CONTENT_DATA_IS_COLLECTION_INPUT); absent: none.
    */
   reserved?: readonly string[];
+  /** Content-root-relative roots occupied by document collections. */
+  reservedRoots?: readonly string[];
 }
 
 /** Every extension of a kind: each format's own, then its aliases. */
@@ -211,5 +213,6 @@ export function dataCacheContext(settings: DataSettings | null | undefined) {
   if (!settings) return {};
   const limits = changedLimits(settings);
   const reserved = settings.reserved && settings.reserved.length > 0 ? { reserved: [...settings.reserved].sort() } : {};
-  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}), ...reserved };
+  const reservedRoots = settings.reservedRoots?.length ? { reservedRoots: [...settings.reservedRoots].sort() } : {};
+  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}), ...reserved, ...reservedRoots };
 }

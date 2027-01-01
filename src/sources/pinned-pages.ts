@@ -2,6 +2,7 @@
 // copied, read once with their native IDs, and given the page IDs that the identity state binds them to.
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { reserveDocumentPages } from '../collections/document-roots.js';
 
 import type { KnownFiles } from '../content/known-files.js';
 import type { Digest } from '../shared/canonical.js';
@@ -54,15 +55,16 @@ export class PinnedPages {
   }
 
   /** Notes the files of a tree placed at `target`; gives back its Markdown files, sorted. */
-  addTree(target: string, placed: readonly string[]): string[] {
-    const markdown = placed.filter((file) => file.endsWith('.md')).sort(compare);
+  addTree(target: string, placed: readonly string[], include: (file: string) => boolean = () => true): string[] {
+    const markdown = placed.filter((file) => file.endsWith('.md') && include(file)).sort(compare);
     for (const file of markdown) this.markdown.push(path.join(target, ...file.split('/')));
     return markdown;
   }
 
   /** Copies a working folder to `target` and reads its pages. */
-  async addFolder(source: SourceConfig, target: string): Promise<void> {
-    const markdown = this.addTree(target, await copyWorkingFolder(source, target));
+  async addFolder(source: SourceConfig, target: string, reserved: readonly string[] = []): Promise<void> {
+    const privateMapper = reserveDocumentPages(null, reserved);
+    const markdown = this.addTree(target, await copyWorkingFolder(source, target), (file) => privateMapper?.(file)?.kind !== 'ignore');
     const own = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
     const pages = markdown.filter((file) => own?.(file)?.kind !== 'ignore'); // an ignored file has no identity
     this.folders.push({ source, files: await readPages(target, pages) });

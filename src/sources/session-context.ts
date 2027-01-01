@@ -34,6 +34,7 @@ export interface SessionContextInput {
   ignoresPath?: ((path: string) => boolean) | undefined;
   /** The table files of this source that collections name (structured-content.md §5.5); absent: none. */
   tableFiles?: readonly string[] | undefined;
+  collectionDocumentRoot?: ((path: string) => string | null) | undefined;
   /** Of those, the ones only the code waiting in preview names. */
   waitingTableFiles?: readonly string[] | undefined;
   /** The Sheet tabs of this source that collections name, and those only the waiting code names; absent: none. */
@@ -62,6 +63,7 @@ export function sessionContext(input: SessionContextInput): SessionContext {
     ...dataExtensionsOf(input.dataExtensions),
     ...(input.ignoresPath ? { ignoresPath: input.ignoresPath } : {}),
     ...tableFilesOf(input.tableFiles, input.waitingTableFiles),
+    ...(input.collectionDocumentRoot ? { collectionDocumentRoot: input.collectionDocumentRoot } : {}),
     ...tablesOf(input.tables, input.waitingTables),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };

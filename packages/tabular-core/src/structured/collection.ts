@@ -8,6 +8,8 @@ import {
   inFile,
   invalid,
   isObject,
+  item,
+  listAt,
   type Json,
   type JsonObject,
   matchAt,
@@ -15,8 +17,10 @@ import {
   objectAt,
   parseConfigJson,
   textAt,
+  uniqueAt,
 } from './json-reader.js';
-import { collectionNameProblem, FIELD_NAME, FIELD_NAME_RULE, NAME, NAME_RULE, SOURCE_ID } from './names.js';
+import { collectionNameProblem, FIELD_NAME, FIELD_NAME_RULE, LANGUAGE, NAME, NAME_RULE, SOURCE_ID } from './names.js';
+import { type DocumentMapping, documentMappingAt } from './document-config.js';
 import { type Output, outputsAt } from './outputs.js';
 
 export const COLLECTION_SCHEMA = 'foliwake-collection/1';
@@ -31,6 +35,8 @@ export interface CollectionSource {
   path: string;
   /** Sheets only: the tab; null is the first tab. */
   tab: string | null;
+  /** A folder of collection documents with one `<language>.md` in each record folder. */
+  documents?: DocumentMapping;
 }
 
 /** P2: which rows are public. */
@@ -43,6 +49,12 @@ export interface Scope {
   page: string;
 }
 
+export interface CollectionDelivery {
+  fields: string[];
+  languages: string[];
+  defaultLanguage: string;
+}
+
 export interface Collection {
   name: string;
   model: string;
@@ -52,6 +64,8 @@ export interface Collection {
   rows: RowRule;
   scope: Scope | null;
   outputs: Output[];
+  /** Opts a keyed collection into independently reviewed public lookup releases. */
+  delivery?: CollectionDelivery;
 }
 
 const SOURCE_PATH_CHARS = 512;
@@ -69,15 +83,22 @@ function sourcePathAt(value: Json | undefined, path: string): string {
 }
 
 function fromAt(value: Json | undefined, path: string): CollectionSource {
-  const object = objectAt(value, path, ['path'], ['source', 'tab']);
+  const object = objectAt(value, path, ['path'], ['source', 'tab', 'documents']);
   const source = has(object, 'source')
     ? matchAt(object.source, member(path, 'source'), SOURCE_ID, 'the id of a content source of this site')
     : PRIMARY_SOURCE;
-  return {
+  const from: CollectionSource = {
     source,
     path: sourcePathAt(object.path, member(path, 'path')),
     tab: has(object, 'tab') ? textAt(object.tab, member(path, 'tab'), 100) : null,
   };
+  if (has(object, 'documents')) {
+    if (has(object, 'tab')) throw invalid(member(path, 'tab'), 'cannot be used with a document folder');
+    if (from.path.split('/').some((segment) => segment.startsWith('.')))
+      throw invalid(member(path, 'path'), 'a document folder cannot contain hidden path segments');
+    from.documents = documentMappingAt(object.documents, member(path, 'documents'));
+  }
+  return from;
 }
 
 /** A column name, or a JSON pointer (it starts with "/") of at most 8 segments for JSON sources. */
@@ -133,8 +154,23 @@ function refuseLater(object: JsonObject): void {
   if (has(object, 'pages')) throw invalid('$.pages', 'pages made from rows are not supported yet');
 }
 
+function deliveryAt(value: Json | undefined): CollectionDelivery {
+  const at = '$.delivery';
+  const object = objectAt(value, at, ['fields', 'languages', 'defaultLanguage'], []);
+  const fields = listAt(object.fields, `${at}.fields`, 1, 64).map((value, i) =>
+    matchAt(value, item(`${at}.fields`, i), FIELD_NAME, FIELD_NAME_RULE));
+  const languages = listAt(object.languages, `${at}.languages`, 1, 32).map((value, i) =>
+    matchAt(value, item(`${at}.languages`, i), LANGUAGE, 'a language tag'));
+  uniqueAt(fields, `${at}.fields`);
+  uniqueAt(languages, `${at}.languages`);
+  const languagePath = `${at}.defaultLanguage`;
+  const defaultLanguage = matchAt(object.defaultLanguage, languagePath, LANGUAGE, 'a language tag');
+  if (!languages.includes(defaultLanguage)) throw invalid(languagePath, 'must be listed in languages');
+  return { fields, languages, defaultLanguage };
+}
+
 function collectionAt(name: string, value: Json): Collection {
-  const object = objectAt(value, '$', ['schema', 'model', 'from', 'rows'], ['fields', 'scope', 'outputs', 'pages']);
+  const object = objectAt(value, '$', ['schema', 'model', 'from', 'rows'], ['fields', 'scope', 'outputs', 'pages', 'delivery']);
   if (object.schema !== COLLECTION_SCHEMA) throw invalid('$.schema', `must be "${COLLECTION_SCHEMA}"`);
   refuseLater(object);
   return {
@@ -147,6 +183,7 @@ function collectionAt(name: string, value: Json): Collection {
     rows: rowsAt(object.rows, name, '$.rows'),
     scope: has(object, 'scope') ? scopeAt(object.scope, '$.scope') : null,
     outputs: has(object, 'outputs') ? outputsAt(object.outputs, '$.outputs') : [],
+    ...(has(object, 'delivery') ? { delivery: deliveryAt(object.delivery) } : {}),
   };
 }
 

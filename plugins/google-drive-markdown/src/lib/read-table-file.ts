@@ -68,7 +68,8 @@ export function tableFileRevision(entry: Pick<Entry, 'md5' | 'sha256'>): string 
  * bytes a retry finds may come from a file that left the folder since it was listed, so they are SOURCE_CHANGED
  * (retryable), and the next scan lists the file again.
  */
-async function download(session: Session, entry: Entry, maxBytes: number, op: OperationContext) {
+export async function downloadListedFile(session: Session, entry: Entry, maxBytes: number, op: OperationContext) {
+  checkListed(session, entry, maxBytes);
   const shown = session.safe.shownPath(entry.path, entry.id);
   const read = await downloadSettled(session.drive, op, entry, maxBytes, shown, session.settle);
   if (!read.settled || !matchesListing(entry, read.bytes)) {
@@ -80,8 +81,8 @@ async function download(session: Session, entry: Entry, maxBytes: number, op: Op
 async function readFound(session: Session, scan: Scan, request: ReadTableFileRequest, op: OperationContext) {
   checkNamed(session, request.path);
   const entry = fileAt(session, scan, request.path);
-  checkListed(session, entry, request.maxBytes);
-  const { bytes, revision } = await download(session, entry, request.maxBytes, op);
+
+  const { bytes, revision } = await downloadListedFile(session, entry, request.maxBytes, op);
   return { kind: 'ready', path: request.path, bytes, revision } as const;
 }
 

@@ -9,6 +9,8 @@
  * in the scan and served by readMedia unchanged. They are named by their content (`doc-media/<sha-256>.<ext>`
  * beside the document), so equal images are one file however often the documents of a folder use them.
  */
+import { convertCollectionDocument } from '@foliwake/google-docs/blocks';
+import { containsTemporaryAccessUrl } from '@foliwake/google-docs/urls';
 import { DOC_MIME } from '@foliwake/google-docs/drive';
 import { SourceFailure, isRecord } from '@foliwake/google-docs/http';
 import type {
@@ -89,19 +91,42 @@ export const docOrigin = (item: { doc?: { id: string } | null; nativeId: string 
   field: null,
 });
 
+/** A listed native document without page metadata or media, at its exact Drive version. */
+export async function readDocCollection(
+  session: Session, item: PageItem, maxBytes: number, op: OperationContext,
+) {
+  const revision = item.revision;
+  if (revision === null) throw docErrors.docWithoutVersion(item.label);
+  const { id, tab, tabId } = await readTab(session, item, revision, op);
+  await checkVersion(session, item, revision, op, true);
+  const converted = convertCollectionDocument({ documentId: id, tabId, tab, images: new Map(), blocks: null });
+  const [problem] = converted.errors;
+  if (problem) throw new SourceFailure(problem.code, docErrors.docConversion(item.label, problem.message, converted.errors.length - 1),
+    { fix: problem.fix, origin: problem.origin });
+  const bytes = new TextEncoder().encode(converted.markdown);
+  if (bytes.length > maxBytes) throw docErrors.docTooLarge(item.label, bytes.length, maxBytes);
+  if (session.safe.markdownLeaks(converted.markdown)) throw docErrors.docCredential(item.label);
+  if (containsTemporaryAccessUrl(converted.markdown)) throw docErrors.docTemporaryUrl(item.label);
+  return { bytes, revision };
+}
+
 /** The document's tab and images, read between two checks of its Drive version. */
 async function readDocument(session: Session, item: PageItem, request: PageRequest, op: OperationContext) {
+  const read = await readTab(session, item, request.expectedRevision, op);
+  const images = await acquireImages(item, read.tab, read.tabId, op);
+  await checkVersion(session, item, request.expectedRevision, op, true);
+  return { ...read, images };
+}
+
+async function readTab(session: Session, item: PageItem, revision: string | null, op: OperationContext) {
   const id = (item.doc as NonNullable<PageItem['doc']>).id;
-  await checkVersion(session, item, request.expectedRevision, op);
+  await checkVersion(session, item, revision, op);
   const query = 'includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS';
   const url = `${DOCS_DOCUMENTS}/${encodeURIComponent(id)}?${query}`;
   const doc = await session.drive.getJson(op, url, 'Google Docs document', { allow404: true });
   if (doc === null) throw docErrors.docGone(item.label);
   if (!isRecord(doc) || doc.documentId !== id) throw docErrors.docAnsweredForOther(item.label);
-  const { tab, tabId } = singleTab(item, doc);
-  const images = await acquireImages(item, tab, tabId, op);
-  await checkVersion(session, item, request.expectedRevision, op, true);
-  return { id, tab, tabId, images, doc };
+  return { id, ...singleTab(item, doc), doc };
 }
 
 /** Throws unless Drive still shows the document at the version it was listed with. */

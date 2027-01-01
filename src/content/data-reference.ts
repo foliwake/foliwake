@@ -106,6 +106,9 @@ export async function checkDataReference(input: DataReferenceInput): Promise<Dat
     return fail('CONTENT_DATA_PATH', `Data file path ${shown} contains a hidden file or folder.`, fix);
   }
   const source = segments.join('/');
+  if (settings.reservedRoots?.some((root) => source.toLowerCase().startsWith(`${root.toLowerCase()}/`))) {
+    return fail('CONTENT_DATA_IS_COLLECTION_INPUT', `${shown} belongs to a private collection document folder.`, 'Link to a public file outside the collection folder.');
+  }
   if (settings.reserved?.includes(source)) return collectionInput(shown);
   const extension = linkExtension(source);
   const pointer = await findExactFile(contentRoot, pointerPathOf(source).split('/'), names);

@@ -19,6 +19,7 @@ const ID_FIX = 'Add an `id:` line with lowercase letters, digits and hyphens.';
 /** What indexing collects while it walks the tree. */
 type Walk = {
   byPath: Map<string, RepositoryEntry>;
+  collectionDocuments: Map<string, RepositoryEntry>;
   submodules: string[];
   pages: PageItem[];
   committedArt: string[];
@@ -86,6 +87,10 @@ async function addEntry(
   context: { repository: RepositoryAccess; op: OperationContext; tools: SessionTools; driveArt: DriveArt | null },
 ): Promise<void> {
   const { repository, op, tools, driveArt } = context;
+  if (tools.collectionDocumentRoot(entry.path)) {
+    if (!isHidden(entry.path)) walk.collectionDocuments.set(entry.path, entry);
+    return;
+  }
   walk.byPath.set(entry.path, entry);
   const reserved = entry.path.startsWith(`${driveArt?.prefix}/`) || isArtFolderPath(entry.path);
   if (driveArt && entry.type === 'blob' && reserved) walk.committedArt.push(entry.path);
@@ -139,12 +144,12 @@ export async function indexFolder(
 ): Promise<Index> {
   const pin = await repository.pin();
   const entries = await repository.entries();
-  const walk: Walk = { byPath: new Map(), submodules: [], pages: [], committedArt: [], hiddenPages: 0 };
+  const walk: Walk = { byPath: new Map(), collectionDocuments: new Map(), submodules: [], pages: [], committedArt: [], hiddenPages: 0 };
   const context = { repository, op, tools, driveArt };
   for (const [index, entry] of entries.entries()) {
     await addEntry(walk, entry, index, context);
   }
-  const indexed = { pin, byPath: walk.byPath, submodules: walk.submodules, pages: walk.pages };
+  const indexed = { pin, byPath: walk.byPath, collectionDocuments: walk.collectionDocuments, submodules: walk.submodules, pages: walk.pages };
   logIndex(walk, indexed, op, tools, driveArt);
   return indexed;
 }

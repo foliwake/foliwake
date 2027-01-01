@@ -1,7 +1,7 @@
 # Structured content
 
-Some facts appear on many pages: a list of events, the names of places, the signs of a road code. Write them once,
-in a table, and let pages refer to them. Foliwake calls one row of such a table an **entity**.
+Some facts appear on many pages. Write them once in a table or a folder of documents, and let pages refer to them.
+Foliwake calls one structured record an **entity**.
 
 This page uses one example throughout: the history of how the map of Australia was divided into colonies. Its table
 of events has one row per event, with a key, a year and a title.
@@ -20,7 +20,7 @@ Foliwake content has four things. [Architecture and concepts](/guide/concepts#pa
 Three words go with entities:
 
 - A **model** says which fields an entity has, and their types. The developer writes it.
-- A **collection** is a named set of entities of one model, read from one table.
+- A **collection** is a named set of entities of one model, read from one input.
 - A **reference** like `events:queensland-1859` points at one entity from the text of a page.
 
 ## Turn it on {#turn-it-on}
@@ -73,7 +73,7 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 }
 ```
 
-- `from` names the source and the table file in it, or a [Google Sheet and its tab](#google-sheets).
+- `from` names the source and a [table file](#table), a [Google Sheet and its tab](#google-sheets), or a [folder of documents](#document-collections).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
   `"rows": { "when": { "field": "ready", "equals": true } }`. A row whose `ready` is `false` (or another value) is
   left out and not checked. A row that has values but no value in `ready` fails the sync, in CSV, JSON and Sheets
@@ -83,6 +83,95 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
   `"fields": { "title": "Title (en)" }`.
 
 `models/` and `collections/` hold only these files. Both folders travel with each code release and are never served.
+
+## Document collections {#document-collections}
+
+Set `from.documents` to read Markdown documents in a working folder. The model, row rules, public projection and page references are the same as for a table. Choose a dedicated root for the collection. Foliwake reserves the entire root before it finds pages or assigns page IDs, including documents with valid page front matter.
+
+The example uses a model of places with a string key, a localized text field `name`, an integer `elevation` and a private boolean `open`.
+
+```json
+{
+  "schema": "foliwake-collection/1",
+  "model": "place",
+  "from": {
+    "source": "content",
+    "path": "place-records",
+    "documents": {
+      "primaryLanguage": "en",
+      "languages": ["en", "fr"],
+      "metadata": { "elevation": "meters" },
+      "sections": { "name": { "en": "Name", "fr": "Nom" } },
+      "defaults": { "open": true }
+    }
+  },
+  "rows": { "when": { "field": "open", "equals": true } }
+}
+```
+
+For `content/place-records/stone-bridge/en.md`, `stone-bridge` becomes the record key. `fr.md` in the same folder provides the French fields.
+
+```markdown
+---
+meters: 304
+---
+
+# Name
+
+Stone Bridge
+```
+
+- Put one `<language>.md` per configured language in each record folder. The primary language supplies the shared YAML front matter. A translation with shared front matter is refused. Defaults apply once per record.
+- A section maps to a localized string or Markdown field. Its direct body ends at the next heading. A selector can be a heading title or an object such as `{ "heading": "Name", "depth": 1 }`. Use `headingStyle: "atx"` to delimit fields only with `#` headings.
+- List structural headings under `ignoreHeadings` by language. The body of an ignored heading must be empty unless its object selector includes `"allowContent": true`. Unknown headings, two headings for the same field, and missing required translations fail before preview. Optional sections can be absent.
+- Records use the sorted folder keys as row order. Matching the typed values, row order and model rules of a table gives the same collection version. Folder and table mappings still have separate derivation records.
+- Preview and publish read working folders directly. Git Markdown and Google Drive Markdown sources read the declared root during a full `foliwake source sync`. Google Drive Markdown also accepts native Google Docs when the source sets `docs: read` with `identity: file-id`. One native Doc supplies one language, named e.g. `en` or `en.md`. Use a single tab, heading styles for section names and the converter’s `page` metadata table when the primary document needs shared metadata. Collection content uses text fields and leaves inline media out.
+- A source snapshot keeps verified collection Markdown beside its page files. Preview and publish use the same snapshot for pages and collection input. Collection roots are excluded from page identity, routes and media. If a selected snapshot previously contained pages below a newly declared root, sync before opening it. Scoped and incremental sync read the full source for collections with document roots.
+- A reviewed publication keeps the collection version it previewed, and rollback restores the stored page binding. Applications can use a [keyed collection release](#keyed-collection-releases).
+
+## Keyed collection releases {#keyed-collection-releases}
+
+The independent collection publishing workflow is available for a configured site with `collections: {}` and at least one collection with a `delivery` declaration. These commands use that site's configured persistent store and selected source snapshots. For working-folder sources they use the current files.
+
+```sh
+foliwake collection release preview --site places
+foliwake collection release inspect --site places --release <preview-id> --collection places --key stone-bridge
+foliwake collection release publish --site places --release <preview-id> --expected-live none
+foliwake collection release rollback --site places --release <previous-live-id> --expected-live <current-live-id>
+foliwake collection release serve --site places --port 8083
+```
+
+For subsequent publishes, pass the current Live release ID to `--expected-live` to detect a change since review. `inspect` reads an exact Preview release and supports repeated `--key`, `--scope` and `--language`. The separate live lookup listener binds `127.0.0.1`. The ordinary site listeners do not serve this interface. An application can mount the Fetch handler or use a reverse proxy for the loopback listener and apply its own request authentication and rate limits.
+
+A trusted site can publish a collection for application lookup without publishing a page. Add `delivery` to a keyed collection's configuration.
+
+```json
+{
+  "fields": ["name", "elevation"],
+  "languages": ["en", "fr"],
+  "defaultLanguage": "en"
+}
+```
+
+The model and its row rule decide which records and fields may be projected. `delivery.fields` opts in specific public fields. A scoped collection's scope field must also be public. A scope identifies a record and confers no access. A caller supplies a declared language or uses the default. The response uses the model’s field names and allowed paths inside JSON-valued fields.
+
+The server module `src/collections/release-delivery.ts` provides the publisher and readers. The publisher takes the same checked site config and table reader used by page preview. It derives the configured collections, writes immutable per-language public projections, then advances a separate Preview head. `publish({ preview })` advances Live from that reviewed Preview release. `rollback({ release })` restores a retained Live release's projections. The page release and its routing are independent of these operations.
+
+```js
+const publisher = createCollectionReleasePublisher({ store, site: 'places' });
+const review = await publisher.preview({ config, tables });
+await publisher.publish({ preview: review.release });
+
+const live = createCollectionReleaseReader({ store, site: 'places' });
+const pinned = await live.pin();
+const result = await pinned.read({ collection: 'places', keys: ['b', 'missing', 'a'], language: 'fr' });
+```
+
+The response carries `release`, `version`, and `found`. Results follow the input order, including repeated keys and `null` entries for missing keys. One batch reads one projection artifact after the release is pinned. Each request accepts up to 100 keys. Use `pin({ release })` to resume a retained Live version. `version` identifies the public projection and does not change when only private fields change.
+
+An application backend can mount `createLiveCollectionLookup` as `POST /v1/collections/lookup` with the same body and an optional `release`. This handler reads Live only and serves no raw source, private fields, or Preview releases. A trusted authoring process can use `createCollectionPreviewReader` for its own Preview boundary. The application owns reader authentication and any access to data beyond the opted-in public projection.
+
+Collection and table input limits are unchanged. Each public language artifact has the same 5 MiB ceiling as one collection's derived rows, and one release can hold up to 64 MiB of projected artifacts. Live and Preview objects are stored in a site-scoped collection namespace. Historical pins follow at most 1,000 releases on their own channel. This implementation retains release history and adds no automated cleanup.
 
 ## The table {#table}
 
