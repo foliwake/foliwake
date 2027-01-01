@@ -23,7 +23,25 @@ interface VariantWork {
   artifacts: Map<string, MediaArtifact>;
 }
 
-/** Every variant of an inspected image, listed for upload, and the image described by them. */
+interface Candidate {
+  width: number;
+  artifact: MediaArtifact;
+}
+
+/** Candidates arrive in ascending width. A skipped file must never become the next comparison. */
+function lighterWidths(candidates: Candidate[]): Candidate[] {
+  const kept: Candidate[] = [];
+  let limit = Infinity;
+  for (const candidate of candidates.toReversed()) {
+    const size = candidate.artifact.bytes.byteLength;
+    if (size >= limit) continue;
+    kept.push(candidate);
+    limit = size;
+  }
+  return kept.reverse();
+}
+
+/** Register only the files the browser can choose, after every encode has succeeded. */
 async function variantsOf(
   work: VariantWork,
   source: SourceImage | MediaFailure,
@@ -31,8 +49,7 @@ async function variantsOf(
 ): Promise<MediaDescription> {
   const { cache, limits, resize, artifacts } = work;
   if (!source.ok) return { ok: false, code: source.code, message: source.message };
-  const srcset: ImageVariant[] = [];
-  const produced: MediaArtifact[] = [];
+  const candidates: Candidate[] = [];
   // A CDN resizes: one encode at the source width, the last of `widths`.
   const encoded = resize.by === 'cdn' ? source.widths.slice(-1) : source.widths;
   // Every width at once (bounded by the pixel budget); the first failing width, in order, is reported.
@@ -48,11 +65,14 @@ async function variantsOf(
     if ('ok' in variant) return { ok: false, code: variant.code, message: variant.message };
     count(variant.cached ? 'media.variants.cached' : 'media.variants.encoded');
     count('media.variants.bytes', variant.bytes.byteLength);
-    const name = `media/${variant.sha256}${source.ext}`;
-    produced.push({ key: name, bytes: variant.bytes, contentType: source.contentType });
-    srcset.push({ width, url: `/${name}` });
+    const key = `media/${variant.sha256}${source.ext}`;
+    candidates.push({ width, artifact: { key, bytes: variant.bytes, contentType: source.contentType } });
   }
-  for (const artifact of produced) if (!artifacts.has(artifact.key)) artifacts.set(artifact.key, artifact);
+  const srcset: ImageVariant[] = [];
+  for (const { width, artifact } of lighterWidths(candidates)) {
+    if (!artifacts.has(artifact.key)) artifacts.set(artifact.key, artifact);
+    srcset.push({ width, url: `/${artifact.key}` });
+  }
   const src = srcset[srcset.length - 1].url;
   if (resize.by === 'engine') return { ok: true, width: source.width, height: source.height, src, srcset };
   // A CDN resizes: srcset of its transform URLs of the one stored file, at the engine's widths.

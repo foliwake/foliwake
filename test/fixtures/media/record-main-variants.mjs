@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Records what an engine build makes of test/media/fixture-images.js (descriptions: oriented
-// size and every variant URL = SHA-256 of its bytes) into main-variants.json. The stored file was
-// made with the encoder before the variant cache (origin/main caed75b, the PR's base):
+// Records the oriented dimensions and content-addressed URLs offered by the publication provider for
+// test/media/fixture-images.js in main-variants.json.
 //
 //   node test/fixtures/media/record-main-variants.mjs <built engine checkout>
 //
@@ -37,7 +36,8 @@ try {
   const described = {};
   for (const name of images.keys()) described[name] = await media.describe(name);
   const out = path.join(path.dirname(fileURLToPath(import.meta.url)), 'main-variants.json');
-  await writeFile(out, `${JSON.stringify({ platform: `${process.platform}-${process.arch}`, versions, sources, described }, null, 1)}\n`);
+  const recorded = { platform: `${process.platform}-${process.arch}`, versions, sources, described };
+  await writeFile(out, `${JSON.stringify(recorded, null, 1)}\n`);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

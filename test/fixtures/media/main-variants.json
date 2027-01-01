@@ -64,10 +64,6 @@
    "src": "/media/589e4d21bfa8711799f4c7ebb45bec462f6962ddef27ccd3aeb00ec6f13bceed.webp",
    "srcset": [
     {
-     "width": 480,
-     "url": "/media/bf7b241a0b92354ea1ae1b250fdfdcd20c78f3061cf90deacb9d314d4caaa791.webp"
-    },
-    {
      "width": 500,
      "url": "/media/589e4d21bfa8711799f4c7ebb45bec462f6962ddef27ccd3aeb00ec6f13bceed.webp"
     }

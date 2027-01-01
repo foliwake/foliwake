@@ -18,7 +18,8 @@ after(async () => {
   for (const dir of temps) await rm(dir, { recursive: true, force: true });
 });
 
-const solid = (width, height) => sharp({ create: { width, height, channels: 3, background: { r: 10, g: 120, b: 200 } } });
+const solid = (width, height) =>
+  sharp({ create: { width, height, channels: 3, background: { r: 10, g: 120, b: 200 } } });
 
 async function site(files) {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'foliwake-img-variants-'));
@@ -71,15 +72,28 @@ test('hero and Markdown images: fixed attribute order, src = largest, oriented w
   const home = page(built, 'index.md');
   assert.ok(
     home.body.includes(
-      '<img data-field="image" src="/media/img/wide.jpg?w=2000" srcset="/media/img/wide.jpg?w=480 480w, /media/img/wide.jpg?w=960 960w, /media/img/wide.jpg?w=1600 1600w, /media/img/wide.jpg?w=2000 2000w" sizes="(max-width: 68rem) 100vw, 68rem" width="2000" height="800" alt="Picture" fetchpriority="high">',
+      '<img data-field="image" src="/media/img/wide.jpg?w=2000" srcset="/media/img/wide.jpg?w=480 480w, ' +
+        '/media/img/wide.jpg?w=960 960w, /media/img/wide.jpg?w=1600 1600w, /media/img/wide.jpg?w=2000 2000w" ' +
+        'sizes="(max-width: 68rem) 100vw, 68rem" width="2000" height="800" alt="Picture" fetchpriority="high">',
     ),
     home.body,
   );
-  assert.deepEqual(home.media.map((m) => [m.source, m.width]), [['img/wide.jpg', 480], ['img/wide.jpg', 960], ['img/wide.jpg', 1600], ['img/wide.jpg', 2000]]);
+  assert.deepEqual(
+    home.media.map((m) => [m.source, m.width]),
+    [
+      ['img/wide.jpg', 480],
+      ['img/wide.jpg', 960],
+      ['img/wide.jpg', 1600],
+      ['img/wide.jpg', 2000],
+    ],
+  );
   assert.deepEqual(home.images, ['img/wide.jpg']);
   const md = page(built, 'md.md');
   assert.ok(
-    md.body.includes('<img src="/media/img/rotated.jpg?w=100" srcset="/media/img/rotated.jpg?w=100 100w" sizes="(max-width: 68rem) 100vw, 68rem" width="100" height="300" alt="A picture" fetchpriority="high">'),
+    md.body.includes(
+      '<img src="/media/img/rotated.jpg?w=100" srcset="/media/img/rotated.jpg?w=100 100w" ' +
+        'sizes="(max-width: 68rem) 100vw, 68rem" width="100" height="300" alt="A picture">',
+    ),
     md.body,
   );
   // buildSite with the default local provider writes nothing to the cache.
@@ -110,19 +124,31 @@ test('CONTENT_IMAGE_DECODE and CONTENT_IMAGE_TOO_LARGE are errors at the image p
   assert.deepEqual(hero.images, ['img/broken.jpg'], 'still a page input');
   const md = page(built, 'md.md');
   assert.equal(md.body, null);
-  assert.deepEqual(md.diagnostics.map((d) => [d.line, d.column, d.code, d.severity]), [[9, 1, 'CONTENT_IMAGE_TOO_LARGE', 'error']]);
+  assert.deepEqual(
+    md.diagnostics.map((d) => [d.line, d.column, d.code, d.severity]),
+    [[9, 1, 'CONTENT_IMAGE_TOO_LARGE', 'error']],
+  );
 });
 
 test('GIF renders as one original-size variant', async () => {
   const cwd = await site({ 'md.md': markdownPage('a.gif'), 'a.gif': await solid(1800, 90).gif().toBuffer() });
   const md = page(await buildSite({ cwd }), 'md.md');
-  assert.ok(md.body.includes('<img src="/media/a.gif?w=1800" srcset="/media/a.gif?w=1800 1800w" sizes="(max-width: 68rem) 100vw, 68rem" width="1800" height="90" alt="A picture" fetchpriority="high">'), md.body);
+  assert.ok(
+    md.body.includes(
+      '<img src="/media/a.gif?w=1800" srcset="/media/a.gif?w=1800 1800w" sizes="(max-width: 68rem) 100vw, ' +
+        '68rem" width="1800" height="90" alt="A picture">',
+    ),
+    md.body,
+  );
 });
 
 test('images lists referenced local images for unrendered pages without reading them', async () => {
   const cwd = await site({
     'index.md': heroPage('./img/hero.jpg'),
-    'md.md': `---\nid: md\npath: /md\ntitle: Md\n---\n\n# Md\n\n![a](./img/z.png) ![b][ref] ![c](https://example.com/x.png) ![d](../outside.jpg) ![e](./img/z.png) ![f](x.svg)\n\n[ref]: img/a.webp\n`,
+    'md.md':
+      `---\nid: md\npath: /md\ntitle: Md\n---\n\n# Md\n\n` +
+      `![a](./img/z.png) ![b][ref] ![c](https://example.com/x.png) ` +
+      `![d](../outside.jpg) ![e](./img/z.png) ![f](x.svg)\n\n[ref]: img/a.webp\n`,
     // No image files exist: nothing is read for unrendered pages.
   });
   const unrendered = await buildSite({ cwd, renderPages: () => false });

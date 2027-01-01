@@ -38,7 +38,11 @@ async function addGallery(ws) {
   await mkdir(path.join(ws, 'content', 'gallery'), { recursive: true });
   for (const [name, bytes] of images) await writeFile(path.join(ws, 'content', 'gallery', name), bytes);
   const figures = [...images.keys()].map((name) => `![${name}](gallery/${name})`).join('\n\n');
-  await writeFile(path.join(ws, 'content', 'gallery.md'), `---\nid: gallery\npath: /gallery\ntitle: Gallery\n---\n\n# Gallery\n\nText: ${LOOKALIKE} 480w. A [link](${LOOKALIKE}).\n\n${figures}\n`);
+  await writeFile(
+    path.join(ws, 'content', 'gallery.md'),
+    `---\nid: gallery\npath: /gallery\ntitle: Gallery\n---\n\n# Gallery\n\n` +
+      `Text: ${LOOKALIKE} 480w. A [link](${LOOKALIKE}).\n\n${figures}\n`,
+  );
   return images.size;
 }
 
@@ -55,11 +59,21 @@ async function serve(store, channel) {
   closers.push(() => new Promise((resolve) => server.close(resolve)));
   return (pathname, host = 'localhost') =>
     new Promise((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port: server.address().port, path: pathname, headers: { host: `${host}:${server.address().port}` } }, (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
-      });
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: server.address().port,
+          path: pathname,
+          headers: { host: `${host}:${server.address().port}` },
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () =>
+            resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }),
+          );
+        },
+      );
       req.on('error', reject);
       req.end();
     });
@@ -74,14 +88,15 @@ function assertPreviewImages(html, images) {
   for (const tag of imgTags(html)) {
     const src = attr(tag, 'src');
     assert.match(src, /^\/media\/[0-9a-f]{64}\.\w+$/);
-    for (const candidate of attr(tag, 'srcset').split(', ')) assert.equal(candidate.split(' ')[0], src, 'every preview candidate is the one stored file');
+    for (const candidate of attr(tag, 'srcset').split(', '))
+      assert.equal(candidate.split(' ')[0], src, 'every preview candidate is the one stored file');
   }
 }
 
 const imgTags = (html) => html.match(/<img [^>]*>/g) ?? [];
 const attr = (tag, name) => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1];
 
-test('cdn: one encode per image; live srcset is CDN transform URLs, src the own file; preview serves own URLs; publish matches the review', async () => {
+test('CDN resize stores one file, serves it in preview and offers transforms on live', async () => {
   const { ws, store, publisher } = await setup({ imageResize: RESIZE });
   const images = await addGallery(ws);
 
@@ -96,9 +111,15 @@ test('cdn: one encode per image; live srcset is CDN transform URLs, src the own 
     assert.equal(page.status, 200, pathname);
     assertPreviewImages(page.text, images);
   }
-  assert.equal((await preview('/gallery.plain.html')).headers['content-security-policy'], PLAIN_CSP, 'preview serves own URLs only');
+  assert.equal(
+    (await preview('/gallery.plain.html')).headers['content-security-policy'],
+    PLAIN_CSP,
+    'preview serves own URLs only',
+  );
 
-  const published = await counted(() => publisher.publish({ pages: ['gallery'], requestedBy: 'owner', expect: { preview: previewRef.site_release } }));
+  const published = await counted(() =>
+    publisher.publish({ pages: ['gallery'], requestedBy: 'owner', expect: { preview: previewRef.site_release } }),
+  );
   assert.equal(published.result.state, 'committed', JSON.stringify(published.result));
   const { cr } = await live(store);
   const entry = Object.values(cr.entries).find((e) => e.page_id === 'gallery');
@@ -125,7 +146,10 @@ test('cdn: one encode per image; live srcset is CDN transform URLs, src the own 
     const width = Number(attr(tag, 'width'));
     const isGif = src.endsWith('.gif');
     const widths = isGif ? [width] : [...[480, 960, 1600].filter((w) => w < width), width];
-    assert.equal(attr(tag, 'srcset'), widths.map((w) => `${CDN}/cdn-cgi/image/width=${w},${OPTIONS}${src} ${w}w`).join(', '));
+    assert.equal(
+      attr(tag, 'srcset'),
+      widths.map((w) => `${CDN}/cdn-cgi/image/width=${w},${OPTIONS}${src} ${w}w`).join(', '),
+    );
   }
   assert.equal(count(livePage.text, `Text: ${LOOKALIKE} 480w.`), 1);
   assert.equal(count(livePage.text, `href="${LOOKALIKE}"`), 1);
@@ -141,8 +165,17 @@ test('cdn: branch preview hosts serve own image URLs too', async () => {
   const code = await publisher.prepareCode({ requestedBy: 'test' });
   assert.equal(code.state, 'done', JSON.stringify(code));
   publisher.close();
-  const branches = await createBranchManager({ store, dbPath: path.join(ws, '.foliwake-branches', 'branches.sqlite'), defaultBranch: 'main' });
-  const selected = await branches.select({ branch: 'feature/media', codeRelease: code.codeRelease, sourceRevision: code.sourceRevision, requestedBy: 'test' });
+  const branches = await createBranchManager({
+    store,
+    dbPath: path.join(ws, '.foliwake-branches', 'branches.sqlite'),
+    defaultBranch: 'main',
+  });
+  const selected = await branches.select({
+    branch: 'feature/media',
+    codeRelease: code.codeRelease,
+    sourceRevision: code.sourceRevision,
+    requestedBy: 'test',
+  });
   assert.equal(selected.state, 'done', JSON.stringify(selected));
   const host = `${branchLabel('feature/media')}.localhost`;
   const preview = await serve(store, 'preview');
@@ -169,20 +202,25 @@ test('cdn: a reviewed preview is refused for publication after the mode or the C
   }
 });
 
-test('engine (default): every width is encoded and srcset lists the own files', async () => {
+test('engine (default): encode every width and store the ones that save bytes', async () => {
   const { ws, store, publisher } = await setup();
   await addGallery(ws);
   const published = await counted(() => publisher.publish({ pages: ['gallery'], requestedBy: 'owner' }));
   assert.equal(published.result.state, 'committed');
   const { cr } = await live(store);
   const entry = Object.values(cr.entries).find((e) => e.page_id === 'gallery');
-  assert.equal(published.encoded, entry.media.length);
-  assert.ok(entry.media.length > 6, 'smaller widths are files of their own');
+  assert.equal(published.encoded, 11);
+  assert.equal(entry.media.length, 10, 'the 480 px WebP is heavier than the 500 px file');
+  assert.equal(entry.media.filter((key) => key.endsWith('.webp')).length, 1);
   const liveGet = await serve(store, 'live');
   const page = await liveGet('/gallery');
   assert.equal(count(page.text, '/cdn-cgi/'), 2, 'only the author text and link');
   assert.equal(entry.metadata.image_cdn, undefined);
-  assert.equal((await liveGet('/gallery.plain.html')).headers['content-security-policy'], PLAIN_CSP, 'no CDN: self only');
+  assert.equal(
+    (await liveGet('/gallery.plain.html')).headers['content-security-policy'],
+    PLAIN_CSP,
+    'no CDN: self only',
+  );
   assert.equal(count(page.text, `href="${LOOKALIKE}"`), 1);
   publisher.close();
 });

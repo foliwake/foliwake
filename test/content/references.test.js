@@ -113,7 +113,7 @@ describe('resolution and HTML', () => {
     assert.equal(
       page.body,
       '<h1>T</h1>\n<p>A <img class="ref ref-sign" data-ref="sign:2.3" src="/references/sign/ge/2.3.svg" ' +
-        'alt="Пересадка в малый горшок" title="2.3" width="700" height="700" fetchpriority="high">, ' +
+        'alt="Пересадка в малый горшок" title="2.3" width="700" height="700">, ' +
         '<img class="ref ref-sign" data-ref="sign:2.3" src="/references/sign/ge/2.3.svg" ' +
         'alt="Метка «Не переливать»" title="2.3" width="700" height="700" loading="lazy" decoding="async">, ' +
         '<span class="ref ref-law" data-ref="law:article_29_10" title="Полив">Зелёный и жёлтый</span> and ' +

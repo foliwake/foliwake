@@ -140,7 +140,7 @@ everything interactive; Foliwake handles the content, and neither carries the ot
 
 ## Performance
 
-Pages arrive as complete HTML, pictures come in several sizes and below the first section load lazily, and code
+Pages arrive as complete HTML. The browser chooses a picture size and can defer pictures farther down the page. Code
 and pictures are cached for good. That is a good basis for fast pages, but the result depends on the site's own
 blocks, fonts and scripts.
 

@@ -157,7 +157,11 @@ Stored as `content-releases/cr_example_01.json`.
 
 - Keys of `entries` are normalized URL paths. `page_id` values MUST be unique within a release; duplicate IDs or paths make the release invalid (shared assumption, brief §4).
 - `body` names a blob under `blobs/sha256/`. The body is code-independent: it contains no `/code/...` URL and no page shell (section 7).
-- `media` lists the published media keys the body references, so publish can copy them and audits can find them. With the site setting `media.resize: "cdn"` a body also references CDN transform URLs of those files in `srcset`; they are not keys and are not listed, and the entry's `metadata.image_cdn` names their origin (only on such entries, so others keep their digests; content-components.md §4.2).
+- `media` lists published media keys for copying and auditing. For engine resizing, only widths retained under
+  content-components.md §4.2 are uploaded and listed, including in `metadata.image_srcset` for a page image.
+  A smaller encode that saves no bytes can still exist in the local cache. With `media.resize: "cdn"`, only
+  the stored file has a key. The transform URLs in `srcset` use the origin recorded in `metadata.image_cdn`.
+  Existing entries and URLs remain valid. An unselected page keeps its stored widths and loading hints.
 - **Page image amendment (2026-12-30).** An entry of a page with a page image, named or chosen (content-components.md
   §2.2), has beside `metadata.image` its candidates, `metadata.image_srcset`: `[{width, url}, …]`, widths ascending, as
   the media provider describes the picture. The URLs are the engine's own `/media/<sha256>.<ext>`, or those of the CDN

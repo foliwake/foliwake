@@ -93,7 +93,7 @@ test(MEDIA_OBJECT_TEST, async (t) => {
     await bodyOf(store, entry),
     new RegExp(
       `<img class="ref ref-tag" data-ref="tag:2.3" src="/media/${hex}\\.svg" alt="Бирка" title="2.3" ` +
-        'width="700" height="700" fetchpriority="high">',
+        'width="700" height="700">',
     ),
   );
   assert.equal((await store.get(key)).body.toString('utf8'), SVG, "the release file's own bytes");

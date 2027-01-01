@@ -387,7 +387,9 @@ Without `pageImage: first`, a page without `image` has no picture here.
 #### Smaller sizes for small cards {#catalogue-srcset}
 
 `image.src` is the largest size of the picture, which is too much for a small card. Add `image.srcset` to `properties`,
-and the row also has every size: 480, 960 and 1600 pixels wide where the picture is wider than that, and its own width.
+and the row lists the sizes offered for that picture. Foliwake considers 480, 960 and 1600 px below the picture's
+own width and always includes its own width. With engine resizing, a smaller size must save bytes over the next
+larger one offered.
 A small picture and a GIF have one.
 
 ```json

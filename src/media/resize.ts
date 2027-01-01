@@ -3,7 +3,7 @@
 // code:
 //   - `engine` (default): Foliwake encodes those of 480, 960 and 1600 px that
 //     are below the source width, plus the source width (a GIF: the source
-//     width only); `srcset` lists those files.
+//     width only). Publication omits smaller files that save no bytes.
 //   - `cdn`: a CDN (Cloudflare Images on `cdnBase`) resizes. Foliwake encodes
 //     each image once, at its source width (metadata stripped, decode
 //     validated), and `srcset` lists CDN transform URLs of that one file at
@@ -20,8 +20,8 @@ const ENGINE_RESIZE: ImageResize = Object.freeze({ by: 'engine' });
 
 /**
  * How browsers load content images (`media.loading`, src/content/render.ts applyImageLoading):
- *   - `lazy` (default): images outside the first section of a page get `loading="lazy"` and
- *     `decoding="async"`; the very first image of the page gets `fetchpriority="high"`.
+ *   - `lazy` (default): keep the opening eager and give at most one substantial content picture
+ *     high priority (image-loading.ts).
  *   - `eager`: no loading attributes at all (the browser default: every image is fetched while
  *     the HTML is parsed). For hosts that need every image at once, e.g. offline copies.
  */
@@ -34,7 +34,8 @@ export interface RawMediaSetting {
   loading?: ImageLoading;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Problems of `sites[i].media` (absent is the default). Messages start with the quoted field. */
 export function mediaSettingProblems(value: unknown): string[] {
@@ -43,8 +44,10 @@ export function mediaSettingProblems(value: unknown): string[] {
   const problems = Object.keys(value)
     .filter((key) => key !== 'resize' && key !== 'cdnBase' && key !== 'loading')
     .map((key) => `unknown key "media.${key}"`);
-  if (value.loading !== undefined && value.loading !== 'lazy' && value.loading !== 'eager') problems.push('"media.loading" must be "lazy" or "eager"');
-  if (value.resize !== undefined && value.resize !== 'engine' && value.resize !== 'cdn') problems.push('"media.resize" must be "engine" or "cdn"');
+  if (value.loading !== undefined && value.loading !== 'lazy' && value.loading !== 'eager')
+    problems.push('"media.loading" must be "lazy" or "eager"');
+  if (value.resize !== undefined && value.resize !== 'engine' && value.resize !== 'cdn')
+    problems.push('"media.resize" must be "engine" or "cdn"');
   if (value.resize === 'cdn') {
     const base = cdnOrigin(value.cdnBase);
     if (!base.ok) problems.push(`"media.cdnBase" ${base.problem}`);

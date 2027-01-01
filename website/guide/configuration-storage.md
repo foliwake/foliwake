@@ -77,9 +77,29 @@ The storage of a site that has a [media catalog](/guide/media#before-you-begin) 
 
 The optional local Varnish cache runs with `pnpm cache:up -- --config <file>` and stops with `pnpm cache:down`. Preview traffic is never cached. For a server installation, see [install with Docker](/guide/docker-installation). The configuration dashboard runs with `pnpm foliwake admin --port 0` and listens on loopback. It provides configuration, source checks, preview, selected-page publication and new code releases. Sign in with an e-mail link; on your own computer, create your account once with `pnpm foliwake account bootstrap --email you@example.com --public-origin http://127.0.0.1:<port>`, using the port the dashboard printed, and open the link it prints. See [accounts, roles and sign-in](/guide/accounts). Keep sign-in links private. Explicit `previewUrl` and `liveUrl` settings control the links shown to authors; an external preview URL is not proof of access protection. `liveUrl` also gives every live page its canonical link ([site settings](/reference/site-settings#the-site-s-public-address)).
 
-Images are resized by Foliwake by default: every published image is stored at its original width and at those of 480, 960 and 1600 px that are smaller (a GIF at its original width only), which works with any storage and cache. A site behind an image CDN can set `"media": {"resize": "cdn", "cdnBase": "https://media.example.com"}` (or choose «Resized by a CDN» under Settings › Images): Foliwake then stores each image once, at its original width (metadata still stripped, every image still checked), and live pages ask Cloudflare Images on that host for the same widths. Preview pages keep using Foliwake's own image. Cloudflare's free plan includes 5,000 unique transformations a month; each image counts once per width it lists (one to four) and output format.
+### Picture sizes and loading
 
-Content images load lazily by default (`"media": {"loading": "lazy"}`, the same as leaving it out): the images of a page's first section keep the browser's normal loading, and the first of them also gets `fetchpriority="high"`; every later image gets `loading="lazy" decoding="async"`, so the browser fetches it only when it comes near the screen. A page without sections (no `authoring: blocks-v3`) keeps only its first image eager. Set `"media": {"loading": "eager"}` (it combines with `resize`; or `foliwake site set media.loading eager`) for a host that needs every image while the HTML loads, such as an offline copy: the pages then carry no loading attributes at all. The setting applies to pages prepared after the change, in preview and live, in the full page and in `.plain.html` alike; `foliwake dev` always uses the default.
+By default, Foliwake saves a fresh copy at the picture's own width. It tries 480, 960 and 1600 px where smaller
+and keeps each size only if it saves bytes over the next larger size offered. For example, a 960 px copy may cost
+more than the 1440 px copy. In that case the browser can choose 1440 px instead. A GIF keeps just its own size.
+`foliwake dev` makes sizes on demand, so use a preview to check which sizes will go live.
+
+With an image CDN, choose **Resized by a CDN** under Settings › Images or set
+`"media": {"resize": "cdn", "cdnBase": "https://media.example.com"}`. Foliwake checks each picture, strips metadata
+and stores it once at its own width. Live pages offer all applicable widths from Cloudflare Images without
+comparing file sizes. Preview uses the stored picture. Each width and output format counts as a separate
+transformation.
+
+By default, all pictures in the first section load immediately. Foliwake gives high priority to the first content
+picture at least 480 px wide and 180 px tall in the first two sections. It loads immediately even after a text-only
+opening. Decorations, placeholders and inline references do not qualify. Without sections, the first image loads
+immediately and the search for a qualifying picture covers the whole page. Other pictures load as they approach
+the screen.
+
+Set `"media": {"loading": "eager"}` or run `foliwake site set media.loading eager` for an offline copy that needs
+every picture immediately. This removes all loading hints. The default is `lazy`, also used by `foliwake dev`.
+Both settings work with either resizing mode. Prepare a fresh preview and publish affected pages again to update
+their sizes and hints, including in `.plain.html`.
 
 ## See what pages use in storage {#storage-graph}
 
