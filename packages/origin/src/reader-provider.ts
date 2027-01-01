@@ -33,7 +33,7 @@ export interface ReaderProvider {
 
 /** How long a page waits for the provider. */
 export const READER_TIMEOUT_MS = 2000;
-/** How many pages wait for one provider at once. Any more get the public version without a question. */
+/** How many requests of one site wait for its provider at once. Any more get the public version without a question. */
 export const MAX_WAITING_READERS = 500;
 
 /** `problem`: why a provider that should have known did not say; null for an ordinary yes or no. */
@@ -93,13 +93,8 @@ interface Waiting {
   isTold: boolean;
 }
 
-const waitingFor = new WeakMap<ReaderProvider, Waiting>();
-
-function waitingOf(provider: ReaderProvider): Waiting {
-  const waiting = waitingFor.get(provider) ?? { count: 0, isTold: false };
-  waitingFor.set(provider, waiting);
-  return waiting;
-}
+/** By site, while anything waits: a provider of several sites gives each of them its own limit. */
+const waitingFor = new Map<string, Waiting>();
 
 function tooMany(waiting: Waiting): ReaderDecision {
   const problem = waiting.isTold
@@ -115,9 +110,10 @@ export async function readerHolds(
   right: string,
   request: Omit<ReaderRequest, 'signal'>,
 ): Promise<ReaderDecision> {
-  const waiting = waitingOf(provider);
+  const waiting = waitingFor.get(request.site) ?? { count: 0, isTold: false };
   if (waiting.count >= MAX_WAITING_READERS) return tooMany(waiting);
   waiting.count += 1;
+  waitingFor.set(request.site, waiting);
   try {
     return decide(await answerInTime(provider, request), right);
   } catch {
@@ -125,5 +121,6 @@ export async function readerHolds(
   } finally {
     waiting.count -= 1;
     if (waiting.count <= MAX_WAITING_READERS / 2) waiting.isTold = false;
+    if (waiting.count === 0) waitingFor.delete(request.site);
   }
 }

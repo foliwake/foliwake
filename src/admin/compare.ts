@@ -19,7 +19,8 @@ import { createRawReader } from '@foliwake/versioned-repository/foliwake-records
 import { abortableStore, describeFailure } from './checks.js';
 import { isObject } from './config-file.js';
 import { ApiError } from './errors.js';
-import { type Channel, type Entry, channel, sameEntry } from './release.js';
+import { type Entry, sameEntry } from './release-entry.js';
+import { type Channel, channel } from './release.js';
 
 /** Bytes of extracted text returned per side (UTF-8); longer text is cut and flagged. */
 export const COMPARE_TEXT_MAX_BYTES = 256 * 1024;

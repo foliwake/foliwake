@@ -11,7 +11,7 @@ import type { PageMapping } from '../../content/page-mapping.js';
 import { createPublishMediaProvider } from '../../media/index.js';
 import { type SourceConfig, ownsPath } from '../../sources/config.js';
 import { type MappingRule, pageMapperOf, parseMappings } from '../../sources/mappings.js';
-import { documentPageIds } from '../../sources/snapshot-manifest.js';
+import { documentsOf } from '../../sources/snapshot-manifest.js';
 import {
   findSource,
   isWorkingFolder,
@@ -108,7 +108,7 @@ async function treeOf(config: CheckedSite, source: SourceConfig): Promise<Source
   const { snapshot } = selection;
   const manifest = await readManifest(config, source.id, snapshot);
   const root = snapshotFilesDir(config, source.id, snapshot);
-  return { root, snapshot, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) };
+  return { root, snapshot, rules: manifest.mappings ?? [], pageIds: documentsOf(manifest).pageIds };
 }
 
 function rowOf(document: string, before: Compiled, after: Compiled): Row {

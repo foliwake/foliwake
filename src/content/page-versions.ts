@@ -21,8 +21,8 @@ type WrittenPage = Omit<ReadPage, 'sectionLayout'>;
 
 /** Compiles the body of a page, or both bodies. `result.body` stays null when the page has an error. */
 export async function compilePageBody(page: WrittenPage, { readers, ...options }: CompileOptions): Promise<void> {
-  const { tree, text, dialect, result, report } = page;
-  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, report });
+  const { tree, text, dialect, result, isConverted, report } = page;
+  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, isConverted, report });
   const read: ReadPage = { ...page, sectionLayout: dialect === 'blocks-v3' ? takeSections(page) : null };
   const closed = access === null ? null : closedRanges(read, access);
   if (access !== null && closed !== null) return compileVersions(read, closed, access.right, options);
