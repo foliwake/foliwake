@@ -3,9 +3,17 @@
 import type { ContentEntry } from './records.js';
 import { PublishError } from './errors.js';
 
-/** The entries without soft-check problems (the code's rules apply to these; the others never go live). */
-export function withoutProblems(entries: Readonly<Record<string, ContentEntry>>): Record<string, ContentEntry> {
-  return Object.fromEntries(Object.entries(entries).filter(([, entry]) => (entry.metadata.problems ?? []).length === 0));
+type Entries = Readonly<Record<string, ContentEntry>>;
+
+const hasProblems = ({ metadata }: ContentEntry): boolean => (metadata.problems ?? []).length > 0;
+
+/**
+ * The entries without soft-check problems (the code's rules apply to these; the others never go live). `pages`: the
+ * entries as a list, when the caller has it. A release without problems is given back as it is: one look at each page.
+ */
+export function withoutProblems(entries: Entries, pages: readonly ContentEntry[] = Object.values(entries)): Entries {
+  if (!pages.some(hasProblems)) return entries;
+  return Object.fromEntries(Object.entries(entries).filter(([, entry]) => !hasProblems(entry)));
 }
 
 export function refuseEntriesWithProblems(entries: Readonly<Record<string, ContentEntry>>): void {

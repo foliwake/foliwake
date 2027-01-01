@@ -14,7 +14,7 @@ import type { CodeReleaseId, ContentEntry } from './records.js';
 import type { PublisherSteps } from './step-types.js';
 
 type Entries = Readonly<Record<string, ContentEntry>>;
-type ClosedPage = { path: string; pageId: string; right: string };
+type ClosedPage = ContentEntry & Required<Pick<ContentEntry, 'full'>>;
 
 /** What the rule reads of a code release. */
 export interface ReaderCode {
@@ -29,23 +29,22 @@ export const readerCodeOf = ({ id, readers, shell }: CodeArtifact): ReaderCode =
   chrome: shell.chrome,
 });
 
-function closedPagesOf(entries: Entries): ClosedPage[] {
-  return Object.entries(entries).flatMap(([path, { page_id: pageId, full }]) =>
-    full === undefined ? [] : [{ path, pageId, right: full.right }],
-  );
-}
+const isClosed = (page: ContentEntry): page is ClosedPage => page.full !== undefined;
+
+/** One look at each page of a release: most releases have no closed page, and pay for nothing more. */
+const closedPagesOf = (pages: readonly ContentEntry[]): ClosedPage[] => pages.filter(isClosed);
 
 const nothingChanged = 'Nothing was changed.';
 
 function refuse(code: PublishErrorCode, pages: readonly ClosedPage[], message: string): never {
-  const ids = pages.map(({ pageId }) => pageId).sort();
+  const ids = pages.map(({ page_id: pageId }) => pageId).sort();
   throw new PublishError(code, `Page(s) ${named(ids)} ${message} ${nothingChanged}`);
 }
 
 function refuseRights(pages: readonly ClosedPage[], { id, readers }: ReaderCode): void {
-  const unfit = pages.filter(({ right }) => right !== readers?.right);
+  const unfit = pages.filter(({ full }) => full.right !== readers?.right);
   if (unfit.length === 0) return;
-  const { right } = unfit[0];
+  const { right } = unfit[0].full;
   if (readers === undefined) {
     refuse(
       'ACCESS_NOT_CONFIGURED',
@@ -62,9 +61,9 @@ function refuseRights(pages: readonly ClosedPage[], { id, readers }: ReaderCode)
   );
 }
 
-function refuseFragments(pages: readonly ClosedPage[], entries: Entries, { id, chrome }: ReaderCode): void {
-  const fragments = fragmentPaths(chrome, entries);
-  const shared = pages.filter(({ path }) => fragments.has(path));
+function refuseFragments(entries: Entries, { id, chrome }: ReaderCode): void {
+  const fragments = [...fragmentPaths(chrome, entries)].filter((path) => Object.hasOwn(entries, path));
+  const shared = closedPagesOf(fragments.map((path) => entries[path]));
   if (shared.length === 0) return;
   refuse(
     'ACCESS_UNSUPPORTED',
@@ -74,12 +73,22 @@ function refuseFragments(pages: readonly ClosedPage[], entries: Entries, { id, c
   );
 }
 
-/** Refuses the entries of a release whose closed pages do not fit `code`. */
-export function refuseReaderPages(entries: Entries, code: ReaderCode): void {
-  const pages = closedPagesOf(entries);
+function refuseUnfit(pages: readonly ClosedPage[], entries: Entries, code: ReaderCode): void {
   if (pages.length === 0) return;
   refuseRights(pages, code);
-  refuseFragments(pages, entries, code);
+  refuseFragments(entries, code);
+}
+
+/**
+ * Refuses the entries of a release whose closed pages do not fit `code`. `pages`: the entries as a list, when the caller
+ * has it.
+ */
+export function refuseReaderPages(
+  entries: Entries,
+  code: ReaderCode,
+  pages: readonly ContentEntry[] = Object.values(entries),
+): void {
+  refuseUnfit(closedPagesOf(pages), entries, code);
 }
 
 const PREVIEW_ON_OTHER_CODE =
@@ -88,11 +97,14 @@ const PREVIEW_ON_OTHER_CODE =
 
 /** The same rule for entries whose code is known by its ID. A release without closed pages reads nothing for it. */
 export function readerRules({ policyOf, chromeOf }: Pick<PublisherSteps, 'policyOf' | 'chromeOf'>) {
-  async function checkReaderPages(entries: Entries, id: CodeReleaseId): Promise<void> {
-    if (closedPagesOf(entries).length === 0) return;
+  async function checkPages(pages: readonly ClosedPage[], entries: Entries, id: CodeReleaseId): Promise<void> {
+    if (pages.length === 0) return;
     const [{ readers }, chrome] = await Promise.all([policyOf(id), chromeOf(id)]);
-    refuseReaderPages(entries, { id, readers, chrome });
+    refuseUnfit(pages, entries, { id, readers, chrome });
   }
+
+  const checkReaderPages = (entries: Entries, id: CodeReleaseId): Promise<void> =>
+    checkPages(closedPagesOf(Object.values(entries)), entries, id);
 
   /**
    * The entries of a preview: `compiled` is the code they are for, `recorded` the one its release names. Listeners are
@@ -102,8 +114,8 @@ export function readerRules({ policyOf, chromeOf }: Pick<PublisherSteps, 'policy
     entries: Entries,
     { compiled, recorded }: { compiled: CodeReleaseId; recorded: CodeReleaseId },
   ): Promise<void> {
-    await checkReaderPages(entries, compiled);
-    const pages = closedPagesOf(entries);
+    const pages = closedPagesOf(Object.values(entries));
+    await checkPages(pages, entries, compiled);
     if (pages.length === 0 || compiled === recorded) return;
     const { readers } = await policyOf(recorded);
     if (readers === undefined) refuse('ACCESS_NOT_CONFIGURED', pages, PREVIEW_ON_OTHER_CODE);
