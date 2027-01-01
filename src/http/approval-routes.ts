@@ -98,7 +98,7 @@ class ApprovalPages {
     if (!request) {
       this.#wrongCodes.hit(this.options.clientKey(req));
       const error =
-        'This code is not waiting for approval: it is wrong, expired or already used. Start `foliwake login` again.';
+        'This code is not waiting for approval: it is wrong, expired or already used. Start the sign-in again.';
       sendHtml(res, 404, enterCodePage({ csrf, error }));
       return;
     }

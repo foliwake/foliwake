@@ -67,6 +67,11 @@ describe('GET /api/sites/:id/pending (real admin process)', () => {
     const again = (await client.get('/api/sites/alpha/pending')).json;
     assert.equal(again.checkedAt, answer.checkedAt, 'served from the cache');
     assert.equal((await client.get('/api/sites/nope/pending')).status, 404);
+    // Asked apart and more often (src/admin/site-refs.ts): the storage of this site does not answer, which is no error.
+    const refs = await client.get('/api/sites/alpha/refs');
+    assert.deepEqual([refs.status, refs.json], [200, { refs: null }]);
+    assert.equal((await client.get('/api/sites/nope/refs')).status, 404);
+    assert.equal((await request(admin, { path: '/api/sites/alpha/refs' })).status, 401);
   });
 });
 

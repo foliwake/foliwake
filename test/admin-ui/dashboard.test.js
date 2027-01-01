@@ -1410,6 +1410,17 @@ describe('admin dashboard (fixture API)', () => {
     await page.collectCsp();
     await context.close();
   });
+  test('Pages: when it is not known whether live has a page, nothing is claimed and nothing is linked', async () => {
+    const { page, context } = await signIn();
+    await withRelease(page, (body) => (body.live.isEmpty = null));
+    await page.getByTestId('check-now').click();
+    const live = page.getByTestId('step-live');
+    await live.filter({ hasText: 'Not known' }).waitFor();
+    assert.doesNotMatch(await live.innerText(), /Nothing is live|\d/);
+    assert.equal(await live.locator('a').count(), 0);
+    await context.close();
+  });
+
   test('page drawer: equal text with another structure is shown as changed, with the sections of each side', async () => {
     const { page, context } = await signIn();
     const side = (sections) => ({ release: 'sr_x', path: '/opening-hours', title: 'Opening hours', description: null, text: 'Same text', truncated: false, bytes: 10, sections });

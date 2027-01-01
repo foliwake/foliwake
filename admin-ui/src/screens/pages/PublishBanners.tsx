@@ -71,8 +71,8 @@ function resultTimes(
 
 /**
  * One result slot (the newest of a publication, a preview update, a change to live made here and a
- * cleared selection replaces the others), then the durable cache-update state of live. A publication's
- * result carries its Undo (PublishResult's `actions`).
+ * cleared selection replaces the others), then the durable cache-update state of live. The Undo of a
+ * publication is not here: it stays in the strip, under Live.
  */
 export function PublishBanners({
   site,
@@ -112,13 +112,12 @@ export function PublishBanners({
           view={view}
           onDismiss={dismissPublish}
           onSettled={reload}
-          actions={changes.undoFor(publish)}
         />
       ) : null}
       {shown === 'change' && change ? (
         <LiveChangeResult
           change={change}
-          liveUrl={view?.links.live.base ? `${view.links.live.base}/` : null}
+          liveUrl={view?.links.live.base && path.strip.isLiveEmpty === false ? `${view.links.live.base}/` : null}
           onDismiss={changes.live.dismiss}
           onSettled={() => void changes.live.reread()}
         />

@@ -26,6 +26,7 @@ const NAMES = [
   'ProjectView', 'PublishDelivery', 'RawSiteConfig', 'RawSiteStorage', 'RawSourceConfig', 'ReleaseLinks',
   'ReleasePage', 'ReleasePointer', 'ReleaseView', 'ResolvedAddresses', 'RestartRequirement', 'SaveResponse',
   'SessionState', 'SharedSettings', 'SiteAddresses', 'SiteDiagnostic', 'SiteIdRules', 'SiteImpact', 'SiteProblem',
+  'SiteRefs',
   'SiteStatus', 'SiteSummary', 'SiteView', 'SourceCheckState', 'SourceInput', 'SourceLink', 'SourceLinkReason',
   'SourcePendingView', 'SourceStates', 'SourceSyncState', 'SourceView', 'StorageWriteResult', 'SyncAttempt', 'Trace',
   'UnavailablePlugin', 'ValidateRequest', 'ValidateResponse', 'isInstalled',

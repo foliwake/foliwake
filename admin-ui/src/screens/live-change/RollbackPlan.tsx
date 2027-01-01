@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 import type { RollbackChanges, RollbackPageChange } from '../../api/core';
 import { plural } from '../shared';
-import { PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
+import { NO_PAGE_LEFT, PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
 
 import { ICON, PAGE_STATE_ICON } from '@/components/icons';
 import { CaretMark, DeleMark } from '@/components/proof-marks';
@@ -110,7 +110,9 @@ export function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHos
   const count = plan.pages.length;
   return (
     <div className="grid gap-3" data-testid="rollback-changes">
-      {everyPage ? (
+      {plan.pagesAfter === 0 ? (
+        <p data-testid="rollback-no-pages">{NO_PAGE_LEFT}</p>
+      ) : everyPage ? (
         <EveryPageWarning text={everyPage} />
       ) : (
         <p data-testid="rollback-only-listed">
