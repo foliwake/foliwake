@@ -626,10 +626,21 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.
-- The dashboard lacks redirect controls. Use the [`foliwake` command](/guide/redirects), from 0.32 on, or the
-  server API to check or publish a table and to compare redirects before rolling back. `foliwake preview --redirects`
-  and `foliwake publish --redirects` need a folder that is linked to the site; in the engine's own `foliwake`, as
-  `foliwake docker exec` runs it, `preview` and `publish` outside such a folder do not know the flag.
+- The dashboard shows the tables, problems and rows of a site and tries one address at a time. It cannot preview, publish
+  or roll back a table, and its publication dialog and rollback plan do not mention redirects. Use the
+  [`foliwake` command](/guide/redirects), from 0.32 on, or the server API for those steps and for lists of addresses.
+  `foliwake preview --redirects` and `foliwake publish --redirects` need a folder that is linked to the site; in the
+  engine's own `foliwake`, as `foliwake docker exec` runs it, `preview` and `publish` outside such a folder do not know
+  the flag.
+- With both releases present, Redirects opens with three list requests and a separate source check.
+  The displayed list supplies one count. Refreshing with a search needs a fourth list request for the
+  unfiltered count. Each request can scan the whole table. Search is case-sensitive.
+- If the lists and source check disagree on releases, the screen retries twice. If they still disagree,
+  it warns you and keeps any previous results for the same question. **Try an address** reads the releases
+  separately. Press **Read again** after publication finishes.
+- With access rules, rows at closed addresses stay hidden from every account. Older servers may omit the
+  hidden counts. In that case zero visible changes cannot establish that the tables are identical.
+  Folder rules without a fault are not listed among the notes.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the

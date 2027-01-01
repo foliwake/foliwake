@@ -3,8 +3,9 @@
 Suppose a story moved from `/news/bridge.html` to `/news/new-bridge`. Put the old address and the new page in a
 table in a content source. Authors edit that table in the source. Foliwake keeps a reviewed copy with each release.
 
-The `foliwake` command checks the table, puts it into the preview and publishes it. The dashboard has no controls
-for it yet. A program can use [the server's API](#api) for the same steps. If a Worker or reserve serves your site,
+The `foliwake` command checks the table, puts it into the preview and publishes it. The dashboard
+[shows the tables and rows](#in-the-dashboard) and does not publish them yet. A program can use
+[the server's API](#api) for the same steps. If a Worker or reserve serves your site,
 [include it in the checks](#delivery-setup).
 
 ## Choose the table
@@ -142,6 +143,31 @@ Source,Destination,Status
 
 These commands use the live code. Release new code first, then review the table again.
 
+## In the dashboard
+
+Open **Redirects** in the rail of a site. The screen reads and changes nothing. Rows are still edited in the table.
+
+- The first lines say how many rows live and the preview have, how many differ, and which tables the site names.
+  Closed addresses stay hidden. The screen counts visible rows and reports how many rows and changes
+  the access rules hide when the server provides those counts.
+- **Try an address** takes an old address or a pasted URL. It answers for live and for the preview: the page,
+  the new address with its status, gone, or no answer, and the row or folder rule that gives the answer.
+- **The table in the source** checks the table as it is now against the pages of the preview, or of live
+  when there is no preview. A refused table and every row that is left out are listed with the table, the row,
+  the column and what to do. Notes are folded away. The text of a cell is never shown.
+- **Rows** lists the rows of the preview or of live, or the changes between them: added, replaced and removed.
+  Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
+  100 rows at a time.
+
+When you open Redirects, the rows, counts and source check appear as they arrive. The comparison waits
+until the releases agree. If one part fails, the others keep working. Changing the view or search clears
+the previous rows while the new list loads.
+
+Press **Read again** after editing a table or publishing elsewhere. The previous lists and source check
+stay until their replacements agree on the releases. **Try an address** answers independently, so it can
+show a newer release first. **Read again** repeats the last address you submitted and leaves your typing alone.
+Publish and roll back with the command.
+
 ## Check the source and try addresses
 
 ```bash
@@ -253,10 +279,11 @@ The commands above use these calls of the server's core API.
   the prior table. The `redirects` field of the operation result gives counts and examples with file or tab and
   row numbers.
 - **Check and list.** `redirects.check` takes `{ "site": "paper", "channel": "preview", "limit": 50 }`. Read
-  `problems` and `skipped`. For this call and `redirects.list`, repeat the request with the returned `cursor`
+  `problems` and `skipped`; `tables` names the configured inputs. For this call and `redirects.list`, repeat the request with the returned `cursor`
   until it is null. Start over if the server reports a stale cursor. `redirects.list` takes `channel: "preview"`
   or `"live"` for one stored table, `"changes"` for the rows that differ from live, and `find: "bridge"` to
-  search either end of a rule. Save the `live` and `preview` release IDs in the answer.
+  search either end of a rule. Save the `live` and `preview` release IDs in the answer. `withheld` counts
+  the rows or changes that the access rules keep out of it.
 - **Test.** `redirects.test` takes `{ "site": "paper", "channel": "live", "address": "/news/today?lang=en" }`.
   For a list, send JSON by POST to `/api/rpc/redirects.testBatch` with `addresses`. Keep each request within
   1,000 addresses and 1,000,000 bytes, including the JSON around the paths. The server does not save or log the
