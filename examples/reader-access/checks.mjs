@@ -29,6 +29,13 @@ export async function runChecks(container, page) {
     for (const name of ['etag', 'cache-tag', 'cdn-cache-control']) assert.equal(headers[name], undefined, name);
   }
 
+  /** HEAD has the status and the length that `got`, the answer to GET, has for the same reader. */
+  async function assertHead(address, reader, got) {
+    const head = await request(address, { ...reader, method: 'HEAD' });
+    assert.deepEqual([head.status, head.headers['content-length']], [200, got.headers['content-length']]);
+    assertPrivate(head);
+  }
+
   /** The reader gets the public version at both addresses, by GET and HEAD. */
   async function assertGuest(session, headers) {
     for (const address of ADDRESSES) {
@@ -37,12 +44,11 @@ export async function runChecks(container, page) {
       assertPrivate(got);
       assert.ok(got.text.includes(INVITATION));
       for (const phrase of [...CLOSED, EDITED]) assert.ok(!got.text.includes(phrase), phrase);
-      const head = await request(address, { ...as(session, headers), method: 'HEAD' });
-      assert.deepEqual([head.status, head.headers['content-length']], [200, got.headers['content-length']]);
-      assertPrivate(head);
+      await assertHead(address, as(session, headers), got);
     }
   }
 
+  /** The reader gets the full version at both addresses, by GET and HEAD. */
   async function assertMember(session, phrases = CLOSED) {
     for (const address of ADDRESSES) {
       const got = await request(address, as(session));
@@ -50,6 +56,7 @@ export async function runChecks(container, page) {
       assertPrivate(got);
       for (const phrase of phrases) assert.ok(got.text.includes(phrase), phrase);
       assert.ok(!got.text.includes(INVITATION));
+      await assertHead(address, as(session), got);
     }
   }
 

@@ -1425,6 +1425,36 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
+  test('page drawer: a shortened text is never called the same, though what is shown of it is', async () => {
+    const { page, context } = await signIn();
+    const body = (truncated) => ({ text: 'The same beginning', truncated, bytes: 300_000 });
+    const facts = { release: 'sr_x', path: '/opening-hours', title: 'Opening hours', description: null };
+    const side = (open, full) => ({ ...facts, ...body(open), full: { right: 'club.read', ...body(full) } });
+    const whole = side(false, false);
+    let answer;
+    await page.route('**/pages/opening-hours/compare*', (route) =>
+      route.fulfill({ json: { pageId: 'opening-hours', same: false, ...answer } }),
+    );
+    for (const [live, preview, notes] of [
+      [whole, whole, 1],
+      [whole, side(false, true), 0],
+      [side(false, true), whole, 0],
+      [whole, side(true, false), 0],
+      [side(true, false), whole, 0],
+    ]) {
+      answer = { live, preview };
+      await page.locator('[data-open-page="opening-hours"]').click();
+      const drawer = page.getByTestId('page-drawer');
+      await drawer.getByTestId('compare-preview').filter({ hasText: 'The same beginning' }).waitFor();
+      assert.equal(await drawer.getByTestId('compare-structure-note').count(), notes);
+      assert.equal(await drawer.getByText('only the beginning of this version').count(), 1 - notes);
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'detached' });
+    }
+    await page.collectCsp();
+    await context.close();
+  });
+
   test('page drawer: a page with closed blocks shows both texts of each side, and the right', async () => {
     const { page, context } = await signIn();
     const body = (text) => ({ text, truncated: false, bytes: 10 });

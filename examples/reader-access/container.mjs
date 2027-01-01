@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
-const IMAGE = process.env.FOLIWAKE_DEMO_IMAGE ?? 'reader-access-demo';
 const SITE = 'readers';
 const READY = 'Foliwake is ready at ';
+/** The label of an image that says which source it was built from. */
+const REVISION = 'org.opencontainers.image.revision';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,7 +50,7 @@ function configuration(port) {
   };
 }
 
-/** The demonstration under `name` on 127.0.0.1:`port`. */
+/** The demonstration under `name` on 127.0.0.1:`port`. Its image has the same name. */
 export function demoContainer({ name, port }) {
   const volume = `${name}-data`;
   const origin = `http://${SITE}.live.localhost:${port}`;
@@ -119,7 +120,7 @@ export function demoContainer({ name, port }) {
       });
       const script = `cd /data && tar -xm --no-same-permissions && mkdir -p -m 700 storage/${SITE} && cd site \
         && git init -q -b main && ${COMMIT}`;
-      docker(['run', '--rm', '-i', '-v', `${volume}:/data`, '--entrypoint', 'sh', IMAGE, '-c', script], {
+      docker(['run', '--rm', '-i', '-v', `${volume}:/data`, '--entrypoint', 'sh', name, '-c', script], {
         input: files,
       });
     } finally {
@@ -136,7 +137,7 @@ export function demoContainer({ name, port }) {
     };
     const env = Object.entries(settings).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
     const mounts = ['-v', `${volume}:/data`, '-v', `${path.join(HERE, 'readers')}:/readers:ro`];
-    docker(['run', '-d', '--name', name, '-p', `127.0.0.1:${port}:8080`, ...env, ...mounts, IMAGE]);
+    docker(['run', '-d', '--name', name, '-p', `127.0.0.1:${port}:8080`, ...env, ...mounts, name]);
   }
 
   return {
@@ -152,6 +153,8 @@ export function demoContainer({ name, port }) {
     waitReady,
     fillVolume,
     start,
+    /** The source that the running container was built from, as its image says it. */
+    revision: () => docker(['container', 'inspect', '--format', `{{index .Config.Labels "${REVISION}"}}`, name]).trim(),
     exists: () => tried(['container', 'inspect', name]) !== null,
     restart: () => docker(['restart', name]),
     remove() {
@@ -166,10 +169,20 @@ const AUTHOR = '-c user.name=Demo -c user.email=demo@example.com';
 /** Commits the site's folder. */
 export const COMMIT = `git add -A && git ${AUTHOR} commit -q --allow-empty -m site`;
 
-/** The standard image, built from this checkout when it is not there yet. */
-export function ensureImage() {
-  if (tried(['image', 'inspect', IMAGE]) !== null) return;
-  if (process.env.FOLIWAKE_DEMO_IMAGE) throw new Error(`There is no image ${IMAGE} on this computer.`);
-  console.log(`Building the standard image from this checkout as ${IMAGE} …`);
-  docker(['build', '-f', path.join(REPO, 'deploy/docker/Dockerfile'), '-t', IMAGE, REPO], { stdio: 'inherit' });
+/** The commit of this checkout, and whether its files are as that commit has them. */
+function sourceRevision() {
+  const git = (...args) => execFileSync('git', ['-C', REPO, ...args], { encoding: 'utf8' }).trim();
+  const isChanged = git('status', '--porcelain') !== '';
+  return `${git('rev-parse', 'HEAD')}${isChanged ? ' with uncommitted changes' : ''}`;
+}
+
+/**
+ * Builds the standard image from this checkout as `name`, always: an image that is there already may hold other code.
+ * Docker takes every step whose files did not change from its cache.
+ */
+export function buildImage(name) {
+  console.log(`Building the standard image from this checkout as ${name} …`);
+  const label = `${REVISION}=${sourceRevision()}`;
+  const dockerfile = path.join(REPO, 'deploy/docker/Dockerfile');
+  docker(['build', '-f', dockerfile, '--label', label, '-t', name, REPO], { stdio: 'inherit' });
 }

@@ -14,7 +14,8 @@ You need Docker and Node.js 22.22 or newer. Run the commands from the root of th
 node examples/reader-access/demo.mjs up
 ```
 
-The first run builds the image from this checkout, which takes some minutes. Then open
+This builds the image from this checkout. The first time takes some minutes; later, Docker repeats only the steps whose
+files changed. Then open
 <http://readers.live.localhost:18580/camera-quiz>: you are a guest.
 
 ```bash
@@ -51,11 +52,14 @@ server, so a restart ends them. `demo.mjs` reaches the provider through a socket
 
 ## What `check` goes through
 
-It needs the packages of the repository (`pnpm install`) and Google Chrome.
+It needs the packages of the repository (`pnpm install`) and Google Chrome. It builds an image of its own from this
+checkout, `reader-access-demo-check`, so it never tests older code. The last line names the commit it was built from, and
+says when the checkout had uncommitted changes.
 
 - guest, member, guest and back, at the page and its `.plain.html`, with GET and HEAD;
 - conditional requests, invented roles and unknown sessions;
-- in a browser: one request for the document, and none when a block opens, with JavaScript and without;
+- in a browser: one request for the document, and none within a second after the blocks open, with JavaScript and
+  without;
 - an edit of the closed text only, and another right: preview, publication and rollback;
 - the last closed block taken out, and brought back by a rollback;
 - a misspelled mark, sign-out, a membership that ends, and a provider that fails;
@@ -66,4 +70,3 @@ It needs the packages of the repository (`pnpm install`) and Google Chrome.
 | Variable | Default | |
 |---|---|---|
 | `FOLIWAKE_DEMO_PORT` | `18580` | The port on 127.0.0.1. `check` uses the next one |
-| `FOLIWAKE_DEMO_IMAGE` | `reader-access-demo`, built from this checkout | Another Foliwake image |
