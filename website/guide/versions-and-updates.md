@@ -42,6 +42,19 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 | an exact release, `sha-…` or a digest | What the server is pinned to. No command. |
 | an image of your own, or a server without `foliwake docker` | Only that a release exists. Foliwake cannot compare it, so it also gives **no security warning**. Look at the [releases](https://github.com/foliwake/foliwake/releases) yourself. |
 
+## Updating settings readers
+
+1. List the direct addresses of additional origins, Workers and reserves for each channel in
+   [`FOLIWAKE_REDIRECT_ORIGINS`](/guide/redirects#delivery-setup). Allow the same HEAD request as for redirects.
+2. Update the read broker before the delivery Worker. Update every serving replica, including preview and
+   reserve origins, and the publishing server before using new settings.
+3. Retry a refused change after updating or reconnecting the named listener. Today's releases need at most
+   level 1 and skip this check. Older engines can still return `503` on an unfamiliar key in `site.yaml`.
+
+**Before downgrading**, resolve pending writes and recovery on the newer engine. Return live, preview and every
+branch to code the older version reads. Check for pending migrations and deployments that could restore newer
+settings before switching any replica back.
+
 ## Updates that need your hand {#by-hand}
 
 Most updates need nothing from you. These do, when your site uses what they change:

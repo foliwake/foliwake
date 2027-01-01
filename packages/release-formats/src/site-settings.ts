@@ -19,6 +19,8 @@ import {
 import { HEAD_FILE_TYPES, headFileProblem, siteNameProblem, themeColorProblem } from './site-head.js';
 import { sitemapSettingTargetProblem } from './sitemap-setting.js';
 
+export const SETTINGS_READER_LEVEL = 1;
+
 type Fields = Record<string, unknown>;
 
 function requireField(ok: unknown, field: string): asserts ok {
@@ -134,13 +136,25 @@ function redirectsOf(value: unknown) {
   });
 }
 
+export function requiredSettingsReader(release: { site_settings?: unknown }): number {
+  if (!Object.hasOwn(release, 'site_settings')) return 1;
+  const level = fields(release.site_settings, 'record').min_reader;
+  requireField(typeof level === 'number' && Number.isSafeInteger(level) && level > 0, 'min_reader');
+  if (level > SETTINGS_READER_LEVEL) {
+    throw new Error(
+      `site_settings.min_reader requires level ${level}. This reader supports level ${SETTINGS_READER_LEVEL}. ` +
+        'Update the publisher and every serving listener before trying again.',
+    );
+  }
+  return level;
+}
+
 // Level 1 may accept more over time, never less. Tighten source checks separately if a shared rule
 // would reject stored values. The fixed level 1 record in settings-record.test.js pins those examples.
 // Writers must raise min_reader for releases that use a value an existing level 1 reader rejects.
 function decode(value: unknown): SiteConfig {
   const record = fields(value, 'record');
   requireField(record.version === 1, 'version');
-  requireField(record.min_reader === 1, 'min_reader (supported reader level is 1)');
   const data = fields(record.config, 'config');
   const { authoring, pageImage } = data;
   const headFields = list(data.headFields, SITE_CONFIG_LIMITS.headFields, 'headFields').map((name) =>
@@ -182,8 +196,9 @@ export function verifiedCodeSettings(id: string, value: unknown, invalid: (messa
   if (record?.schema !== 'code-release/1' || !files || typeof files !== 'object' || Array.isArray(files))
     throw invalid('not a code-release/1 record');
   try {
+    const minReader = requiredSettingsReader(record);
     const settings = Object.hasOwn(record, 'site_settings') ? decode(record.site_settings) : null;
-    return { record, settings };
+    return { record, settings, minReader };
   } catch (error) {
     throw invalid(error instanceof Error ? error.message : 'invalid site_settings');
   }

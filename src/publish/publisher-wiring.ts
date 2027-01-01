@@ -146,7 +146,7 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
     ...expectedPreview(core, { ...code, ...reviewed, tableOnlyChange, redirectChange }),
     ...reviewedBindings(core, code),
     ...migration,
-    ...reviewRecheck(core, { ...code, ...migration }),
+    ...reviewRecheck(core, { ...code, ...migration, settingsDelivery: settings.settingsDelivery }),
   };
   return {
     ...steps,

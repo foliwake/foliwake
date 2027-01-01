@@ -129,6 +129,16 @@ version read by both delivery and its broker. A boolean readiness result proves 
 all versions up to their maximum. An unknown newer format is unsupported, distinct from a damaged object.
 Inventory completeness and upgrades of individual replicas remain the operator's responsibility.
 
+The same response independently reports `X-Foliwake-Settings` with the highest supported settings reader
+level (a positive decimal integer), site ID, channel, nonce and kind, separated by spaces. The Worker reports
+the level of its delivery bundle. The broker passes through code records.
+
+Before changing code on live, preview or a preview branch, the publisher checks its own reader. For
+[`min_reader`](releases-delivery.md) above 1 it also requires a matching answer at that level or higher
+from every listener of the target channel, including before an identical resend. A missing listener or
+unusable answer blocks activation. Settings cannot be omitted. Legacy releases, level 1 and unchanged
+code require no settings probe.
+
 ## Delivery
 
 Malformed escapes and alternate encodings of page names return 404 before a store read. For a valid escaped

@@ -18,8 +18,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   and keep a backup from before.
 - **Update every server, Worker, read broker and reserve origin before using new settings.** Older versions
   still parse `site.yaml` and can answer `503` for every live page on an unknown key. Updated readers ignore
-  optional additions to saved settings. They refuse a release that requires a newer reader. Promotion does
-  not yet check each listener's reader level. Check all replicas before changing live or preview.
+  optional additions to saved settings. For releases above level 1, the publisher checks each listed listener.
+  It cannot discover an unlisted reserve or detect different versions behind one address. List all reserves
+  and [update every replica](/guide/versions-and-updates#updating-settings-readers) before changing code.
   Older Workers can also mishandle indexed files and files that are only downloaded.
 - **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
   previews as missing.

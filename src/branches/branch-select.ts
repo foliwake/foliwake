@@ -1,5 +1,7 @@
 // The select and bootstrap operations of the branch manager, moved from index.ts: request checks against the
 // committed branch ref, then an intent driven through the CAS state machine (branch-cas.ts), then the readable host.
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
+import { settingsRefusal, type SettingsDelivery } from '../publish/settings-activation.js';
 import { type CodeReleaseId, type SiteReleaseRecord, optionalPropertyOf, trustRecord } from '../publish/records.js';
 import { storeFailure } from '../publish/told-failure.js';
 import { StoreError } from '../store/errors.js';
@@ -23,6 +25,7 @@ import type { BranchOutcome, BranchResult } from './index.js';
 /** What select and bootstrap read from the branch manager. */
 export interface SelectCore {
   store: Store;
+  settingsDelivery: SettingsDelivery | undefined;
   defaultBranch: string;
   isDeploySequence: (value: unknown) => value is number;
   newIntent: ReturnType<typeof intentStep>;
@@ -33,24 +36,37 @@ export interface SelectCore {
 export function branchSelectSteps(core: SelectCore) {
   const requirePrepared = requirePreparedStep(core);
   const select = selectStep({ ...core, requirePrepared });
-  const bootstrap = bootstrapStep(core);
+  const bootstrap = bootstrapStep({ ...core, requirePrepared });
   return { select, bootstrap };
 }
+
+class InvalidSettings extends Error {}
 
 function requirePreparedStep(core: Pick<SelectCore, 'store'>) {
   const { store } = core;
 
-  async function requirePrepared(codeRelease: CodeReleaseId): Promise<boolean> {
+  async function requirePrepared(codeRelease: CodeReleaseId) {
     const result = await store.get(`code-releases/${codeRelease}.json`);
-    if (result.status !== 'ok') return false;
+    if (result.status !== 'ok') return null;
+    let record: unknown;
     try {
-      return optionalPropertyOf(JSON.parse(result.body.toString('utf8')), 'schema') === 'code-release/1';
+      record = JSON.parse(result.body.toString('utf8'));
     } catch {
-      return false;
+      return null;
     }
+    if (optionalPropertyOf(record, 'schema') !== 'code-release/1') return null;
+    return verifiedCodeSettings(codeRelease, record, (why) => new InvalidSettings(why)).minReader;
   }
 
   return requirePrepared;
+}
+
+function notPrepared(branch: string, code: CodeReleaseId) {
+  return failure(
+    branch,
+    'BRANCH_CODE_NOT_PREPARED',
+    `Code release ${code} has not been prepared (code-releases/${code}.json is missing).`,
+  );
 }
 
 function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requirePreparedStep> }) {
@@ -86,14 +102,11 @@ function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requ
     }
     const label = branchLabel(branch);
     let found: FoundBranchRef | null;
+    let sameCode = false;
+    let level: number | null;
     try {
-      if (!(await requirePrepared(codeRelease))) {
-        return failure(
-          branch,
-          'BRANCH_CODE_NOT_PREPARED',
-          `Code release ${codeRelease} has not been prepared (code-releases/${codeRelease}.json is missing).`,
-        );
-      }
+      level = await requirePrepared(codeRelease);
+      if (level === null) return notPrepared(branch, codeRelease);
       found = await readBranchRef(store, label);
       if (found && found.ref.branch !== branch) {
         return failure(
@@ -108,12 +121,14 @@ function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requ
       const stored = typeof found?.ref.sequence === 'number' ? found.ref.sequence : undefined;
       if (found && !found.ref.retired) {
         const noop = await sameSelection(store, found, label, branch, codeRelease, sourceRevision, ordered, stored);
-        if (noop) return withHost(noop);
+        if (noop === 'same-code') sameCode = true;
+        else if (noop) return withHost(noop);
       }
       if (found && ordered !== undefined && stored !== undefined && ordered <= stored) {
         return failure(branch, 'BRANCH_SUPERSEDED', supersededMessage(branch, ordered, stored));
       }
     } catch (error) {
+      if (error instanceof InvalidSettings) return failure(branch, 'BRANCH_SETTINGS_UNSUPPORTED', error.message);
       if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }
@@ -129,12 +144,13 @@ function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requ
       sequence: ordered,
       carriedSequence: carried,
     });
-    return withHost(await drive(intent, { fresh: true }));
+    const check = async () => (sameCode ? null : settingsRefusal(core.settingsDelivery, 'preview', level));
+    return withHost(await drive(intent, check));
   }
   return select;
 }
 
-function bootstrapStep(core: SelectCore) {
+function bootstrapStep(core: SelectCore & { requirePrepared: ReturnType<typeof requirePreparedStep> }) {
   const { store, defaultBranch, newIntent, drive, withHost } = core;
 
   // Seeds the default branch from the current live code release, once.
@@ -148,6 +164,7 @@ function bootstrapStep(core: SelectCore) {
     const label = branchLabel(branch);
     let codeRelease: CodeReleaseId;
     let sourceRevision: string | null;
+    let level: number | null;
     try {
       const found = await readBranchRef(store, label);
       if (found) {
@@ -184,8 +201,11 @@ function bootstrapStep(core: SelectCore) {
       if (sr.status !== 'ok') throw new StoreError('integrity', `site-releases/${srId}.json is missing`);
       const record = trustRecord('site-release', JSON.parse(sr.body.toString('utf8')));
       codeRelease = record.code_release;
+      level = await core.requirePrepared(codeRelease);
+      if (level === null) return notPrepared(branch, codeRelease);
       sourceRevision = await liveSourceRevision(store, record, codeRelease);
     } catch (error) {
+      if (error instanceof InvalidSettings) return failure(branch, 'BRANCH_SETTINGS_UNSUPPORTED', error.message);
       if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }
@@ -197,13 +217,14 @@ function bootstrapStep(core: SelectCore) {
       codeRelease,
       sourceRevision,
     });
-    return withHost(await drive(intent, { fresh: true }));
+    const check = () => settingsRefusal(core.settingsDelivery, 'preview', level);
+    return withHost(await drive(intent, check));
   }
 
   return bootstrap;
 }
 
-// The select request's target is already the branch's head: a noop (null: select it).
+// Re-selecting the same code can advance the sequence or revision without changing what is served.
 async function sameSelection(
   store: Store,
   found: FoundBranchRef,
@@ -213,7 +234,7 @@ async function sameSelection(
   sourceRevision: string,
   ordered: number | undefined,
   stored: number | undefined,
-): Promise<BranchOutcome | null> {
+): Promise<BranchOutcome | 'same-code' | null> {
   const head = await readSelection(store, label, found.ref.selection);
   const same = head.code_release === codeRelease && head.source_revision === sourceRevision;
   // Unordered: same target = noop. Ordered: noop only for the same
@@ -230,7 +251,7 @@ async function sameSelection(
     };
     return noop;
   }
-  return null;
+  return head.code_release === codeRelease ? 'same-code' : null;
 }
 
 // Content-only releases do not repeat the code's source revision: walk the
