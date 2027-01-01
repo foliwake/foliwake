@@ -76,8 +76,11 @@ async function compileVersions(
   const openPage = versionOf(page, contents, members);
   const fullPage = versionOf(page, contents, guests);
   const linked = { ...page, path: page.result.path };
-  reportLostLinks(linked, openPage, `readers without \`${right}\``, page.report);
-  reportLostLinks(linked, fullPage, `readers with \`${right}\``, page.report);
+  const versions = [
+    { version: openPage, readers: `readers without \`${right}\`` },
+    { version: fullPage, readers: `readers with \`${right}\`` },
+  ];
+  reportLostLinks(linked, versions, page.report);
   const open = await compileVersion(page, openPage, options);
   const full = await compileVersion(page, fullPage, options);
   join(page, open, full);

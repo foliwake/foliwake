@@ -2,90 +2,33 @@
 // back. Both bodies go live as they were reviewed, and no public answer, index or sitemap has a closed phrase.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { comparePages } from '../../dist/core/content/changes.js';
 import { readLiveSiteBlocks } from '../../dist/operations/site-content.js';
-import { blobKey } from '../../dist/publish/records.js';
-import { canonicalJson } from '../../dist/shared/canonical.js';
-import { CLUB, GOLD, preparedCode, readySite, refusal, releasedCode, siteYaml } from './closed-pages.js';
+import { blobKey, codeFileKey } from '../../dist/publish/records.js';
+import { canonicalJson, digestBytes } from '../../dist/shared/canonical.js';
+import { CLUB, GOLD, preparedCode, refusal, siteYaml } from './closed-pages.js';
+import { NEXT, SECRETS, TEXT, clubSite, entryOf, html, preview, previewEntry, reviewed, write } from './club-site.js';
 import { nodeOrigin } from './delivery-origins.js';
 import { cleanupAll, dbIn, git, live, open, readJson } from './helpers.js';
 import { done } from './settings-listener.js';
 
 after(cleanupAll);
 
-const TEXT = 'SecretOne: more light at the same speed.';
-const NEXT = 'SecretTwo: less depth of field.';
-const TITLE = 'SecretTitle';
-const SECRETS = ['SecretOne', 'SecretTwo', TITLE, 'secret-anchor'];
-const BLOCKS = {
-  note: { fields: [{ name: 'text', type: 'text', max: null }] },
-  invite: { fields: [{ name: 'text', type: 'text' }] },
-  explanation: {
-    details: 'title',
-    fields: [
-      { name: 'title', type: 'heading', level: 3 },
-      { name: 'text', type: 'text', max: null },
-    ],
-  },
-};
-const INDEX = `version: 1
-indices:
-  quizzes:
-    include: ["/**"]
-    target: /quizzes.json
-    properties: [title, description]
-`;
-
-const block = (opener, ...content) => [opener, ...content, ':::'].join('\n\n');
-const closedBlock = (right, text) => block(`:::explanation {access=${right}}`, `### ${TITLE} {#secret-anchor}`, text);
-
-/** The quiz page; `right` null: nothing of it is closed. */
-function quizPage({ right = CLUB, text = TEXT, open = 'Which setting?' } = {}) {
-  const marked = [block(`:::invite {access=!${right}}`, 'Members see why.'), closedBlock(right, text)];
-  const blocks = [block(':::note', open), ...(right === null ? [] : marked)].join('\n\n');
-  const front = 'id: quiz\npath: /quiz\ntitle: Camera quiz\ndescription: Two settings.\nauthoring: blocks-v3\n';
-  return `---\n${front}---\n\n# Camera quiz\n\n${blocks}\n`;
-}
-
-const write = ({ ws }, page) => writeFile(path.join(ws, 'content', 'quiz.md'), quizPage(page));
-
-/** A site with the club's blocks, whose generated descriptor declares them; live code has `yaml`. */
-async function clubSite(t, yaml = siteYaml(CLUB, 'sitemap: true\n')) {
-  const hooks = {};
-  const site = await readySite(t, { hooks, liveUrl: 'https://club.example.com' });
-  for (const [name, definition] of Object.entries(BLOCKS)) {
-    await mkdir(path.join(site.ws, 'components', name), { recursive: true });
-    await writeFile(path.join(site.ws, 'components', name, `${name}.json`), JSON.stringify(definition));
+/** The live page has the two bodies that the preview showed, stored byte for byte on both sides. */
+async function assertBodiesAsShown(site, shown) {
+  const entry = await entryOf(site);
+  assert.deepEqual([entry.body, entry.full], [shown.body, shown.full]);
+  for (const digest of [entry.body, entry.full.body]) {
+    for (const prefix of ['', 'preview/']) {
+      const { body } = await site.store.get(`${prefix}${blobKey(digest)}`);
+      assert.equal(digestBytes(body), digest, prefix);
+    }
   }
-  const file = path.join(site.ws, 'components', 'components.json');
-  const descriptor = JSON.parse(await readFile(file, 'utf8'));
-  for (const name of Object.keys(BLOCKS)) descriptor.components[name] = { css: false, js: false };
-  await writeFile(file, JSON.stringify(descriptor));
-  await writeFile(path.join(site.ws, 'query.yaml'), INDEX);
-  git(site.ws, 'add', 'query.yaml');
-  const codeRelease = await releasedCode(site, yaml);
-  done(await site.publisher.publish({ pages: ['home'] }));
-  return { ...site, hooks, codeRelease };
+  return entry;
 }
-
-const preview = async ({ publisher }, request = { pages: ['quiz'] }) =>
-  done(await publisher.preview(request)).siteRelease;
-const reviewed = async (site, id) =>
-  done(await site.publisher.publish({ pages: ['quiz'], expect: { preview: id } })).siteRelease;
-const entryOf = async ({ store }) => (await live(store)).cr.entries['/quiz'];
-
-async function previewEntry({ store }) {
-  const ref = await readJson(store, 'refs/preview.json');
-  const sr = await readJson(store, `preview/site-releases/${ref.site_release}.json`);
-  return (await readJson(store, `preview/content-releases/${sr.content_release}.json`)).entries['/quiz'];
-}
-
-const html = async ({ store }, digest, prefix = '') =>
-  (await store.get(`${prefix}${blobKey(digest)}`)).body.toString('utf8');
 
 test('both bodies go from the preview to live as they are, and a rollback brings the text back', async (t) => {
   const site = await clubSite(t);
@@ -93,12 +36,8 @@ test('both bodies go from the preview to live as they are, and a rollback brings
   const first = await preview(site);
   const shown = await previewEntry(site);
   const firstLive = await reviewed(site, first);
-  const a = await entryOf(site);
-  assert.deepEqual([a.body, a.full], [shown.body, shown.full]);
+  const a = await assertBodiesAsShown(site, shown);
   assert.equal(a.full.right, CLUB);
-  for (const digest of [a.body, a.full.body]) {
-    assert.equal(await html(site, digest), await html(site, digest, 'preview/'));
-  }
   assert.match(
     await html(site, a.full.body),
     /<details data-component="explanation"[^>]*>\n<summary [^>]*><h3 [^>]*>SecretTitle/,
@@ -113,7 +52,8 @@ test('both bodies go from the preview to live as they are, and a rollback brings
   assert.notEqual(b.full.body, a.full.body);
   assert.notEqual(b.source_digest, a.source_digest);
   await reviewed(site, second);
-  assert.match(await html(site, (await entryOf(site)).full.body), /SecretTwo/);
+  await assertBodiesAsShown(site, b);
+  assert.match(await html(site, b.full.body), /SecretTwo/);
 
   done(await site.publisher.rollback({ to: firstLive }));
   assert.deepEqual(await entryOf(site), a);
@@ -137,6 +77,12 @@ test('the last closed block taken out leaves an ordinary page; a rollback closes
   assert.doesNotMatch(await html(site, again.body), /SecretOne/);
 });
 
+/** `expected`: what the text matches, or a whole text. */
+function assertText(text, expected, label) {
+  if (typeof expected === 'string') assert.equal(text, expected, label);
+  else assert.match(text, expected, label);
+}
+
 test('no public or preview address, index, sitemap or code file has a closed phrase', async (t) => {
   const site = await clubSite(t);
   const { store } = site;
@@ -148,17 +94,19 @@ test('no public or preview address, index, sitemap or code file has a closed phr
   const ROUTES = [
     ['/quiz', 200, 200, /Members see why/],
     ['/quiz.plain.html', 200, 200, /Members see why/],
-    ['/quiz.md', 404, 404, /^/],
+    ['/quiz.md', 404, 404, /Not found|served by a preview with a password only/],
     ['/quizzes.json', 200, 200, /"Camera quiz"/],
     ['/sitemap.xml', 200, 404, /^<\?xml|Not found/],
     ['/nowhere', 404, 404, /Not found/],
   ];
   const isServed = (file) => !file.startsWith('site.yaml');
-  const files = code.map((file) => [
-    `/code/${sr.code_release}/${file}`,
-    ...Array(2).fill(isServed(file) ? 200 : 404),
-    /^/,
-  ]);
+  const storedText = async (file) => (await store.get(codeFileKey(sr.code_release, file))).body.toString('utf8');
+  const files = await Promise.all(
+    code.map(async (file) => {
+      const route = `/code/${sr.code_release}/${file}`;
+      return isServed(file) ? [route, 200, 200, await storedText(file)] : [route, 404, 404, /Not found/];
+    }),
+  );
   assert.ok(files.length > 5);
   const liveUrl = 'https://club.example.com';
   for (const [at, options] of [
@@ -171,7 +119,7 @@ test('no public or preview address, index, sitemap or code file has a closed phr
         const { status, text, headers } = await ask(route, { method });
         const label = `${options.channel} ${method} ${route}`;
         assert.equal(status, expected[at], label);
-        if (method === 'GET') assert.match(text, expected[2], label);
+        if (method === 'GET') assertText(text, expected[2], label);
         const said = `${text}\n${JSON.stringify([...headers])}`;
         for (const secret of SECRETS) assert.ok(!said.includes(secret), `${label}: ${secret}`);
       }
@@ -209,7 +157,7 @@ test('another right is a rebuild: the texts keep their digests, the right change
   assert.equal(review.contract, null);
 
   done(await publisher.commitMigration({ preview: prepared }));
-  assert.deepEqual((await entryOf(site)).full, y.full);
+  await assertBodiesAsShown(site, y);
   assert.equal((await live(store)).sr.code_release, gold);
   done(await publisher.rollback({ to: before }));
   assert.deepEqual(await entryOf(site), x);
