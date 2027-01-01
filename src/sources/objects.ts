@@ -1,7 +1,7 @@
 // Copy-on-write local snapshots (F2): the bytes of every snapshot file live ONCE in a content-addressed
 // object store of the site's state directory, `objects/sha256/<xx>/<hex>` (read-only, 0444), and a
 // snapshot's `files/` tree is hard links to them. A new snapshot is its base plus what changed: a kept file
-// is one link() (no bytes copied, no hash again), and a pin of the content links instead of copying.
+// is one link() (no bytes copied, no hash again), and a publication reads a snapshot where it is (shared/mounts.ts).
 // Reflinks (copy-tree.ts, COPYFILE_FICLONE) do this on APFS/btrfs/XFS only; ext4, the usual Docker
 // volume, copies every byte. Links need one file system: across file systems (EXDEV) or where links are
 // refused, the file is copied as before, and nothing is trusted that was not hashed.

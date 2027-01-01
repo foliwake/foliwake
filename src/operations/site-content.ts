@@ -33,7 +33,7 @@ import { cachePurger } from '../cdn/purger.js';
 export interface ContentRoot {
   root: string;
   sourceRoots: string[] | null;
-  /** F2: where a publication pins this root with hard links (immutable roots only); absent: copied. */
+  /** F2: the folder of pins where a publication mounts this root (immutable roots only); absent: copied. */
   pinWithLinks?: string | null;
   /** What the manifests of its snapshots say of its files (src/content/known-files.ts); absent: it is listed. */
   known?: KnownFiles | null;
@@ -329,7 +329,7 @@ export interface OpenSitePublisherOptions {
   config: CredentialedSite;
   contentRoot: string;
   sourceRoots: string[] | null;
-  /** ContentRoot `pinWithLinks` (F2): where a pin of an immutable content root is linked; absent: copied. */
+  /** ContentRoot `pinWithLinks` (F2): where a pin of an immutable content root is made; absent: copied. */
   pinWithLinks?: string | null;
   /** ContentRoot `known`: what is known of the root's files without listing it (absent: listed). */
   known?: KnownFiles | null;

@@ -121,13 +121,16 @@ function operations(context, folder) {
   const { dir } = context;
   const requestedBy = 'large-site';
   const run = (work) => withContent(context, async (publisher) => succeeded(await work(publisher)));
+  const write = (page, revision) => writePage(folder, page, revision);
+  const sync = (source) => syncSources(context, source);
   const edit = async (page, revision) => {
-    await writePage(folder, page, revision);
-    await syncSources(context, 'content');
+    await write(page, revision);
+    await sync('content');
   };
   return {
     edit,
-    sync: (source) => syncSources(context, source),
+    write,
+    sync,
     changeCode: () => changeCode(dir),
     openContent: () => withContent(context, () => null),
     preview: (pages) => run((publisher) => publisher.preview({ pages, requestedBy })),
@@ -145,8 +148,8 @@ function operations(context, folder) {
 /**
  * A site of `pages` pages, live, with its folder; `close()` removes the folder. `files`: only so many of the pages
  * have a file, so that the work on the releases is seen without the reading of the folder. `sources`: how the content
- * comes (SOURCES); with snapshots, `edit` syncs the source after it wrote the page. `reading`: options of the content
- * root (resolveContentRoot), to read it another way.
+ * comes (SOURCES); with snapshots, `edit` syncs the source after it wrote the page, and `write` leaves that to `sync`.
+ * `reading`: options of the content root (resolveContentRoot), to read it another way.
  */
 export async function openStage({ inFolder = false, files = Infinity, sources = 'folders', reading, ...options }) {
   const site = largeSite(options);

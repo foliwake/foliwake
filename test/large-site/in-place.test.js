@@ -5,10 +5,12 @@
 // By hand at a real size: FOLIWAKE_LARGE_SITE_PAGES=5000 node --test test/large-site/in-place.test.js
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { appendFile, cp, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, cp, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { digestBytes } from '../../dist/shared/canonical.js';
+import { manifestPages } from '../../dist/sources/snapshot-manifest.js';
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { REPO, cleanupAll } from '../publish/helpers.js';
 import { LARGE, SMALL } from './counts.js';
@@ -26,14 +28,18 @@ const SOURCES = { single: 1, synced: 2 };
 
 after(cleanupAll);
 
-/** The counts of a preview and a publication of one changed page, after the first ones of the site parsed all. */
+/**
+ * The counts of a preview and a publication of one changed page. Another page went first: the first preview and the
+ * first publication of a site parse every page.
+ */
 async function worksAt(pages, sources, reading) {
   const stage = await openStage({ pages, sources, reading });
-  const one = stage.site.pages[1];
-  await stage.edit(one, 2);
-  await stage.preview([one.id]);
-  await stage.publish([one.id]);
-  await stage.edit(one, 3);
+  const [, first, one] = stage.site.pages;
+  await stage.write(first, 2);
+  await stage.write(one, 2);
+  await stage.sync('content');
+  await stage.preview([first.id]);
+  await stage.publish([first.id]);
   const { work: preview } = await stage.measure(() => stage.preview([one.id]));
   const { work: publication } = await stage.measure(() => stage.publish([one.id]));
   return { preview, publication };
@@ -46,7 +52,10 @@ const atBothSizes = async (sources, reading) => ({
 
 /** Fails unless the operation read the snapshots where they are, at both sizes. */
 function assertReadInPlace(what, small, large, sources) {
-  for (const [pages, work] of [[SMALL, small], [LARGE, large]]) {
+  for (const [pages, work] of [
+    [SMALL, small],
+    [LARGE, large],
+  ]) {
     assert.equal(work.placed, 0, `${what} at ${pages} pages: ${work.placed} files were copied or linked`);
     assert.equal(work.mounted, SOURCES[sources], `${what} at ${pages} pages: one mount for each source`);
   }
@@ -57,7 +66,7 @@ function assertReadInPlace(what, small, large, sources) {
 }
 
 for (const sources of ['single', 'synced']) {
-  test(`one page of a site with ${SOURCES[sources]} synced source(s): no file is linked, no unchanged page opened`, async () => {
+  test(`one page, ${SOURCES[sources]} synced source(s): no file is linked, no unchanged page is opened`, async () => {
     const { small, large } = await atBothSizes(sources);
     for (const operation of ['preview', 'publication']) {
       assertReadInPlace(`${operation}, ${sources}`, small[operation], large[operation], sources);
@@ -65,26 +74,39 @@ for (const sources of ['single', 'synced']) {
   });
 }
 
-test('control: the way before links every file and opens every page, and the rule says so', async () => {
+test('control: the way before links every file, lists every folder and opens every page', async () => {
   const { small, large } = await atBothSizes('synced', BEFORE);
   for (const operation of ['preview', 'publication']) {
-    const check = () => assertReadInPlace(operation, small[operation], large[operation], 'synced');
-    assert.throws(check, /files were copied or linked/);
-    assert.ok(large[operation].placed >= LARGE * 3, 'each page and its two pictures');
-    const opened = (large[operation].opened - small[operation].opened) / (LARGE - SMALL);
+    const [atSmall, atLarge] = [small[operation], large[operation]];
+    assert.throws(() => assertReadInPlace(operation, atSmall, atLarge, 'synced'), /files were copied or linked/);
+    assert.ok(atLarge.placed >= LARGE * 3, 'each page and its two pictures');
+    assert.ok(atLarge.listings > atSmall.listings, `${atSmall.listings} folders listed, then ${atLarge.listings}`);
+    const opened = (atLarge.opened - atSmall.opened) / (LARGE - SMALL);
     assert.ok(opened >= READINGS.synced * 2, `${opened.toFixed(2)} files for each page: the page and its cache entry`);
   }
 });
 
-test('control: a snapshot that is listed and read page by page lists its folders and opens two files a page', async () => {
-  const { small, large } = await atBothSizes('single', BEFORE);
-  const check = () => assertReadInPlace('preview', small.preview, large.preview, 'single');
-  assert.throws(check, /the folders of the changed page, whatever the site holds/);
-  const opened = (large.preview.opened - small.preview.opened) / (LARGE - SMALL);
-  assert.ok(opened >= READINGS.single * 2, `${opened.toFixed(2)} files for each page: the page and its cache entry`);
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+
+test('the pages of a manifest are those a listing of the snapshot finds, with the digests of their files', async () => {
+  const stage = await openStage({ pages: 30, sources: 'single' });
+  const source = path.join(stage.config.stateDir, 'sources', 'content');
+  const { snapshot } = JSON.parse(await readFile(path.join(source, 'selected.json'), 'utf8'));
+  const manifest = JSON.parse(await readFile(path.join(source, 'snapshots', snapshot, 'manifest.json'), 'utf8'));
+  const files = path.join(source, 'snapshots', snapshot, 'files');
+  const listed = (await readdir(files, { recursive: true })).filter((file) => file.endsWith('.md')).sort();
+  const pages = manifestPages(manifest);
+  assert.deepEqual(
+    pages.map(([file]) => file),
+    listed.map((file) => file.split(path.sep).join('/')),
+  );
+  assert.equal(pages.length, 31, 'the home page and the generated ones');
+  for (const [file, digest] of pages) assert.equal(digest, digestBytes(await readFile(path.join(files, file))));
+  const hidden = { 'a.md': DIGEST, '.git/b.md': DIGEST, 'c/.d.md': DIGEST, 'e.png': DIGEST };
+  assert.deepEqual(manifestPages({ files: hidden }), [['a.md', DIGEST]], 'what a listing passes over is no page');
 });
 
-/** Records named by a random ID, or holding one or a time: compared with those masked (maskedOf). */
+/** Records named by a random ID, or holding one or a time: not compared byte for byte (see releasesOf). */
 const NAMED_AT_RANDOM = /^(preview\/)?(refs|site-releases|provenance|code-provenance)\//;
 
 const maskedOf = (text) =>
@@ -96,10 +118,22 @@ const maskedOf = (text) =>
 /** Every stored object that is named by its content, with its bytes. */
 async function storedOf(stage) {
   const stored = {};
-  for (const key of stage.store.keys().filter((name) => !NAMED_AT_RANDOM.test(name)).sort()) {
+  for (const key of stage.store
+    .keys()
+    .filter((name) => !NAMED_AT_RANDOM.test(name))
+    .sort()) {
     stored[key] = (await stage.store.get(key)).body.toString('base64');
   }
   return stored;
+}
+
+/** The release records, which are named by a random ID: their texts with IDs, times and commits masked, sorted. */
+async function releasesOf(stage) {
+  const records = [];
+  for (const key of stage.store.keys().filter((name) => /^(preview\/)?site-releases\//.test(name))) {
+    records.push(maskedOf((await stage.store.get(key)).body.toString('utf8')));
+  }
+  return records.sort();
 }
 
 /** What an operation answered or threw, without the IDs and times that differ from run to run. */
@@ -152,7 +186,7 @@ async function storyOf(sources, reading) {
   await tell('preview of every page', () => stage.preview());
   await tell('a page that is not there', () => stage.preview(['nowhere']));
   if (sources === 'synced') await linkThatBreaks(stage, third, tell);
-  return { told, stored: await storedOf(stage) };
+  return { told, stored: await storedOf(stage), releases: await releasesOf(stage) };
 }
 
 for (const sources of ['single', 'synced']) {
@@ -162,6 +196,7 @@ for (const sources of ['single', 'synced']) {
     assert.deepEqual(inPlace.told, before.told);
     assert.deepEqual(Object.keys(inPlace.stored), Object.keys(before.stored));
     assert.deepEqual(inPlace.stored, before.stored);
+    assert.deepEqual(inPlace.releases, before.releases);
     assert.ok(Object.keys(inPlace.stored).length > 200, 'bodies, pictures and content releases were compared');
   });
 }

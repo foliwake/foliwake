@@ -75,6 +75,7 @@ test('a pin of one snapshot stays while its process runs, however old, and goes 
   await stop();
   const next = await holdPin(dir, tmp);
   assert.ok(!existsSync(pin), 'its process has ended');
+  assert.ok(existsSync(path.join(dir, 'content', 'index.md')), 'the folder it read in place is whole');
   assert.deepEqual(await readdir(tmp), [path.basename(next.dir), `${path.basename(next.dir)}.owner`]);
   await next.dispose();
   assert.deepEqual(await readdir(tmp), []);

@@ -169,7 +169,12 @@ function countFiles(work) {
     () => replace(fs, 'link', placed),
     () => replace(fs, 'readFile', opened),
     () => replace(fs, 'open', opened),
-    () => replace(fs, 'symlink', notingAnswer(() => (work.mounted += 1))),
+    () =>
+      replace(
+        fs,
+        'symlink',
+        notingAnswer(() => (work.mounted += 1)),
+      ),
   ];
 }
 

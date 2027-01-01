@@ -1226,7 +1226,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `<folder>.owner` beside each), never by age. A folder without that file stays until somebody removes it: one that an
   earlier version left, or one of a process that stopped in the moment it made it. The lock is a file lock: processes
   on different computers that share the state folder over a network rely on its file locks, as the state database
-  does.
+  does. A symbolic link to a snapshot in such a folder is removed as the link it is: the snapshot stays.
 - The copy of a project folder for one operation (`content-snapshot-…` in the system's folder for temporary files) is
   removed by its operation and by nobody else: that folder is shared with other programs, so Foliwake removes nothing
   there that a stopped process left. The system cleans it, or somebody does.
@@ -1243,11 +1243,27 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A content folder is read 100 folders deep. A deeper one stops the operation (`ENAMETOOLONG`): each folder on the
   way down is one open file.
 - Source snapshots are hard links to read-only, content-addressed objects in the site's state
-  folder (`objects/sha256/…`): a sync keeps unchanged files as links, and a preview or publication pins the
-  snapshots with links, in `<state>/tmp`, instead of copying them. The content of a site with several sources is put
-  together there once for each operation, and the publisher reads it where it is. This needs one file system: across
-  file systems the files are copied as before. Snapshots taken before this change are linked as later syncs keep their
-  files.
+  folder (`objects/sha256/…`): a sync keeps unchanged files as links. This needs one file system: across file systems
+  the files are copied as before. Snapshots taken before this change are linked as later syncs keep their files.
+- A preview or publication reads the selected snapshots where they are. Its private folder in `<state>/tmp` holds one
+  symbolic link for each synced source, to the files of its snapshot, beside the copies of project folders; the
+  content of a site with several sources is put together there once for each operation. No file of a snapshot is
+  linked, copied or removed for it. What follows from that:
+    - Nothing but the rules of the cleaning below keeps a snapshot while it is read. They hold it for as long as an
+      operation runs: the selected one stays, one that a preview or publication names stays until that operation has
+      finished, and every other one for at least a week after another was selected.
+    - The pages are taken from the list of files in the snapshot's manifest, and a page that did not change is known
+      by the digest the manifest has for it: its file is not opened. A chosen page is always read and compiled from its
+      file. So a file of a snapshot that somebody changed or removed by hand is noticed only for the pages an operation
+      builds, where before every file was linked first. Nothing in the engine writes into a snapshot.
+    - For each page that did not change, one small file of the page cache is still opened (two on a site with several
+      sources, which are read twice: for the check of their owners and by the publisher). The first preview and the
+      first publication after new code or a new engine find nothing in the cache and read every page once.
+    - The engine follows only the links it made itself in its own private folder. A symbolic link in content is still
+      left out of a copy and refused as a file outside the content folder.
+    - The read-only commands (`foliwake dev`, `page check`, `page changes`) of a site with several sources still get a
+      hard link for each file of a snapshot: they list the folders themselves. With one synced source they read the
+      snapshot's folder directly, as before.
   After a sync that selected a new snapshot, the old ones of that source are removed, unless one of these holds: it is
   selected; an operation that has not finished may need it; the newest preview was built from it; it is among the last
   3 used; it was used in the last 30 days. The [site setting `snapshots`](https://docs.foliwake.org/guide/configuration-storage#snapshots)
@@ -1411,6 +1427,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   removes the copy. On one laptop (APFS), 5,000 pages with 10,000 pictures in two sources: opening the content 4 to 5
   seconds, nearly all of it the file system's work on 15,000 files, a preview of one page 6 seconds. It grows with the
   number of files; what did not change is copied and read again.
+- Synced sources are not copied or linked for a preview or publication (above: it reads the snapshots where they
+  are). The same 5,000 pages with 10,000 pictures from the snapshot of one source: a preview of one page 1.0 second
+  where it took 7.2, with two sources 1.5 where it took 8.2; the first preview after new code or a new engine, which
+  reads every page, 3.6 and 4.3 seconds where it took 9.6 and 10.5 (one laptop, APFS, store in memory;
+  `node tools/large-site/measure.mjs --pages 5000 --sources single` or `synced`). What still grows with the site
+  there: the manifest of each snapshot is read and checked whole (about 0.3 s), one cache file is opened for each page
+  (about 0.1 ms each, twice with several sources), and the release record is read and written whole.
 
 ## Delivery
 

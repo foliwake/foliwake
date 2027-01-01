@@ -22,10 +22,15 @@ function unreadable(error: unknown): never {
   throw new UnreadableTree((error as NodeJS.ErrnoException).code ?? 'error', error);
 }
 
-/** Makes `link` the folder `folder`, read where it is. `link` must not exist; its folder is private to the caller. */
+/**
+ * Makes `link` the folder `folder`, read where it is. `link` must not exist; its folder is private to the caller and
+ * is there. The link is relative: it stays right when the state folder is moved, and a backup that runs meanwhile
+ * keeps it as a link inside the folder (server/backup/data-files.ts), where an absolute one stops the backup.
+ */
 export async function mountFolder(folder: string, link: string): Promise<void> {
   const real = await realpath(folder).catch(unreadable);
-  await symlink(real, link, 'dir');
+  const from = await realpath(path.dirname(link));
+  await symlink(path.relative(from, real), link, 'dir');
   mounted.set(path.resolve(link), real);
 }
 

@@ -34,8 +34,8 @@ export interface ResolvedContentRoot {
   sourceRoots: string[] | null;
   layout: 'folder' | 'snapshot' | 'combined';
   /**
-   * F2: where a publication pins this root with hard links (a snapshot: nobody writes into it). A combined root lies in
-   * it: that is a pin already, and a publication reads it where it is until dispose(). Absent: copied.
+   * F2: the folder of pins where a publication mounts this root (a snapshot: nobody writes into it, so it is read
+   * where it is). A combined root lies in it: that is a pin already, read where it is until dispose(). Absent: copied.
    */
   pinWithLinks?: string | null;
   /**
@@ -81,8 +81,8 @@ export interface ContentRootOptions {
   publishedPages?: PublishedPagesReader | undefined;
   /**
    * Selected snapshots are read where they are (shared/mounts.ts) and not linked file by file. Default: as
-   * `persistIdentity`, so for a preview or a publication. The read-only commands list the folders of the root
-   * themselves, and a listing does not enter a mount: they still get links.
+   * `persistIdentity`, so for a preview or a publication. The read-only commands walk the folders of the root in
+   * ways of their own (the checks, the watcher of `dev`), and such a walk passes a link over: they still get links.
    */
   readInPlace?: boolean | undefined;
   now?: () => Date;

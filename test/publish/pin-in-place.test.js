@@ -55,7 +55,14 @@ after(() => rm(base, { recursive: true, force: true }));
 async function pinned(name, pageIds, options) {
   const state = path.join(base, name);
   const pin = () =>
-    pinSnapshot({ cwd, contentRoot: path.join(cwd, 'content'), pageIds, compilation, pageCacheStateDir: state, ...options });
+    pinSnapshot({
+      cwd,
+      contentRoot: path.join(cwd, 'content'),
+      pageIds,
+      compilation,
+      pageCacheStateDir: state,
+      ...options,
+    });
   const { result: snapshot, work } = await measure(pin);
   const { pages, diagnostics } = snapshot.site;
   const prepared = [];
@@ -67,13 +74,19 @@ async function pinned(name, pageIds, options) {
 const inPlace = (name, pageIds) => pinned(name, pageIds, { pinWithLinks: path.join(base, name, 'tmp'), known });
 const copied = (name, pageIds) => pinned(name, pageIds, { pinWithLinks: null });
 
-for (const [what, pageIds] of [['every page', null], ['one page', ['a']]]) {
+for (const [what, pageIds] of [
+  ['every page', null],
+  ['one page', ['a']],
+]) {
   test(`${what}: a mounted folder gives what its copy gives, the first time and from the page cache`, async () => {
     const name = what.replace(' ', '-');
     const copy = await copied(`copied-${name}`, pageIds);
     const codes = new Set(copy.site.diagnostics.map(({ code }) => code));
     assert.ok(codes.has('CONTENT_ID_DUPLICATE') && codes.has('CONTENT_PATH_DUPLICATE'), [...codes].join(' '));
-    assert.ok(copy.site.pages.every(({ file }) => file.startsWith('content/')), 'files are named below `content`');
+    assert.ok(
+      copy.site.pages.every(({ file }) => file.startsWith('content/')),
+      'files are named below `content`',
+    );
     assert.ok(!copy.site.pages.some(({ source }) => source.startsWith('.hidden')), 'a hidden folder has no pages');
     for (const round of ['first', 'again']) {
       const mounted = await inPlace(`mounted-${name}`, pageIds);
@@ -85,11 +98,12 @@ for (const [what, pageIds] of [['every page', null], ['one page', ['a']]]) {
   });
 }
 
-test('a page that did not change is not opened again: its digest is known, its result is in the page cache', async () => {
+test('a page that did not change is not opened again: its digest is known, the page cache has its result', async () => {
   await inPlace('mounted-counted', ['a']);
   const { work } = await inPlace('mounted-counted', ['a']);
-  const cached = (await readdir(path.join(base, 'mounted-counted', 'cache', 'pages'), { recursive: true }))
-    .filter((file) => file.endsWith('.json')).length;
+  const cached = (await readdir(path.join(base, 'mounted-counted', 'cache', 'pages'), { recursive: true })).filter(
+    (file) => file.endsWith('.json'),
+  ).length;
   assert.ok(cached >= known.pages.length - 1, `${cached} pages kept`);
   const pagesOpened = work.opened - cached;
   assert.ok(pagesOpened <= 4, `${pagesOpened} files opened besides the cache: the chosen page, and its picture`);
