@@ -39,8 +39,25 @@ import { branchHostSteps } from './branch-hosts.js';
 import { current, intentStep, newOperationId } from './branch-intent.js';
 import { branchSelectSteps } from './branch-select.js';
 
-export type { BranchBase, BranchIntent, BranchOperationState, BranchTarget, BranchHistoryRow, BranchDatabase } from './db.js';
-export type { BranchHostRecord, BranchLabel, BranchOperationKind, BranchRefRecord, BranchRetirement, BranchSelectionRecord, FoundBranchRef, HistoryItem, SelectionId } from '@foliwake/release-formats/branches';
+export type {
+  BranchBase,
+  BranchIntent,
+  BranchOperationState,
+  BranchTarget,
+  BranchHistoryRow,
+  BranchDatabase,
+} from './db.js';
+export type {
+  BranchHostRecord,
+  BranchLabel,
+  BranchOperationKind,
+  BranchRefRecord,
+  BranchRetirement,
+  BranchSelectionRecord,
+  FoundBranchRef,
+  HistoryItem,
+  SelectionId,
+} from '@foliwake/release-formats/branches';
 
 export {
   DEFAULT_BRANCH,
@@ -66,12 +83,13 @@ export {
   siteFallbackName,
 } from '@foliwake/release-formats/branches';
 
-
 /** Error codes of branch operations (results carry them; BranchError throws the name/collision ones). */
 export type BranchErrorCode =
   | 'BRANCH_NAME_INVALID'
   | 'BRANCH_REQUEST_INVALID'
+  | 'BRANCH_CODE_INVALID'
   | 'BRANCH_CODE_NOT_PREPARED'
+  | 'BRANCH_SETTINGS_UNSUPPORTED'
   | 'BRANCH_LABEL_COLLISION'
   | 'BRANCH_STORE_FAILED'
   | 'BRANCH_NO_LIVE'
@@ -91,7 +109,6 @@ export class BranchError extends Error {
     this.code = code;
   }
 }
-
 
 export function defaultBranchName(env: Env = process.env): string {
   return setting('DEFAULT_BRANCH', env) ?? DEFAULT_BRANCH;
@@ -171,6 +188,7 @@ export interface BranchHistory {
 }
 
 export interface BranchManagerOptions {
+  settingsDelivery?: import('../publish/settings-activation.js').SettingsDelivery;
   store?: Store;
   dbPath?: string;
   now?: () => Date;
@@ -256,7 +274,7 @@ function lockedDatabase(path: string, options: StateLockOptions, writeGuard: Bra
   }
 }
 
-export async function createBranchManager({
+function branchCommands({
   store: storeOption,
   dbPath,
   now = () => new Date(),
@@ -264,8 +282,9 @@ export async function createBranchManager({
   defaultBranch = defaultBranchName(),
   lockWaitMs = 60000,
   linkIntent = null,
+  settingsDelivery,
   writeGuard = null,
-}: BranchManagerOptions = {}): Promise<BranchManager> {
+}: BranchManagerOptions) {
   const { store, path } = requiredOptions(storeOption, dbPath, defaultBranch);
   const { db, lock } = lockedDatabase(path, { waitMs: lockWaitMs, label: 'branches', now }, writeGuard);
   const ts = () => now().toISOString();
@@ -277,18 +296,28 @@ export async function createBranchManager({
   const newIntent = intentStep({ ts });
   const { drive, recover } = branchCasSteps({ store, db, ts, hooks, linkIntent });
   const { readHostRecord, ownedHost, withHost } = branchHostSteps({ store, ts });
-  const { select, bootstrap } = branchSelectSteps({ store, defaultBranch, isDeploySequence, newIntent, drive, withHost });
+  const shared = { store, defaultBranch, isDeploySequence };
+  const { select, bootstrap } = branchSelectSteps({ ...shared, settingsDelivery, newIntent, drive, withHost });
+  const remove = createRemove({ ...shared, db: db.raw, ts, newOperationId, readHostRecord });
+  return { store, db, lock, locked, defaultBranch, ownedHost, select, bootstrap, remove, recover };
+}
 
-  const remove = createRemove({ store, db: db.raw, defaultBranch, ts, newOperationId, isDeploySequence, readHostRecord }); // deletion.ts
+export async function createBranchManager(options: BranchManagerOptions = {}): Promise<BranchManager> {
+  const commands = branchCommands(options);
+  const { store, db, lock, locked, defaultBranch, ownedHost, select, bootstrap, remove, recover } = commands;
 
   async function resolve(branch: unknown): Promise<BranchResolved | null> {
     const problem = branchNameProblem(branch);
-    if (problem !== null || typeof branch !== 'string') throw new BranchError('BRANCH_NAME_INVALID', `Invalid branch name ${JSON.stringify(branch)}: ${problem}.`);
+    if (problem !== null || typeof branch !== 'string')
+      throw new BranchError('BRANCH_NAME_INVALID', `Invalid branch name ${JSON.stringify(branch)}: ${problem}.`);
     const label = branchLabel(branch);
     const found = await readBranchRef(store, label);
     if (!found) return null;
     if (found.ref.branch !== branch) {
-      throw new BranchError('BRANCH_LABEL_COLLISION', `Label ${label} already belongs to branch ${JSON.stringify(found.ref.branch)}.`);
+      throw new BranchError(
+        'BRANCH_LABEL_COLLISION',
+        `Label ${label} already belongs to branch ${JSON.stringify(found.ref.branch)}.`,
+      );
     }
     // Both depend on the ref only: read at once; a failure of the selection is reported first.
     const [head, host] = await settledInOrder(
@@ -303,7 +332,8 @@ export async function createBranchManager({
       operation: found.ref.operation,
       retired: found.ref.retired ?? null,
       host,
-      sequence: typeof found.ref.sequence === 'number' ? found.ref.sequence : null, sequenceLog: found.ref.sequence_log ?? [],
+      sequence: typeof found.ref.sequence === 'number' ? found.ref.sequence : null,
+      sequenceLog: found.ref.sequence_log ?? [],
     };
   }
 

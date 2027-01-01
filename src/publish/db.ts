@@ -99,6 +99,8 @@ export interface IntentBase {
 }
 
 export interface IntentTarget {
+  /** A verified level 1 preview needs no extra code read on an identical resend. */
+  level_one_preview?: CodeReleaseId;
   generation: number;
   content_release: ContentReleaseId;
   code_release: CodeReleaseId;

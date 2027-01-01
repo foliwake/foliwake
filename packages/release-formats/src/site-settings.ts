@@ -19,6 +19,21 @@ import {
 import { HEAD_FILE_TYPES, headFileProblem, siteNameProblem, themeColorProblem } from './site-head.js';
 import { sitemapSettingTargetProblem } from './sitemap-setting.js';
 
+export let SETTINGS_READER_LEVEL = 1;
+export let SETTINGS_MIN_READER = 1;
+
+/** Simulate a different build in this process. Restore both levels in test cleanup. */
+export function setSettingsLevelsForTest(reader: number, minimum: number) {
+  const previousReader = SETTINGS_READER_LEVEL;
+  const previousMinimum = SETTINGS_MIN_READER;
+  SETTINGS_READER_LEVEL = reader;
+  SETTINGS_MIN_READER = minimum;
+  return () => {
+    SETTINGS_READER_LEVEL = previousReader;
+    SETTINGS_MIN_READER = previousMinimum;
+  };
+}
+
 type Fields = Record<string, unknown>;
 
 function requireField(ok: unknown, field: string): asserts ok {
@@ -134,13 +149,27 @@ function redirectsOf(value: unknown) {
   });
 }
 
+class UnsupportedReader extends Error {}
+
+export function requiredSettingsReader(release: { site_settings?: unknown }): number {
+  if (!Object.hasOwn(release, 'site_settings')) return 1;
+  const level = fields(release.site_settings, 'record').min_reader;
+  requireField(typeof level === 'number' && Number.isSafeInteger(level) && level > 0, 'min_reader');
+  if (level > SETTINGS_READER_LEVEL) {
+    throw new UnsupportedReader(
+      `site_settings.min_reader requires level ${level}. This reader supports level ${SETTINGS_READER_LEVEL}. ` +
+        'Update the publisher and every serving listener before trying again.',
+    );
+  }
+  return level;
+}
+
 // Level 1 may accept more over time, never less. Tighten source checks separately if a shared rule
 // would reject stored values. The fixed level 1 record in settings-record.test.js pins those examples.
 // Writers must raise min_reader for releases that use a value an existing level 1 reader rejects.
 function decode(value: unknown): SiteConfig {
   const record = fields(value, 'record');
   requireField(record.version === 1, 'version');
-  requireField(record.min_reader === 1, 'min_reader (supported reader level is 1)');
   const data = fields(record.config, 'config');
   const { authoring, pageImage } = data;
   const headFields = list(data.headFields, SITE_CONFIG_LIMITS.headFields, 'headFields').map((name) =>
@@ -168,8 +197,10 @@ function decode(value: unknown): SiteConfig {
   return config;
 }
 
+type InvalidSettings = (message: string, reason?: 'unsupported') => Error;
+
 /** Only a verified record without site_settings selects the legacy reader. */
-export function verifiedCodeSettings(id: string, value: unknown, invalid: (message: string) => Error) {
+export function verifiedCodeSettings(id: string, value: unknown, invalid: InvalidSettings) {
   let actual: string;
   try {
     actual = codeReleaseId(value);
@@ -182,9 +213,11 @@ export function verifiedCodeSettings(id: string, value: unknown, invalid: (messa
   if (record?.schema !== 'code-release/1' || !files || typeof files !== 'object' || Array.isArray(files))
     throw invalid('not a code-release/1 record');
   try {
+    const minReader = requiredSettingsReader(record);
     const settings = Object.hasOwn(record, 'site_settings') ? decode(record.site_settings) : null;
-    return { record, settings };
+    return { record, settings, minReader };
   } catch (error) {
+    if (error instanceof UnsupportedReader) throw invalid(error.message, 'unsupported');
     throw invalid(error instanceof Error ? error.message : 'invalid site_settings');
   }
 }

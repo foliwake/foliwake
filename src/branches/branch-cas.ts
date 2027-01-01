@@ -95,7 +95,14 @@ function casPrimitives(core: Pick<CasCore, 'store'>) {
 
 type CasPrimitives = ReturnType<typeof casPrimitives>;
 type Settle = (intent: BranchIntent) => Promise<BranchOutcome>;
-type ResolveUnknown = (intent: BranchIntent, options?: { resend?: boolean }) => Promise<BranchOutcome>;
+type Check = () => Promise<string | null>;
+type ResolveUnknown = (intent: BranchIntent, check: Check | null) => Promise<BranchOutcome>;
+
+function refused(core: Pick<CasCore, 'db' | 'ts'>, intent: BranchIntent, message: string) {
+  const state = intent.state === 'commit_unknown' ? 'commit_unknown' : 'failed';
+  core.db.transition(intent, state, core.ts(), { code: 'BRANCH_SETTINGS_UNSUPPORTED', message });
+  return outcome(intent);
+}
 
 function driveSteps(
   core: CasCore &
@@ -107,11 +114,13 @@ function driveSteps(
 ) {
   const { store, db, ts, linkIntent, hook, sendCas, settleLost, resolveUnknown } = core;
 
-  async function drive(intent: BranchIntent, { fresh }: { fresh: boolean }): Promise<BranchOutcome> {
-    if (fresh) db.insert(intent, ts(), linkIntent);
+  async function drive(intent: BranchIntent, check: Check): Promise<BranchOutcome> {
+    db.insert(intent, ts(), linkIntent);
     try {
       await hook('afterIntent', intent);
       await putRecordAt(store, selectionKey(intent.label, intent.target.selection), intent.selection_record);
+      const reason = await check();
+      if (reason) return refused(core, intent, reason);
       db.transition(intent, 'commit_pending', ts());
       await hook('beforeCas', intent);
     } catch (error) {
@@ -125,17 +134,17 @@ function driveSteps(
       }
       throw error;
     }
-    return casAndSettle(intent);
+    return casAndSettle(intent, check);
   }
 
-  async function casAndSettle(intent: BranchIntent): Promise<BranchOutcome> {
+  async function casAndSettle(intent: BranchIntent, check: Check): Promise<BranchOutcome> {
     let status: 'applied' | 'lost';
     try {
       status = await sendCas(intent);
     } catch (error) {
       if (!(error instanceof StoreError)) throw error;
       db.transition(intent, 'commit_unknown', ts(), { message: toldFailure(error) });
-      return resolveUnknown(intent);
+      return resolveUnknown(intent, check);
     }
     if (status === 'applied') {
       try {
@@ -228,12 +237,9 @@ function settleLostStep(core: Pick<CasCore, 'store' | 'db' | 'ts'> & Pick<CasPri
 function resolveUnknownStep(core: Pick<CasCore, 'store' | 'db' | 'ts'> & CasPrimitives & { settleLost: Settle }) {
   const { store, db, ts, sendCas, committedIn, settleLost } = core;
 
-  // Contract §6.6 for branch refs: prove commit or non-commit before any resend. `resend: false`
-  // (recovery): a CAS proven not applied is never sent again; the intent is closed as interrupted.
-  async function resolveUnknown(
-    intent: BranchIntent,
-    { resend = true }: { resend?: boolean } = {},
-  ): Promise<BranchOutcome> {
+  // Recovery passes no check and never resends. An immediate retry must prove the selection
+  // is still at its base and check delivery again before sending the identical write.
+  async function resolveUnknown(intent: BranchIntent, check: Check | null): Promise<BranchOutcome> {
     for (let attempt = 0; attempt < MAX_RESOLVE_ATTEMPTS; attempt++) {
       let found: FoundBranchRef | null;
       try {
@@ -255,7 +261,7 @@ function resolveUnknownStep(core: Pick<CasCore, 'store' | 'db' | 'ts'> & CasPrim
       }
       const unchanged = intent.base.ref_token === null ? !found : found?.token === intent.base.ref_token;
       if (!unchanged) return settleLost(intent);
-      if (!resend) {
+      if (!check) {
         db.transition(intent, 'failed', ts(), {
           code: 'BRANCH_INTERRUPTED',
           message:
@@ -264,6 +270,8 @@ function resolveUnknownStep(core: Pick<CasCore, 'store' | 'db' | 'ts'> & CasPrim
         return outcome(intent);
       }
       try {
+        const reason = await check();
+        if (reason) return refused(core, intent, reason);
         const status = await sendCas(intent); // identical body, identical precondition
         if (status === 'applied') {
           db.transition(intent, 'done', ts());
@@ -299,7 +307,7 @@ function recoverStep(core: Pick<CasCore, 'db' | 'ts'> & { resolveUnknown: Resolv
           });
           results.push(outcome(intent));
         } else {
-          results.push(await resolveUnknown(intent, { resend: false }));
+          results.push(await resolveUnknown(intent, null));
         }
       } catch (error) {
         if (!(error instanceof StoreError)) throw error;

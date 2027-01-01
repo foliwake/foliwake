@@ -10,6 +10,13 @@ import { DEFAULT_MAX_RECORD_BYTES } from './size-gate.js';
 import { verifyExistingOf } from './upload-session.js';
 import type { Store } from '../store/types.js';
 
+function recordBudget(maxRecordBytes: number) {
+  if (!Number.isSafeInteger(maxRecordBytes) || maxRecordBytes <= 0) {
+    throw new TypeError('createPublisher: `maxRecordBytes` must be a positive whole number of bytes');
+  }
+  return maxRecordBytes;
+}
+
 export function publisherSettings({
   store: storeOption,
   dbPath,
@@ -34,6 +41,7 @@ export function publisherSettings({
   imageLoading,
   data = null,
   collections = null,
+  settingsDelivery,
   redirects,
   assets = null,
   fileCeilings,
@@ -50,9 +58,6 @@ export function publisherSettings({
   }
   const store: Store = storeOption; // checked above
   const cwd: string = cwdOption; // checked above
-  if (!Number.isSafeInteger(maxRecordBytes) || maxRecordBytes <= 0) {
-    throw new TypeError('createPublisher: `maxRecordBytes` must be a positive whole number of bytes');
-  }
   const root = contentRoot ?? path.join(cwd, 'content');
   return {
     store,
@@ -79,6 +84,7 @@ export function publisherSettings({
     imageLoading,
     data,
     collections,
+    settingsDelivery,
     redirects,
     assets,
     fileCeilings,
@@ -86,7 +92,7 @@ export function publisherSettings({
     linkIntent,
     objectConcurrency,
     verifyExisting: verifyExistingOf(verifyExisting),
-    maxRecordBytes,
+    maxRecordBytes: recordBudget(maxRecordBytes),
   };
 }
 

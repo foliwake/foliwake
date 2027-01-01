@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { codeReleaseId } from '../../dist/publish/records.js';
 import { createBranchManager } from '../../dist/branches/index.js';
 import { canonicalBytes } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -34,8 +35,15 @@ export const sha = () => `git:${randomBytes(20).toString('hex')}`;
 
 /** Uploads a minimal prepared code release record; returns its ID. */
 export async function fakeCode(store) {
-  const id = `cd_${randomBytes(32).toString('hex')}`;
-  const record = { schema: 'code-release/1', html_contract: 1, shell: 'shell.json', component_assets: 'components/components.json', files: {} };
+  const record = {
+    schema: 'code-release/1',
+    html_contract: 1,
+    shell: 'shell.json',
+    component_assets: 'components/components.json',
+    files: {},
+    fixture: sha(),
+  };
+  const id = codeReleaseId(record);
   await putImmutable(store, `code-releases/${id}.json`, canonicalBytes(record), 'application/json');
   return id;
 }
@@ -43,9 +51,21 @@ export async function fakeCode(store) {
 /** Writes refs/live.json + one site release pointing at `codeRelease`. */
 export async function fakeLive(store, codeRelease, sourceRevision = sha()) {
   const srId = `sr_${randomBytes(16).toString('hex')}`;
-  const sr = { schema: 'site-release/1', site: 'test', content_release: 'cr_x', code_release: codeRelease, html_contract: 1, parent: null, source_revision: sourceRevision };
+  const sr = {
+    schema: 'site-release/1',
+    site: 'test',
+    content_release: 'cr_x',
+    code_release: codeRelease,
+    html_contract: 1,
+    parent: null,
+    source_revision: sourceRevision,
+  };
   await putImmutable(store, `site-releases/${srId}.json`, canonicalBytes(sr), 'application/json');
-  await store.putCreateOnly('refs/live.json', canonicalBytes({ schema: 'site-ref/1', site: 'test', channel: 'live', generation: 1, site_release: srId }), 'application/json');
+  await store.putCreateOnly(
+    'refs/live.json',
+    canonicalBytes({ schema: 'site-ref/1', site: 'test', channel: 'live', generation: 1, site_release: srId }),
+    'application/json',
+  );
   return { srId, sourceRevision };
 }
 
@@ -58,4 +78,5 @@ export async function readJson(store, key) {
 export const writesTo = (store, key, from = 0) =>
   store.log.slice(from).filter(([op, k]) => (op === 'putCreateOnly' || op === 'putIfMatch') && k === key);
 
-export const allWrites = (store, from = 0) => store.log.slice(from).filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch');
+export const allWrites = (store, from = 0) =>
+  store.log.slice(from).filter(([op]) => op === 'putCreateOnly' || op === 'putIfMatch');

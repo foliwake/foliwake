@@ -97,6 +97,7 @@ export interface PublisherOptions extends ContentRootOptions {
    * references to entities, from the tables of the snapshots each operation pinned. Absent or null: none.
    */
   collections?: CollectionReading | null;
+  settingsDelivery?: import('./settings-activation.js').SettingsDelivery;
   redirects?: {
     /** Raw redirect tables are available independently of the collections setting. */
     tables?: CollectionReading;
