@@ -133,6 +133,24 @@ test('compose with chrome: <header> before <main>, <footer> after it; a missing 
   assert.equal(composed(shell, { chrome: {} }), COMPOSE_4_PAGE, 'no fragment found: no landmark at all');
 });
 
+test('stored fragments lose only high image priority, even when the main body has no picture', () => {
+  const text = '<p>Use fetchpriority="high" in the example.</p>';
+  const logo = '<img src="/logo.png" alt="A > B"';
+  const lazy = '<img src="/small.png" loading="lazy" decoding="async">';
+  const header = `${text}${logo} fetchpriority="high">${lazy}`;
+  const footer = '<img fetchpriority="high" src="/badge.png" alt="Badge">';
+  const chrome = Object.freeze({ header, footer });
+  const shell = shellRecord(HTML_CONTRACT, [], CHROME);
+  const expected = {
+    header: `${text}${logo}>${lazy}`,
+    footer: '<img src="/badge.png" alt="Badge">',
+  };
+  const html = composed(shell, { chrome });
+  assert.ok(html.includes(`<header>\n${expected.header}\n</header>`));
+  assert.ok(html.includes(`<footer>\n${expected.footer}\n</footer>`));
+  assert.equal(html, composed(shell, { chrome: expected }));
+});
+
 test('the page override: its own header/footer field when it is a page path; nothing without site chrome', () => {
   assert.deepEqual(pageChromePaths(CHROME, undefined), CHROME);
   assert.deepEqual(pageChromePaths(CHROME, { header: '/docs/nav' }), { header: '/docs/nav', footer: '/footer' });

@@ -1,6 +1,5 @@
 // The Worker's response cache: a named Cloudflare cache of this location, on the Worker's own hostname so
 // that tag purges of the zone reach it. An entry's metadata travels in one header of its own.
-import { waitUntil } from 'cloudflare:workers';
 import { FRESH_MS } from '@foliwake/origin/response-cache';
 
 const CACHE_NAME = 'foliwake-responses';
@@ -31,7 +30,7 @@ function storedResponse({ status, headers, body, freshUntil, closed, tags, retry
   return new Response(body, { status, headers: storedHeaders });
 }
 
-export function createEdgeCache(cacheHost) {
+export function createEdgeCache(cacheHost, waitUntil) {
   const urlOf = (key) => `https://${cacheHost}/__response-cache/${key}`;
   const copiesInProgress = new Set();
   let copyBytesInProgress = 0;

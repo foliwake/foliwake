@@ -1109,6 +1109,18 @@ A content publication, unpublish or promotion that loses its CAS to a migration 
 
 **Site chrome (compose/5, 2026-12-03).** A shell with `chrome` (section 3.2) gives every full page, served by the origin (live, plain preview, branch hosts), the Worker origin, website history and integration review, a `<header>` before `<main>` and a `<footer>` after it with the stored bodies of its fragment pages (content-components.md §4, site chrome), read from the content release the page itself comes from: preview content on the preview and branch hosts, the live release on live, the viewed version in history and the reviewed release in integration review. Fragment bodies are delivered as the page body is (preview media URLs, the live asset prefix); the page's `Content-Security-Policy` (`delivery.csp: strict`) allows the image CDNs of the page and its fragments. A fragment page answers 404 as a full page and is left out of indexes and sitemaps; its plain body is unchanged. With access rules, a fragment is shown only when its own route is open and no emergency restriction covers it; the read broker lets a full-page route read the body of such a fragment of that page in the live release, and nothing else. **Invalidation:** a content publication, unpublication or rollback whose changed paths include a fragment page of the old or new release, or that changes the set of fragment pages, purges all HTML (`allHtml`), besides its paths; any other publication purges its paths as before. A code release changes `chrome` only with a new code release, which purges all HTML already.
 
+**Picture priority in site chrome.** When inserting a header or footer, drop the generated
+`fetchpriority="high"` attribute from each `img` in that fragment. This includes page overrides and fragments
+already live. The main body keeps its own hint, if any. No stored bytes, plain responses, release fields or
+HTML contract numbers change. No publication is needed for this delivery change.
+
+Only when a shown fragment loses a hint, include `imagePriority: "main"` in the page validator's `added` part
+(§3.8). A request with the previous ETag then gets the new HTML. Other pages keep their bytes and ETags, including
+pages with missing or hidden fragments. The common version stays `compose/5`. The Worker uses `v11` for mutable
+routes because a cached response bypasses composition and could replay the old hint. Immutable assets keep
+`v10` and downloads keep `download-v1`. On deployment or rollback, update the origin and any delivery Worker
+together and purge mutable HTML from upstream caches.
+
 **Templates (compose/3).** A page whose code release declares its template (content-components.md §13) gets `data-template="<name>"` on `<html>`, `<link rel="stylesheet" href="/code/<cd>/templates/<name>/<name>.css" data-template-css>` between the shell and component stylesheets, and `<script type="module" src="/code/<cd>/templates/<name>/<name>.js"></script>` after the shell's scripts, each only when the file exists. The registry is read for any page naming a template, with or without blocks, by the origin (live, plain preview, branch), history and integration review. Live skips the read for a page naming none. A listed registry that cannot be read answers 503 (history: unavailable), since a template page without its files looks like a working page.
 
 **Composition.** For a live HTML request, the origin builds, from one resolved site release (section 8.2):
