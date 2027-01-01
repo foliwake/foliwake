@@ -30,7 +30,8 @@ test('only a rollback that takes the last pages off live is called so', () => {
   const gone = { change: 'removed', shared: null };
   assert.equal(takesOffline({ pagesAfter: 0, pages: [gone] }), true);
   assert.equal(takesOffline({ pagesAfter: 1, pages: [gone] }), false);
-  for (const pages of [[], [{ ...gone, shared: 'header' }]]) assert.equal(takesOffline({ pagesAfter: 0, pages }), false);
+  for (const pages of [[], [{ ...gone, shared: 'header' }]])
+    assert.equal(takesOffline({ pagesAfter: 0, pages }), false);
 });
 
 test('what a rollback changes, page by page and in the code', () => {

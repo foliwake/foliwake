@@ -61,9 +61,7 @@ export function UnpublishDialog({
               preview and the page’s source are not changed, so publishing it again brings it back.
             </p>
           )}
-          {isLast ? (
-            <p data-testid="unpublish-last">{NO_PAGE_LEFT}</p>
-          ) : null}
+          {isLast ? <p data-testid="unpublish-last">{NO_PAGE_LEFT}</p> : null}
           <p className="text-muted-foreground text-xs" data-testid="unpublish-guard">
             {isLast ? null : 'Other pages stay as they are; links to this page from them stop working. '}
             This makes a new version; the current one stays in History. If live changes before you confirm, nothing is
