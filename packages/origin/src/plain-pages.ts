@@ -14,7 +14,7 @@ import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
 import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
-import { perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
+import { perReaderHeaders, readVersion, refuseUndeclaredRight, selectVersion } from './reader-access.js';
 import {
   readChannelRef,
   readCodeRelease,
@@ -181,12 +181,12 @@ async function servePlain(
     return answerIncompatibleRelease(state, exchange);
   }
   const code = { id: codeReleaseId, release: codeRelease };
-  const version = await selectVersion(state, exchange, { path: entryPath, entry, code });
-  if (version.kind === 'undeclared') {
+  const chosen = await selectVersion(state, exchange, { path: entryPath, entry, code });
+  if (chosen.kind === 'undeclared') {
     const headers = { ...releaseHeaders, 'X-Plain-Unavailable': 'undeclared-right' };
-    return refuseUndeclaredRight(state, exchange, { path: entryPath, code, right: version.right }, headers);
+    return refuseUndeclaredRight(state, exchange, { path: entryPath, code, right: chosen.right }, headers);
   }
-  const body = await readPageBody(state, entry, version.body);
+  const { version, stored: body } = await readVersion(chosen, entry, (digest) => readPageBody(state, entry, digest));
   const htmlContract = contentRelease.html_contract;
   const lang = authoredLanguage(entry);
   const parts = { body: version.body, htmlContract, lang, codeRelease: codeReleaseId };

@@ -3,6 +3,8 @@
 // a moment still to come. Every other answer, a late one and none at all are a no.
 import type { IncomingHttpHeaders } from 'node:http';
 
+import { guardedSignal } from './guarded-signal.js';
+
 /** What the provider is told of a request for a page with closed blocks. */
 export interface ReaderRequest {
   site: string;
@@ -31,16 +33,20 @@ export interface ReaderProvider {
 
 /** How long a page waits for the provider. */
 export const READER_TIMEOUT_MS = 2000;
+/** How many pages wait for one provider at once. Any more get the public version without a question. */
+export const MAX_WAITING_READERS = 500;
 
 /** `problem`: why a provider that should have known did not say; null for an ordinary yes or no. */
 export interface ReaderDecision {
   granted: boolean;
+  /** Until when a yes holds, in milliseconds since 1970; null for a no. */
+  until: number | null;
   problem: string | null;
 }
 
 const LATE = Symbol('late');
 
-const refused = (problem: string | null): ReaderDecision => ({ granted: false, problem });
+const refused = (problem: string | null): ReaderDecision => ({ granted: false, until: null, problem });
 
 async function answerInTime(provider: ReaderProvider, request: Omit<ReaderRequest, 'signal'>): Promise<unknown> {
   const waiting = new AbortController();
@@ -51,7 +57,7 @@ async function answerInTime(provider: ReaderProvider, request: Omit<ReaderReques
       waiting.abort();
     }, READER_TIMEOUT_MS);
   });
-  const ask = async () => provider.read({ ...request, signal: waiting.signal });
+  const ask = async () => provider.read({ ...request, signal: guardedSignal(waiting) });
   try {
     return await Promise.race([ask(), late]);
   } finally {
@@ -78,7 +84,29 @@ function decide(answer: unknown, right: string): ReaderDecision {
   if (validUntil === null || !Number.isFinite(validUntil)) {
     return refused('the provider named no moment until which the right holds');
   }
-  return { granted: validUntil > Date.now(), problem: null };
+  return validUntil > Date.now() ? { granted: true, until: validUntil, problem: null } : refused(null);
+}
+
+interface Waiting {
+  count: number;
+  /** Whether the log has been told that there are too many; not again until half of them have gone. */
+  isTold: boolean;
+}
+
+const waitingFor = new WeakMap<ReaderProvider, Waiting>();
+
+function waitingOf(provider: ReaderProvider): Waiting {
+  const waiting = waitingFor.get(provider) ?? { count: 0, isTold: false };
+  waitingFor.set(provider, waiting);
+  return waiting;
+}
+
+function tooMany(waiting: Waiting): ReaderDecision {
+  const problem = waiting.isTold
+    ? null
+    : `${waiting.count} requests wait for the provider already; any more are not asked`;
+  waiting.isTold = true;
+  return refused(problem);
 }
 
 /** Whether the reader of this request holds `right` now. Never throws: what a provider throws may hold a token. */
@@ -87,9 +115,15 @@ export async function readerHolds(
   right: string,
   request: Omit<ReaderRequest, 'signal'>,
 ): Promise<ReaderDecision> {
+  const waiting = waitingOf(provider);
+  if (waiting.count >= MAX_WAITING_READERS) return tooMany(waiting);
+  waiting.count += 1;
   try {
     return decide(await answerInTime(provider, request), right);
   } catch {
     return refused('the provider failed');
+  } finally {
+    waiting.count -= 1;
+    if (waiting.count <= MAX_WAITING_READERS / 2) waiting.isTold = false;
   }
 }
