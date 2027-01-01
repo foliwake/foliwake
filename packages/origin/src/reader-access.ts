@@ -2,6 +2,9 @@
 // (`entry.body`) and the full one (`entry.full`). This is the only place that chooses between them, for the page and
 // its `.plain.html`, GET and HEAD. Whenever anything is unsure the choice is the public version.
 //
+// Live asks the site's provider. A preview never does. With a password it is for authors, who get the full version, or
+// with `?version=public` the guest's. Without one it has the public version only.
+//
 // A page without closed blocks is answered here at once: nothing is read and no provider is asked.
 import type { IncomingMessage } from 'node:http';
 
@@ -25,8 +28,11 @@ interface VersionRequest {
 }
 
 export type PageVersion =
-  /** `perReader`: another reader may get another body at this address (perReaderHeaders). */
-  | { kind: 'body'; body: Digest; perReader: boolean }
+  /**
+   * `name`: null on a page that has one version. `perReader`: another reader may get another body at this address
+   * (perReaderHeaders).
+   */
+  | { kind: 'body'; name: 'public' | 'full' | null; body: Digest; perReader: boolean }
   /** Preview only: this code does not declare the right of the page, so the pair cannot go live. */
   | { kind: 'undeclared'; right: string };
 
@@ -45,26 +51,46 @@ async function opensFull(state: HandlerState, { req }: Exchange, path: string, r
   return granted;
 }
 
+/** Whether this is a preview that only holders of its password see. */
+export const isAuthorsPreview = ({ channel, authToken }: HandlerState): boolean => channel === 'preview' && !!authToken;
+
+/** The version that the address of a preview asks for. Live never looks at it. */
+function askedVersion({ req }: Exchange): 'public' | 'full' {
+  const query = new URLSearchParams((req.url ?? '').split('?')[1]);
+  return query.get('version') === 'public' ? 'public' : 'full';
+}
+
 export async function selectVersion(
   state: HandlerState,
   exchange: Exchange,
   { path, entry, code }: VersionRequest,
 ): Promise<PageVersion> {
-  const { body, full } = entry;
-  if (full === undefined) return { kind: 'body', body, perReader: false };
+  const { full } = entry;
+  if (full === undefined) return { kind: 'body', name: null, body: entry.body, perReader: false };
+  const versionNamed = (name: 'public' | 'full'): PageVersion => ({
+    kind: 'body',
+    name,
+    body: name === 'full' ? full.body : entry.body,
+    perReader: state.channel === 'live',
+  });
   const { readers } = await siteSettingsOf(state, code.id, code.release);
   const isDeclared = readers?.right === full.right;
   if (state.channel === 'preview') {
-    return isDeclared ? { kind: 'body', body, perReader: false } : { kind: 'undeclared', right: full.right };
+    if (!isDeclared) return { kind: 'undeclared', right: full.right };
+    return versionNamed(isAuthorsPreview(state) ? askedVersion(exchange) : 'public');
   }
   if (!isDeclared) {
     // Publication refuses such a pair, so a release that has it was not made by it.
     state.log(`[origin] ${path}: public version, code ${code.id} does not declare the right of its closed blocks`);
-    return { kind: 'body', body, perReader: true };
+    return versionNamed('public');
   }
   const isOpen = await opensFull(state, exchange, path, full.right);
-  return { kind: 'body', body: isOpen ? full.body : body, perReader: true };
+  return versionNamed(isOpen ? 'full' : 'public');
 }
+
+/** What the validator of a page adds for its version (addedValidator): nothing on a page that has one. */
+export const versionAdded = ({ name }: { name: string | null }): { version?: string } =>
+  name === null ? {} : { version: name };
 
 /**
  * The headers of a live answer that depends on the reader: no cache keeps it, and it has no validator, so a copy from

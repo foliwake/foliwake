@@ -25,11 +25,8 @@ import { type Channel, type Entry, channel, sameEntry } from './release.js';
 export const COMPARE_TEXT_MAX_BYTES = 256 * 1024;
 const DIGEST = /^sha256:([0-9a-f]{64})$/;
 
-export interface CompareSide {
-  release: string;
-  path: string;
-  title: string | null;
-  description: string | null;
+/** What the comparison shows of one stored body. */
+export interface CompareBody {
   /** Plain text of the stored body (tags, scripts and styles removed; paragraphs separated by a blank line). */
   text: string;
   truncated: boolean;
@@ -37,6 +34,15 @@ export interface CompareSide {
   bytes: number;
   /** One line per section of a `blocks-v3` page: the text alone cannot show them. Absent with no sections. */
   sections?: string[];
+}
+
+export interface CompareSide extends CompareBody {
+  release: string;
+  path: string;
+  title: string | null;
+  description: string | null;
+  /** Only on a page with closed blocks: its version for the readers who hold `right`; `text` is the public one. */
+  full?: CompareBody & { right: string };
 }
 
 export interface PageComparison {
@@ -139,17 +145,40 @@ const metaText = (entry: Entry, field: 'title' | 'description'): string | null =
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 };
 
-async function side(store: Store, name: 'live' | 'preview', ch: Channel, found: { path: string; entry: Entry }): Promise<CompareSide> {
-  const hex = DIGEST.exec(found.entry.body)?.[1];
-  if (!hex) throw new ApiError(500, 'INTEGRITY', `The ${name} content release records no valid body digest for ${found.path}.`);
+type ChannelName = 'live' | 'preview';
+
+async function storedBody(store: Store, name: ChannelName, pagePath: string, digest: string): Promise<CompareBody> {
+  const damaged = (message: string) => new ApiError(500, 'INTEGRITY', message);
+  const hex = DIGEST.exec(digest)?.[1];
+  if (!hex) throw damaged(`The ${name} content release records no valid body digest for ${pagePath}.`);
   const key = `${name === 'preview' ? 'preview/' : ''}blobs/sha256/${hex}`;
   const got = await createRawReader(store).readObjectRaw(key);
-  if (got.status !== 'ok') throw new ApiError(500, 'INTEGRITY', `The stored ${name} body of ${found.path} is missing from storage.`);
-  if (digestBytes(got.body) !== found.entry.body) throw new ApiError(500, 'INTEGRITY', `The stored ${name} body of ${found.path} failed its digest check.`);
+  if (got.status !== 'ok') throw damaged(`The stored ${name} body of ${pagePath} is missing from storage.`);
+  if (digestBytes(got.body) !== digest) {
+    throw damaged(`The stored ${name} body of ${pagePath} failed its digest check.`);
+  }
   const html = got.body.toString('utf8');
   const { text, truncated } = capText(htmlToText(html));
   const sections = sectionSummary(html);
-  return { release: ch.release, path: found.path, title: metaText(found.entry, 'title'), description: metaText(found.entry, 'description'), text, truncated, bytes: got.body.length, ...(sections.length > 0 ? { sections } : {}) };
+  return { text, truncated, bytes: got.body.length, ...(sections.length > 0 ? { sections } : {}) };
+}
+
+interface FoundPage {
+  path: string;
+  entry: Entry;
+}
+
+async function side(store: Store, name: ChannelName, ch: Channel, { path, entry }: FoundPage): Promise<CompareSide> {
+  const body = await storedBody(store, name, path, entry.body);
+  const title = metaText(entry, 'title');
+  const description = metaText(entry, 'description');
+  const facts = { release: ch.release, path, title, description, ...body };
+  if (entry.full === undefined) return facts;
+  const { right, body: digest } = isObject(entry.full) ? entry.full : {};
+  if (typeof right !== 'string' || typeof digest !== 'string') {
+    throw new ApiError(500, 'INTEGRITY', `The ${name} content release records no valid full version for ${path}.`);
+  }
+  return { ...facts, full: { right, ...(await storedBody(store, name, path, digest)) } };
 }
 
 /** The stored live and preview versions of one page (C1). */

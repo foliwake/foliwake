@@ -1425,6 +1425,37 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
+  test('page drawer: a page with closed blocks shows both texts of each side, and the right', async () => {
+    const { page, context } = await signIn();
+    const body = (text) => ({ text, truncated: false, bytes: 10 });
+    const side = (right, full) => ({
+      release: 'sr_x',
+      path: '/opening-hours',
+      title: 'Opening hours',
+      description: null,
+      ...body('For everybody'),
+      full: { right, ...body(full) },
+    });
+    const [live, preview] = [side('club.read', 'First\nOld answer'), side('club.gold', 'First\nNew answer')];
+    await page.route('**/pages/opening-hours/compare*', (route) =>
+      route.fulfill({ json: { pageId: 'opening-hours', same: false, live, preview } }),
+    );
+    await page.locator('[data-open-page="opening-hours"]').click();
+    const drawer = page.getByTestId('page-drawer');
+    const fullText = (testId) => drawer.getByTestId(testId).getByTestId('compare-full').innerText();
+    await drawer.getByTestId('compare-right-change').waitFor();
+    const change = await drawer.getByTestId('compare-right-change').innerText();
+    assert.match(change, /readers with club\.gold now\. On live it is for readers with club\.read\./);
+    assert.match(await fullText('compare-live'), /Full version, for readers with club\.read[\s\S]*Old answer/);
+    assert.match(await fullText('compare-preview'), /Full version, for readers with club\.gold[\s\S]*New answer/);
+    const summary = drawer.getByTestId('compare-full-diff-summary');
+    assert.equal(await summary.innerText(), 'In the full version: 1 line added · 1 removed, marked below.');
+    assert.equal(await drawer.getByTestId('compare-structure-note').count(), 0);
+    assert.equal(await drawer.getByTestId('compare-diff-summary').count(), 0, 'the public text is the same');
+    await page.collectCsp();
+    await context.close();
+  });
+
   test('page drawer: stored live and prepared text side by side as plain text, the original source only when supported, Escape closes and returns focus; opening a page selects nothing', async () => {
     const { page, context } = await signIn();
     await page.locator('[data-open-page="opening-hours"]').click();

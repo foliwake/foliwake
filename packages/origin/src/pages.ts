@@ -22,7 +22,13 @@ import {
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromePriorityAdded, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
 import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
-import { type ServingCode, perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
+import {
+  type ServingCode,
+  perReaderHeaders,
+  refuseUndeclaredRight,
+  selectVersion,
+  versionAdded,
+} from './reader-access.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -152,7 +158,8 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const codeBase = codeBaseOf(delivery, code.id);
   const robots = pageRobotsHeaders(entry);
   const languages = parts.languages ?? NO_LANGUAGES;
-  const etag = pageEtag(state, parts, chrome, { ...robots, ...languagesAdded(languages) });
+  const added = { ...robots, ...languagesAdded(languages), ...versionAdded(version) };
+  const etag = pageEtag(state, parts, chrome, added);
   const pageHeaders = {
     ...HTML_HEADERS,
     ETag: etag,
