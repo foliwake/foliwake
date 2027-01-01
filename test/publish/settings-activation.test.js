@@ -15,8 +15,7 @@ import { done, inventory, listener, siteContext } from './settings-listener.js';
 after(cleanupAll);
 
 async function installation(t, level = 1) {
-  const restore = setSettingsLevelsForTest(2, level);
-  t.after(restore);
+  t.after(setSettingsLevelsForTest(2, level));
   const hooks = {};
   const { cwd, store, publisher, branches, origin: live } = await siteContext(t, hooks);
   const preview = await listener(t, 'preview');
@@ -39,7 +38,7 @@ async function installation(t, level = 1) {
       restoreWriter();
     }
   }
-  return { cwd, publisher, store, live, preview, branches, hooks, settings, another, target, restore };
+  return { cwd, publisher, store, live, preview, branches, hooks, settings, another, target };
 }
 
 function refusal(result, listener, state = 'failed') {
@@ -237,7 +236,7 @@ async function checkAdvertisedLevel(origin, level) {
 }
 
 test('each origin advertises the same level it uses to serve pages', async (t) => {
-  const { publisher, store, restore } = await installation(t, 2);
+  const { publisher, store } = await installation(t, 2);
   const { codeRelease } = done(await publisher.init());
   done(await publisher.publish({ pages: ['home'] }));
   const next = await nodeOrigin(t, store);
@@ -246,7 +245,7 @@ test('each origin advertises the same level it uses to serve pages', async (t) =
   assert.equal(page.status, 200, next.logged.join('\n'));
   assert.ok(page.text.includes(codeRelease));
 
-  restore();
+  t.after(setSettingsLevelsForTest(1, 1));
   const current = await nodeOrigin(t, store);
   await checkAdvertisedLevel(current, 1);
   assert.equal((await current.ask('/')).status, 503);
@@ -254,7 +253,7 @@ test('each origin advertises the same level it uses to serve pages', async (t) =
 });
 
 test('a level 1 reader cannot reuse a level 2 artifact verified for the same store', async (t) => {
-  const { publisher, store, target, restore } = await installation(t);
+  const { publisher, store, target } = await installation(t);
   setStoreIdentity(store, 'settings-reader-isolation');
   done(await publisher.init());
   const { codeRelease } = await target();
@@ -262,6 +261,6 @@ test('a level 1 reader cannot reuse a level 2 artifact verified for the same sto
   const verified = await verifyCodeArtifact(store, codeRelease);
   assert.equal(requiredSettingsReader(verified.record), 2);
   assert.equal(store.log.length, mark);
-  restore();
+  t.after(setSettingsLevelsForTest(1, 1));
   await assert.rejects(verifyCodeArtifact(store, codeRelease), /requires level 2.*supports level 1/);
 });

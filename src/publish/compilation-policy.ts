@@ -5,6 +5,7 @@
 // An entry records its dialect (dialects.ts). It does not record the image setting: that would change every entry, and
 // a missing image proves nothing. What a release was compiled with is therefore read from the code that compiled it.
 // Code releases never change, and one from before the setting has it off.
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 
 import { PublishError, type PublishErrorCode } from './errors.js';
@@ -15,12 +16,18 @@ export interface CompilationPolicy {
   authoring: string | null;
   /** Whether a page that names no image gets one of its body; null: it does not. */
   pageImage: PageImageSetting | null;
+  /**
+   * The right of closed blocks; absent: the code has none, so policies of sites without it stay as they were. Code may
+   * add it over live pages: an entry names its own right, which is compared with the code (reader-rules.ts).
+   */
+  readers?: ReadersSetting | undefined;
 }
 
 /** Only the policy of what has more settings, such as a code artifact. */
-export const policyOnly = ({ authoring, pageImage }: CompilationPolicy): CompilationPolicy => ({
+export const policyOnly = ({ authoring, pageImage, readers }: CompilationPolicy): CompilationPolicy => ({
   authoring,
   pageImage,
+  ...(readers ? { readers } : {}),
 });
 
 const describeDialect = (value: string | null): string =>

@@ -22,6 +22,8 @@
 //   sitemap: true                 # the open pages, at /sitemap.xml (sitemap-setting.ts)
 //   languages:                    # the folders that hold the same pages in other languages (language-settings.ts)
 //     folders: { /: en, /de: de }
+//   readers:                      # the right of the blocks an author closes (readers-setting.ts)
+//     right: club.read
 //
 // `authoring` is the default dialect of the site's pages; front matter overrides it per page.
 // No file, or no key, means the default of that key. Pure: no store, no clock, no environment.
@@ -29,6 +31,7 @@ import { BLOCKS_ENTRY_RULE, type BlocksEntry, parseBlocksEntry } from './blocks-
 import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN } from './constants.js';
 import { assetPrefixProblem } from './delivery-paths.js';
 import { type LanguageSettings, readLanguages } from './language-settings.js';
+import { type ReadersSetting, readReaders } from './readers-setting.js';
 import { readRedirects, type RedirectSource } from './redirect-settings.js';
 export type { RedirectSource } from './redirect-settings.js';
 import { DEFAULT_SITEMAP_TARGET, globProblem } from './query.js';
@@ -79,6 +82,8 @@ export interface SiteConfig {
   sitemap?: SitemapSetting;
   /** The folders of the site's languages (`languages`); absent: its pages have no counterparts. */
   languages?: LanguageSettings;
+  /** The right of the site's closed blocks (`readers`); absent: no block of the site can be closed. */
+  readers?: ReadersSetting;
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
@@ -110,6 +115,7 @@ const ROOT_KEYS = [
   'redirects',
   'sitemap',
   'languages',
+  'readers',
 ];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
@@ -357,6 +363,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   const redirects = fields.get('redirects');
   const sitemap = fields.get('sitemap');
   const languages = fields.get('languages');
+  const readers = fields.get('readers');
   const config: SiteConfig = {
     authoring: readAuthoring(fields.get('authoring'), report),
     pageImage: readPageImage(fields.get('pageImage'), report),
@@ -368,6 +375,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     chrome: readChrome(fields.get('chrome'), report),
     ...(sitemap ? { sitemap: readSitemap(sitemap, report) } : {}),
     ...(languages ? { languages: readLanguages(languages.value, report) } : {}),
+    ...(readers ? { readers: readReaders(readers.value, report) } : {}),
   };
   return problems.length > 0 ? { problems } : { config };
 }
