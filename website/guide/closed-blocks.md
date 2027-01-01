@@ -94,7 +94,7 @@ readers:
   right: club.read
 ```
 
-Release this code before you mark the first block. A site has one right; its name is yours to choose: lower-case words
+Commit it and release this code before you mark the first block. A site has one right; its name is yours to choose: lower-case words
 with dots, at most 64 characters.
 
 ### 3. Mark the blocks {#marks}
@@ -150,17 +150,28 @@ reader clicks.
 
 ## Use another right {#change-right}
 
-The right is in the code, and the marks are in the pages, so change them together:
+The right is in three places: your membership system and its provider, the code, and the marks in the pages. Foliwake
+changes the last two together. It never changes the first, so begin there: a provider that only knows the old right
+would give every member the public version.
 
-1. Change `readers.right` in `site.yaml` and every mark.
-2. Prepare the code: `foliwake code prepare`.
-3. For pages from a synced source: `foliwake source sync --source <id> --code <code release>`.
-4. Build every page for it: `foliwake migration prepare <code release>`. Look at the preview.
-5. Release both: `foliwake migration commit --expect <preview>@<code release>`.
+1. Give the new right, in your membership system, to the members who should have it. Let the provider name both rights
+   for as long as the change takes, each for the members who hold it: `rights: ['club.read', 'club.gold']`. Restart the
+   server, which reads the module only when it starts. Nothing changes for your readers yet.
+2. Change `readers.right` in `site.yaml` and every mark.
+3. Commit `site.yaml`, with any other change of the code. Code is prepared from a commit, and refused while the files of
+   the code have changes that are not committed.
+4. Prepare the code: `foliwake code prepare`.
+5. For pages from a synced source: `foliwake source sync --source <id> --code <code release>`.
+6. Build every page for it: `foliwake migration prepare <code release>`. Look at the preview.
+7. Release both: `foliwake migration commit --expect <preview>@<code release>`. From that moment the new right counts.
+8. When you are sure that you will not go back, take the old right out of the provider and restart the server.
 
-From that moment the new right counts. `foliwake release rollback` brings back the earlier pages and the earlier right.
+`foliwake release rollback` brings back the earlier pages and the earlier right. It does not change your provider: until
+step 8 that one still names the old right. After step 8, give the old right back and restart the server **before** the
+rollback.
 
-Use the same steps when the marks were written before the code with `readers` was released.
+When the marks were written before the code with `readers` was released, [connect the provider](#provider) first, and
+then use steps 3 to 7.
 
 ## Caches {#caches}
 

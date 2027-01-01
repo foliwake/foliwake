@@ -38,9 +38,10 @@ text.
 
 ## 3. Two bodies
 
-The file is read once. Heading anchors, sections and their errors are those of the page as it is written. Each version is
-then compiled from a copy that never held the other blocks. A section whose only content was taken out is not in that
-version, and neither are its ID and its properties.
+Both versions are compiled from one reading of the file. The page cache may read the file once more, to know its digest.
+Heading anchors, sections and their errors are those of the page as it is written. Each version is then compiled from a
+copy that never held the other blocks. A section whose only content was taken out is not in that version, and neither are
+its ID and its properties.
 
 The facts of the page are those of the public version: title, description, page image, fields, and so the indexes and the
 sitemap. What the page depends on is of both: pictures, stored files, blocks, checked links and the source digest. An
@@ -80,8 +81,8 @@ damaged full body is `503` for its reader, never the public body. On live no que
 
 **Live headers** of a page with `full`, for every reader: `Cache-Control: private, no-store`, without `ETag`, `Cache-Tag`
 and `CDN-Cache-Control`. Conditional requests get `200`. Previews keep `no-store, private` and an ETag that names the
-version. `<page>.md` of such a page is served by a preview with a password only; else `404` with
-`X-Markdown-Unavailable: closed-blocks`.
+version, for the page and its `.plain.html`, also when both versions have the same bytes. `<page>.md` of such a page is
+served by a preview with a password only; else `404` with `X-Markdown-Unavailable: closed-blocks`.
 
 A service token opens a path and names no reader: whoever asks with one gets what the provider says of the same request.
 The read broker serves `body` only.
@@ -112,4 +113,6 @@ logged in one line with the path and the reason; what the provider threw is not.
 `foliwake server` loads the providers from `FOLIWAKE_READERS`, the absolute path of a module whose default export is
 `(siteId) => ReaderProvider | null`. It is asked once for each site, and the provider is kept until a restart. A module
 that cannot be used stops the start; for a site that is added later, the served list stays as it was. A provider is for
-the live listener only, and never beside a response cache: such a listener is not created.
+the live listener only, and never beside a response cache. A listener of one site with a provider on a preview, or beside
+such a cache, is not created. A listener of several sites is not created with a provider beside such a cache either; for
+previews it leaves the provider of a site out, so a preview never asks one.
