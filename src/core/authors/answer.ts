@@ -65,7 +65,16 @@ export async function readyAnswer(context: AnswerContext, result: Ready, started
   const markdown = new TextDecoder().decode(result.markdown);
   const images = imagesOf(result);
   const compiling = Date.now();
-  const page = await compileViewPage({ source: target.source, document: result.document, markdown, pageId, images, code, imageUrl: (handle) => viewImagePath(document, handle) });
+  const page = await compileViewPage({
+    source: target.source,
+    document: result.document,
+    markdown,
+    pageId,
+    locations: result.locations,
+    images,
+    code,
+    imageUrl: (handle) => viewImagePath(document, handle),
+  });
   const compileMs = Date.now() - compiling;
   const diagnostics = [...result.diagnostics.map((d) => fromSource(d, scrub)), ...page.diagnostics.map((d) => fromPage(d, result.locations, scrub))];
   const facts = { site, document, pageId, title: page.title, revision: result.revision ?? 'unknown', code: code.id, provisional: target.provisional, diagnostics };

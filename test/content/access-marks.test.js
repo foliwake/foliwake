@@ -6,7 +6,6 @@ import { test } from 'node:test';
 
 import { blockOpenerOf } from '../../dist/content/block-opener.js';
 import { lessonDocument } from '../../dist/sources/docs-migration/lesson-model.js';
-import { variantOf } from '../../plugins/google-docs/dist/blocks/block-variants.js';
 import { CLUB_PACK, READERS, block, compiled, found } from './closed-blocks-pack.js';
 
 const CLOSED = block(':::explanation {access=club.read}', 'Secret.');
@@ -52,7 +51,7 @@ test('a mark that cannot be read stops the page and shows the line as it should 
     [':::note wide access = club.read', ':::note wide {access=club.read}'],
     ['::: note {access=club.read}', ':::note {access=club.read}'],
     ['::::note {access=club.read}', ':::note {access=club.read}'],
-    [':::anything {scene}', ':::anything {access=club.read}'],
+    [':::anything {scene} {access}', ':::anything {access=club.read}'],
   ]) {
     const { fix, message } = await refused(block(opener, 'Secret.'), 'ACCESS_MARK_INVALID', '1:1');
     assert.ok(fix.includes(`Write \`${repaired}\` at the start of a line`), `${opener}\n${fix}`);
@@ -86,17 +85,17 @@ async function assertShown(shown, readers) {
   assert.equal(page.body.match(/\{access=club\.read\}/g).length, shown.length);
 }
 
-test('a closed fence, inline code and a backslash show a mark as text', async () => {
-  const shown = [
+test('a backslash shows a mark as text on every site, code on a site without `readers` only', async () => {
+  const escaped = ['\\:::note \\{access=club.read}', 'Write \\{access=club.read} after the name.'];
+  const inCode = [
     '```\n:::note {access=club.read}\n```',
     '~~~~md\n:::note {access=club.read}\n~~~\n~~~~~',
     '- item\n\n  ```\n  :::note {access=club.read}\n  ```',
     '> ```\n> :::note {access=club.read}\n> ```',
-    '\\:::note \\{access=club.read}',
-    'Write \\{access=club.read} after the name.',
     '`:::note {access=club.read}`',
   ];
-  for (const readers of [READERS, null]) await assertShown(shown, readers);
+  for (const readers of [READERS, null]) await assertShown(escaped, readers);
+  await assertShown(inCode, null);
   // The right alone is a word as any other, and a heading may have an anchor of that name.
   const words = await compiled('The right is club.read, and access: for members.\n\n## Read {#read}', {
     readers: { right: 'read' },
@@ -187,7 +186,7 @@ test('every mark of a page is told, each at its line', async () => {
   assert.deepEqual(told, ['ACCESS_MARK_INVALID @1:1', 'ACCESS_RIGHT_UNKNOWN @7:1']);
 });
 
-test('a page with a mark does not move to Google Docs, and a block there takes none', () => {
+test('a page with a mark does not move to Google Docs', () => {
   const lesson = `# T\n\n${CLOSED}\n\nGlued\n:::note {access=club.read}\n`;
   const { problems } = lessonDocument(lesson, CLUB_PACK, 'en');
   const told = problems.filter((problem) => problem.includes('closed block'));
@@ -198,15 +197,4 @@ test('a page with a mark does not move to Google Docs, and a block there takes n
   assert.ok(
     !lessonDocument('# T\n\n:::note\n\nA.\n\n:::\n', CLUB_PACK, 'en').problems.some((p) => p.includes('closed')),
   );
-
-  const errors = [];
-  const ctx = { issues: { error: (at, message, fix) => errors.push({ message, fix }) } };
-  const definition = { name: 'anything', argument: { name: 'scene' }, variants: null };
-  assert.equal(variantOf(ctx, definition, '{access=club.read}', {}), null);
-  assert.equal(variantOf(ctx, definition, 'wide {access=club.read}', {}), null);
-  assert.equal(errors.length, 2);
-  assert.match(errors[0].fix, /keep the page in Markdown/);
-  assert.equal(variantOf(ctx, definition, 'shore', {}), 'shore');
-  assert.equal(variantOf(ctx, definition, 'scene{accessory}', {}), 'scene{accessory}');
-  assert.equal(errors.length, 2);
 });

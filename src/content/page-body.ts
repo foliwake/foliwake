@@ -36,6 +36,8 @@ export interface ReadPage {
   result: PageResult;
   index: PageIndex;
   file: string;
+  /** Whether its source made the page of a document (page-mapping.ts). */
+  isConverted: boolean;
   report: Report;
   diagnostics: Diagnostic[];
 }
@@ -76,11 +78,11 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
 
 /** Compiles the body of a page. `result.body` stays null when the page has an error. */
 export async function compileBody(page: ReadPage, options: BodyOptions): Promise<void> {
-  const { tree, text, dialect, frontMatter, result, index, file, report, diagnostics } = page;
+  const { tree, text, dialect, frontMatter, result, index, file, isConverted, report, diagnostics } = page;
   const { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, references } = options;
   const { readers, artRoot, data, assets, names, imageLoading = 'lazy', pageImage = null } = options;
 
-  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, report });
+  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, isConverted, report });
   if (access !== null) {
     const fix = 'Remove the marks until this version of Foliwake can compile them.';
     report('ACCESS_UNSUPPORTED', { line: 1, column: 1 }, 'Closed blocks are not compiled yet.', fix);

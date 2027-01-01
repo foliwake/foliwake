@@ -103,10 +103,11 @@ function downloadOperation(): OperationContext {
 export function mappingFor(rules: readonly CompiledRule[] | null, page: string, sourceId: string): PageMapping {
   if (rules === null) {
     const values = { path: STAND_IN_PATH, fields: {} };
-    return { kind: 'page', rule: 'a stand-in path (no --mappings)', values, ruleFields: [], pageId: PAGE_ID };
+    const synced = { pageId: PAGE_ID, isConverted: true };
+    return { kind: 'page', rule: 'a stand-in path (no --mappings)', values, ruleFields: [], ...synced };
   }
   const mapping = mapDocument(rules, page, sourceId);
-  return mapping.kind === 'page' ? { ...mapping, pageId: PAGE_ID } : mapping;
+  return mapping.kind === 'page' ? { ...mapping, pageId: PAGE_ID, isConverted: true } : mapping;
 }
 
 /** The page compiled as a sync compiles it, and its diagnostics as a sync records them. */
