@@ -14,6 +14,7 @@ import {
   parseRawTable,
   type RawTable,
   readTable,
+  tableDigest,
   TABLE_LIMITS,
   tableFormatOf,
   TabularError,
@@ -27,6 +28,8 @@ import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../so
 import { openWorkingFolder } from '../sources/working-folder.js';
 import { tableKey } from './requests.js';
 import { tableFile } from './table-read.js';
+import { readFolderDocuments } from './document-folder.js';
+import { readSnapshotDocuments } from './document-snapshot.js';
 
 /** A refusal with its code; the message names files, rows and columns, never a value. */
 export class CollectionProblem extends Error {
@@ -50,6 +53,9 @@ export interface CollectionTables {
 
 /** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. A folder holds no Sheets. */
 export function checkTableFile(collection: TableSource): void {
+  if (collection.from.documents) {
+    throw new CollectionProblem('COLLECTION_TABLE_INVALID', 'a document collection needs its model to be read');
+  }
   if (tableFormatOf(collection.from.path) === null) {
     const why = `${collection.from.path} is not a .csv, .json or .jsonl file, and a folder holds no Google Sheets`;
     throw new CollectionProblem('COLLECTION_TABLE_INVALID', why);
@@ -87,6 +93,25 @@ function sourceOf(site: Site, collection: TableSource): SourceConfig {
 }
 
 type SnapshotId = `ss_${string}`;
+
+async function snapshotDocumentTable(
+  site: Site,
+  source: SourceConfig,
+  snapshot: SnapshotId,
+  collection: Collection,
+  model: Model,
+) {
+  const manifest = await readManifest(site, source.id, snapshot);
+  const records = manifest.collection_documents;
+  const root = collection.from.path;
+  if (!records || !Object.hasOwn(records, root)) {
+    throw new CollectionProblem(
+      'COLLECTION_NEEDS_SYNC',
+      `the selected snapshot of "${source.id}" holds no document collection at ${root}; sync the source`,
+    );
+  }
+  return readSnapshotDocuments(snapshotDir(site, source.id, snapshot), records[root]!, collection, model);
+}
 
 async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
   const manifest = await readManifest(site, source.id, snapshot);
@@ -165,7 +190,20 @@ export function siteTables(
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
     raw: (from, columns) => safely({ from }, () => read({ from }, () => columns, true)),
-    read: (collection, model) => safely(collection, () => read(collection, () => columnRequests(model, collection))),
+    read: (collection, model) =>
+      safely(collection, async () => {
+        if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
+        const source = sourceOf(site, collection);
+        const table = isWorkingFolder(source)
+          ? await readFolderDocuments(await openWorkingFolder(source), collection, model)
+          : await selected(source).then((snapshot) => {
+              if (snapshot === null)
+                throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+              return snapshotDocumentTable(site, source, snapshot, collection, model);
+            });
+        observe?.(tableDigest(table));
+        return table;
+      }),
   };
 }
 
@@ -174,18 +212,22 @@ export function siteTables(
  * nothing from it); a combined one holds each source under `<source>/`.
  */
 export function folderTables(root: string, sourceRoots: readonly string[] | null = null): CollectionTables {
-  const raw = async (from: Collection['from'], columns: ColumnRequest[], physical = true) => {
-    checkTableFile({ from });
-    const { source } = from;
+  const folderOf = (source: string): string => {
     if (sourceRoots !== null && !sourceRoots.includes(source)) {
       throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
     }
-    const folder = sourceRoots === null ? root : path.join(root, source);
-    return safely({ from }, () => folderTable(folder, source, { from }, columns, physical));
+    return sourceRoots === null ? root : path.join(root, source);
+  };
+  const raw = async (from: Collection['from'], columns: ColumnRequest[], physical = true) => {
+    checkTableFile({ from });
+    return safely({ from }, () => folderTable(folderOf(from.source), from.source, { from }, columns, physical));
   };
   return {
     from: () => 'folder',
     raw,
-    read: (collection, model) => raw(collection.from, columnRequests(model, collection), false),
+    read: (collection, model) =>
+      collection.from.documents
+        ? safely(collection, () => readFolderDocuments(folderOf(collection.from.source), collection, model))
+        : raw(collection.from, columnRequests(model, collection), false),
   };
 }

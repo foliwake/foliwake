@@ -24,6 +24,8 @@ export interface CollectionConfigs {
   problems?: string[];
   /** Why the prepared code's collections could not be read; reported, never guessed. */
   preparedProblems?: string[];
+  /** Working document definitions are accepted for the first sync, before the code is prepared. */
+  workingDocuments?: CollectionSite | null;
 }
 
 /** Whose collection a request serves: the live code's decides; the others' never block it. */
@@ -105,6 +107,7 @@ export function tableRequests(configs: CollectionConfigs, sourceId: string) {
   for (const role of ROLES) {
     const site = configs[role] ?? null;
     for (const collection of collectionsOf(site, sourceId)) {
+      if (collection.from.documents) continue;
       const problem = problemOf(collection);
       if (problem !== null) {
         problems.push({ collection: collection.name, role, message: problem });

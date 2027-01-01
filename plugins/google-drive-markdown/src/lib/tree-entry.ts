@@ -57,6 +57,7 @@ export type TreeContext = {
   mediaTypes: Readonly<Record<string, string>>;
   /** `docs: read`: Google Docs documents are pages (kind doc), named `<name>.md` */
   readDocs?: boolean;
+  collectionDocumentRoot?: (path: string) => string | null;
   /** the Sheet paths collections name (SessionContext `tables`): Google Sheets are tables (kind sheet), never pages */
   sheetPaths?: ReadonlySet<string>;
   /** the table file paths collections name (SessionContext `tableFiles`): regular files there are kind table */

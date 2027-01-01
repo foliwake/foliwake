@@ -72,6 +72,10 @@ export interface SessionContext {
    * Absent when the site reads no table from this source.
    */
   tableFiles?: readonly string[];
+  /** The assigned private document collection root of a source-relative path, or null.
+   * The entire subtree is reserved, including file and folder names that differ only by case.
+   */
+  collectionDocumentRoot?: (path: string) => string | null;
   /**
    * Of `tableFiles`, those that only the code waiting in preview names. A plugin reads them apart (git-markdown:
    * RepositoryAccess `readOutside`), so that they cannot fail or exhaust the live acquisition.

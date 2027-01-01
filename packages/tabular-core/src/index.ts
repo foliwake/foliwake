@@ -50,6 +50,8 @@ export {
   type VersionDiff,
 } from './structured/diff.js';
 export { type Display, displayFields, displayText } from './structured/display.js';
+export type { DocumentHeading, DocumentMapping } from './structured/document-config.js';
+export { type DocumentRow, readDocumentRows } from './structured/document-rows.js';
 export {
   CODE_PICTURE_EXTENSIONS,
   extensionOf,

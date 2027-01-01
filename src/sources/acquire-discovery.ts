@@ -62,6 +62,9 @@ export async function discover(
     throw new JobFailure('SOURCE_INVALID_OUTPUT', 'the scan handle contains a credential value');
   refuseOtherBinding(source.id, ctx, scan);
   const { items, listedModifiedAt, seen } = await listAll(job, active, scan);
+  if (job.documents && (scan.listed === 'scope' || items.some((item) => !item.path || job.documents!.rootOf(item.path)))) {
+    throw new JobFailure('SOURCE_INVALID_OUTPUT', 'the source did not separate collection documents from its full page listing');
+  }
   const partial = listedScopeOnly(asked, scan, ctx.plan);
   const unlisted = partial ? unlistedItems(ctx.plan!, requested ?? [], seen) : [];
   items.push(...unlisted);

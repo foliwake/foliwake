@@ -6,6 +6,7 @@ import type { Derived, TableLimits } from '@foliwake/tabular-core';
 import type { CodeReleaseId } from '../publish/records.js';
 import type { CredentialedSite } from '../sites/config.js';
 import type { CollectionConfigs } from './requests.js';
+import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
 
 /** The options of a source sync about collections (part of SyncOptions). */
 export interface CollectionSyncOptions {
@@ -43,7 +44,10 @@ export function collectionSyncOptions(
   if (!config.collections || config.missingCredentials.length > 0) return {};
   const store = async () => (await import('../store/index.js')).openStore(config.store);
   return {
-    collections: async () => (await import('./code-configs.js')).readCollectionConfigs(await store(), prepared),
+    collections: async () => {
+      const configs = await (await import('./code-configs.js')).readCollectionConfigs(await store(), prepared);
+      return { ...configs, workingDocuments: collectionSiteOf(await workingTreeCollectionFiles(config.codeRoot)) };
+    },
     collectionVersions: async (derived) => (await import('./version-store.js')).writeVersion(await store(), derived),
   };
 }

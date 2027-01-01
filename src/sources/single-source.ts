@@ -1,6 +1,7 @@
 // The content root of a site with one source that keeps its layout (snapshots.ts resolveContentRoot): the folder
 // itself, or the selected snapshot, with what its manifest knows of its files.
 import path from 'node:path';
+import { checkSnapshotDocumentRoots, reserveDocumentPages } from '../collections/document-roots.js';
 
 import type { KnownFiles } from '../content/known-files.js';
 import type { SourceConfig } from './config.js';
@@ -31,6 +32,7 @@ import { openWorkingFolder } from './working-folder.js';
 
 /** What the content root of a site with one source is opened with. */
 export interface SingleSource {
+  documentRoots?: ContentRootOptions['documentRoots'];
   registry: ContentRootOptions['registry'];
   persistIdentity: boolean;
   reader: ContentRootOptions['publishedPages'];
@@ -51,9 +53,15 @@ const ownsAll = (source: SourceConfig): boolean =>
   source.ownership.some((owned) => owned.kind === 'prefix' && owned.path === '/');
 
 /** The folder of a working-folder source, read where it is. */
-async function folderRoot(source: SourceConfig, { before, stale }: SingleSource): Promise<ResolvedContentRoot> {
+async function folderRoot(
+  source: SourceConfig,
+  { before, stale, documentRoots }: SingleSource,
+): Promise<ResolvedContentRoot> {
   const root = await openWorkingFolder(source);
-  const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
+  const mapper = reserveDocumentPages(
+    pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]),
+    documentRoots?.get(source.id) ?? [],
+  );
   if (!ownsAll(source)) await checkFolderOwnership(source, root, mapper);
   const place = { root, sourceRoots: null, layout: 'folder' as const, stale, notReread: [] };
   return { ...place, identity: before, provisional: false, pages: null, mapper, dispose: noDispose };
@@ -80,6 +88,7 @@ async function snapshotRoot(
 ): Promise<ResolvedContentRoot> {
   const identity = await verifiedIdentity(site, opened);
   const manifest = await readManifest(site, source.id, selection.snapshot);
+  checkSnapshotDocumentRoots(source.id, manifest.files, opened.documentRoots?.get(source.id) ?? []);
   const folder = snapshotDir(site, source.id, selection.snapshot);
   const notReread = await notRereadItems(source.id, folder, manifest, selection);
   const mapped = { prefix: '', source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) };

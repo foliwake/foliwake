@@ -15,6 +15,7 @@ export type Duplicate = { shown: string; copies: string[] };
 /** What the walk of a whole tree collects. */
 export type WalkState = {
   byPath: Map<string, Entry>;
+  collectionDocuments?: Map<string, Entry>;
   warnings: string[];
   duplicates: Duplicate[];
   counts: { hidden: number };
@@ -61,6 +62,8 @@ function walkRow(
     return null;
   }
   const row: RowView = { raw, name, mimeType, rel, shown, kind: kindAt(ctx, name, mimeType, rel) };
+  const root = ctx.collectionDocumentRoot?.(rel) ?? ctx.collectionDocumentRoot?.(docPath(folder.rel, name));
+  if (root) return walkCollectionRow(ctx, folder, row, root, state, names);
   const relevant = row.kind === 'folder' || row.kind === 'page' || row.kind === 'doc' || row.kind === 'image';
   // The secret check runs on every form of the name (raw, escape-stripped, entity- and
   // percent-decoded, its key skeleton) BEFORE the name is used in any text; a matching name is
@@ -78,6 +81,30 @@ function walkRow(
   if (state.byPath.has(entry.path) && !relevant) return null;
   addEntry(state.byPath, entry);
   return row.kind === 'folder' ? subfolderOf(folder, row) : null;
+}
+
+function walkCollectionRow(
+  ctx: TreeContext,
+  folder: Folder,
+  row: RowView,
+  root: string,
+  state: WalkState,
+  names: Map<string, string[]>,
+) {
+  const { rel, name, kind, raw } = row;
+  const file = kind === 'doc' ? docPath(folder.rel, name) : rel;
+  if (ctx.leaks(name) || ctx.leaks(String(raw.id))) {
+    throw new SourceFailure('SOURCE_INVALID_OUTPUT', 'a collection document name contains a credential value');
+  }
+  if (!safeName(name) || (file !== root && !file.startsWith(`${root}/`))) {
+    throw new SourceFailure('SOURCE_UNSUPPORTED', 'a collection document path must match the declared root exactly');
+  }
+  if (isExtraCopy(row, ctx.leaks, names, state.duplicates)) return null;
+  const entries = (state.collectionDocuments ??= new Map());
+  if (entries.has(file))
+    throw new SourceFailure('SOURCE_UNSUPPORTED', `${row.shown}: ambiguous collection document path`);
+  addEntry(entries, entryOf(raw, file, kind, false, ctx.leaks));
+  return kind === 'folder' ? subfolderOf(folder, row) : null;
 }
 
 const SECRET_NAME = 'its name contains a credential value of this source (rename it and rotate the credential)';

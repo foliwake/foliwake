@@ -59,14 +59,20 @@ export function metaKindOf(rows: any[]): string | null {
  *   - `section`: the metadata of the next slide, written as `:::section-metadata` (`key: value` lines). It
  *     stands right before the slide's Heading 2 (convert-document.ts checks that).
  */
-export function readMetaTable(ctx: ReadContext, kind: 'page' | 'section', rows: any[], rowAt: RowAt): MetaTable | null {
+export function readMetaTable(
+  ctx: ReadContext,
+  kind: 'page' | 'section',
+  rows: any[],
+  rowAt: RowAt,
+  collection = false,
+): MetaTable | null {
   const state = { ok: true, seen: new Map<string, number>() };
   const named: NamedRow[] = [];
   for (let r = 1; r < rows.length; r += 1) {
     const cells = cellsOf(rows[r]);
     const name = cellText(cells[0]);
     if (name === '' && cells.slice(1).every((c) => cellText(c) === '')) continue;
-    const problem = rowShape(cells) ?? nameProblem(kind, name) ?? twice(state.seen, name, r);
+    const problem = rowShape(cells) ?? nameProblem(kind, name, collection) ?? twice(state.seen, name, r);
     if (problem !== null) {
       state.ok = false;
       ctx.issues.error(rowAt(r, name || null), `Row ${r + 1} of the ${kind} table: ${problem}`, fixOf(kind));
@@ -75,7 +81,7 @@ export function readMetaTable(ctx: ReadContext, kind: 'page' | 'section', rows: 
     state.seen.set(name, r);
     named.push({ name, cell: cells[1], r });
   }
-  const read = kind === 'page' ? pageFields(ctx, named, rowAt) : sectionLines(ctx, named, rowAt);
+  const read = kind === 'page' ? pageFields(ctx, named, rowAt, collection) : sectionLines(ctx, named, rowAt);
   return state.ok && read !== null ? read : null;
 }
 
@@ -84,12 +90,12 @@ function rowShape(cells: any[]): string | null {
   return cells.length === 2 && !cells.some(span) ? null : 'a row is two cells: the name | the value.';
 }
 
-function nameProblem(kind: 'page' | 'section', name: string): string | null {
+function nameProblem(kind: 'page' | 'section', name: string, collection: boolean): string | null {
   if (name === '') return 'the value has no name.';
   if (kind === 'section') {
     return SECTION_KEY.test(name) ? null : `"${name}" is not a section key (lower-case letters, digits and "-").`;
   }
-  const reserved = RESERVED.get(name);
+  const reserved = collection ? undefined : RESERVED.get(name);
   if (reserved !== undefined) return `"${name}" cannot be set here: ${reserved}.`;
   if (FIELD_NAME.test(name)) return null;
   return `"${name}" is not a field name (a lower-case letter, then lower-case letters, digits and "_").`;
@@ -105,7 +111,7 @@ const fixOf = (kind: 'page' | 'section'): string =>
     ? 'Write one field per row: its name (such as exam) in the left cell, its value in the right one.'
     : 'Write one key per row: its name (such as situation) in the left cell, one line of text in the right one.';
 
-function pageFields(ctx: ReadContext, named: NamedRow[], rowAt: RowAt): MetaTable | null {
+function pageFields(ctx: ReadContext, named: NamedRow[], rowAt: RowAt, collection: boolean): MetaTable | null {
   const fields: PageField[] = [];
   let ok = named.length <= PAGE_LIMITS.fields;
   if (!ok) {
@@ -114,7 +120,7 @@ function pageFields(ctx: ReadContext, named: NamedRow[], rowAt: RowAt): MetaTabl
   }
   for (const { name, cell, r } of named) {
     const value = valueOf(cell);
-    const problem = valueProblem(value, name === 'title');
+    const problem = valueProblem(value, !collection && name === 'title');
     if (problem === null && value !== null) fields.push({ name, value });
     else {
       ok = false;

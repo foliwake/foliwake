@@ -3,6 +3,7 @@
 // independent: no command options, no output. Heavy modules (store, site
 // context, provenance) are loaded lazily, so `dev` and `check` work without them.
 import { SourceError } from '../sources/config.js';
+import { documentRootsBelow, reserveDocumentPages, workingDocumentRoots } from '../collections/document-roots.js';
 import { needsLedger, readIdentityFile } from '../sources/identity.js';
 import type { BlockPack } from '../content/pack.js';
 import { type PageReferences, UNDECLARED_REFERENCES } from '../content/reference-resolve.js';
@@ -278,9 +279,11 @@ export async function openSiteContentRoot(
   // Plugins are loaded only when a remote source decides the layout.
   const registry =
     config.sources.length === 1 && config.sources[0].plugin !== 'local-markdown' ? await loadRegistry() : null;
+  const documentRoots = config.collections ? await workingDocumentRoots(config.codeRoot, config.sources) : undefined;
   return resolveContentRoot(config, {
     registry,
     persistIdentity,
+    documentRoots,
     ...(store ? { publishedPages: publishedPagesReader(config, records) } : {}),
   });
 }
@@ -304,7 +307,8 @@ export async function contentFolderRoot(config: Site, folder: string): Promise<C
       `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ` +
         'ownership, published-path and stale-source checks). Configure the folder as a source instead.',
     );
-  return fixedRoot(folder);
+  const roots = config.collections ? documentRootsBelow(await workingDocumentRoots(config.codeRoot), null) : [];
+  return { ...fixedRoot(folder), mapper: reserveDocumentPages(null, roots) };
 }
 
 export type ProgressHandler = (event: PublishProgress) => void;

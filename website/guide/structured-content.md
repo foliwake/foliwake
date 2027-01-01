@@ -1,7 +1,7 @@
 # Structured content
 
-Some facts appear on many pages: a list of events, the names of places, the signs of a road code. Write them once,
-in a table, and let pages refer to them. Foliwake calls one row of such a table an **entity**.
+Some facts appear on many pages. Write them once in a table or a folder of documents, and let pages refer to them.
+Foliwake calls one structured record an **entity**.
 
 This page uses one example throughout: the history of how the map of Australia was divided into colonies. Its table
 of events has one row per event, with a key, a year and a title.
@@ -20,7 +20,7 @@ Foliwake content has four things. [Architecture and concepts](/guide/concepts#pa
 Three words go with entities:
 
 - A **model** says which fields an entity has, and their types. The developer writes it.
-- A **collection** is a named set of entities of one model, read from one table.
+- A **collection** is a named set of entities of one model, read from one input.
 - A **reference** like `events:queensland-1859` points at one entity from the text of a page.
 
 ## Turn it on {#turn-it-on}
@@ -73,7 +73,7 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 }
 ```
 
-- `from` names the source and the table file in it, or a [Google Sheet and its tab](#google-sheets).
+- `from` names the source and a [table file](#table), a [Google Sheet and its tab](#google-sheets), or a [folder of documents](#document-collections).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
   `"rows": { "when": { "field": "ready", "equals": true } }`. A row whose `ready` is `false` (or another value) is
   left out and not checked. A row that has values but no value in `ready` fails the sync, in CSV, JSON and Sheets
@@ -83,6 +83,51 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
   `"fields": { "title": "Title (en)" }`.
 
 `models/` and `collections/` hold only these files. Both folders travel with each code release and are never served.
+
+## Document collections {#document-collections}
+
+Set `from.documents` to read Markdown documents in a working folder. The model, row rules, public projection and page references are the same as for a table. Choose a dedicated root for the collection. Foliwake reserves the entire root before it finds pages or assigns page IDs, including documents with valid page front matter.
+
+The example uses a model of places with a string key, a localized text field `name`, an integer `elevation` and a private boolean `open`.
+
+```json
+{
+  "schema": "foliwake-collection/1",
+  "model": "place",
+  "from": {
+    "source": "content",
+    "path": "place-records",
+    "documents": {
+      "primaryLanguage": "en",
+      "languages": ["en", "fr"],
+      "metadata": { "elevation": "meters" },
+      "sections": { "name": { "en": "Name", "fr": "Nom" } },
+      "defaults": { "open": true }
+    }
+  },
+  "rows": { "when": { "field": "open", "equals": true } }
+}
+```
+
+For `content/place-records/stone-bridge/en.md`, `stone-bridge` becomes the record key. `fr.md` in the same folder provides the French fields.
+
+```markdown
+---
+meters: 304
+---
+
+# Name
+
+Stone Bridge
+```
+
+- Put one `<language>.md` per configured language in each record folder. The primary language supplies the shared YAML front matter. A translation with shared front matter is refused. Defaults apply once per record.
+- A section maps to a localized string or Markdown field. Its direct body ends at the next heading. A selector can be a heading title or an object such as `{ "heading": "Name", "depth": 1 }`. Use `headingStyle: "atx"` to delimit fields only with `#` headings.
+- List structural headings under `ignoreHeadings` by language. The body of an ignored heading must be empty unless its object selector includes `"allowContent": true`. Unknown headings, two headings for the same field, and missing required translations fail before preview. Optional sections can be absent.
+- Records use the sorted folder keys as row order. Matching the typed values, row order and model rules of a table gives the same collection version. Folder and table mappings still have separate derivation records.
+- Preview and publish read working folders directly. Git Markdown and Google Drive Markdown sources read the declared root during a full `foliwake source sync`. Google Drive Markdown also accepts native Google Docs when the source sets `docs: read` with `identity: file-id`. One native Doc supplies one language, named e.g. `en` or `en.md`. Use a single tab, heading styles for section names and the converter’s `page` metadata table when the primary document needs shared metadata. Collection content uses text fields and leaves inline media out.
+- A source snapshot keeps verified collection Markdown beside its page files. Preview and publish use the same snapshot for pages and collection input. Collection roots are excluded from page identity, routes and media. If a selected snapshot previously contained pages below a newly declared root, sync before opening it. Scoped and incremental sync read the full source for collections with document roots.
+- A reviewed publication keeps the collection version it previewed, and rollback restores the stored page binding.
 
 ## The table {#table}
 

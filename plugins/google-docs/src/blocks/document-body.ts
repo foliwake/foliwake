@@ -17,6 +17,7 @@ export interface BodyState {
   slides: number;
   section: { lines: string[]; at: Origin } | null;
   fields: { fields: PageField[]; at: Origin } | null;
+  collection: boolean;
 }
 
 type ItemPart = Extract<Part, { kind: 'item' }>;
@@ -45,7 +46,7 @@ export function bodyChunks(
     if (state.section !== null && !isSlide(part, titlePart) && !isSectionTable(part)) sectionMisplaced(ctx, state);
     const run = part.kind === 'item' || part.kind === 'quote' ? runOf(parts, i, part.kind) : null;
     if (run !== null) {
-      chunks.push(part.kind === 'item' ? listChunk(ctx, run as ItemPart[]) : quoteChunk(ctx, run));
+      chunks.push(part.kind === 'item' ? listChunk(ctx, run as ItemPart[], state.collection) : quoteChunk(ctx, run));
       i += run.length - 1;
     } else chunks.push(...partChunks(ctx, part, blocks, part === titlePart, state));
   }
@@ -78,14 +79,15 @@ function partChunks(
 ): Chunk[] {
   switch (part.kind) {
     case 'title':
-      return isTitle ? [{ lines: [`# ${escapeText(part.text)}`], at: part.at }] : [];
+      return isTitle || state.collection ? [{ lines: [`# ${escapeText(part.text)}`], at: part.at }] : [];
     case 'subtitle':
-      return [];
+      return state.collection ? [{ lines: [escapeText(part.text)], at: part.at }] : [];
     case 'heading':
       return headingChunks(ctx, part, isTitle, state);
     case 'paragraph':
       return [{ lines: inlineLines(ctx, part.segments, part.at), at: part.at }];
     case 'hr':
+      if (state.collection) return [{ lines: ['---'], at: part.at }];
       ctx.issues.warn(part.at, 'Horizontal lines are not carried over: each slide starts at a Heading 2.', null, 'hr');
       return [];
     case 'table':
@@ -102,16 +104,18 @@ const LOOSE_ID_FIX = 'Write the ID as plain text at the end, like {#T1-cycle}.';
 
 /** A heading; a Heading 2 is a slide (with `---` before every one but the first) and always has an ID. */
 function headingChunks(ctx: ReadContext, part: HeadingPart, isTitle: boolean, state: BodyState): Chunk[] {
-  const { id, segments, loose } = takeId(part.segments);
+  const { id, segments, loose } = state.collection
+    ? { id: null, segments: part.segments, loose: false }
+    : takeId(part.segments);
   if (loose) ctx.issues.error(part.at, LOOSE_ID_MESSAGE, LOOSE_ID_FIX);
   const { text, problems } = renderInline(segments, { heading: true });
   for (const problem of problems) {
     ctx.issues.error(part.at, problem.message, problem.fix);
   }
-  const slide = part.level === 2 && !isTitle;
+  const slide = !state.collection && part.level === 2 && !isTitle;
   const anchor = slide ? slideId(ctx, part, id, plainSegments(segments)) : id;
   const line = `${'#'.repeat(isTitle ? 1 : part.level)} ${text}${anchor === null ? '' : ` {#${anchor}}`}`;
-  if (part.level !== 2 || isTitle) return [{ lines: [line], at: part.at }];
+  if (!slide) return [{ lines: [line], at: part.at }];
   if (anchor === null) {
     ctx.issues.error(part.at, 'This slide heading has no ID.', 'End the heading with an ID such as {#T1-cycle}.');
   }
@@ -131,9 +135,17 @@ function sectionChunk(section: { lines: string[]; at: Origin }): Chunk {
 function metaChunks(ctx: ReadContext, part: TablePart, state: BodyState): Chunk[] {
   const rows = part.table.tableRows ?? [];
   const kind = metaKindOf(rows) as 'page' | 'section';
+  if (state.collection && kind === 'section') {
+    ctx.issues.error(
+      part.at,
+      'Collection documents do not support section tables.',
+      'Use a field heading and its content.',
+    );
+    return [];
+  }
   const where = part.at.kind === 'element' ? part.at.element : 'table';
   const rowAt = (r: number, field: string | null) => originOf(ctx, `${where} row ${r + 1}`, field);
-  const read = readMetaTable(ctx, kind, rows, rowAt);
+  const read = readMetaTable(ctx, kind, rows, rowAt, state.collection);
   const taken = kind === 'page' ? state.fields : state.section;
   if (taken !== null) {
     const twice =
@@ -175,18 +187,26 @@ function quoteChunk(ctx: ReadContext, run: Part[]): Chunk {
 }
 
 /** A bulleted or numbered list, nested by the items' levels (a level skipped is published one level deeper). */
-function listChunk(ctx: ReadContext, run: ItemPart[]): Chunk {
+function listChunk(ctx: ReadContext, run: ItemPart[], collection: boolean): Chunk {
   const columns: number[] = [];
   const lines = [];
   for (const item of run) {
     const level = Math.min(item.level, columns.length);
     columns.length = level;
     const parent = level === 0 ? 0 : (columns[level - 1] ?? 0);
-    const marker = item.ordered ? '1.' : '-';
+    const marker = item.ordered ? `${orderedStart(ctx, item, collection)}.` : '-';
     columns.push(parent + marker.length + 1);
     const [first = '', ...rest] = inlineLines(ctx, item.segments, item.at);
     const indent = ' '.repeat(parent + marker.length + 1);
     lines.push(`${' '.repeat(parent)}${marker} ${first}`, ...rest.map((l) => `${indent}${l}`));
   }
   return { lines, at: run[0]?.at ?? originOf(ctx, 'body') };
+}
+
+function orderedStart(ctx: ReadContext, item: ItemPart, collection: boolean): number {
+  if (!collection) return 1;
+  const start = ctx.tab?.lists?.[item.listId]?.listProperties?.nestingLevels?.[item.level]?.startNumber ?? 1;
+  if (Number.isInteger(start) && start >= 0 && start <= 999_999_999) return start;
+  ctx.issues.error(item.at, 'The numbered list starts outside the range supported by Markdown.');
+  return 1;
 }

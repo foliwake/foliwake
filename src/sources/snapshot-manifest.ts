@@ -1,5 +1,7 @@
 // manifest.json of a source snapshot: its shape and the check of what is
 // read back. Moved out of snapshots.ts, which reads and writes the files.
+import { isRelativeFilePath } from '@foliwake/tabular-core';
+import type { DocumentSnapshot } from '../collections/document-snapshot.js';
 import { type Digest } from '../shared/canonical.js';
 import { type MappingRule, parseMappings } from './mappings.js';
 import type { LocationMap, ObservedValues } from './plugin-api.js';
@@ -52,6 +54,8 @@ export interface SnapshotManifest {
    * `files/`; absent when the sync read none.
    */
   tables?: Record<string, Digest>;
+  /** Source root → relative Markdown paths → privately stored verified document bytes. */
+  collection_documents?: DocumentSnapshot;
   /**
    * Keys of `tables` read without a revision marker (structured-content.md §5.6 fallback): identified by their
    * digest alone, their read not checked; absent when every table had one.
@@ -96,6 +100,17 @@ function digestsOf(value: unknown): Record<string, Digest> | null {
   return out;
 }
 
+function collectionDocumentsOf(value: unknown): DocumentSnapshot | null {
+  if (!isRecord(value)) return null;
+  const out: DocumentSnapshot = Object.create(null);
+  for (const [root, files] of Object.entries(value)) {
+    const digests = digestsOf(files);
+    if (!isRelativeFilePath(root) || !digests || !Object.keys(digests).every(isRelativeFilePath)) return null;
+    out[root] = digests;
+  }
+  return out;
+}
+
 const ITEM_ID = /^as_[0-9a-hjkmnp-tv-z]{20}$/;
 
 /** The map `assets`, or null when it is not one. */
@@ -135,6 +150,8 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
   }
   const tableDigests = tables === undefined ? null : digestsOf(tables);
   if (tableDigests === null && tables !== undefined) throw malformed();
+  const documents = parsed.collection_documents === undefined ? null : collectionDocumentsOf(parsed.collection_documents);
+  if (documents === null && parsed.collection_documents !== undefined) throw malformed();
   const unmarked = unmarkedOf(parsed.tables_without_revision, tableDigests);
   if (unmarked === false) throw malformed();
   const assets = parsed.assets === undefined ? null : assetsOf(parsed.assets);
@@ -160,6 +177,7 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
     items: checkedItems,
     files: fileDigests,
     ...(tableDigests ? { tables: tableDigests } : {}),
+    ...(documents ? { collection_documents: documents } : {}),
     ...(unmarked ? { tables_without_revision: unmarked } : {}),
     ...(assets ? { assets } : {}),
     diagnostics: { warnings: diagnostics.warnings },

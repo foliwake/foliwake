@@ -28,6 +28,7 @@ import {
 import type { Discovered } from './acquire-discovery.js';
 import { addRedirectRequests } from '../redirects/requests.js';
 import { tableRequests } from '../collections/requests.js';
+import { acquireDocuments, planDocumentSync } from '../collections/document-sync.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
 import { discover } from './acquire-discovery.js';
@@ -117,7 +118,14 @@ export async function acquire(
         access: ctx.access,
       }),
     );
-    const once = (complete: boolean): Promise<Complete> => acquireOnce(site, job, { active, registered, ctx, state, filesDir }, complete);
+    if (job.documents && (!active.has('listCollectionDocuments') || !active.has('readCollectionDocument'))) {
+      throw new JobFailure('COLLECTION_DOCUMENT_SOURCE_UNSUPPORTED', 'the source connector does not read private document collections', 'rejected');
+    }
+    if (job.documents && report && report.fallback === null) {
+      report.fallback = { code: 'SCOPED_UNSUPPORTED', message: 'document collections require a complete source scan' };
+    }
+    const full = job.documents ? { ...ctx, plan: null } : ctx;
+    const once = (complete: boolean): Promise<Complete> => acquireOnce(site, job, { active, registered, ctx: full, state, filesDir }, complete || !!job.documents);
     result = await once(false).catch(async (error: unknown) => {
       if (!(error instanceof RelistNeeded)) throw error;
       // A scoped listing (unlisted.ts) could not decide alone: everything is listed, as a full discovery does.
@@ -168,12 +176,14 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
     return unretain(ids, why);
   };
   const budget = { used: steps.bytes, max: ctx.maxSnapshotBytes };
-  const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget });
-  const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables);
+  const documents = await acquireDocuments(job, active, found.scan, ctx.tmp, budget, found.items);
+  const available = { ...budget, max: budget.max - (documents?.bytes ?? 0) };
+  const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget: available });
+  const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables, documents);
   if (tables?.kept) done.keptTables = true;
   // After the link closure: the final files and tables, together, against the budget and the reserved inputs.
-  const final = { tmp: ctx.tmp, files: done.identity.files, max: ctx.maxSnapshotBytes };
-  if (tables) await checkFinalSnapshot(job, { ...final, tables });
+  const final = { tmp: ctx.tmp, files: done.identity.files, max: available.max, tables };
+  if (tables || documents) await checkFinalSnapshot(job, final);
   return done;
 }
 
@@ -184,6 +194,7 @@ export async function tablePlanOf(
 ): Promise<TablePlan | null> {
   const configured = job.options.collections ? await raced(job, job.options.collections()) : null;
   const configs = configured ?? { live: null, waiting: null };
+  job.documents = planDocumentSync(configs, job.source.id);
   const { requests, problems } = tableRequests(configs, job.source.id);
   if (redirects) addRedirectRequests(requests, redirects, job.source.id);
   const codeProblems = [
