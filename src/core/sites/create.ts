@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
-import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
+import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, readCreation, sha256, takeBucket, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
 import { withSiteCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
@@ -15,12 +15,14 @@ import { normalizeRepository, refuseSecretPart } from '../../sites/repository.js
 import { ProvisioningError } from '../../sites/provisioning.js';
 import { CoreFailure, refusal, toCoreFailure } from '../errors.js';
 import { type Grant, requireGrant, requireOrgAccess } from '../grants.js';
+import { isAbandoned } from '../operations/claims.js';
 import { executorOf } from '../operations/executor-of.js';
+import { recoverSite } from '../operations/recover.js';
 import { openOperationTable } from '../operations/table.js';
 import { type Handler, type Work, type WorkContext, requestHash } from '../operations/executor.js';
 import { engineError } from '../operations/engine-errors.js';
 import type { Operation, Step } from '../operations/schemas.js';
-import type { CoreRuntime } from '../runtime.js';
+import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { type Scrub, scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { CREATE_STEPS, type SiteCreateInput, type SiteCreateResult, type SiteCreateWork, siteCreateWork } from './create-schema.js';
@@ -66,6 +68,7 @@ export async function createSite({ runtime, grant }: { runtime: CoreRuntime; gra
   const settings = await runtime.siteSettings(site.id);
   // One attempt at a time: the check for an unfinished create and the acceptance of this one under one lock.
   return withFileLock(path.join(settings.stateDir, 'creation.lock'), async () => {
+    await settleStoppedCreation(runtime, site, settings.dbPath);
     const table = await openOperationTable(settings.dbPath);
     try {
       if (table.unfinished(site.id).some((row) => row.operation.kind === 'create')) throw new ProvisioningError('SITE_CREATION_BUSY', `a create of ${site.id} has not finished`);
@@ -80,6 +83,22 @@ export async function createSite({ runtime, grant }: { runtime: CoreRuntime; gra
   }).catch((error: unknown) => {
     throw error instanceof FileLockBusy ? new ProvisioningError('SITE_CREATION_BUSY', 'creation lock busy') : error;
   });
+}
+
+/**
+ * A creation whose process is gone (a killed or restarted server) would keep the site busy until somebody ran
+ * recovery by hand. Recovery settles it here, so that the same request goes on. One that still runs is left alone.
+ */
+async function settleStoppedCreation(runtime: CoreRuntime, site: CoreSite, dbPath: string): Promise<void> {
+  const table = await openOperationTable(dbPath);
+  let stopped: boolean;
+  try {
+    const creations = table.unfinished(site.id).filter((row) => row.operation.kind === 'create');
+    stopped = creations.some((row) => isAbandoned(row, Date.now()));
+  } finally {
+    table.close();
+  }
+  if (stopped) await recoverSite(runtime, site, { waitMs: null });
 }
 
 async function createSucceeded(runtime: CoreRuntime, siteId: string): Promise<boolean> {
@@ -124,16 +143,19 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
   let linked = false;
   const fail = async (failure: CoreFailure) => {
     work.steps(stepsOf(step, 'failed', skipped));
-    if (!linked) await undoCreation(site, { bucketCreated, checkoutMade });
-    await writeCreation(site.stateDir, { entry, state: 'failed', operation: work.operation.id });
+    // What the undo removed is no longer noted: a later attempt removes only a bucket made since.
+    if (!linked) bucketCreated = await undoCreation(site, { bucketCreated, checkoutMade });
+    await writeCreation(site.stateDir, { entry, state: 'failed', operation: work.operation.id, bucketCreated });
     return failure;
   };
   const addresses = { live: site.liveUrl, preview: site.previewUrl, branchPattern: site.addresses.branchUrlPattern ?? null };
   try {
     work.stage('storage');
     work.steps(stepsOf(step, 'running', skipped));
-    // An earlier attempt that created the bucket and stopped: this one owns it as well.
-    bucketCreated = (await prepareBucket(site, { create: (await registry?.createsBuckets()) ?? false })) || (await readCreation(site.stateDir))?.bucketCreated === true;
+    // An earlier attempt that made the bucket and stopped: this one owns it as well, while it is still its own.
+    const noted = (await readCreation(site.stateDir))?.bucketCreated === true;
+    const create = (await registry?.createsBuckets()) ?? false;
+    bucketCreated = await takeBucket(site, { create, bind: input.code !== null, noted });
     await writeCreation(site.stateDir, { entry, state: 'running', operation: work.operation.id, bucketCreated });
     step = 1;
     if (!input.code) {

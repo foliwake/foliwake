@@ -119,6 +119,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   just invited ([how](/guide/accounts#sign-in-links-and-mail)). It works for 15 minutes.
 - A site belongs to one organisation for good. To have it in another one, create a site with another ID there, or delete
   this one first. The new site starts empty. Only the owner of the installation creates an organisation.
+- A site whose creation failed stays in `site list` with `binding unreadable: STORE_MISSING`. Run the same command
+  again to go on, with the same ID, organisation and repository, or delete the site to free the ID.
+  A creation that failed on an older engine (up to commit `a2aebc55`) cannot go on (`SITE_STATE_CONFLICT`): run
+  `foliwake site delete`, then create the site again.
 - `foliwake site delete` leaves the bucket as it is. Do not empty it unless a new site must use that same bucket, by
   default one with the same ID in the same organisation: emptying destroys all versions and media of the old site.
 
