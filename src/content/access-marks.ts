@@ -7,7 +7,7 @@ import type { Nodes, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { MARK_START, blockOpenerOf, markerTextOf } from './block-opener.js';
+import { blockOpenerOf, markerTextOf } from './block-opener.js';
 import { SECTION_METADATA_BLOCK } from './pack.js';
 import type { Report } from './page-walk.js';
 import { blockMarkerOf, sourceOf } from './site-blocks.js';
@@ -15,6 +15,10 @@ import { blockMarkerOf, sourceOf } from './site-blocks.js';
 const LINE_BREAK = /\r\n|\n|\r/;
 const MARK = /^\{access=(!?)([^{}!\s]+)\}$/;
 const NAME = /^:+[ \t]*([a-z][a-z0-9-]*)/;
+/** What a mark begins with on every site. */
+const RESERVED = /\{access/;
+/** On a site with `readers`: any brace, and a mark without its braces. */
+const LIKE_MARK = /\{|\baccess[ \t]*=/i;
 const ACCESS_KEY = /^[ \t]*access[ \t]*:/m;
 
 /** What a page with marks is made of: `inverse` by the source line of each marked block. */
@@ -53,33 +57,33 @@ function literalLines(tree: Root): Set<number> {
   return lines;
 }
 
-/** The lines that begin with `:::` and have `sign`, except where the page shows them as text. */
-function markLines(tree: Root, text: string, sign: string): MarkLine[] {
-  if (!text.includes(sign)) return [];
+/** The lines that begin with `:::` and have such a sign, except where the page shows them as text. */
+function markLines(tree: Root, text: string, sign: RegExp): MarkLine[] {
+  if (!sign.test(text)) return [];
   const literal = literalLines(tree);
   return text.split(LINE_BREAK).flatMap((source, index) => {
     const marker = literal.has(index + 1) ? null : markerTextOf(source);
-    if (marker === null || !marker.text.includes(sign)) return [];
+    if (marker === null || !sign.test(marker.text)) return [];
     return [{ text: marker.text, position: { line: index + 1, column: marker.column } }];
   });
 }
 
 /** The lines of a page with a mark, for whoever cannot carry one. */
 export const linesWithMarks = (tree: Root, text: string): number[] =>
-  markLines(tree, text, MARK_START).map(({ position }) => position.line);
+  markLines(tree, text, RESERVED).map(({ position }) => position.line);
 
 /** The line as it should be: what can be read of it, with the right of the site. */
 function repaired(line: string, right: string): string {
   const name = NAME.exec(line)?.[1] ?? 'name';
   const word = blockWordOf(line, name);
-  const sign = /\{[^}]*!/.test(line) ? '!' : '';
+  const sign = /[{=][^}]*!/.test(line) ? '!' : '';
   return `:::${name}${word} {access=${sign}${right}}`;
 }
 
 function blockWordOf(line: string, name: string): string {
   const rest = line.slice(line.indexOf(name) + name.length);
   const word = /^[ \t]+([^\s{}]+)(?=[ \t]|$)/.exec(rest)?.[1];
-  return word === undefined ? '' : ` ${word}`;
+  return word === undefined || LIKE_MARK.test(word) ? '' : ` ${word}`;
 }
 
 const howToWrite = (line: string, right: string): string =>
@@ -162,8 +166,8 @@ function pageRefusal({ dialect, readers }: MarkedPage): { code: string; message:
 export function readPageAccess(page: MarkedPage): PageAccess | null {
   const { tree, text, readers, report } = page;
   if (readers !== undefined) reportAccessKeys(page);
-  // On a site with the setting any brace is taken for a mark: a misspelled one is no word of the block.
-  const lines = markLines(tree, text, readers === undefined ? MARK_START : '{');
+  // On a site with the setting whatever looks like a mark is one: a misspelled one is no word of the block.
+  const lines = markLines(tree, text, readers === undefined ? RESERVED : LIKE_MARK);
   if (lines.length === 0) return null;
   const refusal = pageRefusal(page);
   if (refusal !== null || readers === undefined) {
