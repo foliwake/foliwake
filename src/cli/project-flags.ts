@@ -6,11 +6,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-/** The flag names of the engine's own command and of the project's command of the same word. */
-export interface CommandFlags {
-  own: ReadonlySet<string>;
-  project: ReadonlySet<string>;
-}
+import type { Config } from '@oclif/core';
 
 const PROJECT_WORDS: ReadonlySet<string> = new Set(['preview', 'publish']);
 
@@ -18,10 +14,18 @@ const PROJECT_WORDS: ReadonlySet<string> = new Set(['preview', 'publish']);
 export const isProjectWord = (word: string | undefined): boolean => PROJECT_WORDS.has(word ?? '');
 
 /** The names of the long flags before `--`: `--yes` and `--expect=sr_…` give `yes` and `expect`. */
-export function flagNames(argv: readonly string[]): string[] {
-  const end = argv.indexOf('--');
-  const before = end === -1 ? argv : argv.slice(0, end);
-  return before.filter((arg) => arg.startsWith('--') && arg.length > 2).map((arg) => arg.slice(2).split('=')[0]!);
+export function flagNames(argv: readonly string[], takesValue = (_name: string) => false): string[] {
+  const names: string[] = [];
+  for (let index = 1; index < argv.length; index++) {
+    const arg = argv[index]!;
+    if (arg === '--') break;
+    if (!arg.startsWith('--')) continue;
+    const name = arg.slice(2).split('=')[0]!;
+    if (name === 'help') continue;
+    names.push(name);
+    if (!arg.includes('=') && takesValue(name)) index++;
+  }
+  return names;
 }
 
 export const isLinked = (cwd: string): boolean => existsSync(path.join(cwd, '.foliwake', 'connection.json'));
@@ -31,10 +35,13 @@ export const isLinked = (cwd: string): boolean => existsSync(path.join(cwd, '.fo
  * null: the line stays with the engine's command. Every flag must be one of the project's command, and at least one
  * must be unknown to the engine's: a line with `--config` or `--site` is the engine's, whatever else it has.
  */
-export function projectByFlags(argv: readonly string[], flags: CommandFlags, cwd = process.cwd()): string[] | null {
-  if (!isProjectWord(argv[0]) || isLinked(cwd)) return null;
-  const names = flagNames(argv);
-  const isForeign = names.some((name) => !flags.own.has(name));
-  const isProjects = names.every((name) => flags.project.has(name));
-  return isForeign && isProjects ? ['project', ...argv] : null;
+export function projectByFlags(argv: readonly string[], config: Config, cwd = process.cwd()): string[] | null {
+  const word = argv[0];
+  if (!word || !isProjectWord(word) || isLinked(cwd)) return null;
+  const own = config.findCommand(word)?.flags;
+  const project = config.findCommand(`project:${word}`)?.flags;
+  if (!own || !project) return null;
+  const names = flagNames(argv, (name) => project[name]?.type === 'option');
+  if (names.some((name) => !Object.hasOwn(project, name))) return null;
+  return names.some((name) => !Object.hasOwn(own, name)) ? ['project', ...argv] : null;
 }

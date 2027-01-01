@@ -633,13 +633,16 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   and `foliwake publish --redirects` need a folder that is linked to the site. Outside such a folder they say that
   the link is missing, also in the engine's own `foliwake`, as `foliwake docker exec` runs it; with `--config`,
   `--site` or `--content` the line is the engine's own command, which does not know the flag.
-- A source sync reads a redirect table as the live code names it. A table that only new code names is not in the
-  selected snapshot. The release of that code then keeps the live rules, which are none on a new site, and its
-  result has `redirects.accepted: false` with an example that names the table. This hurts whoever releases the first
-  code with `redirects.from`. Before the release, sync the source against the prepared code
-  (`foliwake source sync --code cd_…`) and build the preview of the release again. `foliwake preview` of the npm
-  command line newer than 0.33.0 does both by itself in a project folder. A code release from CI and the dashboard do
-  not: after such a release sync the source, then preview and publish the table alone.
+- A normal sync reads tables declared by live code. If new code adds a table, the first release can keep the
+  previous redirects, or none on a new site. A standalone `foliwake code release` can do this without returning
+  `redirects.accepted: false`. Check the live rules after releasing code.
+  - **Project CSV.** In a linked folder, `foliwake preview` from the npm CLI newer than 0.33.0 syncs the pushed
+    source against the prepared code and rebuilds if its snapshot changes. Retry if the table cannot be verified.
+    With an older CLI, run `foliwake preview` again after the setting goes live and publish the redirects.
+  - **Connected Google Sheet.** Project preview does not sync the sheet. Before releasing code, run
+    `foliwake source sync --source news --code cd_…` with the source name and prepared code ID, then rebuild the
+    preview. After a release that kept the old rules, sync the sheet against live code with
+    `foliwake source sync --source news`, run `foliwake preview --redirects`, check and `foliwake publish --redirects`.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the

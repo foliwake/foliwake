@@ -22,9 +22,20 @@ redirects:
       tab: Moves
 ```
 
-Release changes to this setting as site code. Once the table is configured, authors can change addresses without
-a code release. The server reads the table only when the code with the setting is live. In a project folder, run
-`foliwake preview` once more after that release: the preview before it did not send the table.
+Commit changes to this setting and release them as site code. After that, authors can edit the rows without a
+code release. When adding a table for the first time, choose the steps for its source.
+
+- **Project CSV.** Put `moves.csv` in `content/`. With the npm CLI newer than 0.33.0, run `foliwake preview` in
+  the linked folder. It sends the CSV, syncs the project source against the new code and rebuilds the preview
+  if the snapshot changes. If it cannot verify the table, retry before publishing. The preview still shows
+  redirects from live code. Check the proposed redirects when `foliwake publish --with-code` asks for confirmation.
+- **Connected Google Sheet.** The project preview does not sync `news`. To include the sheet in the code release,
+  run `foliwake source sync --source news --code cd_…` with the prepared code ID, then rebuild the preview.
+  If the setting is already live, run `foliwake source sync --source news`, then `foliwake preview --redirects`,
+  check the changes and run `foliwake publish --redirects`.
+
+A standalone `foliwake code release` can keep the previous redirects without reporting a refused table.
+Check the live rules with `foliwake redirects list --channel live` after the release.
 
 Give the first row the following headings. The same headings work in a Sheet.
 
@@ -140,7 +151,7 @@ Source,Destination,Status
    `foliwake redirects test /news/bridge.html --channel live` asks the live release.
 8. To take it back, [roll back](#undo).
 
-These commands use the live code. Release new code first, then review the table again.
+The redirect checks and `preview --redirects` use live code. After releasing a new setting, check the table again.
 
 ## Check the source and try addresses
 

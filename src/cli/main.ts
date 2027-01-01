@@ -10,26 +10,12 @@ import { Config, flush, handle, run, settings } from '@oclif/core';
 
 import { engineIdentity } from '../shared/engine-identity.js';
 import { commandWordsFirst, projectCommand } from './command-words.js';
-import { flagNames, isProjectWord, projectByFlags } from './project-flags.js';
+import { isProjectWord, projectByFlags } from './project-flags.js';
 import { applyDefaultConfig } from './default-config.js';
 import { nameShellOfUnknownUser } from './unnamed-user.js';
 import { versionLine } from './version-text.js';
 
-/** A line that only the project's `preview` or `publish` understands, outside a linked folder: project-flags.ts. */
-async function projectForItsFlags(argv: string[]): Promise<string[] | null> {
-  if (!isProjectWord(argv[0]) || flagNames(argv).length === 0) return null;
-  const config = await Config.load(import.meta.url);
-  const flagsOf = (id: string) => new Set(Object.keys(config.findCommand(id)?.flags ?? {}));
-  return projectByFlags(argv, { own: flagsOf(argv[0]!), project: flagsOf(`project:${argv[0]}`) });
-}
-
-/** The command line for oclif: as given, or with the command words moved before the flags given first. */
-async function forOclif(argv: string[]): Promise<string[]> {
-  const project = projectCommand(argv) ?? (await projectForItsFlags(argv));
-  if (project) return project;
-  // Words first already (or no flag among the first two arguments): nothing to look up.
-  if (!argv.slice(0, 2).some((arg) => arg.startsWith('-'))) return argv;
-  const config = await Config.load(import.meta.url);
+function normalize(argv: string[], config: Config): string[] {
   const valueFlags = new Set(
     config.commands.flatMap((command) =>
       Object.entries(command.flags)
@@ -37,10 +23,17 @@ async function forOclif(argv: string[]): Promise<string[]> {
         .map(([name]) => name),
     ),
   );
-  return (
-    commandWordsFirst(argv, (name) => valueFlags.has(name), new Set(config.commands.map((command) => command.id))) ??
-    argv
-  );
+  const ids = new Set(config.commands.map((command) => command.id));
+  return commandWordsFirst(argv, (name) => valueFlags.has(name), ids) ?? argv;
+}
+
+/** Resolve leading flags before choosing between the engine and the project commands. */
+async function forOclif(argv: string[]): Promise<string[]> {
+  const leadingFlags = argv.slice(0, 2).some((arg) => arg.startsWith('-'));
+  if (!leadingFlags && !isProjectWord(argv[0])) return argv;
+  const config = await Config.load(import.meta.url);
+  const line = leadingFlags ? normalize(argv, config) : argv;
+  return projectCommand(line) ?? projectByFlags(line, config) ?? line;
 }
 
 /**
