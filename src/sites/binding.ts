@@ -209,7 +209,9 @@ export async function checkBinding({
 }): Promise<BindingReport> {
   const report = await inspectBinding({ store, site, intent });
   if (intent === 'init') {
-    const createdAt = now().toISOString();
+    // A bucket bound by a state that has its binding already carries that binding's moment. The two then tell
+    // that this state bound this bucket, and not another installation with the same site and storage names.
+    const createdAt = report.state?.created_at ?? now().toISOString();
     if (report.create.store) report.store = await writeStoreBinding(store, site, { createdAt, adopted: false });
     if (report.create.state) report.state = await writeStateBinding(site, { createdAt, adopted: false });
   }
