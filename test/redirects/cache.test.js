@@ -1,9 +1,9 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
 import { after, test } from 'node:test';
 import { mutableTag, pathTag } from '@foliwake/origin/response-cache';
 import { startOrigin } from '@foliwake/origin/server';
+import { createEdgeCache } from '../../packages/worker-origin/src/edge-cache.js';
 import { createCloudflarePurger } from '../../dist/cdn/cloudflare.js';
 import { createVarnishPurger } from '../../dist/cdn/varnish.js';
 import { createPurgerSet } from '../../dist/cdn/purger.js';
@@ -15,16 +15,8 @@ import { requester } from './origin.js';
 after(cleanupAll);
 
 // Only the platform storage and API transport are local. The actual edge adapter serializes and verifies entries.
-const platform = 'export const waitUntil = (job) => globalThis.pending.push(job)';
-const loader = `export function resolve(id, context, next) {
-  if (id !== 'cloudflare:workers') return next(id, context);
-  return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(platform)}), shortCircuit: true };
-}`;
-register('data:text/javascript,' + encodeURIComponent(loader));
-const { createEdgeCache } = await import('../../packages/worker-origin/src/edge-cache.js');
-
 function edge() {
-  globalThis.pending = [];
+  const pending = [];
   const entries = new Map();
   globalThis.caches = {
     open: async () => ({
@@ -47,8 +39,8 @@ function edge() {
       return Response.json({ success: true });
     },
   });
-  const responseCache = createEdgeCache('cache.example.com');
-  const finish = () => Promise.all(globalThis.pending.splice(0));
+  const responseCache = createEdgeCache('cache.example.com', (job) => pending.push(job));
+  const finish = () => Promise.all(pending.splice(0));
   return { responseCache, purger, purges, entries, finish };
 }
 

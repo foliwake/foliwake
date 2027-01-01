@@ -6,22 +6,16 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
-import { register } from 'node:module';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { routeCacheKey } from '@foliwake/origin/response-cache';
 import { startOrigin } from '@foliwake/origin/server';
+import { createEdgeCache } from '../../packages/worker-origin/src/edge-cache.js';
 
-const STAND_IN = 'export const waitUntil = (promise) => { globalThis.backgroundWork.push(promise); };';
-const RESOLVER = `export function resolve(specifier, context, next) {
-  if (specifier !== 'cloudflare:workers') return next(specifier, context);
-  return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(STAND_IN)}), shortCircuit: true };
-}`;
-register(`data:text/javascript,${encodeURIComponent(RESOLVER)}`);
-
-globalThis.backgroundWork = [];
+const backgroundWork = [];
+const waitUntil = (job) => backgroundWork.push(job);
 const stored = new Map();
 globalThis.caches = {
   async open() {
@@ -39,8 +33,6 @@ globalThis.caches = {
     };
   },
 };
-
-const { createEdgeCache } = await import('../../packages/worker-origin/src/edge-cache.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const objects = JSON.parse(readFileSync(path.join(here, '../origin-golden/store.json'), 'utf8'));
@@ -75,7 +67,7 @@ function identityOf(response) {
 }
 
 async function backgroundFinished() {
-  await Promise.all(globalThis.backgroundWork.splice(0));
+  await Promise.all(backgroundWork.splice(0));
 }
 
 const servers = [];
@@ -90,7 +82,7 @@ let docker;
 let worker;
 before(async () => {
   docker = await listen({});
-  worker = await listen({ responseCache: createEdgeCache('c.test'), streamLengthHeader: true });
+  worker = await listen({ responseCache: createEdgeCache('c.test', waitUntil), streamLengthHeader: true });
 });
 after(() => Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve)))));
 
@@ -98,21 +90,21 @@ function assertNoIdentity(response, label) {
   for (const name of IDENTITY) assert.equal(response.headers[name], undefined, `${label}: ${name}`);
 }
 
-// What an engine before page identity stored: a fresh entry of the page without the two headers.
-async function storeLegacyEntry(key, headers) {
-  const legacy = { ...headers, 'X-Legacy-Entry': '1' };
-  for (const name of ['X-Page-Id', 'Content-Language']) delete legacy[name];
-  const entry = { status: 200, headers: legacy, body: Buffer.from('legacy'), closed: false, tags: [] };
-  createEdgeCache('c.test').put(key, { ...entry, freshUntil: Date.now() + 60_000 });
+async function storeLegacyEntry(key, html) {
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'X-Legacy-Entry': '1' };
+  const entry = { status: 200, headers, body: Buffer.from(html), closed: false, tags: [] };
+  createEdgeCache('c.test', waitUntil).put(key, { ...entry, freshUntil: Date.now() + 60_000 });
   await backgroundFinished();
 }
 
-test('an entry stored with the format before page identity (v9) is never matched', async () => {
+test('entries from before page identity (v9) and with priority in a header (v10) are never matched', async () => {
   stored.clear();
   const key = routeCacheKey('local', '/open');
-  assert.match(key, /^v10\/route\//);
+  assert.equal(key, 'v11/route/local/open');
   const expected = await request(docker, '/open');
-  await storeLegacyEntry(key.replace(/^v10\//, 'v9/'), { 'Content-Type': 'text/html; charset=utf-8' });
+  await storeLegacyEntry('v9/route/local/open', 'legacy');
+  await storeLegacyEntry('v10/route/local/open', '<header><img src="/logo.png" fetchpriority="high"></header>');
+  assert.equal(stored.size, 2);
   const response = await request(worker, '/open');
   assert.equal(response.status, 200);
   assert.equal(response.headers['x-legacy-entry'], undefined);

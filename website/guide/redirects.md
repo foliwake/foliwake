@@ -26,10 +26,9 @@ redirects:
 Commit changes to this setting and release them as site code. After that, authors can edit the rows without a
 code release. When adding a table for the first time, choose the steps for its source.
 
-- **Project CSV.** Put `moves.csv` in `content/`. With the npm CLI newer than 0.33.0, run `foliwake preview` in
-  the linked folder. It sends the CSV, syncs the project source against the new code and rebuilds the preview
-  if the snapshot changes. If it cannot verify the table, retry before publishing. The preview still shows
-  redirects from live code. Check the proposed redirects when `foliwake publish --with-code` asks for confirmation.
+- **Project CSV.** Put `moves.csv` in `content/` and publish the setting with your site code, `foliwake preview` and
+  `foliwake publish --with-code`. The server reads the table only once that code is live. Then run `foliwake preview`
+  and `foliwake publish --redirects` once more.
 - **Connected Google Sheet.** The project preview does not sync `news`. To include the sheet in the code release,
   run `foliwake source sync --source news --code cd_…` with the prepared code ID, then rebuild the preview.
   If the setting is already live, run `foliwake source sync --source news`, then `foliwake preview --redirects`,

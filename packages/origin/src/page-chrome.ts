@@ -3,6 +3,7 @@
 // fragments, live the live release's and a pinned release its own. A fragment the release does not have,
 // or one closed to the public, gives no landmark.
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
+import { imagePriorityRanges } from '@foliwake/release-formats/media-urls';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import {
   type ChromeHtml,
@@ -60,6 +61,13 @@ export async function pageChromeOf(
   };
   const html = await readPageChrome(await shownPaths(state, source), find, read);
   return { html, fragments };
+}
+
+/** Reject a validator from before priority was stripped only when a shown fragment loses a hint. */
+export function chromePriorityAdded({ html }: PageChrome): Record<string, unknown> {
+  if (!html) return {};
+  const changed = Object.values(html).some((body) => imagePriorityRanges(body).length > 0);
+  return changed ? { imagePriority: 'main' } : {};
 }
 
 /** The part of a page's ETag the chrome adds: each fragment's identity and body; nothing without one. */

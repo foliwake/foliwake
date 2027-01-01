@@ -15,7 +15,8 @@ import { isDownloadOnly } from '@foliwake/release-formats/download-only';
 // v8: compose/5 (site chrome: header and footer fragments, part of the page ETag).
 // v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
 // v10: page identity on composed pages (X-Page-Id, Content-Language); the page ETag is unchanged.
-const CACHE_FORMAT = 'v10';
+// v11: a cached page can still give a header or footer picture high priority, bypassing composition.
+const CACHE_FORMAT = 'v11';
 // Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header).
 const ASSET_CACHE_FORMAT = 'v10';
 // Files that are only downloaded (`.fwdl`) alone, so that a change of their headers drops no image or data file: an

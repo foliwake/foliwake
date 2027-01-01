@@ -107,6 +107,18 @@ function attributeRanges(
   return ranges;
 }
 
+/** High priority on generated images, including the space before the attribute and its closing quote. */
+export function imagePriorityRanges(html: string): Array<[number, number]> {
+  const prefix = ' fetchpriority="';
+  if (!html.includes(prefix)) return [];
+  const priority = (tag: string, name: string) => tag === 'img' && name === 'fetchpriority';
+  const ranges: Array<[number, number]> = [];
+  for (const [, start, end] of attributeRanges(html, priority)) {
+    if (html.slice(start, end) === 'high') ranges.push([start - prefix.length, end + 1]);
+  }
+  return ranges;
+}
+
 /** Rewrites the given attribute values of a body; null when no value was found. */
 function rewriteAttributes(
   html: string,

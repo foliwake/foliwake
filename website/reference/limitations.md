@@ -167,8 +167,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Picture priority follows reading order, even in columns and galleries. A phone layout can put another picture first.
   Hidden pictures can win, CSS backgrounds are ignored and without sections a picture far down can load early.
   Check the preview at the screen sizes your readers use.
-- Headers and footers choose priority independently of the page. To keep a large logo from competing with the
-  main picture, mark it as decorative if it conveys no information, or use a smaller file below 480 × 180 px.
+- On a full page, only a picture in the main content can get high priority. If your app assembles pages from
+  `.plain.html` bodies, remove `fetchpriority="high"` from header and footer images when inserting them.
 - A decorative picture can be marked in Markdown (`![ ](picture.jpg)`) and component YAML only. In a component table of
   a Google Doc a forgotten description counts as decorative, without a warning.
 - `authoring: blocks-v3` in `site.yaml` applies to every source. A site with a Drupal or Google Docs source refuses it
@@ -658,9 +658,8 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - A normal sync reads tables declared by live code. If new code adds a table, the first release can keep the
   previous redirects, or none on a new site. A standalone `foliwake code release` can do this without returning
   `redirects.accepted: false`. Check the live rules after releasing code.
-  - **Project CSV.** In a linked folder, `foliwake preview` from the npm CLI newer than 0.33.0 syncs the pushed
-    source against the prepared code and rebuilds if its snapshot changes. Retry if the table cannot be verified.
-    With an older CLI, run `foliwake preview` again after the setting goes live and publish the redirects.
+  - **Project CSV.** In a linked folder, run `foliwake preview` and `foliwake publish --redirects` once more after the
+    setting is live. The npm CLI newer than 0.33.0 says so before you publish, when it can tell.
   - **Connected Google Sheet.** Project preview does not sync the sheet. Before releasing code, run
     `foliwake source sync --source news --code cd_…` with the source name and prepared code ID, then rebuild the
     preview. After a release that kept the old rules, sync the sheet against live code with

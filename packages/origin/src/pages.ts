@@ -20,7 +20,7 @@ import {
   previewPageLanguages,
 } from './language-links.js';
 import type { HandlerState } from './handler-state.js';
-import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
+import { type PageChrome, chromePriorityAdded, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
 import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
 import {
   type PageDelivery,
@@ -117,7 +117,7 @@ function pageEtag(
     ...chromeValidator(chrome),
     // Icons and the social preview are composed per request from the shell and the entry.
     ...headValidator(shell, entry),
-    ...addedValidator(added),
+    ...addedValidator({ ...added, ...chromePriorityAdded(chrome) }),
   };
   return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
 }
