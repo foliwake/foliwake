@@ -71,6 +71,8 @@ export interface CodeArtifact {
   externalLinks: string[];
   /** the `sitemap` of the release's site.yaml; absent with no file or no `sitemap` */
   sitemap?: SiteConfig['sitemap'];
+  /** the `languages` of the release's site.yaml; absent with no file or no `languages` */
+  languages?: SiteConfig['languages'];
 }
 
 /** Code file reads of one verification in flight at most. */
@@ -197,8 +199,9 @@ export async function readCodeArtifact(
 }
 
 // The settings that pages are compiled with and checked against.
-function pageSettings({ externalLinks, redirects, sitemap, ...config }: SiteConfig) {
-  const settings = { ...policyOnly(config), externalLinks, ...(sitemap ? { sitemap } : {}) };
+function pageSettings({ externalLinks, redirects, sitemap, languages, ...config }: SiteConfig) {
+  const asked = { ...(sitemap ? { sitemap } : {}), ...(languages ? { languages } : {}) };
+  const settings = { ...policyOnly(config), externalLinks, ...asked };
   return redirects ? { ...settings, redirects } : settings;
 }
 

@@ -255,4 +255,4 @@ These are the gaps today. Each has a workaround above or at the CDN.
 | No cache clearing for CloudFront and other CDNs. | A short page TTL, and invalidations by hand. |
 | Query strings of pages are ignored. | Keep them out of the cache key. |
 | Page fields in query indexes are served as the author wrote them, and `.plain.html` bodies keep `/media/…` addresses. | For the pictures of pages list [`image.src`](/reference/site-settings#catalogue-with-pictures), which has the prefix; apps that embed bodies rewrite picture addresses themselves. |
-| A page links only its own language as `hreflang`. | Translations are not linked yet. |
+| A page links only its own language as `hreflang`, unless the site names its [`languages`](/reference/site-settings#languages). | Translations are matched by their address only. |

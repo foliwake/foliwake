@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { compileGlob, globMatches } from '@foliwake/release-formats/query';
 import { parseAccessConfig } from '@foliwake/release-formats/access';
-import { leftOutAmong, leftOutMessage, pagesWithOtherLinks } from '@foliwake/release-formats/language-changes';
+import { leftOutAmong, leftOutNotes, pagesWithOtherLinks } from '@foliwake/release-formats/language-changes';
 import { groupOf, headLinks, placeOf, readerFacts, releaseGroupReads } from '@foliwake/release-formats/language-groups';
 import { parseSiteConfig } from '@foliwake/release-formats/site-config';
 
@@ -93,7 +93,7 @@ test('a site whose addresses end with the language names endings, and is read th
   assert.deepEqual(linksOf(ENDINGS, pages, '/lessons/ka'), []);
   assert.deepEqual(refreshed({ '/a/ru': 'ru' }, { '/a/ru': 'ru', '/a/en': 'en' }, ENDINGS), ['/a/en', '/a/ru']);
   const [left] = leftOutAmong(ENDINGS, pagesOf({ '/a/en': null }), ['/a/en']);
-  assert.match(leftOutMessage(ENDINGS, left), /^1 page that end in \/en \(\/a\/en\): no `lang`/);
+  assert.match(leftOutNotes(ENDINGS, [left])[0], /^1 page that ends in \/en \(\/a\/en\): no `lang`/);
 
   const plain = settingsOf('{ /: en, /de: de, /de/at: de-AT }', '', 'endings');
   assert.deepEqual(place(plain, '/prices'), ['/', '/prices']);
@@ -137,12 +137,12 @@ test('a page whose own lang is missing or another language is left out, and the 
   const many = Object.fromEntries(Array.from({ length: 7 }, (_, n) => [`/de/p${n}`, null]));
   const [told] = leftOutAmong(THREE, pagesOf(many), Object.keys(many));
   assert.deepEqual([told.pages, told.examples], [7, ['/de/p0', '/de/p1', '/de/p2']]);
-  assert.equal(
-    leftOutMessage(THREE, told),
-    '7 pages below /de (/de/p0, /de/p1, /de/p2): no `lang`, so no page in another language links here. ' +
-      'Write `lang: de` in the front matter, or in a path mapping rule of the source.',
-  );
-  assert.match(leftOutMessage(THREE, left[1]), /^1 page below \/de \(\/de\/b\): `lang` is another language than de,/);
+  assert.deepEqual(leftOutNotes(THREE, [told, left[1]]), [
+    '7 pages in /de (/de/p0, /de/p1, /de/p2): no `lang`; write `lang: de`.',
+    '1 page in /de (/de/b): its `lang` does not fit `lang: de`.',
+    'No page in another language links these pages. ' +
+      'Write `lang` in the front matter, or in a path mapping rule of the source.',
+  ]);
 });
 
 test('search engines are sent no page that says noindex; the site code is told of it for its readers', () => {
@@ -163,7 +163,7 @@ function numbers(seed) {
   let state = seed;
   return (below) => {
     state = (state * 1103515245 + 12345) % 2 ** 31;
-    return state % below;
+    return Math.floor(state / 2 ** 16) % below; // the high bits: the low ones repeat
   };
 }
 

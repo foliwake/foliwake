@@ -66,19 +66,26 @@ export function pageFieldMetaTags(fields: PageFieldValues | undefined, names: re
   );
 }
 
+/** One `hreflang` link of a page: a tag, or `x-default`, and the absolute address it names. */
+export interface Alternate {
+  hreflang: string;
+  href: string;
+}
+
+const alternateLink = ({ hreflang, href }: Alternate): string =>
+  `\n<link rel="alternate" hreflang="${escapeHtml(hreflang)}" href="${escapeHtml(href)}">`;
+
 /**
  * The canonical link of a page at `canonicalUrl` (null: none), and, when the page has an authored
- * language, its own hreflang alternate. Pages in other languages are not linked: a release has no
- * record of which pages translate which.
+ * language, its own hreflang alternate. `alternates`: the set of a page that is one of several languages
+ * (language-groups.ts), itself among them; it takes the place of the page's own link.
  */
-function seoLinks(canonicalUrl: string | null, entry: ContentEntry): string {
+function seoLinks(canonicalUrl: string | null, entry: ContentEntry, alternates: readonly Alternate[]): string {
   if (canonicalUrl === null) return '';
-  const href = escapeHtml(canonicalUrl);
   const lang = entry.metadata.lang;
-  const alternate = typeof lang === 'string' && lang !== ''
-    ? `\n<link rel="alternate" hreflang="${escapeHtml(lang)}" href="${href}">`
-    : '';
-  return `\n<link rel="canonical" href="${href}">${alternate}`;
+  const own = typeof lang === 'string' && lang !== '' ? [{ hreflang: lang, href: canonicalUrl }] : [];
+  const links = (alternates.length > 0 ? alternates : own).map(alternateLink);
+  return `\n<link rel="canonical" href="${escapeHtml(canonicalUrl)}">${links.join('')}`;
 }
 
 /**
@@ -134,11 +141,11 @@ function headSettingTags(shell: ShellRecord, entry: ContentEntry, place: HeadPla
  */
 export function composeReleasePage({
   entry, codeBase, shell, htmlContract, body, env, descriptor = null, templates = null, canonicalUrl = null,
-  chrome = null, assetPrefix = '',
+  chrome = null, assetPrefix = '', alternates = [],
 }: {
   entry: ContentEntry; codeBase: string; shell: ShellRecord; htmlContract: number; body: Buffer; env: Channel;
   descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null; chrome?: ChromeHtml | null;
-  assetPrefix?: string;
+  assetPrefix?: string; alternates?: readonly Alternate[];
 }): string {
   const fields = new Set(shell.metadata_fields ?? []);
   const title = fields.has('title') ? `\n<title>${escapeHtml(entry.metadata.title ?? '')}</title>` : '';
@@ -155,7 +162,7 @@ export function composeReleasePage({
     .map((src) => `\n<script type="module" src="${escapeHtml(codeBase + src)}"></script>`)
     .join('');
   const template = templateMarkup(entry.metadata?.template, templates, codeBase);
-  const seo = seoLinks(canonicalUrl, entry) + headSettingTags(shell, entry, { codeBase, assetPrefix, canonicalUrl });
+  const seo = seoLinks(canonicalUrl, entry, alternates) + headSettingTags(shell, entry, { codeBase, assetPrefix, canonicalUrl });
   const landmarks = shell.chrome ? chrome : null;
   return `<!doctype html>
 <html lang="${escapeHtml(entry.metadata.lang ?? shell.lang ?? 'en')}" data-env="${env}" data-html-contract="${htmlContract}"${template.attribute}>

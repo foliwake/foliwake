@@ -60,6 +60,8 @@ export interface SitemapIntent {
   sitemap_manifest?: Digest | null;
   /** What the operation answers of the sitemap, when the code asks for one. */
   sitemap_report?: SitemapReport;
+  /** The pages that `languages` of the code leaves out of their groups, a line for each folder and reason. */
+  language_notes?: string[];
 }
 
 /** What an operation records of the redirects it prepares; PublishIntent has these fields. */

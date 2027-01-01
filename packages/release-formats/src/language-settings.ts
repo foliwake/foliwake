@@ -9,8 +9,7 @@
 //   languages:
 //     endings: { /en: en, /ru: ru }            # /lessons/signs/en and /lessons/signs/ru are one page
 //
-// Read and checked here; language-groups.ts says which pages belong together. Nothing is built from the lines yet: a
-// code release that has them is refused when it is prepared (LANGUAGES_UNAVAILABLE).
+// Read and checked here; language-groups.ts says which pages belong together.
 import { PATH_MAX_LENGTH, PATH_PATTERN } from './constants.js';
 import { type AudienceTag, readAudienceTag } from './language-tags.js';
 import { describeNode, isMap, isPair, isScalar } from './yaml.js';
@@ -38,10 +37,6 @@ export interface LanguageSettings {
 /** A group of this many pages is refreshed address by address; more would ask a cache for all its HTML each time. */
 export const LANGUAGE_FOLDERS_LIMIT = 100;
 
-/** Why valid `languages` lines still refuse the site code. */
-export const LANGUAGES_UNAVAILABLE =
-  'languages: not available yet, no page would name its translations; remove the lines.';
-
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };
 
@@ -51,6 +46,7 @@ const quoted = (value: unknown): string => JSON.stringify(value ?? null);
 
 function folderProblem(folder: unknown): string | null {
   if (typeof folder !== 'string') return 'must be a path such as / or /de';
+  if (!folder.startsWith('/')) return 'is no path: the path comes first and its tag second, as in `/de: de`';
   const isFolder = folder.length <= PATH_MAX_LENGTH && PATH_PATTERN.test(folder);
   return isFolder ? null : 'is not a path of the site (/ or lower-case segments such as /de or /shop/fr)';
 }
@@ -80,7 +76,7 @@ function readList(name: string, { key, value: node }: Pair, report: Report): Lan
   }
   const pairs = node.items.filter(isPair);
   if (pairs.length < 2 || pairs.length > LANGUAGE_FOLDERS_LIMIT) {
-    told(node, ` names ${pairs.length} paths; give 2 to ${LANGUAGE_FOLDERS_LIMIT}`);
+    told(node, ` must name 2 to ${LANGUAGE_FOLDERS_LIMIT} paths, and names ${pairs.length}`);
     return [];
   }
   const folders: LanguageFolder[] = [];

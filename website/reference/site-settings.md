@@ -57,20 +57,34 @@ sitemap: true
 | `sitemap` | none | `true`: a [sitemap](/guide/sitemap) of the pages that anybody may read, at `/sitemap.xml`. `target` names another path: it ends in `.xml`, is lower case, has at most 194 characters and is outside the reserved prefixes. It needs the site's `liveUrl`. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
-Any other key refuses the code release. So does `languages`, which is known but [not available
-yet](/reference/limitations#delivery):
+Any other key refuses the code release.
+
+### `languages` {#languages}
+
+For a site that has the same pages in several languages. Each language of a page then names all of them to search
+engines (`hreflang`), mutually:
 
 ```yaml
 languages:
-  default: en                              # optional: the folder for readers of no listed language
+  default: en                              # optional: the tag for readers of no listed language (x-default)
   folders: { /: en, /de: de, /uk: en-GB }  # 2 to 100 folders, and whom each is for
 ```
+
+`/prices`, `/de/prices` and `/uk/prices` are one page in three languages: the folder is taken off, and what is left
+must be the same. **Every page needs its own `lang`** in its front matter, or from a path mapping rule of its source,
+in the language of its folder (`lang: en` is right for `en-GB`). A page without it, or with another language, is left
+out, and the result of the publication or code release says so with what to write. Only pages that anybody may read
+are named, and none with `robots: noindex`. A page that is alone keeps its one link to itself. The links need the
+site's `liveUrl`.
 
 A folder is `/` or a page path. Its tag is a language (ISO 639-1), with an optional script (ISO 15924) and an optional
 country (ISO 3166-1): `de`, `zh-Hant`, `en-GB`. No folder and no tag is named twice, and `default` is one of the tags.
 
 A site whose addresses end with the language, such as `/lessons/signs/ru` and `/lessons/signs/en`, writes `endings`
 in place of `folders`, in the same form: `endings: { /ru: ru, /en: en }`. A site has one of the two.
+
+Release the code only to a server, and a Worker with its broker, that know the lines: see [updates that need your
+hand](/guide/versions-and-updates#by-hand).
 
 ### `pageImage` {#page-image}
 

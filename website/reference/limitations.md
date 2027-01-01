@@ -543,10 +543,15 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   site](/reference/site-settings#delivery-assetprefix).
 - The [sitemap](/guide/sitemap) has no dates, pictures or languages, and always lists every open page: single pages
   are left out with `robots: noindex`.
-- `languages` in `site.yaml` is checked and then refused: no page names its translations yet. A page still links only
-  itself as its `hreflang`. The rule that is checked so far matches pages by their address (`/prices` and
-  `/de/prices`) and asks each page for its own `lang`. A translation with an address of its own (`/de/preise`) is
-  not matched: no page field such as `translation_key` is read yet.
+- [`languages`](/reference/site-settings#languages) matches the languages of a page by their address (`/prices` and
+  `/de/prices`), and each page needs its own `lang`. A translation with an address of its own (`/de/preise`) is not
+  matched: no page field such as `translation_key` is read yet. The site's own code is not told of the counterparts
+  yet, for a language switcher; it can read the `hreflang` links of a live page.
+- After an emergency deny, or when a purge fails, a kept copy of a page can name a counterpart that was closed for up
+  to 5 minutes, longer in Varnish or a CDN while the origin is down. A group of more than 100 pages refreshes all
+  HTML when it changes.
+- A preview does not say which pages `languages` leaves out; the publication and the code release do. A code release
+  looks at every page of the site for that.
 - [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
   others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
   matter that an author writes, so the field cannot be set in them: only a path mapping rule of the source can add it,

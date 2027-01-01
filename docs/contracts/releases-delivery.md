@@ -727,13 +727,13 @@ builds or purges anything for them, and a release of any age and by any engine i
   - **The working folder.** The file is an input of the code like `site.yaml`: one that is not committed, or changed
     since, refuses `code prepare` (`CODE_INPUTS_DIRTY`, which names the file) until it is committed or removed.
 
-### 3.9 One page in several languages (2027-01-01, not active)
+### 3.9 One page in several languages (2027-01-01)
 
-`languages` in `site.yaml` is read and checked (`@foliwake/release-formats/language-settings`), and a code release
-that has it is refused when it is prepared (`SITE_CONFIG_INVALID`, "not available yet"): nothing is sent with a page
-for it yet. A stored code release that has the lines is read by the publisher and by a delivery like any other. The
-rules below are the ones pages will be sent by (`language-groups`, `language-changes`); they are pure functions of a
-release, and nothing is stored for them.
+`languages` in `site.yaml` (`@foliwake/release-formats/language-settings`) says which pages of a site are one page in
+several languages. Nothing is stored for it: the rules below (`language-groups`, `language-changes`) are pure
+functions of a release. A delivery works out the links of a page for each answer; an operation names the pages whose
+links change. An engine from before this section refuses the key: it answers `503` for every page of live code that
+has it, so the deliveries are updated before such code is released.
 
 - **Setting.** `folders` (or `endings`, below): 2 to 100 folders (`/` or a page path), each with a tag: a language of ISO 639-1, an optional
   script of ISO 15924 and an optional country of ISO 3166-1, in one spelling (`en-GB`, `zh-Hant`). No folder and no
@@ -759,8 +759,26 @@ release, and nothing is stored for them.
 - **A change.** For the paths whose pages came, went or changed, each group is worked out once before and once
   after, and exactly the pages that are sent with other links or other facts are named. A page that is alone before
   and after names none.
-- **Left out.** For the pages of an operation: by folder and reason (no `lang`, another language), with a count and
-  the first three addresses, and what to write.
+  This holds while both sides have the same code and the same header and footer pages. Other code, and a page that
+  becomes or stops being a header or footer, refresh all HTML, which is decided first (`chrome-purge.ts`).
+- **Left out.** For the pages of an operation: by folder and reason (no `lang`, a `lang` that does not fit), with a
+  count and the first three addresses, for the first five of them; the others are counted, and what to write is said
+  once.
+- **Delivery.** A composed live page of a delivery with a live address is sent with
+  `<link rel="alternate" hreflang="<tag>" href="<origin><path>">` for each link of its set, after the canonical
+  link, in place of the one link to itself that a page with `lang` has otherwise. The set is part `alternates` of
+  `added` in the page's validator (§3.8): a page with a set gets another ETag when its set changes, and a page
+  without one keeps the ETag it always had. No compose version and no cache format changes. The rules are the
+  delivery's own: `access.yaml` as it reads it for the release, closed pages on a delivery that closes pages without
+  rules, and its emergency restrictions, at the moment of the answer. An `access.yaml` that cannot be read closes
+  every page for the links and never fails the page: a delivery that applies no rules to pages serves it with its
+  own link, and logs a line. Preview and branch hosts send no links.
+- **Operations.** A publication, an unpublication and a full rollback to the same code add the pages whose links or
+  facts change to the paths they refresh, worked out anew for each attempt, so also after a lost race. Their result
+  names the left-out pages among their own in its message; a code release, a code rollback and a migration, which
+  refresh all HTML, name those of the whole site.
+- **Bounded, not immediate.** A kept copy can name a counterpart that was closed for up to 5 minutes after an
+  emergency restriction or a failed purge, and longer in Varnish or a CDN while the origin is down.
 
 ## 4. The commit point
 

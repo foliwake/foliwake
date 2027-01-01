@@ -2,9 +2,8 @@
 // it: whether a page may be listed is known only at a release.
 import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import { accessRulesOf, sitemapClosedProblem } from '@foliwake/release-formats/advertised';
-import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import { SITE_FILE, type SiteConfig, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
-import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 
 import type { Diagnostic } from '../content/diagnostics.js';
 import { digestBytes } from '../shared/canonical.js';
@@ -27,11 +26,13 @@ const warning = (message: string, fix: string): Diagnostic => ({
   fix,
 });
 
-/** The `sitemap` line of captured code, as `CompilationCode.rememberSettings` takes it. */
-export function sitemapSettingOf(files: ReadonlyMap<string, Buffer>): { sitemap?: SitemapSetting } {
+type AskedSettings = Pick<SiteConfig, 'sitemap' | 'languages'>;
+
+/** The `sitemap` and `languages` lines of captured code, as `CompilationCode.rememberSettings` takes them. */
+export function sitemapSettingOf(files: ReadonlyMap<string, Buffer>): AskedSettings {
   const bytes = files.get(SITE_FILE);
-  const sitemap = bytes === undefined ? undefined : parseSiteConfig(bytes).config?.sitemap;
-  return sitemap === undefined ? {} : { sitemap };
+  const { sitemap, languages } = (bytes === undefined ? undefined : parseSiteConfig(bytes).config) ?? {};
+  return { ...(sitemap ? { sitemap } : {}), ...(languages ? { languages } : {}) };
 }
 
 export function sitemapWarnings(

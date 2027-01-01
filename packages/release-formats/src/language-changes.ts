@@ -7,6 +7,7 @@ import {
   type LeftOutReason,
   groupAt,
   headLinks,
+  leftOutReason,
   placeOf,
   readerFacts,
 } from './language-groups.js';
@@ -35,7 +36,8 @@ function groupsOf(settings: LanguageSettings, paths: Iterable<string>): Set<stri
 /**
  * The pages that are sent with other links or other facts after a change than before it, in path order: exactly the
  * ones a cache has to give up. `changed`: every path whose page came, went or is another one. Each of their groups is
- * worked out once before and once after. Both sides have the same settings: other code refreshes every page anyway.
+ * worked out once before and once after. Both sides have the same settings and the same header and footer pages: other
+ * code, and a page that becomes or stops being a header or footer, refresh every page anyway, before this is asked.
  */
 export function pagesWithOtherLinks(
   settings: LanguageSettings,
@@ -49,6 +51,14 @@ export function pagesWithOtherLinks(
     for (const path of differing) paths.add(path);
   }
   return [...paths].sort();
+}
+
+/** The page at `path`, when it is in a folder and left out there: one lookup, as its own address is its place's. */
+function leftOutAt(settings: LanguageSettings, reads: GroupReads, path: string) {
+  const place = placeOf(settings, path);
+  const page = place === null ? null : reads.page(path);
+  const why = place === null || page === null ? null : leftOutReason(page, place.folder);
+  return place === null || why === null ? null : { folder: place.folder, why };
 }
 
 /** The pages of one folder that are left out for one reason. */
@@ -69,10 +79,8 @@ const EXAMPLES = 3;
 export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, paths: Iterable<string>): LeftOutPages[] {
   const found = new Map<string, LeftOutPages>();
   for (const path of paths) {
-    const place = placeOf(settings, path);
-    const group = place === null ? null : groupAt(settings, place.rest, reads);
-    const mine = group?.leftOut.find((page) => page.path === path);
-    if (mine === undefined) continue;
+    const mine = leftOutAt(settings, reads, path);
+    if (mine === null) continue;
     const key = `${mine.folder.folder} ${mine.why}`;
     const known = found.get(key) ?? { folder: mine.folder, why: mine.why, pages: 0, examples: [] };
     known.pages += 1;
@@ -82,12 +90,37 @@ export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, path
   return [...found.values()];
 }
 
-/** The line that tells a person of them, and what to write. */
-export function leftOutMessage({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
+/** The line that tells a person of the pages of one folder, with the `lang` that its pages need. */
+function leftOutLine({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
   const { tag } = folder.audience;
-  const where = at === 'end' ? `that end in ${folder.folder}` : `below ${folder.folder}`;
+  const ends = pages === 1 ? 'ends' : 'end';
+  const where = at === 'end' ? `that ${ends} in ${folder.folder}` : `in ${folder.folder}`;
   const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${where} (${examples.join(', ')})`;
-  const fix = `Write \`lang: ${tag}\` in the front matter, or in a path mapping rule of the source.`;
-  if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links here. ${fix}`;
-  return `${which}: \`lang\` is another language than ${tag}, so no page in another language links here. ${fix}`;
+  if (why === 'no-lang') return `${which}: no \`lang\`; write \`lang: ${tag}\`.`;
+  return `${which}: its \`lang\` does not fit \`lang: ${tag}\`.`;
+}
+
+/** How many folders a note names; the others are counted. */
+const FOLDERS_NAMED = 5;
+
+const ADVICE =
+  'No page in another language links these pages. ' +
+  'Write `lang` in the front matter, or in a path mapping rule of the source.';
+
+/** The line for the folders that are not named: how many pages they have, and in how many folders. */
+function restLine(rest: readonly LeftOutPages[]): string {
+  const pages = rest.reduce((sum, found) => sum + found.pages, 0);
+  const folders = new Set(rest.map(({ folder }) => folder.folder)).size;
+  return `And ${pages} more ${pages === 1 ? 'page' : 'pages'} in ${folders} ${folders === 1 ? 'folder' : 'folders'}.`;
+}
+
+/**
+ * What tells a person of the left-out pages: a line for each of the first folders, a count for the rest, and once
+ * what to write. So the note of a site of 100 folders is as short as that of one with six. None without such pages.
+ */
+export function leftOutNotes(settings: LanguageSettings, found: readonly LeftOutPages[]): string[] {
+  if (found.length === 0) return [];
+  const named = found.slice(0, FOLDERS_NAMED).map((pages) => leftOutLine(settings, pages));
+  const rest = found.slice(FOLDERS_NAMED);
+  return [...named, ...(rest.length > 0 ? [restLine(rest)] : []), ADVICE];
 }
