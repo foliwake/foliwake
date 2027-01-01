@@ -20,12 +20,15 @@
 //     header: /nav
 //     footer: /footer
 //   sitemap: true                 # the open pages, at /sitemap.xml (sitemap-setting.ts)
+//   languages:                    # the folders that hold the same pages in other languages (language-settings.ts)
+//     folders: { /: en, /de: de }
 //
 // `authoring` is the default dialect of the site's pages; front matter overrides it per page.
 // No file, or no key, means the default of that key. Pure: no store, no clock, no environment.
 import { BLOCKS_ENTRY_RULE, type BlocksEntry, parseBlocksEntry } from './blocks-entry.js';
 import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN } from './constants.js';
 import { assetPrefixProblem } from './delivery-paths.js';
+import { type LanguageSettings, readLanguages } from './language-settings.js';
 import { readRedirects, type RedirectSource } from './redirect-settings.js';
 export type { RedirectSource } from './redirect-settings.js';
 import { DEFAULT_SITEMAP_TARGET, globProblem } from './query.js';
@@ -74,6 +77,8 @@ export interface SiteConfig {
   chrome: SiteChrome | null;
   /** The site asks for a sitemap (`sitemap`); absent: it does not. */
   sitemap?: SitemapSetting;
+  /** The folders of the site's languages (`languages`); absent: its pages have no counterparts. */
+  languages?: LanguageSettings;
 }
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
@@ -104,6 +109,7 @@ const ROOT_KEYS = [
   'chrome',
   'redirects',
   'sitemap',
+  'languages',
 ];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
@@ -350,6 +356,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   if (scalarOf(fields.get('version')?.value) !== 1) report(root, '`version: 1` is required');
   const redirects = fields.get('redirects');
   const sitemap = fields.get('sitemap');
+  const languages = fields.get('languages');
   const config: SiteConfig = {
     authoring: readAuthoring(fields.get('authoring'), report),
     pageImage: readPageImage(fields.get('pageImage'), report),
@@ -360,6 +367,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     ...(redirects ? { redirects: readRedirects(redirects.value, report) } : {}),
     chrome: readChrome(fields.get('chrome'), report),
     ...(sitemap ? { sitemap: readSitemap(sitemap, report) } : {}),
+    ...(languages ? { languages: readLanguages(languages.value, report) } : {}),
   };
   return problems.length > 0 ? { problems } : { config };
 }

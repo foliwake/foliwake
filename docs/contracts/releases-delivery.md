@@ -727,6 +727,41 @@ builds or purges anything for them, and a release of any age and by any engine i
   - **The working folder.** The file is an input of the code like `site.yaml`: one that is not committed, or changed
     since, refuses `code prepare` (`CODE_INPUTS_DIRTY`, which names the file) until it is committed or removed.
 
+### 3.9 One page in several languages (2027-01-01, not active)
+
+`languages` in `site.yaml` is read and checked (`@foliwake/release-formats/language-settings`), and a code release
+that has it is refused when it is prepared (`SITE_CONFIG_INVALID`, "not available yet"): nothing is sent with a page
+for it yet. A stored code release that has the lines is read by the publisher and by a delivery like any other. The
+rules below are the ones pages will be sent by (`language-groups`, `language-changes`); they are pure functions of a
+release, and nothing is stored for them.
+
+- **Setting.** `folders` (or `endings`, below): 2 to 100 folders (`/` or a page path), each with a tag: a language of ISO 639-1, an optional
+  script of ISO 15924 and an optional country of ISO 3166-1, in one spelling (`en-GB`, `zh-Hant`). No folder and no
+  tag twice. `default`, optional, is the tag of one folder.
+- **Groups by address.** A path is in the longest folder that has it, by whole segments; `/` has what no other folder
+  has, and a path in no folder is in no group. The rest of the path names the group, `/` for the folder itself:
+  `/prices`, `/de/prices` and `/uk/prices` are one, `/` and `/de` another. An address counts for a folder only when
+  that folder is its own place: `/de/x` is never the page `/de/x` of the folder `/`.
+- **Or by the end of the address.** `endings` in place of `folders`, one of the two, in the same form:
+  `endings: { /ru: ru, /en: en }` makes `/lessons/signs/ru` and `/lessons/signs/en` one page, and `/ru` and `/en`
+  another. Every rule here holds for it read from the other end: the longest ending, whole segments, what is left
+  names the group, `/` has what no other ending has.
+- **Members.** A page of the release at such an address that is no header or footer, that anybody may read (§3.7,
+  "What may be advertised", without the `noindex` rule), that the delivery does not close by an emergency
+  restriction, and whose authored `lang` has the language of the folder's tag, and its script when the tag has one.
+  Countries are not compared. The engine writes no `lang`: a page without one, or with another language, is left out,
+  and the others keep each other. No token makes a group larger.
+- **What a page is sent with.** Search engines: every member without `robots: noindex`, itself too, in the order of
+  the tags, then `x-default` for the member of the `default` tag when it is among them; nothing unless the page is one
+  of at least two such members. The site's code: every member, also one with `noindex`; nothing unless the page is one
+  of at least two. Both come from one resolution, so each member works out the same set and links are mutual.
+- **Cost.** One lookup of a page for each folder, whatever the size of the release.
+- **A change.** For the paths whose pages came, went or changed, each group is worked out once before and once
+  after, and exactly the pages that are sent with other links or other facts are named. A page that is alone before
+  and after names none.
+- **Left out.** For the pages of an operation: by folder and reason (no `lang`, another language), with a count and
+  the first three addresses, and what to write.
+
 ## 4. The commit point
 
 **The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.
