@@ -2,6 +2,7 @@
 // back. Both bodies go live as they were reviewed, and no public answer, index or sitemap has a closed phrase.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
@@ -94,7 +95,7 @@ test('no public or preview address, index, sitemap or code file has a closed phr
   const ROUTES = [
     ['/quiz', 200, 200, /Members see why/],
     ['/quiz.plain.html', 200, 200, /Members see why/],
-    ['/quiz.md', 404, 404, /Not found|served by a preview with a password only/],
+    ['/quiz.md', 404, 404, /Not found|so its Markdown is /],
     ['/quizzes.json', 200, 200, /"Camera quiz"/],
     ['/sitemap.xml', 200, 404, /^<\?xml|Not found/],
     ['/nowhere', 404, 404, /Not found/],
@@ -216,6 +217,24 @@ test('a page that cannot be compiled leaves live as it is, with both bodies', as
     await refusal(store, 'PUBLISH_CONTENT_INVALID', () => publisher.publish({ pages: ['quiz'] }));
   }
   assert.deepEqual(await entryOf(site), before);
+});
+
+test('a page with marks does not go out as the header of another one, and live stays as it is', async (t) => {
+  const site = await clubSite(t, siteYaml(CLUB, 'sitemap: true\nchrome: { footer: /end }\n'));
+  const { store, publisher, ws } = site;
+  await write(site, {});
+  const front = 'id: other\npath: /other\ntitle: Other\nheader: /quiz\nauthoring: blocks-v3\n';
+  await writeFile(path.join(ws, 'content', 'other.md'), `---\n${front}---\n\n# Other\n\nText.\n`);
+  for (const operation of ['preview', 'publish']) {
+    const message = await refusal(store, 'ACCESS_UNSUPPORTED', () =>
+      publisher[operation]({ pages: ['quiz', 'other'] }),
+    );
+    assert.match(message, /quiz.*the header or footer of other pages/);
+  }
+  // With the closed page live, the page that names it stops as well.
+  await reviewed(site, await preview(site));
+  await refusal(store, 'ACCESS_UNSUPPORTED', () => publisher.publish({ pages: ['other'] }));
+  assert.equal((await entryOf(site)).full.right, CLUB);
 });
 
 test('code without the right that goes live meanwhile stops the publication', async (t) => {

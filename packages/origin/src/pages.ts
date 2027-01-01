@@ -25,6 +25,7 @@ import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-i
 import {
   type ServingCode,
   perReaderHeaders,
+  readVersion,
   refuseUndeclaredRight,
   selectVersion,
   versionAdded,
@@ -148,12 +149,13 @@ function readChrome(state: HandlerState, parts: PageParts, delivery: PageDeliver
 
 export async function respondPage(state: HandlerState, exchange: Exchange, parts: PageParts): Promise<void> {
   const { path, entry, code, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
-  const version = await selectVersion(state, exchange, parts);
-  if (version.kind === 'undeclared') {
-    return refuseUndeclaredRight(state, exchange, { path, code, right: version.right }, extraHeaders);
+  const chosen = await selectVersion(state, exchange, parts);
+  if (chosen.kind === 'undeclared') {
+    return refuseUndeclaredRight(state, exchange, { path, code, right: chosen.right }, extraHeaders);
   }
+  const { version, stored } = await readVersion(chosen, entry, (digest) => readPageBody(state, entry, digest));
   const delivery = parts.delivery ?? ROOT_DELIVERY;
-  const body = deliveredBody(delivery, await readPageBody(state, entry, version.body));
+  const body = deliveredBody(delivery, stored);
   const chrome = await readChrome(state, parts, delivery);
   const codeBase = codeBaseOf(delivery, code.id);
   const robots = pageRobotsHeaders(entry);
