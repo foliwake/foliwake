@@ -22,14 +22,14 @@ test('a preview update still running empties the slot (its progress is card 1)',
   );
 });
 
-test('a kept selection is a result too; the update that it was kept over holds the note itself', () => {
-  assert.equal(newestResult({ publish: at(2), carried: at(3) }), 'carried', 'a preview was made elsewhere');
-  assert.equal(newestResult({ take: at(3), carried: at(3) }), 'take', 'equal times: the update, which says so');
+test('a cleared selection is a result too; the update that cleared it holds the note itself', () => {
+  assert.equal(newestResult({ publish: at(2), cleared: at(3) }), 'cleared', 'a preview made elsewhere clears it');
+  assert.equal(newestResult({ take: at(3), cleared: at(3) }), 'take', 'equal times: the update, which says so');
 });
 
 test('nothing to show: null; absent and null times are no candidates', () => {
   assert.equal(newestResult({}), null);
-  assert.equal(newestResult({ take: null, publish: null, carried: null, running: null }), null);
+  assert.equal(newestResult({ take: null, publish: null, cleared: null, running: null }), null);
 });
 
 test('a change to live made here (Undo, a page taken off live) replaces the publication it follows', () => {

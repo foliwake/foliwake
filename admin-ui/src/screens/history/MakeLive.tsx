@@ -4,10 +4,9 @@
 // live version History read (`page.head`): the server refuses it when live moved on since. Offered to roles
 // that may roll back (`release.rollback`); shown disabled with the reason to the others. The result is one
 // slot above the list (HistoryResult.tsx) with its Undo.
-import { useState } from 'react';
-
 import type { RollbackChanges } from '../../api/core';
 import type { HistoryEntry, HistoryPage, SiteView } from '../../api/types';
+import { LiveMoved } from '../live-change/LiveMoved';
 import { RollbackDialog, type RollbackRequest, usePlan } from '../live-change/RollbackDialog';
 import { EveryPageLine } from '../live-change/RollbackPlan';
 import {
@@ -16,16 +15,20 @@ import {
   everyPageText,
   liveHostOf,
   offlineText,
+  redirectsText,
   roleReason,
   takesOffline,
   versionName,
 } from '../live-change/texts';
 import { useCore, useLiveChange, useSiteAccess } from '../live-change/use-live-change';
+import { useQuestion } from '../live-change/use-question';
 import { HistoryResult } from './HistoryResult';
 import { dayTime } from './version-text';
 
 import { PhoneActionBar } from '@/shell/ActionBar';
 import { Button } from '@/components/ui/button';
+
+const aboutOf = ({ expectLive }: RollbackRequest) => expectLive;
 
 /** Why «Make live again» is not offered for `entry` (null: it is). */
 function blockedReason(head: string | null, role: string | null, running: boolean): string | null {
@@ -65,21 +68,28 @@ export function useMakeLive(site: SiteView, page: HistoryPage | null, entries: H
   const core = useCore();
   const access = useSiteAccess(site.id);
   const live = useLiveChange(site.id, reload);
-  const [request, setRequest] = useState<RollbackRequest | null>(null);
   const head = page?.head ?? null;
+  const question = useQuestion<RollbackRequest>(head, aboutOf);
   const host = liveHostOf(site);
   const next = { generation: nextGeneration(entries), host };
   const reason = blockedReason(head, roleReason(access, 'release.rollback'), live.running);
   const confirm = (to: string, expectLive: string, kind: 'rollback' | 'offline') => {
-    const what = request?.what ?? versionName(null);
-    setRequest(null);
+    const what = question.request?.what ?? versionName(null);
+    question.close();
     void live.start(kind, what, () => core.rollback(site.id, to, expectLive));
   };
-  const ask = (entry: HistoryEntry) => head && setRequest(requestFor(entry, head, next));
+  const ask = (entry: HistoryEntry) => head && question.ask(requestFor(entry, head, next));
   const actionFor = (entry: HistoryEntry) => (
-    <MakeLiveAction key={entry.release} siteId={site.id} entry={entry} reason={reason} onOpen={() => ask(entry)} />
+    <MakeLiveAction
+      key={entry.release}
+      siteId={site.id}
+      entry={entry}
+      head={head}
+      reason={reason}
+      onOpen={() => ask(entry)}
+    />
   );
-  return { site, live, request, setRequest, confirm, actionFor, entries, host };
+  return { site, live, question, confirm, actionFor, entries, host };
 }
 
 export type MakeLiveState = ReturnType<typeof useMakeLive>;
@@ -94,7 +104,7 @@ function PlanLine({ plan }: { plan: RollbackChanges }) {
     : `${count} page${count === 1 ? '' : 's'} differ${count === 1 ? 's' : ''} from live.`;
   return (
     <p className="text-mark font-semibold" data-testid="make-live-diff">
-      {everyPage ? <EveryPageLine text={everyPage} /> : text}
+      {everyPage ? <EveryPageLine text={everyPage} /> : text} {redirectsText(plan)}
     </p>
   );
 }
@@ -102,15 +112,18 @@ function PlanLine({ plan }: { plan: RollbackChanges }) {
 function MakeLiveAction({
   siteId,
   entry,
+  head,
   reason,
   onOpen,
 }: {
   siteId: string;
   entry: HistoryEntry;
+  /** The live release now. */
+  head: string | null;
   reason: string | null;
   onOpen: () => void;
 }) {
-  const plan = usePlan(siteId, { to: entry.release });
+  const plan = usePlan(siteId, { to: entry.release }, head);
   const isOffline = plan.state === 'done' && takesOffline(plan.plan);
   const label = isOffline ? `${TAKE_OFFLINE}…` : `Make ${versionName(entry.generation)} live again…`;
   return (
@@ -149,9 +162,9 @@ function MakeLiveAction({
 
 /** The result of a change made here, and the confirmation while it is open. */
 export function MakeLiveOverlays({ state }: { state: MakeLiveState }) {
-  const { site, live, request, setRequest, confirm, entries, host } = state;
+  const { site, live, question, confirm, entries, host } = state;
   const undo = (to: HistoryEntry, expectLive: string) =>
-    setRequest(
+    question.ask(
       requestFor(
         to,
         expectLive,
@@ -172,12 +185,13 @@ export function MakeLiveOverlays({ state }: { state: MakeLiveState }) {
           onSettled={() => void live.reread()}
         />
       ) : null}
-      {request ? (
+      {question.isClosed ? <LiveMoved /> : null}
+      {question.request ? (
         <RollbackDialog
           siteId={site.id}
-          request={request}
+          request={question.request}
           liveHost={host}
-          onClose={() => setRequest(null)}
+          onClose={question.close}
           onConfirm={confirm}
         />
       ) : null}

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
 import { PlanChanges } from './RollbackPlan';
-import { TAKE_OFFLINE, changesNothing, offlineText, takesOffline } from './texts';
+import { TAKE_OFFLINE, changesNothing, offlineText, redirectsText, takesOffline } from './texts';
 import { useCore } from './use-live-change';
 
 import { Spinner } from '@/components/spinner';
@@ -35,7 +35,8 @@ export interface RollbackRequest {
   what: string;
 }
 
-export function usePlan(siteId: string, target: RollbackTarget): Plan {
+/** `live`: the live release it is compared with; with another one the plan is read again. */
+export function usePlan(siteId: string, target: RollbackTarget, live: string | null): Plan {
   const core = useCore();
   const [plan, setPlan] = useState<Plan>({ state: 'loading' });
   const key = JSON.stringify(target);
@@ -48,7 +49,7 @@ export function usePlan(siteId: string, target: RollbackTarget): Plan {
     return () => {
       active = false;
     };
-  }, [core, siteId, key]);
+  }, [core, siteId, key, live]);
   return plan;
 }
 
@@ -71,7 +72,7 @@ export function RollbackDialog({
   /** Runs the rollback to `to`, expecting `expectLive` on live; `kind`: whether it takes the site offline. */
   onConfirm: (to: string, expectLive: string, kind: 'rollback' | 'offline') => void;
 }) {
-  const plan = usePlan(siteId, request.target);
+  const plan = usePlan(siteId, request.target, request.expectLive);
   const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
   const moved = ready !== null && ready.live !== request.expectLive;
   const allowed = ready !== null && !moved && !changesNothing(ready);
@@ -141,7 +142,14 @@ function PlanBody({ plan, liveHost, moved }: { plan: Plan; liveHost: string; mov
       <p data-testid="rollback-nothing">Live already shows exactly this version: nothing would change on {liveHost}.</p>
     );
   }
-  if (takesOffline(plan.plan)) return <p data-testid="rollback-offline">{offlineText(plan.plan)}</p>;
+  if (takesOffline(plan.plan)) {
+    const redirects = redirectsText(plan.plan);
+    return (
+      <p data-testid="rollback-offline">
+        {offlineText(plan.plan)} {redirects}
+      </p>
+    );
+  }
   return <PlanChanges plan={plan.plan} liveHost={liveHost} />;
 }
 

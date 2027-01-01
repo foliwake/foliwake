@@ -15,6 +15,7 @@ import { releaseCode } from './live-code.js';
 import type { Store } from '../store/types.js';
 import { adminSiteEntries } from './site-entries.js';
 import { storagePorts } from '../operations/storage-ports.js';
+import { livePagesOf } from '../operations/live-pages.js';
 
 
 type Kind = 'release' | 'rollback';
@@ -162,16 +163,21 @@ async function branchesOf(core: CoreCaller, siteId: string) {
 type ViewStatus = Awaited<ReturnType<CoreCaller['sites']['status']>>;
 
 // What the view reads after status, all at once: the commit live's code came from (also under content
-// publications), where one step back goes, and what the pending release changes besides the code.
+// publications), how many pages it has, where one step back goes when that is other code, and what the pending release
+// changes besides the code.
 async function statusReads(site: Site, status: ViewStatus) {
   const store = await storeOf(site);
   const { rollbackTo, pending } = status.codeRollout;
-  const [liveCode, back, pages] = await Promise.all([
+  const [liveCode, livePages, before, pages] = await Promise.all([
     status.live && store ? releaseCode(store, status.live.site_release) : null,
+    status.live && store ? livePagesOf(site.storageTarget, store, status.live.site_release) : null,
     rollbackTo && store ? releaseCode(store, rollbackTo) : null,
     pending ? pagesOf(site).catch(() => null) : null,
   ]);
-  return { liveCode, back, pages };
+  const isOther = before !== null && store !== null && before.codeRelease !== status.live?.code_release;
+  const beforePages = isOther ? await livePagesOf(site.storageTarget, store, before.siteRelease) : null;
+  const back = isOther ? { ...before, pages: beforePages?.count ?? null } : null;
+  return { liveCode, livePages, back, pages };
 }
 
 function releaseInput(siteId: string, body: unknown) {
@@ -248,7 +254,7 @@ export class CodeRollout {
       const { coreError } = toCoreFailure(error);
       return { available: false, code: coreError.code, reason: coreError.message, run };
     }
-    const { liveCode, back, pages } = await statusReads(site, status);
+    const { liveCode, livePages, back, pages } = await statusReads(site, status);
     const { pending } = status.codeRollout;
     const version = status.previewVersion;
     return {
@@ -259,11 +265,16 @@ export class CodeRollout {
         sourceRevision: status.live.source_revision ?? liveCode?.sourceRevision ?? null,
         committedAt: status.live.committed_at,
         kind: status.live.operation_kind,
+        generation: status.live.generation,
+        /** Pages of their own (null: not known); with none, every address answers «not found». */
+        pages: livePages?.count ?? null,
         sitemap: status.live.sitemap,
       },
       ...status.codeRollout,
       notes: status.notes,
       rollbackTarget: back,
+      /** The preview that this was read with (null: none), to notice a later one. */
+      preview: version?.site_release ?? null,
       // The content preview: on other code than live (not new code waiting: that is `pending`).
       previewOnOtherCode: Boolean(version && !pending && version.live_code_release && version.code_release !== version.live_code_release),
       pages,

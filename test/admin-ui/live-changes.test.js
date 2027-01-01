@@ -165,6 +165,8 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
 
   test('the guard: live changed while the dialog was open, so the rollback is refused and nothing changes', async () => {
     const { page, context } = await open(`#/sites/a/history/${live().parent}`);
+    // The screen does not learn it in time; once it does, the question closes by itself (first-steps.test.js).
+    await page.route('**/api/sites/a/refs', (route) => route.fulfill({ json: { refs: null, selected: {} } }));
     await page.getByTestId('make-live-button').click();
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();

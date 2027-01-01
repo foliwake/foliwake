@@ -153,6 +153,8 @@ export interface ReleasePage {
   previewed: boolean | null;
   /** Review links built by the server (null: none — see `ReleaseLinks.*.missing`). */
   links: { preview: string | null; live: string | null };
+  /** The folder it is listed in, as the Pages API lists it. */
+  folder: string;
   /** A problem from the last preview attempt (shown next to the status, never instead of it). */
   problem: string | null;
   /** A shared part (the site's header or footer): not a page of its own (absent from older servers). */
@@ -201,6 +203,8 @@ export interface BlockedReason {
 /** The version a publication sends back (what the reviewer saw). */
 export interface ExpectedVersion {
   preview: string;
+  /** The live release beside which it was reviewed. */
+  live?: string | null;
   sources: Record<string, string | null>;
 }
 
@@ -213,8 +217,10 @@ export type ReleaseView =
         generation: number;
         at: string;
         code: string | null;
-        /** Pages of their own; with none, every address answers «not found». */
-        pages: number;
+        /** Pages of their own; with none, every address answers «not found». Null: not known. */
+        pages: number | null;
+        /** The ID of the only page of its own, without which the site is offline; null: there is no such page. */
+        lastPage?: string | null;
         /** Absent from older servers. */ delivery?: LiveDelivery | null;
         /** The version before the last publication; null: that was not the last change, or it had no page. */
         undo?: { generation: number } | null;

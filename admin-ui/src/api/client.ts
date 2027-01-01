@@ -66,7 +66,7 @@ export class AdminApi {
   /** Called on any 401 so the app can return to sign-in. */
   onUnauthorized: (() => void) | null = null;
 
-  private async request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (method !== 'GET' && this.csrf) headers[CSRF_HEADER] = this.csrf;
@@ -78,6 +78,7 @@ export class AdminApi {
         credentials: 'same-origin',
         cache: 'no-store',
         body: body === undefined ? null : JSON.stringify(body),
+        signal: signal ?? null,
       });
     } catch {
       throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached. Is `foliwake admin` still running?' });
@@ -177,9 +178,9 @@ export class AdminApi {
     return this.request('GET', `/api/sites/${enc(siteId)}/release`);
   }
 
-  /** Where preview and live are now; `refs` is null while the storage cannot be read. */
-  refs(siteId: string): Promise<{ refs: SiteRefs | null }> {
-    return this.request('GET', `/api/sites/${enc(siteId)}/refs`);
+  /** Where preview and live are now. */
+  refs(siteId: string, signal: AbortSignal): Promise<SiteRefs> {
+    return this.request('GET', `/api/sites/${enc(siteId)}/refs`, undefined, signal);
   }
 
   /** Edits waiting in the sources (read-only; the server coalesces and caches it). `force`: «Check now». */
@@ -322,7 +323,7 @@ export class AdminApi {
     return this.request('GET', `/api/sites/${enc(siteId)}/history/${enc(release)}/pages?${query}`);
   }
 
-  /** A single-use (60 s) URL that opens a page of that version, read-only (400 BAD_PATH for a path that cannot be opened). */
+  /** A single-use (60 s) URL that opens a page of that version, read-only (400 BAD_PATH: it cannot be opened). */
   historyOpenAt(siteId: string, release: string, timeZone: string, path: string | null): Promise<{ url: string }> {
     return this.request('POST', `/api/sites/${enc(siteId)}/history/${enc(release)}/open`, path ? { timeZone, path } : { timeZone });
   }

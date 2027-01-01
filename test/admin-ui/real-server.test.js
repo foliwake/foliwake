@@ -586,7 +586,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
 
   // its own site, state database (under its project root) and fresh
   // `foliwake-test-a-<random>` bucket; two tabs of one session, as two reviewers would use it.
-  describe('a publication job ends, a new preview keeps the ticked pages and closes the open confirmation, a stale confirmation publishes nothing', { skip: storeEnv.skip || storeEnv.unreachable || false }, () => {
+  describe('a publication job ends, a new preview waits while pages are ticked or a confirmation is open, a stale confirmation publishes nothing', { skip: storeEnv.skip || storeEnv.unreachable || false }, () => {
     const secret = 'ui-r3-secret-48';
     let p;
     let a3;
@@ -617,13 +617,21 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       if (await none.count()) await none.click();
       await row(tab, pagePath).check();
     };
-    /** A new preview keeps the choice: one page of several is ticked. */
-    const kept = (tab) => tab.getByTestId('selection-summary').filter({ hasText: '1 selected' }).waitFor();
-    /** The tab does not notice by itself that the preview moved, as when its look comes a moment later. */
+    /** The line that offers a later preview; showing it starts a fresh choice: every page to publish is ticked. */
+    const showNewer = async (tab, release) => {
+      await tab.getByTestId('newer-preview').first().getByRole('button', { name: 'Show it' }).click();
+      await tab.getByTestId('preview-release').filter({ hasText: release }).waitFor();
+      await tab.getByTestId('newer-preview').waitFor({ state: 'detached' });
+      assert.match(await tab.getByTestId('selection-summary').innerText(), /^[2-9] selected$/);
+    };
+    /** The tab does not learn by itself where the preview is, as when its look comes a moment later. */
     const unnoticed = async (tab) => {
-      const refs = '**/api/sites/a/refs';
-      await tab.route(refs, (route) => route.fulfill({ json: { refs: null } }));
-      return () => tab.unroute(refs);
+      const url = '**/api/sites/a/refs';
+      await tab.route(url, async (route) => {
+        const answer = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...answer, refs: null } });
+      });
+      return () => tab.unroute(url);
     };
     const previewRelease = async (tab) => {
       await openDisclosure(tab, 'technical-details');
@@ -744,17 +752,17 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await tab1.getByTestId('take-into-preview').isEnabled(), true);
     });
 
-    test('a new preview keeps the ticked pages (this tab’s preview) and closes the open confirmation (another tab’s preview, seen when this tab reloads)', async () => {
-      // This tab's own new preview: what was ticked in the old one stays, and nothing else is.
+    test('a new preview waits for the ticked pages (this tab’s preview) and for the open confirmation (another tab’s preview, seen when this tab reloads)', async () => {
+      // This tab's own new preview: the one in which the page was ticked stays until the person asks.
       assert.equal(await row(tab1, '/help').isChecked(), true);
       const old = await previewRelease(tab1);
       assert.equal((await startedJob(tab1, 'preview', () => tab1.getByTestId('take-into-preview').click())).state, 'succeeded');
-      await tab1.getByTestId('preview-release').filter({ hasNotText: old }).waitFor();
-      const mine = await previewRelease(tab1);
-      await kept(tab1);
-      assert.equal(await row(tab1, '/help').isChecked(), true);
-      // That the preview is another one is said.
-      await tab1.getByTestId('selection-kept').filter({ hasText: 'Your choice of pages is kept. Look at the new preview before you publish.' }).waitFor();
+      await tab1.getByTestId('newer-preview').filter({ hasText: 'A newer preview is ready. Show it' }).waitFor();
+      assert.equal(await previewRelease(tab1), old);
+      assert.equal(await tab1.getByTestId('selection-summary').innerText(), '1 selected');
+      assert.equal(await publishButton(tab1, 1).isDisabled(), true, 'it cannot be published any more');
+      const mine = JSON.parse(await bytes('refs/preview.json')).site_release;
+      await showNewer(tab1, mine);
 
       // Another tab's preview while this tab's confirmation is open. This tab learns about it when it
       // reloads the release view: when a job it follows ends. Its sync's progress responses are held
@@ -792,15 +800,17 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         const theirs = await previewRelease(tab2);
         assert.equal(await tab1.getByTestId('confirm-publish').isVisible(), true, 'tab 1 has not reloaded yet');
         release();
-        await tab1.getByTestId('confirm-publish').waitFor({ state: 'detached' });
+        const dialog = tab1.getByRole('dialog');
+        await dialog.getByTestId('newer-preview').waitFor();
+        assert.equal(await confirmButton(tab1, 1).isDisabled(), true);
+        await dialog.getByRole('button', { name: 'Show it' }).click();
         await tab1.getByTestId('preview-release').filter({ hasText: theirs }).waitFor();
-        await tab1.getByTestId('selection-kept').waitFor();
+        assert.equal(await tab1.getByTestId('selection-cleared').count(), 0, 'asked for: no word that a choice was lost');
       } finally {
         release();
         await tab1.unroute('**/api/sites/a/operations', held);
         await notices();
       }
-      await kept(tab1);
       assert.equal(await tab1.getByRole('dialog').count(), 0, 'the old confirmation is gone');
     });
 
@@ -829,6 +839,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
 
       // (b) A fresh preview in tab 1 and its confirmation; tab 2 then makes a new preview; tab 1's confirmation is refused.
       assert.equal((await startedJob(tab1, 'preview', () => tab1.getByTestId('take-into-preview').click())).state, 'succeeded');
+      await showNewer(tab1, JSON.parse(await bytes('refs/preview.json')).site_release);
       await technical(tab1);
       await tab1.getByTestId('preview-current').filter({ hasText: 'Matches the selected snapshots' }).waitFor();
       const second = await previewRelease(tab1);
@@ -851,10 +862,9 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.match(replaced.text, new RegExp(`PUBLISH_PREVIEW_CHANGED[\\s\\S]*you reviewed ${second}, the current preview is ${newer}[\\s\\S]*Review the preview again`));
       assert.deepEqual(await refs(), beforeB, 'refs/live.json and refs/preview.json byte-identical');
       assert.deepEqual(await liveKeys(), liveBefore, 'nothing new is live');
+      // tab 1 then reads the release again (its publish job ended): the newer preview is offered, with the same line.
+      await showNewer(tab1, newer);
       await notices();
-      // tab 1 then reloads the release (its publish job ended): the newer preview is shown, the choice is kept.
-      await tab1.getByTestId('preview-release').filter({ hasText: newer }).waitFor();
-      await kept(tab1);
     });
   });
 
@@ -1080,14 +1090,17 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await page.getByTestId('blocked-reasons').locator('li[data-code="NOTHING_SELECTED"]').count(), 0);
       await page.getByTestId('view-toggle').getByRole('button', { name: 'List' }).click();
     });
-    test('a moved page: Open live goes to the old path, Open preview to the new one; a new preview keeps the selection and says so', async () => {
+    test('a moved page: Open live goes to the old path, Open preview to the new one; a new preview waits for the selection and is shown on request', async () => {
       await row('/questions').getByRole('checkbox').check();
       assert.equal(await summary(), '1 selected');
       await writeFile(path.join(content, 'help.md'), md('help', '/support', 'Help', 'Moved.'));
       await previewOk();
-      await page.getByTestId('selection-kept').filter({ hasText: 'Your choice of pages is kept. Look at the new preview before you publish.' }).waitFor();
+      await page.getByTestId('newer-preview').waitFor();
+      assert.equal(await summary(), '1 selected', 'the screen stays as it was');
+      await page.getByTestId('newer-preview').getByRole('button', { name: 'Show it' }).click();
+      await row('/support').waitFor();
       await page.locator('tr[data-path="/questions"]').getByRole('checkbox').and(page.locator(':checked')).waitFor();
-      assert.equal(await summary(), '1 selected', 'the choice is kept');
+      assert.notEqual(await summary(), '1 selected', 'reset to every page to publish');
       const moved = row('/support');
       assert.equal(await moved.getAttribute('data-status'), 'moved');
       assert.match(await moved.innerText(), /Moved[\s\S]*Help\s+\/support/);

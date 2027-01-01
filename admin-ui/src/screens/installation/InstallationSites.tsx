@@ -1,5 +1,5 @@
-// Installation › Sites: every site of this installation with what is live, what waits and when it was
-// last published; Add site; and the settings shared by all sites (host patterns, ports, cache), edited
+// Installation › Sites: every site of this installation with what is live, what waits and when live
+// last changed; Add site; and the settings shared by all sites (host patterns, ports, cache), edited
 // here (moved from each site's Addresses tab). The configuration file sits under Details.
 import { useState, type ReactNode } from 'react';
 
@@ -9,6 +9,7 @@ import { setupHash, siteHash } from '../../routes';
 import { PhoneActionBar } from '../../shell/ActionBar';
 import { readLastSite } from '../../shell/site-memory';
 import { HostingDomainsForm } from '../addresses-managed';
+import { plural } from '../shared';
 import { type FactsById, type SiteFacts, useSiteFacts } from './site-facts';
 import { SharedSettingsForm } from './SharedSettingsForm';
 
@@ -36,13 +37,19 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function liveText(live: SiteFacts['live']): string {
+  if (!live || live.pages === 0) return 'Nothing';
+  return `Version ${live.generation} · ${live.pages === null ? 'pages not known' : plural(live.pages, 'page')}`;
+}
+
+/** The first version is made with the site: nobody has changed live yet. */
+const isChanged = (live: SiteFacts['live']): live is NonNullable<typeof live> => live !== null && live.generation > 1;
+
 function FactCells({ facts }: { facts: SiteFacts }) {
   const { live, waiting } = facts;
   return (
     <>
-      <Cell label="Live">
-        {live ? `Version ${live.generation} · ${live.pages === 1 ? '1 page' : `${live.pages} pages`}` : 'Nothing'}
-      </Cell>
+      <Cell label="Live">{liveText(live)}</Cell>
       <Cell label="Waiting">
         {waiting ? (
           <span className="text-mark font-semibold">{waiting} to publish</span>
@@ -50,8 +57,8 @@ function FactCells({ facts }: { facts: SiteFacts }) {
           <span className="text-muted-foreground">Nothing</span>
         )}
       </Cell>
-      <Cell label="Last publish">
-        {live ? day(new Date(live.at)) : <span className="text-muted-foreground">Never</span>}
+      <Cell label="Live changed">
+        {isChanged(live) ? day(new Date(live.at)) : <span className="text-muted-foreground">Never</span>}
       </Cell>
     </>
   );
@@ -71,7 +78,7 @@ function SiteState({ site, facts }: { site: SiteSummary; facts: FactsById[string
   return <FactCells facts={facts} />;
 }
 
-/** Site, Live, Waiting, Last publish: the columns of the list (one column on a phone). */
+/** Site, Live, Waiting, Live changed: the columns of the list (one column on a phone). */
 const columnsClass = 'md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)]';
 
 const rowClass = cn('grid items-center gap-x-4 gap-y-1.5 border-b px-4 py-3 last:border-0', columnsClass);
@@ -121,7 +128,7 @@ function SiteList({ sites, facts }: { sites: SiteSummary[]; facts: FactsById }) 
         <span>Site</span>
         <span>Live</span>
         <span>Waiting</span>
-        <span>Last publish</span>
+        <span>Live changed</span>
       </div>
       <ul>
         {sites.map((s) => (

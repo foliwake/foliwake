@@ -5,13 +5,14 @@ import { useCallback } from 'react';
 
 import { useApp } from '../../app-context';
 import type { SiteView } from '../../api/types';
+import type { ShownRefs } from '../path/site-refs';
 import { useSiteRefs } from '../path/use-site-refs';
 import { ProblemNotice } from '../shared';
 import { CodeStrip } from './CodeStrip';
 import { Developers } from './Developers';
 import { ReleasePolicy } from './ReleasePolicy';
 import { RunWarnings } from './ResultSlot';
-import { useCodeRollout } from './use-code-rollout';
+import { type CodeRollout, useCodeRollout } from './use-code-rollout';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
@@ -32,11 +33,16 @@ function Problems({ problem, operations }: { problem: string | null; operations:
   );
 }
 
+function shownRefs({ view, problem }: CodeRollout): ShownRefs | null | undefined {
+  if (view === null) return problem === null ? undefined : null;
+  return view.available ? { live: view.live?.siteRelease ?? null, preview: view.preview ?? null } : null;
+}
+
 export function CodeScreen({ site }: { site: SiteView }) {
   const app = useApp();
   const refreshStatus = useCallback(() => void app.loadStatus(site.id), [app, site.id]);
   const rollout = useCodeRollout(site.id, refreshStatus);
-  useSiteRefs(site.id, !site.problem, rollout.reread);
+  useSiteRefs(site.id, !site.problem, { shown: shownRefs(rollout), reread: rollout.reread });
   return (
     <>
       <h1 className="mb-6 text-2xl leading-tight md:text-3xl">Code</h1>

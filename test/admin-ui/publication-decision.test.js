@@ -50,6 +50,8 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   };
   const checkNow = () => page.getByTestId('check-now').click();
+  /** The line that offers a later preview, where something was chosen in the one on the screen. */
+  const showNewer = () => page.getByTestId('newer-preview').getByRole('button', { name: 'Show it' }).click();
 
   /** The button offers `count` pages and can be pressed. */
   async function says(count, when) {
@@ -187,6 +189,7 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     list: { procedure: 'pages.list', show: () => view('List') },
     search: {
       procedure: 'pages.search',
+      isChosen: true,
       show: async () => {
         await page.getByLabel('Search pages').fill('a');
         await page.locator('tr[data-page]').first().waitFor();
@@ -194,7 +197,7 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     },
   };
   let pages = 4;
-  for (const [name, { procedure, show }] of Object.entries(ROWS)) {
+  for (const [name, { procedure, show, isChosen = false }] of Object.entries(ROWS)) {
     test(`another preview while its ${name} is still read: no row of the old one can be ticked`, async () => {
       await open(pages);
       await show();
@@ -203,6 +206,7 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
       pages += 1;
       const late = await holding([procedure], (input) => input.preview === release);
       await checkNow();
+      if (isChosen) await showNewer();
       await late.arrived();
       await pause(300);
       assert.equal(await page.locator('tr[data-page] input, tr[data-folder] input').count(), 0, 'no tick of the old');
@@ -224,10 +228,12 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     await site.elsewhere.previewWith('late-model');
     pages += 1;
     await checkNow();
-    await says(pages, 'the new preview');
+    await page.getByTestId('newer-preview').waitFor();
     late.release();
     await pause(700);
     assert.equal(await page.getByRole('dialog').count(), 0);
+    await showNewer();
+    await says(pages, 'the new preview');
     await button().click();
     assert.equal((await confirmed()).length, pages);
     await page.context().close();

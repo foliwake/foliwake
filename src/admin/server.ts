@@ -33,7 +33,8 @@ import { releaseView } from './release-data-updated.js';
 import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
 import { SourceChecks, pluginsView, registryOf } from './sources.js';
-import { SiteWatch } from './site-watch.js';
+import { PendingChecks } from './pending.js';
+import { SiteRefs } from './site-refs.js';
 import { siteStatus } from './status.js';
 import { projectView, readProject, siteView } from './views.js';
 import { cdnView } from './cdn.js';
@@ -62,7 +63,7 @@ import { limitRequestTimes } from '../shared/request-times.js';
 export const DEFAULT_ADMIN_PORT = 8099;
 const DEFAULT_UI_DIR = fileURLToPath(new URL('../admin-ui/', import.meta.url));
 
-import { type AdminOptions, type AdminServer, runtimeOptionsOf } from './server-options.js';
+import { type AdminOptions, type AdminServer, jobTimeouts, runtimeOptionsOf } from './server-options.js';
 
 export type { AdminOptions, AdminServer };
 
@@ -101,7 +102,7 @@ function decode(value: string | undefined, what: string): string {
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
   const configFile = await resolveConfigPath(path.resolve(options.configFile));
   const env = options.env ?? process.env;
-  const { create = false, engineUpdates = NO_UPDATES } = options;
+  const { create = false, engineUpdates = NO_UPDATES, previewSignIn = false } = options;
   const uiDir = path.resolve(options.uiDir ?? DEFAULT_UI_DIR);
   const checkTimeoutMs = options.checkTimeoutMs ?? 10_000;
   if (!existsSync(configFile)) {
@@ -116,20 +117,15 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const accounts: AdminAccounts = adminAccounts({ auth: () => serverAuth, publicOrigin: () => publicOrigin, trustProxy: options.trustProxy ?? false });
   const lock = new WriteLock(configFile, { waitMs: Number(env.FOLIWAKE_ADMIN_LOCK_WAIT_MS ?? 5000) || 5000 });
   const sourceChecks = new SourceChecks();
-  const siteWatch = new SiteWatch();
+  const pendingChecks = new PendingChecks();
   const writeCtx = { file: configFile, env, create };
   let port = 0;
   let history: AdminHistory | null = null;
 
   const project = async () => readProject(await readProjectSnapshot(configFile), env);
-  const syncTimeoutMs = options.syncTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS) : undefined);
-  const operationTimeoutMs = options.operationTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS) : undefined);
-  const refreshTimeoutMs = options.refreshTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS) : undefined);
   const operations = new Operations({
     env,
-    ...(syncTimeoutMs ? { syncTimeoutMs } : {}),
-    ...(operationTimeoutMs ? { operationTimeoutMs } : {}),
-    ...(refreshTimeoutMs ? { refreshTimeoutMs } : {}),
+    ...jobTimeouts(options, env),
     // The configuration is read again right before a selection (as `foliwake source sync` does).
     currentConfigDigest: async (siteId, sourceId) => {
       try {
@@ -147,7 +143,9 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     return { state, entry };
   };
   // Core in this process: the configuration's sites, the accounts once auth is open. Each call carries the session's grant.
-  const coreRuntime = adminRuntime(async () => usableSites(await project()), runtimeOptionsOf(options, configFile));
+  const sites = async () => usableSites(await project());
+  const coreRuntime = adminRuntime(sites, runtimeOptionsOf(options, configFile));
+  const siteRefs = new SiteRefs({ sites, timeoutMs: checkTimeoutMs });
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });
@@ -254,13 +252,15 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        const asked = { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations };
-        return send(res, 200, await releaseView(site, { ...asked, previewSignIn: options.previewSignIn === true }));
+        const asked = { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations, previewSignIn };
+        return send(res, 200, await releaseView(site, asked));
       }
-      if (siteWatch.isAsked(method, rest)) {
+      if (rest === '/refs' && method === 'GET') return send(res, 200, await siteRefs.run(siteId));
+      // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
+      if (rest === '/pending' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        const asked = { registry: () => registryOf(env), env, timeoutMs: checkTimeoutMs };
-        return send(res, 200, await siteWatch.answer(site, req.url ?? '/', asked));
+        const force = new URL(req.url ?? '/', 'http://admin.invalid').searchParams.get('force') === '1';
+        return send(res, 200, await pendingChecks.run(site, { registry: await registryOf(env), env, timeoutMs: Math.max(checkTimeoutMs, 60_000), force }));
       }
       // Admin redesign C1/C2: one page's stored live/preview text and its original-source link (read-only).
       const pageRead = /^\/pages\/([^/]+)\/(compare|source-link)$/.exec(rest);
@@ -360,7 +360,6 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = await openedPeople(serverAuth, publicOrigin, server);
   coreRuntime.people = people;
-  const sites = async () => usableSites(await project());
   const background = startBackgroundWork({ configFile, dataDir: options.dataDir ?? null, sites, details });
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});

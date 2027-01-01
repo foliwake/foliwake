@@ -1,14 +1,15 @@
 // The result slot of History, above the versions: one line, the newest result only. While the change runs,
 // when it is refused or when its outcome is unknown, it is the shared result (LiveChangeResult.tsx); once it
 // succeeds it says which version is live and which one is back, with «Undo: make version 8 live», which
-// opens the same confirmation for the version that was live before.
+// opens the same confirmation for the version that was live before. Without pages that one is not «made live».
 import { Check as Done } from 'lucide-react';
 
 import type { HistoryEntry, SiteView } from '../../api/types';
 import { isActive } from '../../operation-state';
 import { LiveChangeResult } from '../live-change/LiveChangeResult';
+import { takesOffline, versionName } from '../live-change/texts';
 import type { LiveChange } from '../live-change/use-live-change';
-import { timeOf } from './version-text';
+import { isEmpty, timeOf } from './version-text';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,12 @@ export function madeLiveText(change: LiveChange, generation: number | null, host
   const when = at ? ` at ${timeOf(at)}` : '';
   if (change.kind === 'offline') return `The site went offline${when}: ${change.what} has no pages.`;
   return `${now}: ${change.what} is back on ${host}${when}.`;
+}
+
+/** `live`: the version that is undone. Without pages in the one before, that is not «made live». */
+function undoLabel(before: HistoryEntry, live: HistoryEntry | undefined): string {
+  const counts = { pagesNow: live?.livePages ?? null, pagesAfter: before.livePages ?? null };
+  return takesOffline(counts) ? 'Undo: take the site offline' : `Undo: make ${versionName(before.generation)} live`;
 }
 
 export function HistoryResult({
@@ -41,12 +48,13 @@ export function HistoryResult({
 }) {
   const { operation } = change;
   const result = operation?.result ?? null;
+  const live = entries.find((entry) => entry.current);
   const done = operation !== null && !isActive(operation) && operation.state === 'succeeded';
   if (!done || !result || result.state === 'noop' || change.error) {
     return (
       <LiveChangeResult
         change={change}
-        liveUrl={site.addresses?.liveUrl ?? null}
+        liveUrl={live && isEmpty(live) ? null : (site.addresses?.liveUrl ?? null)}
         onDismiss={onDismiss}
         onSettled={onSettled}
       />
@@ -77,7 +85,7 @@ export function HistoryResult({
           onClick={() => onUndo(before, result.siteRelease!)}
           data-testid="history-undo"
         >
-          Undo: make {before.generation === null ? 'the previous version' : `version ${before.generation}`} live
+          {undoLabel(before, live)}
         </Button>
       ) : (
         <Button type="button" variant="link" size="sm" onClick={onDismiss}>

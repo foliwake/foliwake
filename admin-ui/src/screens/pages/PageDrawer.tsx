@@ -116,7 +116,7 @@ export function PageDrawer({
     return () => {
       active = false;
     };
-  }, [api, site.id, page.pageId, previewRelease]);
+  }, [api, site.id, page.pageId, previewRelease, view.live?.release]);
 
   const status = STATUS[page.state];
   const StateIcon = PAGE_STATE_ICON[page.state];

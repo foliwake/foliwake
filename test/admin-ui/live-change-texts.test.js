@@ -9,7 +9,7 @@ import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/live-change/texts.ts');
 const { changesNothing, codeChangeText, liveHostOf, offlineText, pageChangeText, refusalText } = texts;
-const { roleReason, takesOffline, versionName } = texts;
+const { emptinessText, redirectsText, roleReason, takesOffline, versionName } = texts;
 
 const plan = (pages, changes = false) => ({
   live: 'sr_a',
@@ -24,21 +24,26 @@ test('one noun: a site release is a "version"', () => {
 });
 
 test('a rollback to a version without pages takes the site offline, and says so', () => {
-  const removed = (id, shared = null) => ({
-    id,
-    path: `/${id}`,
-    title: null,
-    change: 'removed',
-    livePath: null,
-    shared,
-  });
-  const empty = { ...plan([removed('a'), removed('b'), removed('head', 'header')]), pagesAfter: 0 };
-  assert.equal(takesOffline(empty), true);
-  assert.match(offlineText(empty), /^All 2 pages go off live, and every address answers “not found”/);
-  assert.match(offlineText({ ...empty, pages: [removed('a')] }), /^Its page goes off live/);
-  assert.equal(takesOffline({ ...empty, pagesAfter: 1 }), false);
-  assert.equal(takesOffline(plan([removed('a')])), false, 'an older server without the count');
-  assert.equal(takesOffline({ ...plan([]), pagesAfter: 0 }), false, 'nothing is live already');
+  const to = (pagesNow, pagesAfter) => ({ ...plan([]), pagesNow, pagesAfter });
+  assert.equal(takesOffline(to(2, 0)), true);
+  assert.match(offlineText(to(2, 0)), /^All 2 pages go off live, and every address answers “not found”/);
+  assert.match(offlineText(to(1, 0)), /^The only live page goes off live/);
+  assert.equal(takesOffline(to(2, 1)), false);
+  assert.equal(takesOffline(to(0, 0)), false, 'nothing is live already');
+  assert.match(emptinessText(to(0, 0)), /^No page is live now, and none is after this/);
+  assert.equal(takesOffline(to(2, null)), false);
+  assert.match(emptinessText(to(2, null)), /is not known/);
+  assert.equal(emptinessText(to(2, 1)), null);
+});
+
+test('a rollback that changes only redirects changes something, and says so', () => {
+  const to = (redirects) => ({ ...plan([]), redirects });
+  const changed = to({ changes: true, complete: true, total: 2 });
+  assert.equal(changesNothing(changed), false);
+  assert.match(redirectsText(changed), /^The redirects go back to those of that version too \(2\)/);
+  assert.equal(changesNothing(to({ changes: false, complete: true, total: 0 })), true);
+  assert.match(redirectsText(to({ changes: false, complete: false, total: 0 })), /could not be read/);
+  assert.equal(redirectsText(plan([])), null);
 });
 
 test('what a rollback changes, page by page and in the code', () => {

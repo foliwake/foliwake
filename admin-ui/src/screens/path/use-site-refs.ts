@@ -1,46 +1,46 @@
 // How an open screen notices what happened elsewhere (a terminal, another tab, a release from CI): every few seconds,
 // while the tab is visible, it asks where the preview and live of the site are and which snapshots are selected
-// (GET …/refs, two small reads on the server, shared by every tab). Only when one of them moved is anything read again:
-// the site, in place, so that what is typed on the screen stays also when that read fails, and what the screen shows.
-import { useCallback, useEffect, useRef } from 'react';
+// (GET …/refs, two small reads on the server, shared by every tab). That is compared with what the screen was read
+// from. Only when it differs is anything read again: the site, in place, so that what is typed on the screen stays also
+// when that read fails, and what the screen shows. A read that failed is tried again with the next answer.
+import { useCallback, useRef } from 'react';
 
-import type { SiteRefs } from '../../api/types';
 import { useApp } from '../../app-context';
-import { REFS_MS, sameRefs } from './path-state';
+import { REFS_MS } from './path-state';
+import { type ShownRefs, hasMoved, refsText } from './site-refs';
 
 import { usePolling } from '@/lib/use-polling';
 
-/** `onMoved`, for what the screen reads besides the site, runs after each move seen while it is open. */
-export function useSiteRefs(siteId: string, isEnabled: boolean, onMoved: () => unknown) {
+/** A question without an answer after so long is given up; the next one comes later. */
+const DEADLINE_MS = 15_000;
+
+interface Screen {
+  /** What it was read from. Null: that failed, and is tried again; undefined: it is being read just now. */
+  shown: ShownRefs | null | undefined;
+  /** Reads what the screen shows again; whether that succeeded. */
+  reread: () => Promise<boolean>;
+}
+
+export function useSiteRefs(siteId: string, isEnabled: boolean, screen: Screen) {
   const { api, refreshInPlace } = useApp();
-  const latest = useRef({ isOpen: true, onMoved });
-  latest.current.onMoved = onMoved;
-  const seen = useRef<SiteRefs | null>(null);
+  const latest = useRef(screen);
+  latest.current = screen;
+  /** The answer that the screen was last read again for: one that cannot agree with it is not followed for ever. */
+  const followed = useRef<string | null>(null);
 
   const read = useCallback(async () => {
     if (!isEnabled) return true;
-    const answer = await api.refs(siteId).catch(() => null);
-    if (!latest.current.isOpen) return true;
-    const refs = answer?.refs ?? null;
-    if (refs === null) return false;
-    const before = seen.current;
-    seen.current = refs;
-    if (before !== null && !sameRefs(before, refs)) {
-      latest.current.onMoved();
-      await refreshInPlace(siteId).catch(() => false);
+    const answer = await api.refs(siteId, AbortSignal.timeout(DEADLINE_MS)).catch(() => null);
+    if (answer === null) return false;
+    const { shown, reread } = latest.current;
+    const text = refsText(answer);
+    const isOld = shown === null || (shown !== undefined && hasMoved(shown, answer));
+    if (isOld && followed.current !== text) {
+      const isRead = await Promise.all([reread(), refreshInPlace(siteId).catch(() => false)]);
+      if (!isRead.every(Boolean)) return false;
+      followed.current = text;
     }
-    return true;
+    return answer.refs !== null;
   }, [api, siteId, isEnabled, refreshInPlace]);
-
-  // At once too: what moves after the screen began to read is then noticed.
-  useEffect(() => {
-    const { current } = latest;
-    current.isOpen = true;
-    seen.current = null;
-    void read();
-    return () => {
-      current.isOpen = false;
-    };
-  }, [read]);
   usePolling(read, REFS_MS);
 }

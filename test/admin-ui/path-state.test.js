@@ -13,7 +13,6 @@ const {
   nextDelay,
   pendingByPage,
   rowCountText,
-  sameRefs,
   sourceLabel,
   sourceRows,
   step1,
@@ -248,15 +247,11 @@ describe('result banner and self-refresh', () => {
     assert.equal(resultSummary(done(undefined), 1), null, 'an older server without result.changes');
   });
 
-  test('60 s polls, ×2 backoff to 10 min, never before a rate limit ends; refs compare', () => {
+  test('60 s polls, ×2 backoff to 10 min, never before a rate limit ends', () => {
     assert.equal(nextDelay(0, 0), POLL_MS);
     assert.equal(nextDelay(1, 0), 2 * POLL_MS);
     assert.equal(nextDelay(9, 0), MAX_BACKOFF_MS);
     assert.equal(nextDelay(0, 300_000), 300_000);
-    const refs = { preview: 'p', live: 'l', selected: { a: '1', b: '2' } };
-    assert.equal(sameRefs(refs, { preview: 'p', live: 'l', selected: { b: '2', a: '1' } }), true);
-    assert.equal(sameRefs(refs, { ...refs, preview: 'p2' }), false);
-    assert.equal(sameRefs(refs, { ...refs, selected: { a: '1', b: '3' } }), false);
   });
 });
 

@@ -119,6 +119,8 @@ disappearing. A change of provenance alone can change the digest without changin
 The optional `limit` and `cursor` page only this comparison. Its `total` and next `cursor` are under `redirects`.
 The cursor pins live and the target. If a table or either release's code facts cannot be read, or the caller
 lacks preview permission, `complete` is false and `rows` is empty. The digest comparison remains available.
+`pagesNow` and `pagesAfter` count the pages on live now and after the rollback, without the header and footer that the
+code of each side names. 0 after it means that the site goes offline. Null: the code of that side cannot be read.
 The site's read permission covers the full page comparison, including restricted pages. Access rules withhold
 only redirect details.
 Use the returned `live` as `expect.live` for `channels.rollback`, which still requires rollback permission.

@@ -14,7 +14,6 @@ import type {
   PendingChange,
   PendingView,
   ReleaseView,
-  SiteRefs,
   SourcePendingView,
   SourceView,
 } from '../../api/types';
@@ -358,10 +357,3 @@ export function nextDelay(failures: number, retryAfterMs: number): number {
   const base = failures > 0 ? Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS) : POLL_MS;
   return Math.max(base, retryAfterMs);
 }
-
-/** Whether two answers name the same preview, live and selected snapshots. */
-export function sameRefs(a: SiteRefs, b: SiteRefs): boolean {
-  const keys = (r: SiteRefs) => JSON.stringify([r.preview, r.live, Object.entries(r.selected).sort()]);
-  return keys(a) === keys(b);
-}
-

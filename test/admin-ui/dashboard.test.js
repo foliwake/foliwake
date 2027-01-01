@@ -11,7 +11,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { fixturePages } from '../../admin-ui/dev/fixture-pages.js';
+import { fixturePages, withFolders } from '../../admin-ui/dev/fixture-pages.js';
 import { fixtureStorageSummary } from '../../admin-ui/dev/fixture-storage.js';
 import { launchBrowser } from '../helpers/browser.js';
 import { RELEASE, routeHistory } from './history-routes.js';
@@ -159,6 +159,7 @@ async function withRelease(page, change) {
     const body = await response.json();
     const before = body.preview?.release;
     change(body);
+    body.pages = withFolders(body.pages);
     // Pages change only with a new preview: a routed view is another one, so the Pages API is read again.
     if (body.preview && body.preview.release === before) body.preview.release = body.expect.preview = 'sr_fixture_preview_0099';
     view = body;
@@ -1213,7 +1214,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
     await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor();
     assert.equal(await page.getByTestId('take-result').count(), 0, 'the older result is replaced, not stacked');
-    assert.equal(await page.getByTestId('selection-kept').count(), 0);
+    assert.equal(await page.getByTestId('selection-cleared').count(), 0);
     await page.collectCsp();
     await context.close();
   });
@@ -1410,6 +1411,76 @@ describe('admin dashboard (fixture API)', () => {
     await page.collectCsp();
     await context.close();
   });
+  test('Pages › Tree: with one source shown, a folder’s tick covers the rows that are shown', async () => {
+    const { page, context } = await signIn();
+    await withRelease(page, (body) => {
+      const hours = body.pages.find((p) => p.pageId === 'opening-hours');
+      const at = '/lessons/from-help';
+      body.pages.push({ ...hours, pageId: 'from-help', title: 'From help', path: at, previewPath: at, livePath: at });
+    });
+    await page.getByTestId('check-now').click();
+    await page.locator('tr[data-page="from-help"]').waitFor();
+    await page.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).click();
+    await page.getByLabel('Source', { exact: true }).selectOption('lessons');
+    await page.locator('tr[data-page="from-help"]').waitFor({ state: 'detached' });
+    await page.locator('tr[data-folder="/lessons"]').getByRole('checkbox').uncheck();
+    await page.getByLabel('Source', { exact: true }).selectOption('');
+    await page.locator('tr[data-page="from-help"]').getByRole('checkbox').and(page.locator(':checked')).waitFor();
+    for (const id of ['roundabouts', 'signals', 'night-driving']) {
+      const box = page.locator(`tr[data-page="${id}"]`).getByRole('checkbox');
+      assert.equal(await box.isChecked(), false, id);
+    }
+    await context.close();
+  });
+
+  test('Code: the step back is called by what it does, and an open question keeps its request or closes', async () => {
+    const { page, context } = await signIn();
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const old = { siteRelease: 'sr_back', codeRelease: 'cd_back', sourceRevision: 'git:2222222bbbbbbb' };
+    const back = { ...old, createdAt: at, kind: 'init', pages: 0 };
+    const pending = (n) => ({
+      codeRelease: `cd_${n}`,
+      sourceRevision: `git:${String(n).repeat(7)}`,
+      previewRelease: `sr_preview_${n}`,
+      preparedAt: at,
+      liveCodeRelease: 'cd_fixture_live',
+    });
+    const base = rolloutView(at);
+    const live = { ...base.live, generation: 2, pages: 3 };
+    const unchanged = { changedSinceLive: [], newOnSite: [], leaving: [], withProblems: [] };
+    const releases = (n) => ({ previewRelease: `sr_preview_${n}`, liveRelease: live.siteRelease });
+    const summary = (n) => ({ ...releases(n), total: 3, ...unchanged });
+    let view = { ...base, live, rollbackTarget: back };
+    await page.route('**/api/sites/learn/code-rollout', (route) => route.fulfill({ json: view }));
+    const show = async (next) => {
+      view = { ...view, ...next };
+      await go(page, '#/sites/learn/pages');
+      await page.getByTestId('path-strip').waitFor();
+      await go(page, '#/sites/learn/code');
+      await page.getByTestId('live-card').getByTestId('live-since').waitFor();
+    };
+    const button = page.getByTestId('rollback');
+    await show({});
+    assert.equal(await button.innerText(), 'Take the site offline…');
+    await show({ rollbackTarget: { ...back, pages: 2 } });
+    assert.equal(await button.innerText(), 'Make previous code live…');
+    await show({ live: { ...live, pages: 0 }, rollbackTarget: null });
+    assert.equal(await button.count(), 0, 'no other code to go back to');
+    await page.getByTestId('live-count').filter({ hasText: 'Nothing is live now' }).waitFor();
+    await show({ live: { ...live, pages: null } });
+    await page.getByTestId('live-count').filter({ hasText: 'is not known' }).waitFor();
+
+    await show({ live, preview: 'sr_preview_7', pending: pending(7), pages: summary(7) });
+    await page.getByTestId('release').click();
+    await page.getByTestId('release-dialog').filter({ hasText: 'Release 7777777?' }).waitFor();
+    view = { ...view, preview: 'sr_preview_8', pending: pending(8), pages: summary(8) };
+    const refs = { preview: 'sr_preview_8', live: live.siteRelease };
+    await page.route('**/api/sites/learn/refs', (route) => route.fulfill({ json: { refs, selected: {} } }));
+    await page.getByTestId('live-moved').waitFor({ timeout: 15_000 });
+    assert.equal(await page.getByTestId('release-dialog').count(), 0);
+    await context.close();
+  });
+
   test('page drawer: equal text with another structure is shown as changed, with the sections of each side', async () => {
     const { page, context } = await signIn();
     const side = (sections) => ({ release: 'sr_x', path: '/opening-hours', title: 'Opening hours', description: null, text: 'Same text', truncated: false, bytes: 10, sections });

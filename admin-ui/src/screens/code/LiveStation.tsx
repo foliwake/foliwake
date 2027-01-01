@@ -2,6 +2,8 @@
 // how it got there, Open live, and Make previous code live… (one step back, confirmed in a dialog).
 import type { CodeRolloutReady, SiteView } from '../../api/types';
 import { siteHash } from '../../routes';
+import { TAKE_OFFLINE } from '../live-change/texts';
+import { UNCOUNTED, nothingLiveText } from '../path/live-pages';
 import { noSitemapText } from './sitemap-texts';
 import { plural } from '../shared';
 import { ICON } from '@/components/icons';
@@ -9,7 +11,7 @@ import { linkClass } from '@/lib/classes';
 
 import { Commit, Details, Figure, RegisterLine, Slip, stationLinkClass } from './code-parts';
 import { stepFigure } from '@/lib/time';
-import { liveSha, releasedHere } from './ResultSlot';
+import { goesOffline, liveSha, releasedHere } from './ResultSlot';
 import type { CodeRollout } from './use-code-rollout';
 
 type Live = NonNullable<CodeRolloutReady['live']>;
@@ -22,7 +24,7 @@ const HOW: Record<string, string> = {
   rollback_full: 'Rolled back.',
   rollback_code: 'Code rolled back.',
   code_release: 'Code switched without a rebuild.',
-  init: 'Site created. Nothing is live yet.',
+  init: 'Site created.',
 };
 
 function howItGotThere(ready: CodeRolloutReady, live: Live): string {
@@ -30,6 +32,12 @@ function howItGotThere(ready: CodeRolloutReady, live: Live): string {
   if (deploy?.result === 'released' && deploy.siteRelease === live.siteRelease)
     return 'Released automatically after a push.';
   return (live.kind && HOW[live.kind]) || 'Live since then.';
+}
+
+/** Said only when the number of pages is no matter of course: none, or not known. */
+function livePagesText({ pages, generation }: Live): string | null {
+  if (pages === null) return UNCOUNTED;
+  return pages === 0 ? `${nothingLiveText(generation)}.` : null;
 }
 
 function OpenLive({ site }: { site: SiteView }) {
@@ -92,12 +100,13 @@ export function LiveStation({
 }: {
   site: SiteView;
   rollout: CodeRollout;
-  onRollback: () => void;
+  /** Null: there is no other code to go back to, or the role may not. */
+  onRollback: (() => void) | null;
 }) {
   const view = rollout.view;
   const ready = view?.available ? view : null;
   const live = ready?.live ?? null;
-  const canStepBack = Boolean(live && ready?.rollbackTarget);
+  const count = live ? livePagesText(live) : null;
   return (
     <div className="code-station flex min-w-0 flex-col gap-2" data-testid="live-card">
       <RegisterLine tone={live ? 'done' : 'quiet'} />
@@ -109,6 +118,7 @@ export function LiveStation({
       ) : null}
       {ready && !live ? <p className="text-muted-foreground">Nothing is live yet.</p> : null}
       {ready && live ? <LiveFacts site={site} ready={ready} live={live} /> : null}
+      {count ? <p data-testid="live-count">{count}</p> : null}
       {live?.sitemap ? <SitemapLine sitemap={live.sitemap} /> : null}
       {ready?.notes?.map((note) => (
         <p key={note} className="text-muted-foreground text-xs" data-testid="site-note">
@@ -117,8 +127,8 @@ export function LiveStation({
       ))}
       {ready?.previewOnOtherCode ? <OtherCodeNote site={site} /> : null}
       <p className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        {live && live.kind !== 'init' ? <OpenLive site={site} /> : null}
-        {canStepBack ? (
+        {live && live.pages !== 0 ? <OpenLive site={site} /> : null}
+        {onRollback ? (
           <button
             type="button"
             className={stationLinkClass}
@@ -127,7 +137,7 @@ export function LiveStation({
             onClick={onRollback}
           >
             <ICON.rollback className="size-3.5" aria-hidden="true" />
-            Make previous code live…
+            {ready && goesOffline(ready) ? TAKE_OFFLINE : 'Make previous code live'}…
           </button>
         ) : null}
       </p>

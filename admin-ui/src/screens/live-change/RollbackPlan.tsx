@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 import type { RollbackChanges, RollbackPageChange } from '../../api/core';
 import { plural } from '../shared';
-import { PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
+import { PAGE_MARK, emptinessText, everyPageText, pageChangeText, redirectsText, shortCode } from './texts';
 
 import { ICON, PAGE_STATE_ICON } from '@/components/icons';
 import { CaretMark, DeleMark } from '@/components/proof-marks';
@@ -104,19 +104,30 @@ function CodeRow({ code }: { code: RollbackChanges['code'] }) {
   );
 }
 
+/** Which pages of live change: none (there are none), every one, or only those that are listed. */
+function PagesLine({ plan, liveHost }: { plan: RollbackChanges; liveHost: string }) {
+  const everyPage = everyPageText(plan);
+  if (everyPage) return <EveryPageWarning text={everyPage} />;
+  if (plan.pagesAfter === 0) return null;
+  const count = plan.pages.length;
+  const changes = `On ${liveHost}, ${plural(count, 'page')} ${count === 1 ? 'changes' : 'change'}.`;
+  return (
+    <p data-testid="rollback-only-listed">
+      {count === 0 ? `No page of ${liveHost} changes.` : `${changes} Other pages stay as they are.`}
+    </p>
+  );
+}
+
 /** The changes of a rollback that changes something (see changesNothing). */
 export function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHost: string }) {
-  const everyPage = everyPageText(plan);
   const count = plan.pages.length;
+  const emptiness = emptinessText(plan);
+  const redirects = redirectsText(plan);
   return (
     <div className="grid gap-3" data-testid="rollback-changes">
-      {everyPage ? (
-        <EveryPageWarning text={everyPage} />
-      ) : (
-        <p data-testid="rollback-only-listed">
-          On {liveHost}, {plural(count, 'page')} {count === 1 ? 'changes' : 'change'}. Other pages stay as they are.
-        </p>
-      )}
+      <PagesLine plan={plan} liveHost={liveHost} />
+      {emptiness ? <p data-testid="rollback-emptiness">{emptiness}</p> : null}
+      {redirects ? <p data-testid="rollback-redirects">{redirects}</p> : null}
       <div className="bg-card grid divide-y rounded-md border">
         {count ? (
           <Group title="Pages" scroll>

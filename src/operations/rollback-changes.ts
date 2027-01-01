@@ -23,7 +23,7 @@ import type { CredentialedSite } from '../sites/config.js';
 import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
 import { type ChromeSide, ordinaryPages, sharedSlot } from './rollback-shared.js';
-import { readChrome } from './shell-chrome.js';
+import { requireChrome } from './shell-chrome.js';
 
 /** `returns`: not on live, back with the rollback; `removed`: on live, gone after it; `moved`: another address. */
 export type PageChange = 'returns' | 'removed' | 'changed' | 'moved';
@@ -49,8 +49,9 @@ export interface RollbackChanges {
   to: string;
   code: { changes: boolean; live: string; to: string };
   pages: RollbackPage[];
-  /** The pages of their own live serves after the rollback (the header and footer are not counted). */
-  pagesAfter: number;
+  /** The pages of their own on live now and after the rollback (no header or footer); null: not known. */
+  pagesNow: number | null;
+  pagesAfter: number | null;
 }
 
 /** Which release to go to: one by its ID, or the one before a given release (its parent). */
@@ -63,6 +64,8 @@ interface Side {
   sr: SiteReleaseRecord;
   cr: ContentReleaseRecord;
   chrome: ChromeSide;
+  /** Null: the code does not tell which pages are its header and footer. */
+  pages: number | null;
 }
 
 async function jsonAt<T>(store: Pick<Store, 'get'>, key: string): Promise<T | null> {
@@ -103,8 +106,9 @@ export function pageChanges(live: ContentReleaseRecord, target: ContentReleaseRe
 
 async function sideOf(store: Pick<Store, 'get'>, sr: SiteReleaseRecord): Promise<Side> {
   const cr = (await createRecordReader(store)(contentReleaseKey(sr.content_release))) as ContentReleaseRecord;
-  const chrome = await readChrome(store, sr.code_release).catch(() => null);
-  return { sr, cr, chrome: { chrome, entries: cr.entries } };
+  const known = await requireChrome(store, sr.code_release).catch(() => undefined);
+  const chrome = { chrome: known ?? null, entries: cr.entries };
+  return { sr, cr, chrome, pages: known === undefined ? null : ordinaryPages(chrome).length };
 }
 
 async function targetId(store: Pick<Store, 'get'>, target: RollbackTarget): Promise<string | RollbackChangesProblem> {
@@ -153,7 +157,8 @@ export async function comparePages(store: Store, pair: Pair): Promise<RollbackCh
     ...pair,
     code,
     pages,
-    pagesAfter: ordinaryPages(chosen.chrome),
+    pagesNow: live.pages,
+    pagesAfter: chosen.pages,
   };
 }
 

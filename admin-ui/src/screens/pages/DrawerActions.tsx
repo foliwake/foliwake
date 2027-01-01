@@ -4,6 +4,7 @@
 // live…» (live-changes.tsx), or why it is not offered.
 import type { PluginRegistryView, ReleasePage, SourceLink } from '../../api/types';
 import { pluginName } from '../shared';
+import { TAKE_OFFLINE } from '../live-change/texts';
 import type { UnpublishOffer } from './live-changes';
 import { reviewLinkText } from './row-texts';
 
@@ -86,7 +87,7 @@ function TakeOffLive({ offer }: { offer: UnpublishOffer }) {
     <div className="flex flex-wrap items-center gap-2 sm:ml-auto" data-testid="take-off-live">
       <Button type="button" variant="outline" className="text-destructive" disabled={reason !== null} onClick={offer.onOpen} data-action="drawer-unpublish">
         <ICON.danger aria-hidden="true" />
-        Take off live…
+        {offer.isLast ? `${TAKE_OFFLINE}…` : 'Take off live…'}
       </Button>
       {reason ? (
         <span className="text-muted-foreground text-xs" data-testid="take-off-live-reason">

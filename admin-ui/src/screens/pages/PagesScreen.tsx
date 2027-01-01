@@ -2,14 +2,15 @@
 // strip Sources → Preview → Live with its one action, the result of the last action, and the pages as a tree
 // or a list read a part at a time from the Pages API (use-pages-data.ts), with a proof mark per page.
 //
-// Publishing keeps its rules: the selection stays as the person made it, also when a new preview comes (the screen
-// says so); it may name whole folders or «everything except» (select-rules.ts), and the server resolves it
-// against the reviewed preview before the confirmation lists every page; the publication sends that list with
-// the reviewed `expect`, which the engine re-checks. Blocked reasons are shown before submission.
+// Publishing keeps its rules: the selection belongs to the preview it was made in, and that one stays on the screen
+// until the person asks for a later one (newer-preview.tsx); it may name whole folders or «everything except»
+// (select-rules.ts), and the server resolves it against the reviewed preview before the confirmation lists every page;
+// the publication sends that list with the reviewed `expect`, which the engine re-checks. Blocked reasons are shown
+// before submission.
 //
 // The screen reads its state itself (../path/use-site-path.ts): while the tab is visible it notices a new preview or
 // another live version within seconds, and edits waiting in the sources once a minute.
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
 import { CoreClient } from '../../api/core';
 import type { Job, SiteView } from '../../api/types';
@@ -23,9 +24,11 @@ import { type SitePath, useSitePath } from '../path/use-site-path';
 import { waitingForPush } from '../sources/cli-push';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { EmptyPages } from './EmptyPages';
+import { LiveMoved } from '../live-change/LiveMoved';
 import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
 import { GraphPickStart } from './GraphPickBar';
 import { NeedsAttention, useRollout } from './NeedsAttention';
+import { NewerPreview, useNewerPreview } from './newer-preview';
 import { PagesActivity } from './PagesActivity';
 import { PagesDrawer } from './PagesDrawer';
 import { PagesSheet } from './PagesSheet';
@@ -44,27 +47,29 @@ import { usePageRoute } from './usePageRoute';
 import { usePublishFlow } from './use-publish-flow';
 import { usePublishFollow } from './usePublishFollow';
 
-const unknownPreviewOf = (path: SitePath): Job | null => unknownPreview(path.ops.jobs, path.view?.lastAttempt ?? null);
+const unknownPreviewOf = (path: SitePath): Job | null => unknownPreview(path.ops.jobs, path.now?.lastAttempt ?? null);
 
 /** The last preview update failed, and none runs now. */
 function previewFailed(path: SitePath): boolean {
   if (unknownPreviewOf(path)) return false;
-  const attempt = path.view?.lastAttempt;
+  const attempt = path.now?.lastAttempt;
   return Boolean(attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !path.runningPreview);
 }
 
 /**
  * Why Publish is refused now (the server's evidence, the running jobs and this tab's selection). `shown`: the rows on
- * screen are of the reviewed preview; until then nothing can be published unseen.
+ * screen are of the reviewed preview; until then nothing can be published unseen. Nor is a preview that is not the
+ * newest any more: the line that offers the later one says so.
  */
 function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules, shown: boolean) {
   const staleSources = site.sources.filter((s) => s.mode === 'snapshot' && s.stale);
   const staleSelected = staleSelectedSources(staleSources, rules.selectedPages, rules.useSelected);
   const selected = rules.selectedPages.map((p) => p.pageId);
   const facts = { site, view: path.view, runningPreview: path.runningPreview, runningPublish: path.runningPublish };
-  const reasons = blockedReasons({ ...facts, selected, staleSelected });
+  const reasons = blockedReasons({ ...facts, selected, cleared: rules.cleared, staleSelected });
   const refused = reasons.some((r) => r.code !== 'NOTHING_SELECTED');
-  const blocked = refused || Boolean(site.problem) || !path.view?.expect || !rules.isOne || !shown;
+  const isReady = Boolean(path.view?.expect) && !path.isNewer && rules.isOne && shown;
+  const blocked = refused || Boolean(site.problem) || !isReady;
   return { reasons, blocked, staleSources };
 }
 
@@ -116,7 +121,7 @@ function PreviewTrouble({ path, onSettled }: { path: SitePath; onSettled: () => 
     const attrs = { 'data-testid': 'attempt-unknown' };
     return <CommitNotKnown job={unknown} dismiss={null} onSettled={onSettled} attrs={attrs} />;
   }
-  const { view, runningPreview, followedPreview, ops } = path;
+  const { now: view, runningPreview, followedPreview, ops } = path;
   return <AttemptFailed {...{ view, runningPreview, followedPreview, ops }} />;
 }
 
@@ -124,29 +129,34 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const app = useApp();
   const core = useMemo(() => new CoreClient(app.api), [app.api]);
   const code = useRollout(site);
-  const path = useSitePath(site, code.load);
-  const { view, ops, loadRelease } = path;
+  const chosen = useRef(false);
+  const path = useSitePath(site, () => chosen.current, code.load);
+  const { view, now, ops, loadRelease } = path;
   const onStale = useCallback(() => void loadRelease(), [loadRelease]);
   const { query, setQuery } = usePagesQuery(site.id, view?.pages.length ?? null);
   const releases = { site: site.id, preview: view?.preview?.release ?? null, live: view?.live?.release ?? null };
   const data = usePagesData(core, releases, query, onStale);
   const summaries = data.tree.data.summaries;
-  const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish, data.rowsOf);
-  const follow = usePublishFollow({ ...path, view });
-  const changes = usePagesLiveChanges(site, view, loadRelease);
+  const liveNow = now?.live?.release ?? null;
+  const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish, data.rowsOf, liveNow);
+  const follow = usePublishFollow({ ...path, view: now });
+  const changes = usePagesLiveChanges(site, now, loadRelease);
   const pendingPages = useMemo(() => pendingByPage(path.pending.data), [path.pending.data]);
   const { reasons, blocked, staleSources } = usePublishBlocked(site, path, rules, data.shown);
   const openConfirm = usePublishFlow(core, site, path, rules, blocked);
   const route = usePageRoute(site, view, pageId);
   const graphPick = useGraphPick(site.id, view?.live ? 'live' : 'preview');
+  const choosingForGraph = graphPick?.on ?? false;
+  const isBusy = pageId !== null || choosingForGraph || changes.isAsking;
+  const newer = useNewerPreview({ path, rules, query, follow, isBusy });
+  chosen.current = newer.isChosen;
   const label = sourceLabel(path.strip.sources);
   const startPreview = () => {
-    rules.setCarried(false);
+    rules.setCleared(false);
     path.startTake();
   };
   const published = follow.followedPublish;
-  const stamp = published?.state === 'succeeded' && published.result?.siteRelease === view?.live?.release;
-  const choosingForGraph = graphPick?.on ?? false;
+  const stamp = published?.state === 'succeeded' && published.result?.siteRelease === liveNow;
   const undo = path.runningPublish ? null : changes.undoOffer;
   const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, undo, blocked, choosingForGraph });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
@@ -177,16 +187,18 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
       <PublishBanners
         site={site}
         path={path}
-        view={view}
+        view={now}
         followed={follow.followed}
         followedPublish={follow.followedPublish}
         dismissPublish={follow.dismissPublish}
         runningPublish={path.runningPublish}
-        carried={rules.carried}
-        setCarried={rules.setCarried}
+        cleared={rules.cleared}
+        setCleared={rules.setCleared}
         startPreview={startPreview}
         changes={changes}
       />
+      {changes.isClosed ? <LiveMoved /> : null}
+      {path.isNewer ? <NewerPreview onShow={newer.showNewest} /> : null}
       {rules.resolveError ? (
         <p role="alert" className="text-destructive mb-4 text-sm" data-testid="selection-error">
           {rules.resolveError}
@@ -241,6 +253,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         label={label}
         startPreview={startPreview}
         unpublishFor={changes.unpublishFor}
+        showNewest={newer.showNewest}
       />
       <PublishConfirm
         site={site}
@@ -251,8 +264,9 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         label={label}
         ops={ops}
         setFollowed={follow.setFollowed}
+        showNewest={path.isNewer ? newer.showNewest : null}
       />
-      <PagesLiveDialogs state={changes} view={view} />
+      <PagesLiveDialogs state={changes} view={now} />
     </>
   );
 }

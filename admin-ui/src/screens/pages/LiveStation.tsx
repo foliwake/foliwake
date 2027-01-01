@@ -1,7 +1,7 @@
 // The last station of the Pages strip: what visitors see now. It is also the one place of Undo on Pages, right after a
 // publication and after a reload alike. While live has no page it says so, and links to nothing.
 import { formatElapsed, useElapsed } from '../../operations';
-import { nothingLiveText } from '../path/live-pages';
+import { UNCOUNTED, nothingLiveText } from '../path/live-pages';
 import type { PathStripProps } from '../path/strip-props';
 import { plural, whenPrepared } from '../shared';
 import type { UndoOffer } from './live-changes';
@@ -44,7 +44,13 @@ function LiveLine({ props }: { props: PathStripProps }) {
     );
   }
   if (props.livePages === 0) return <p className="text-sm">{nothingLiveText(props.liveGeneration)}</p>;
-  return <p className="text-sm">Version · {whenPrepared(props.liveAt).replace(/^on /, '')}</p>;
+  if (props.liveGeneration === null) return <p className="text-sm">Not read yet</p>;
+  return (
+    <p className="text-sm">
+      Version · {whenPrepared(props.liveAt).replace(/^on /, '')}
+      {props.livePages === null ? `. ${UNCOUNTED}` : null}
+    </p>
+  );
 }
 
 function UndoButton({ undo }: { undo: UndoOffer }) {
@@ -66,7 +72,7 @@ function UndoButton({ undo }: { undo: UndoOffer }) {
 
 /** `stamp`: a publication of this tab just went live. `undo`: null when there is nothing to go back to. */
 export function LiveStation({ props, stamp, undo }: { props: PathStripProps; stamp: boolean; undo: UndoOffer | null }) {
-  const isEmpty = props.livePages === 0;
+  const isEmpty = props.livePages === 0 || props.liveGeneration === null;
   return (
     <Station
       testId="step-live"

@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FIXTURE_MEDIA_PROCEDURES } from './fixture-media.js';
-import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
+import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages, withFolders } from './fixture-pages.js';
 import {
   fixtureCheckStorage,
   fixtureCheckTarget,
@@ -957,7 +957,7 @@ function fixtureRefs(siteId) {
   const isLearn = siteId === 'learn';
   const preview = isLearn ? 'sr_fixture_preview_0007' : null;
   const live = isLearn ? 'sr_fixture_live_0002' : null;
-  return { refs: { preview, live, selected: {} } };
+  return { refs: { preview, live }, selected: {} };
 }
 
 // ---- Worker A (pending Worker C): FIXTURE sample release of the fixture site "learn" (UI development and
@@ -987,7 +987,7 @@ function fixtureRelease(siteId) {
   ];
   /** @type {Record<string, any>} */
   const content = {};
-  const pages = rows.map(([pageId, source, previewPath, livePath, state, preview, live, sourceUrl]) => {
+  const listed = rows.map(([pageId, source, previewPath, livePath, state, preview, live, sourceUrl]) => {
     content[pageId] = { preview: preview && { ...preview, path: previewPath }, live: live && { ...live, path: livePath }, sourceUrl, provider: source === 'help' ? 'example-headless-cms' : 'local-markdown' };
     const path = previewPath ?? livePath ?? '/';
     return {
@@ -1004,6 +1004,7 @@ function fixtureRelease(siteId) {
       problem: null,
     };
   });
+  const pages = withFolders(listed);
   const links = { mode: 'public-not-verified', preview: { base: previewBase, origin: 'explicit', missing: null }, live: { base: liveBase, origin: 'explicit', missing: null }, previewPasswordConfigured: true };
   const view = {
     available: true,

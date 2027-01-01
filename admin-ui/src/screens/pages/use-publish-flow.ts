@@ -10,10 +10,9 @@ import type { SiteView } from '../../api/types';
 import type { SitePath } from '../path/use-site-path';
 import { type PageRules, resolveSelection } from './use-page-rules';
 
+/** Null: a newer preview is there, and the screen offers it (newer-preview.tsx). */
 const refusal = (error: unknown) => {
-  if (error instanceof ApiError && error.code === 'PREVIEW_CHANGED') {
-    return 'The preview changed since you reviewed it: review the pages again.';
-  }
+  if (error instanceof ApiError && error.code === 'PREVIEW_CHANGED') return null;
   return `The selection could not be checked: ${error instanceof Error ? error.message : 'the request failed'}.`;
 };
 

@@ -119,29 +119,6 @@ export function toSelect(selection: Selection): PageSelect | null {
   };
 }
 
-/** The folder each page of a preview is listed in, by page ID. */
-export type FolderOf = ReadonlyMap<string, string>;
-
-/** The selection with its pages in the folders where the preview has them now: a page may have moved. */
-export function settled(selection: Selection, folderOf: FolderOf): Selection {
-  const placed = [...selection.pages].map(([id, { on, folder }]) => {
-    return [id, { on, folder: folderOf.get(id) ?? folder }] as const;
-  });
-  return { folders: selection.folders, pages: new Map(placed) };
-}
-
-/**
- * The selection as it applies to a preview: without the rules of pages and folders that the preview does not have,
- * which the server would refuse. The selection itself keeps them: the page may come back.
- */
-export function fittedTo(selection: Selection, folderOf: FolderOf): Selection {
-  const known = new Set([ROOT]);
-  for (const start of folderOf.values()) for (let path = start; path !== ROOT; path = parentOf(path)) known.add(path);
-  const folders = new Map([...selection.folders].filter(([path]) => known.has(path)));
-  const pages = new Map([...settled(selection, folderOf).pages].filter(([id]) => folderOf.has(id)));
-  return { folders, pages };
-}
-
 /** Whether the selection is still «everything to publish». */
 export function isEverything(selection: Selection): boolean {
   return selection.pages.size === 0 && selection.folders.size === 1 && selection.folders.get(ROOT) === true;

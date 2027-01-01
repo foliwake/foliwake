@@ -1,5 +1,5 @@
 // The banners of Pages above the list: the site's state, one result slot (the newest of a publication, a
-// preview update and a kept selection), the durable cache-update state and a failed preview update.
+// preview update and a cleared selection), the durable cache-update state and a failed preview update.
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 
 import type { Job, ReleasePage, SiteView } from '../../api/types';
@@ -57,7 +57,7 @@ export function SiteNotices({ site, ops }: { site: SiteView; ops: SitePath['ops'
 function resultTimes(
   path: SitePath,
   followedPublish: Job | null,
-  carried: boolean,
+  cleared: boolean,
   changes: PagesLiveChanges,
 ): ResultTimes {
   const take = path.take.resultJob?.state === 'succeeded' ? path.take.resultJob : null;
@@ -66,14 +66,14 @@ function resultTimes(
     take: take ? (take.finishedAt ?? take.startedAt) : null,
     publish: followedPublish?.startedAt ?? null,
     change: changes.live.change?.startedAt ?? null,
-    carried: carried ? (path.view?.preview?.at ?? null) : null,
+    cleared: cleared ? (path.view?.preview?.at ?? null) : null,
   };
 }
 
 /**
  * One result slot (the newest of a publication, a preview update, a change to live made here and a
- * kept selection replaces the others), then the durable cache-update state of live. Undo is not among them:
- * it stays in the strip (LiveStation.tsx).
+ * cleared selection replaces the others), then the durable cache-update state of live. A publication's
+ * Undo is not among them: it stays in the strip (LiveStation.tsx).
  */
 export function PublishBanners({
   site,
@@ -83,8 +83,8 @@ export function PublishBanners({
   followedPublish,
   dismissPublish,
   runningPublish,
-  carried,
-  setCarried,
+  cleared,
+  setCleared,
   startPreview,
   changes,
 }: {
@@ -95,13 +95,13 @@ export function PublishBanners({
   followedPublish: Job | null;
   dismissPublish: () => void;
   runningPublish: Job | null;
-  carried: boolean;
-  setCarried: (carried: boolean) => void;
+  cleared: boolean;
+  setCleared: (cleared: boolean) => void;
   startPreview: () => void;
   changes: PagesLiveChanges;
 }) {
   const publish = followedPublish && followed.publish ? followedPublish : null;
-  const shown = newestResult(resultTimes(path, publish, carried, changes));
+  const shown = newestResult(resultTimes(path, publish, cleared, changes));
   const change = changes.live.change;
   const reload = () => void path.loadRelease();
   return (
@@ -124,9 +124,9 @@ export function PublishBanners({
         />
       ) : null}
       {shown === 'take' ? (
-        <TakeOutcome path={path} pages={view?.pages ?? []} carried={carried} onFetchAgain={startPreview} />
+        <TakeOutcome path={path} pages={view?.pages ?? []} cleared={cleared} onFetchAgain={startPreview} />
       ) : null}
-      {shown === 'carried' ? <SelectionKept onDismiss={() => setCarried(false)} /> : null}
+      {shown === 'cleared' ? <SelectionCleared onDismiss={() => setCleared(false)} /> : null}
       <DurableDelivery
         site={site}
         view={view}
@@ -138,14 +138,15 @@ export function PublishBanners({
   );
 }
 
-/** A new preview came (made here or elsewhere) after pages were chosen. */
-function SelectionKept({ onDismiss }: { onDismiss: () => void }) {
+/** A new preview (made here or elsewhere) cleared the selection made in the previous one. */
+function SelectionCleared({ onDismiss }: { onDismiss: () => void }) {
   return (
-    <Alert variant="info" className="mb-4" role="status" data-testid="selection-kept">
+    <Alert variant="info" className="mb-4" role="status" data-testid="selection-cleared">
       <Info aria-hidden="true" />
       <AlertDescription>
         <p>
-          <strong>Preview updated.</strong> Your choice of pages is kept. Look at the new preview before you publish.{' '}
+          <strong>Preview updated.</strong> Your selection was reset: every page to publish is ticked again. Review them
+          before you publish.{' '}
           <button type="button" className={textButton} onClick={onDismiss}>
             Dismiss
           </button>

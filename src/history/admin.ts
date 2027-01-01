@@ -29,6 +29,7 @@ import type { Store } from '../store/types.js';
 import { HistoryUnavailable, SITE_RELEASE_PATTERN } from './chain.js';
 import { DEFAULT_HISTORY_DOMAIN, historyDomainProblem, historyHostName } from './hosts.js';
 import { openablePath } from './access.js';
+import { withLivePages } from './entry-pages.js';
 import { HISTORY_PAGES_DEFAULT, type HistorySiteConfig, HistoryProblem, HistoryService } from './origin.js';
 import { NAME_MAX_LENGTH, NAMES_MAX, NameProblem, NamedVersions, expectedRevision, validateName } from './names.js';
 import { log as logOf } from '../observability/logging.js';
@@ -172,14 +173,14 @@ export async function startAdminHistory(options: AdminHistoryOptions & { adminOr
       return guarded(async () => {
         const limit = Number(query.get('limit') ?? 20);
         const cursor = query.get('cursor');
-        const history = await service.history(siteId);
         let page;
         try {
-          page = await history.page({ cursor: cursor || null, limit });
+          page = await (await service.history(siteId)).page({ cursor: cursor || null, limit });
         } catch (error) {
           if (error instanceof RangeError) throw new ApiError(400, 'BAD_CURSOR', 'The page cursor is not a known version; reload the history.');
           throw error;
         }
+        page.entries = await withLivePages(current, page.entries);
         return [200, { ...page, domain: effective, browsable: hostProblem === null, problem: hostProblem, availability: 'not_checked' }];
       });
     }
@@ -224,7 +225,7 @@ export async function startAdminHistory(options: AdminHistoryOptions & { adminOr
           if (named) throw new ApiError(500, 'HISTORY_UNAVAILABLE', `It was published (${named.liveFrom}, recorded when it was named), but its release record can no longer be read from storage. Its name is kept until you remove it.`);
           throw new ApiError(404, 'HISTORY_NOT_PUBLISHED', 'That release is not a published version of this site.');
         }
-        return [200, { entry }];
+        return [200, { entry: (await withLivePages(current, [entry]))[0] }];
       });
     }
     const naming = /^\/history\/([^/]+)\/name(\/remove)?$/.exec(rest);

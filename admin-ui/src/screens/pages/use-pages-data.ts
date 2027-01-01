@@ -3,14 +3,12 @@
 // search on the server. Never the whole tree at once; Expand all is one pages.list of at most 500 pages.
 // Every read names the preview it is about: when that preview (or live) moves on, everything is read again. What was
 // read is kept with the site and the preview it is of, and given only for those: rows of another preview are never on
-// screen, however long the new ones take. What the person opened is kept over it: the same folders are open again, and
-// the list is as long as it was.
+// screen, however long the new ones take.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import type { PageAnswer, PagesFilter, PagesSearch } from '../../api/pages-types';
-import { type OpenedFolders, allFolders, openedAgain, untouched, withToggled } from './opened-folders';
 import { ROOT } from './select-rules';
 import { type TreeData, emptyTree, knownFolders, listData, rootData, withFolder } from './tree-model';
 
@@ -18,8 +16,6 @@ import { type TreeData, emptyTree, knownFolders, listData, rootData, withFolder 
 export const EXPAND_CAP = 500;
 /** Above this many pages the tree is the default view. */
 export const TREE_FROM = 60;
-/** The list is read in parts of this many pages (the API's own default). */
-const PART = 50;
 const SEARCH_DEBOUNCE_MS = 250;
 
 export interface ListState {
@@ -107,11 +103,6 @@ function useFolderMarks() {
   return { loading, errors, mark, setError, clear };
 }
 
-type FolderSetters = {
-  setData: (next: (data: TreeData) => TreeData) => void;
-  setOpen: (next: (open: Set<string>) => Set<string>) => void;
-};
-
 type TreeSetters = {
   setData: (data: TreeData) => void;
   setOpen: (open: Set<string>) => void;
@@ -123,7 +114,6 @@ function useExpandAll(
   core: CoreClient,
   releases: Releases,
   generation: { current: number },
-  opened: { current: OpenedFolders },
   set: TreeSetters,
   onStale: () => void,
 ) {
@@ -139,7 +129,7 @@ function useExpandAll(
         if (mine !== generation.current) return;
         const all = listData(answer.pages);
         setData(all);
-        setOpen(openedAgain(opened.current, new Set(knownFolders(all))));
+        setOpen(new Set(knownFolders(all)));
       },
       (error: unknown) => {
         setExpanding(false);
@@ -148,20 +138,43 @@ function useExpandAll(
         else setRootError(failure(error));
       },
     );
-  }, [core, site, preview, generation, opened, setData, setOpen, setRootError, setExpanding, onStale]);
+  }, [core, site, preview, generation, setData, setOpen, setRootError, setExpanding, onStale]);
   return { expanding, expandAll };
 }
 
-/** Reads a folder (or the next page of its pages, with `cursor`); a single-child chain reads on to its end. */
-function useFolderReads(
-  core: CoreClient,
-  { site, preview }: Releases,
-  generation: { current: number },
-  { setData, setOpen }: FolderSetters,
-  { mark, setError }: Pick<ReturnType<typeof useFolderMarks>, 'mark' | 'setError'>,
-  onStale: () => void,
-) {
-  return useCallback(
+/** The tree: its top read once per releases, then a folder per request. */
+function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
+  const of = readOf(releases);
+  const [data, setData] = useStateOf<TreeData>(of, emptyTree);
+  const [open, setOpen] = useStateOf<Set<string>>(of, () => new Set());
+  const [rootError, setRootError] = useStateOf<string | null>(of, () => null);
+  const marks = useFolderMarks();
+  const { mark, setError, clear } = marks;
+  const { site, preview } = releases;
+  const generation = useRef(0);
+  const expand = useExpandAll(core, releases, generation, { setData, setOpen, setRootError }, onStale);
+
+  const loadRoot = useCallback(() => {
+    const mine = (generation.current += 1);
+    setRootError(null);
+    core.pagesTree(site, ROOT, preview).then(
+      (answer) => {
+        if (mine !== generation.current) return;
+        const root = rootData(answer);
+        setData(root.data);
+        setOpen(root.open);
+        clear();
+      },
+      (error: unknown) => {
+        if (mine !== generation.current) return;
+        if (stale(error)) onStale();
+        else setRootError(failure(error));
+      },
+    );
+  }, [core, site, preview, onStale, clear, setData, setOpen, setRootError]);
+
+  /** Reads a folder (or the next page of its pages, with `cursor`); a single-child chain reads on to its end. */
+  const loadFolder = useCallback(
     function read(path: string, cursor?: string) {
       const mine = generation.current;
       mark(path, true);
@@ -180,90 +193,25 @@ function useFolderReads(
         (error: unknown) => {
           if (mine !== generation.current) return;
           mark(path, false);
+          setError(path, failure(error));
           if (stale(error)) onStale();
-          else setError(path, failure(error));
         },
       );
     },
-    [core, site, preview, generation, mark, setError, onStale, setData, setOpen],
+    [core, site, preview, mark, setError, onStale, setData, setOpen],
   );
-}
-
-/** The tree: its top read once per releases, then a folder per request. */
-function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
-  const of = readOf(releases);
-  const [data, setData] = useStateOf<TreeData>(of, emptyTree);
-  const [open, setOpen] = useStateOf<Set<string>>(of, () => new Set());
-  const [rootError, setRootError] = useStateOf<string | null>(of, () => null);
-  const marks = useFolderMarks();
-  const { clear } = marks;
-  const { site, preview } = releases;
-  const generation = useRef(0);
-  const opened = useRef(untouched);
-  const { expanding, expandAll } = useExpandAll(
-    core,
-    releases,
-    generation,
-    opened,
-    { setData, setOpen, setRootError },
-    onStale,
-  );
-
-  const loadFolder = useFolderReads(core, releases, generation, { setData, setOpen }, marks, onStale);
-
-  const loadRoot = useCallback(() => {
-    const mine = (generation.current += 1);
-    setRootError(null);
-    core.pagesTree(site, ROOT, preview).then(
-      (answer) => {
-        if (mine !== generation.current) return;
-        const root = rootData(answer);
-        const open = openedAgain(opened.current, root.open);
-        setData(root.data);
-        setOpen(open);
-        clear();
-        const count = root.data.summaries.get(ROOT)?.pages ?? 0;
-        if (opened.current.all === 'open' && count <= EXPAND_CAP) expandAll();
-        else for (const path of open) if (!root.data.entries.has(path)) loadFolder(path);
-      },
-      (error: unknown) => {
-        if (mine !== generation.current) return;
-        if (stale(error)) onStale();
-        else setRootError(failure(error));
-      },
-    );
-  }, [core, site, preview, onStale, clear, loadFolder, expandAll, setData, setOpen, setRootError]);
 
   const toggle = useCallback(
     (path: string, on: boolean) => {
-      opened.current = withToggled(opened.current, path, on);
       setOpen((set) => toggled(set, path, on));
       if (on && !data.entries.has(path)) loadFolder(path);
     },
     [data, loadFolder, setOpen],
   );
 
-  const openAll = useCallback(() => {
-    opened.current = allFolders('open');
-    expandAll();
-  }, [expandAll]);
-  const collapseAll = useCallback(() => {
-    opened.current = allFolders('closed');
-    setOpen(new Set());
-  }, [setOpen]);
+  const collapseAll = useCallback(() => setOpen(new Set()), [setOpen]);
   const { loading, errors } = marks;
-  const tools = { expanding, expandAll: openAll, collapseAll };
-  return { data, open, loading, errors, rootError, loadRoot, loadFolder, toggle, ...tools };
-}
-
-/** How many pages of the list `of` were on screen, when more than one part of it was read; else 0. */
-function useLongestList(list: ListState, of: string) {
-  const length = useRef(0);
-  const last = useRef(of);
-  if (last.current !== of) length.current = 0;
-  last.current = of;
-  if (list.pages.length > PART) length.current = Math.min(list.pages.length, EXPAND_CAP);
-  return length;
+  return { data, open, loading, errors, rootError, ...expand, loadRoot, loadFolder, toggle, collapseAll };
 }
 
 /** The flat list, 50 pages at a time, narrowed by a filter and a source. */
@@ -277,7 +225,6 @@ function useList(
   const { site, preview } = releases;
   const generation = useRef(0);
   const { filter, source } = query;
-  const length = useLongestList(list, `${filter ?? ''}|${source ?? ''}`);
 
   const load = useCallback(
     (cursor?: string) => {
@@ -285,7 +232,6 @@ function useList(
       setList((current) => ({ ...(cursor ? current : emptyList()), loading: true, error: null }));
       const request = {
         preview,
-        ...(!cursor && length.current > 0 ? { limit: length.current } : {}),
         ...(filter ? { filter } : {}),
         ...(source ? { source } : {}),
         ...(cursor ? { cursor } : {}),
@@ -319,7 +265,7 @@ const noSearch = (): SearchState => ({ query: '', answer: null, loading: false, 
 /** The search, debounced, on the server: the matches and the folders above them. */
 function useSearch(core: CoreClient, releases: Releases, query: string, source: string, onStale: () => void) {
   const [search, setSearch] = useStateOf<SearchState>(readOf(releases), noSearch);
-  const { site, preview } = releases;
+  const { site, preview, live } = releases;
   const q = query.trim();
   useEffect(() => {
     if (q === '') {
@@ -342,7 +288,8 @@ function useSearch(core: CoreClient, releases: Releases, query: string, source: 
       current = false;
       window.clearTimeout(timer);
     };
-  }, [core, site, preview, q, source, onStale, setSearch]);
+    // `live`: after each change of it, other pages differ from it.
+  }, [core, site, preview, live, q, source, onStale, setSearch]);
   return search;
 }
 

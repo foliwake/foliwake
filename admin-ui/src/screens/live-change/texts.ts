@@ -44,23 +44,44 @@ export function codeChangeText(code: RollbackChanges['code']): string {
 }
 
 /** Whether live already is that version: nothing would change. */
-export const changesNothing = (plan: RollbackChanges): boolean => plan.pages.length === 0 && !plan.code.changes;
+export const changesNothing = (plan: RollbackChanges): boolean =>
+  plan.pages.length === 0 && !plan.code.changes && !plan.redirects?.changes;
 
-/** Whether the rollback leaves live without a page: every address then answers «not found». */
-export const takesOffline = (plan: RollbackChanges): boolean => plan.pagesAfter === 0 && !changesNothing(plan);
+type Counts = Pick<RollbackChanges, 'pagesNow' | 'pagesAfter'>;
+
+/** Whether a return to an earlier version takes the last pages off live: every address then answers «not found». */
+export const takesOffline = ({ pagesNow, pagesAfter }: Counts): boolean => pagesAfter === 0 && pagesNow !== 0;
+
+/** What a rollback does to the redirects; null: nothing that is known. */
+export function redirectsText({ redirects }: Pick<RollbackChanges, 'redirects'>): string | null {
+  if (!redirects) return null;
+  if (!redirects.changes) return redirects.complete ? null : 'Whether redirects change could not be read.';
+  const count = redirects.total > 0 ? ` (${redirects.total})` : '';
+  return `The redirects go back to those of that version too${count}.`;
+}
+
+/** What is said of the pages when that version has none, or when that cannot be told; null: the list says it. */
+export function emptinessText({ pagesAfter }: Pick<RollbackChanges, 'pagesAfter'>): string | null {
+  if (pagesAfter === null) return 'Whether that version has any page is not known. Without one, the site goes offline.';
+  return pagesAfter === 0 ? 'No page is live now, and none is after this.' : null;
+}
 
 /** The question and the button of a rollback that takes the site offline, on every screen. */
 export const TAKE_OFFLINE = 'Take the site offline';
 
-/** What it means, in a sentence or two. */
-export function offlineText(plan: RollbackChanges): string {
-  const count = plan.pages.filter((page) => page.change === 'removed' && !page.shared).length;
-  const gone = count === 1 ? 'Its page goes' : `All ${count} pages go`;
-  return (
-    `${gone} off live, and every address answers “not found” until you publish again. ` +
-    'The preview and your files stay as they are.'
-  );
+/** What it means for visitors, after «…, and» or «Without it,». */
+export const NOT_FOUND =
+  'every address answers “not found” until you publish again. The preview and your files stay as they are.';
+
+/** What goes, and what that means. */
+export function offlineText({ pagesNow }: Pick<RollbackChanges, 'pagesNow'>): string {
+  const all = pagesNow === null ? 'Every page goes' : `All ${pagesNow} pages go`;
+  const gone = pagesNow === 1 ? 'The only live page goes' : all;
+  return `${gone} off live, and ${NOT_FOUND}`;
 }
+
+/** After a question closed because somebody else changed what it was about. */
+export const LIVE_MOVED = 'The site was changed meanwhile, so the question was closed. Look again, then decide.';
 
 /** The actions of the role table the dashboard gates (src/core/permissions.ts). */
 export type GatedAction = 'release.rollback' | 'publish.live';
@@ -122,7 +143,7 @@ const joinWords = (words: string[]): string =>
  */
 export function everyPageText(plan: Pick<RollbackChanges, 'pages' | 'code' | 'pagesAfter'>): string | null {
   const causes = everyPageCauses(plan);
-  if (causes.length === 0) return null;
+  if (causes.length === 0 || plan.pagesAfter === 0) return null;
   const count = typeof plan.pagesAfter === 'number' ? ` (${plan.pagesAfter})` : '';
   const verb = causes.length === 1 ? 'differs' : 'differ';
   return `Every page changes${count}: ${joinWords(causes)} ${verb} from live.`;

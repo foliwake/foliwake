@@ -22,20 +22,23 @@ export function PagesDrawer({
   label,
   startPreview,
   unpublishFor,
+  showNewest,
 }: {
   site: SiteView;
   path: SitePath;
   pageId: string | null;
   route: ReturnType<typeof usePageRoute>;
   selected: string[];
-  toggle: (pageId: string, on: boolean) => void;
+  toggle: (page: ReleasePage, on: boolean) => void;
   pendingPages: Map<string, PendingChange>;
   label: { short: string; long: string };
   startPreview: () => void;
   unpublishFor: (page: ReleasePage) => UnpublishOffer | null;
+  /** Shows the newest preview; what was chosen in this one is over. */
+  showNewest: () => void;
 }) {
   const app = useApp();
-  const { view, ops, one, loadRelease } = path;
+  const { view, ops, one } = path;
   const { drawerPage, closePage } = route;
   if (pageId && view && !drawerPage) return <PageNotListed onBack={closePage} />;
   if (!drawerPage || !view) return null;
@@ -46,9 +49,9 @@ export function PagesDrawer({
       view={view}
       page={drawerPage}
       selected={selected.includes(drawerPage.pageId)}
-      onSelect={(on) => toggle(drawerPage.pageId, on)}
+      onSelect={(on) => toggle(drawerPage, on)}
       onClose={closePage}
-      onRefresh={() => void loadRelease()}
+      onRefresh={showNewest}
       pending={pendingPages.get(drawerPage.pageId) ?? null}
       sourceShort={label.short}
       sourceLong={label.long}

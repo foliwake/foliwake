@@ -8,7 +8,7 @@ type View = Extract<ReleaseView, { available: true }>;
 export type PageReason =
   | BlockedReason
   | {
-      code: 'NOTHING_SELECTED' | 'STALE_SOURCE' | 'NOT_READ';
+      code: 'NOTHING_SELECTED' | 'SELECTION_CLEARED' | 'STALE_SOURCE' | 'NOT_READ';
       message: string;
       action: string;
       evidence: Record<string, string | null>;
@@ -29,6 +29,7 @@ export interface ReasonFacts {
   runningPreview: Job | null;
   runningPublish: Job | null;
   selected: string[];
+  cleared: boolean;
   staleSelected: SourceView[];
 }
 
@@ -38,6 +39,7 @@ export function blockedReasons({
   runningPreview,
   runningPublish,
   selected,
+  cleared,
   staleSelected,
 }: ReasonFacts): PageReason[] {
   const reasons: PageReason[] = [];
@@ -72,12 +74,21 @@ export function blockedReasons({
     );
   }
   if (view?.preview && selected.length === 0) {
-    reasons.push({
-      code: 'NOTHING_SELECTED',
-      message: 'Nothing is selected.',
-      action: 'Select the pages to publish.',
-      evidence: {},
-    });
+    reasons.push(
+      cleared
+        ? {
+            code: 'SELECTION_CLEARED',
+            message: 'The preview changed after your selection.',
+            action: 'Review the pages and select them again.',
+            evidence: {},
+          }
+        : {
+            code: 'NOTHING_SELECTED',
+            message: 'Nothing is selected.',
+            action: 'Select the pages to publish.',
+            evidence: {},
+          },
+    );
   }
   for (const source of staleSelected) {
     reasons.push({

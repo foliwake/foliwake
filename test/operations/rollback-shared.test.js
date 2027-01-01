@@ -23,7 +23,7 @@ describe('rollback shared parts', () => {
   });
 
   test('the pages of their own: fragments are not counted', () => {
-    assert.equal(ordinaryPages(live), 2);
-    assert.equal(ordinaryPages(target), 2, 'without chrome every page is a page');
+    assert.equal(ordinaryPages(live).length, 2);
+    assert.equal(ordinaryPages(target).length, 2, 'without chrome every page is a page');
   });
 });

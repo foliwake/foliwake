@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { ReleasePage } from '../../api/types';
 import { pageName } from '../pages/status';
 import { plural } from '../shared';
+import { NOT_FOUND, TAKE_OFFLINE } from './texts';
 
 import { ICON } from '@/components/icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -23,10 +24,18 @@ export function sharedRemovalText(part: Shared): string {
   return `This is the ${part.slot} of every page. Taking it off live removes the ${part.slot} from ${pages}, until a ${part.slot} is published again.`;
 }
 
+/** What becomes of the other pages, by whether it is the last one. */
+const OTHER_PAGES: Record<string, string> = {
+  true: '',
+  false: 'Other pages stay as they are; links to this page from them stop working.',
+  null: 'Whether other pages are live is not known: without any, the site goes offline.',
+};
+
 export function UnpublishDialog({
   page,
   liveHost,
   expectLive,
+  isLast,
   onClose,
   onConfirm,
 }: {
@@ -34,22 +43,28 @@ export function UnpublishDialog({
   liveHost: string;
   /** The live version the screen showed. */
   expectLive: string;
+  /** It is the only page of live, so that without it the site is offline; null: not known. */
+  isLast: boolean | null;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
   const shared = page.shared ?? null;
   const path = page.livePath ?? page.path;
+  const question = shared ? `Take the ${shared.slot} off live?` : `Take “${pageName(page)}” off live?`;
+  const button = shared ? `Remove the ${shared.slot} from every page` : 'Take off live';
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-xl" data-testid="unpublish-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
-          <DialogTitle>
-            {shared ? `Take the ${shared.slot} off live?` : `Take “${pageName(page)}” off live?`}
-          </DialogTitle>
+          <DialogTitle>{isLast ? `${TAKE_OFFLINE}?` : question}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3 text-sm">
-          {shared ? (
+          {isLast ? (
+            <p data-testid="unpublish-last">
+              “{pageName(page)}” is the only live page. Without it, {NOT_FOUND}
+            </p>
+          ) : shared ? (
             <SharedWarning part={shared} understood={understood} setUnderstood={setUnderstood} />
           ) : (
             <p data-testid="unpublish-what">
@@ -58,8 +73,8 @@ export function UnpublishDialog({
             </p>
           )}
           <p className="text-muted-foreground text-xs" data-testid="unpublish-guard">
-            Other pages stay as they are; links to this page from them stop working. This makes a new version; the
-            current one stays in History. If live changes before you confirm, nothing is changed.
+            {OTHER_PAGES[String(isLast)]} This makes a new version; the current one stays in History. If live changes
+            before you confirm, nothing is changed.
           </p>
           <details className="text-xs" data-testid="unpublish-technical">
             <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
@@ -81,12 +96,12 @@ export function UnpublishDialog({
           <Button
             type="button"
             variant="destructive"
-            disabled={Boolean(shared) && !understood}
+            disabled={Boolean(shared) && !isLast && !understood}
             data-testid="unpublish-confirm"
             onClick={onConfirm}
           >
             <ICON.danger aria-hidden="true" />
-            {shared ? `Remove the ${shared.slot} from every page` : 'Take off live'}
+            {isLast ? TAKE_OFFLINE : button}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -161,7 +161,14 @@ describe('every place that says it stopped halfway', () => {
       return route.fulfill({ status: 202, json: run });
     });
     const code = { changes: true, live: 'cd_1', to: 'cd_0' };
-    await rpc('channels.rollbackChanges', () => ({ live: 'sr_1', to: 'sr_0', code, pages: [], pagesAfter: 2 }));
+    await rpc('channels.rollbackChanges', () => ({
+      live: 'sr_1',
+      to: 'sr_0',
+      code,
+      pages: [],
+      pagesNow: 2,
+      pagesAfter: 2,
+    }));
     engine.commits = [commit({ kind: 'rollback_full', rollback_to: 'sr_3' })];
     await go(page, '#/sites/learn/code');
     await page.getByRole('button', { name: /Make .*live again…|Make previous code live/ }).click();

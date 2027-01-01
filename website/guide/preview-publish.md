@@ -47,9 +47,10 @@ The result says **published**, with a link to the live page. To take it back, pr
 
 ::: tip An open dashboard follows by itself
 A preview or publication made in a terminal, in another tab or from CI shows up within a few seconds, while the tab is
-visible. Your ticks, the search and the folders you opened stay. An open confirmation closes, because it was about the
-preview before: look at the new one and press **Publish** again. Pages that are new in it are ticked, unless you pressed
-**Select none** and ticked pages yourself. Edits waiting in Git, Google Drive or Drupal are looked up once a minute.
+visible. Once you have ticked, searched or opened something, **Pages** stays on the preview you look at and says
+"A newer preview is ready. **Show it**". The older one can no longer be published. The new one comes with every page
+ticked again. When somebody else changes live, an open question closes and the screen says so. Edits waiting in Git,
+Google Drive or Drupal are looked up once a minute.
 :::
 
 ## With the command line {#commands}
@@ -170,7 +171,7 @@ Every publication makes a new version of the site, and the earlier ones stay in 
 
 - **In the dashboard**: **Undo…** under **Live** on **Pages** takes back the last publication, right away or days later.
   For any other version open **History**, choose it and press **Make live again…**. The confirmation lists each page
-  that changes and says whether the code changes too.
+  that changes and says whether the code and the redirects change too.
 - **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes, the
   [redirects](/guide/redirects#undo) too, and asks.
 
@@ -180,8 +181,8 @@ file and publish the page.
 The return is a new version too. So a second `release rollback` undoes the first one. In a script, add `--yes`; with
 `--json` and without `--yes` it only prints the plan.
 
-The first publication has no **Undo**: before it the site had no page. In **History** that first version has the button
-**Take the site offline…** instead. Every address then answers "not found" until you publish again.
+The first publication has no **Undo**: before it the site had no page. In **History** a version without pages has the
+button **Take the site offline…** instead. Every address then answers "not found" until you publish again.
 
 To go further back, name the version, and the live one that you saw. It asks first, but shows no plan. In a script it needs
 `--yes`.
@@ -195,7 +196,8 @@ the dashboard.
 
 ### Take a page off live {#take-off-live}
 
-- **In the dashboard**: open the page's details and press **Take off live…**.
+- **In the dashboard**: open the page's details and press **Take off live…**. For the only live page the button is
+  called **Take the site offline…**.
 - **In a project folder**: `foliwake project unpublish content/old.md`. It asks first.
 - **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`. It asks first; add `--yes` in a script.
 

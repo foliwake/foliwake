@@ -55,8 +55,8 @@ export function sharedSlot(sides: readonly ChromeSide[], paths: readonly string[
   return null;
 }
 
-/** The pages of a side that are pages of their own: fragments are left out (they have no address). */
-export function ordinaryPages(side: ChromeSide): number {
+/** The paths of the pages of a side that are pages of their own: fragments are left out (they have no address). */
+export function ordinaryPages(side: ChromeSide): string[] {
   const fragments = fragmentPaths(side.chrome, side.entries);
-  return Object.keys(side.entries).filter((path) => !fragments.has(path)).length;
+  return Object.keys(side.entries).filter((path) => !fragments.has(path));
 }

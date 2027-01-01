@@ -60,8 +60,9 @@ describe('GET /api/sites/:id/pending (real admin process)', () => {
     assert.equal(guides.counts.changed + guides.counts.unknown, 1, 'the edited page is changed (or unknown when the fixture lists no revision)');
     const content = answer.sources.find((s) => s.source === 'content');
     assert.deepEqual([content.status, content.code], ['unsupported', 'WORKING_FOLDER']);
-    const { refs } = (await client.get('/api/sites/alpha/refs')).json;
+    const { refs, selected } = (await client.get('/api/sites/alpha/refs')).json;
     assert.equal(refs, null, 'the storage of this site does not answer: nothing is known, and no error');
+    assert.equal(selected.guides, synced.snapshot);
     assert.ok(!JSON.stringify(answer).includes(SECRET), 'no credential value in the answer');
     // Read-only: the selection did not move; a second call within the cache window is the same answer.
     const again = (await client.get('/api/sites/alpha/pending')).json;

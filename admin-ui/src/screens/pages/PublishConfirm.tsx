@@ -8,6 +8,7 @@ import { useApp } from '../../app-context';
 import { plural, whenPrepared } from '../shared';
 import { waitingNoun } from '../path/path-texts';
 import type { SitePath } from '../path/use-site-path';
+import { NewerPreview } from './newer-preview';
 import { pageName, sharedChange } from './status';
 import type { PublishRequest } from './use-page-rules';
 
@@ -25,6 +26,7 @@ export function PublishConfirm({
   label,
   ops,
   setFollowed,
+  showNewest,
 }: {
   site: SiteView;
   view: SitePath['view'];
@@ -33,6 +35,8 @@ export function PublishConfirm({
   one: SitePath['one'];
   label: { short: string; long: string };
   ops: SitePath['ops'];
+  /** Shows a later preview, which is ready; null: there is none. This one can not be published any more then. */
+  showNewest: (() => void) | null;
   setFollowed: Dispatch<SetStateAction<{ publish: { id: string; pages: ReleasePage[] } | null }>>;
 }) {
   const { api } = useApp();
@@ -41,8 +45,8 @@ export function PublishConfirm({
     return site.addresses?.liveHosts[0] ?? site.raw.liveHosts?.[0] ?? 'live';
   })();
   return (
-    <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
-      {confirm ? (
+    <Dialog open={confirm !== null && !confirm.isSent} onOpenChange={(open) => !open && setConfirm(null)}>
+      {confirm && !confirm.isSent ? (
         <DialogContent className="sm:max-w-xl" data-testid="confirm-dialog" initialFocus="[data-cancel]">
           <DialogHeader>
             <DialogTitle>Publish {plural(confirm.pages.length, 'page')}?</DialogTitle>
@@ -103,9 +107,10 @@ export function PublishConfirm({
             ) : null}
             <p className="text-muted-foreground text-xs" data-testid="confirm-stale-note">
               Only the pages listed here go live, exactly as prepared in that preview; related pages you did not select
-              are not included. If the preview changes before you confirm, nothing is published.
+              are not included. If the preview or live changes before you confirm, nothing is published.
             </p>
             <ConfirmTechnical confirm={confirm} />
+            {showNewest ? <NewerPreview onShow={showNewest} /> : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" data-cancel onClick={() => setConfirm(null)}>
@@ -113,9 +118,10 @@ export function PublishConfirm({
             </Button>
             <Button
               type="button"
+              disabled={showNewest !== null}
               onClick={() => {
                 const request = confirm;
-                setConfirm(null);
+                setConfirm({ ...request, isSent: true });
                 void ops
                   .start(() =>
                     api.publish(
@@ -126,6 +132,7 @@ export function PublishConfirm({
                     ),
                   )
                   .then((job) => {
+                    setConfirm(null);
                     if (job) setFollowed((f) => ({ ...f, publish: { id: job.id, pages: request.pages } }));
                   });
               }}
@@ -165,9 +172,8 @@ function ConfirmTechnical({ confirm }: { confirm: PublishRequest }) {
     <details className="text-xs" data-testid="confirm-technical">
       <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Technical details</summary>
       <p className="mt-1">
-        A change by another tab or person, or a newer fetch, makes the server refuse this publication. This page does
-        not refresh itself: it learns about such changes when it reads the state again (every minute while this tab is
-        visible, on «Check now», or when an operation it follows ends).
+        The server refuses this publication when the preview, live or the fetched sources are others by then. This page
+        notices another preview or live version within seconds while its tab is visible.
       </p>
       <p className="mt-1 font-mono break-words">
         Live changes only for{' '}

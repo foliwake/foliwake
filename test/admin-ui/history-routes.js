@@ -66,6 +66,7 @@ export function rollbackPlan(to = sr(3), live = sr(8)) {
       page('about', '/about', 'About', 'removed'),
       page('changelog', '/changelog', 'Changelog', 'removed'),
     ],
+    pagesNow: 8,
     pagesAfter: 8,
   };
 }

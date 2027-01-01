@@ -151,8 +151,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   and Media do not follow by themselves. Edits in a local folder that nobody sent are not known.
 - **Undo** on **Pages** takes back a publication of pages only. After a release of code, a page taken off live or a
   return to an earlier version, use [History](/guide/preview-publish#earlier-version).
-- When an excluded folder's page moves to another folder, a new preview ticks it like the other pages there. The
-  confirmation lists every page that goes live.
+- While **Pages** stays on an older preview, folders and pages of it that were not read yet cannot be opened: show the
+  newer one. Its tree opens as on a first visit, without the folders you had opened.
 
 ## Writing pages and blocks {#content}
 

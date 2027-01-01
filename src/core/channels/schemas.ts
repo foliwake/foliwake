@@ -152,8 +152,9 @@ export const rollbackChangesSchema = z.object({
   code: z.object({ changes: z.boolean(), live: z.string(), to: z.string() }),
   /** Pages that differ, by address. Code and redirects can change independently. */
   pages: z.array(rollbackPage),
-  /** The pages of their own live serves after the rollback (the header and footer are not counted). */
-  pagesAfter: z.number().int().nonnegative(),
+  /** The pages of their own on live now and after the rollback (no header or footer); null: not known. */
+  pagesNow: z.number().int().nonnegative().nullable(),
+  pagesAfter: z.number().int().nonnegative().nullable(),
 });
 
 /**

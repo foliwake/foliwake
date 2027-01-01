@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 import type { HistoryAvailability, HistoryEntry, NamedVersion, SiteView } from '../../api/types';
 import { formatWhen } from './format';
-import { dayTime, liveAgainAs, pageList, type Generations, versionTitle } from './version-text';
+import { dayTime, isEmpty, liveAgainAs, pageList, type Generations, versionTitle } from './version-text';
 import { Availability } from './VersionLists';
 import { BrowseLink, StartPage, TechnicalDetails, useBrowsePages } from './VersionDetails';
 
@@ -49,8 +49,11 @@ function Stamp({ children }: { children: ReactNode }) {
 }
 
 function liveLine(entry: HistoryEntry, again: HistoryEntry | null): ReactNode {
-  if (entry.isEmpty) return entry.current ? 'nothing is live' : null;
-  if (entry.current) return <span className="text-success font-semibold">live now</span>;
+  if (isEmpty(entry)) return entry.current ? 'nothing is live' : null;
+  if (entry.current) {
+    const uncounted = entry.livePages === null ? '; how many pages it has is not known' : '';
+    return <span className="text-success font-semibold">live now{uncounted}</span>;
+  }
   if (again) {
     const as = again.generation === null ? 'live again' : `live again as version ${again.generation}`;
     return <span className="text-success font-semibold">{as}</span>;
@@ -59,7 +62,7 @@ function liveLine(entry: HistoryEntry, again: HistoryEntry | null): ReactNode {
 }
 
 function stampText(entry: HistoryEntry, again: HistoryEntry | null): string | null {
-  if (entry.isEmpty) return null;
+  if (isEmpty(entry)) return null;
   if (entry.current) return entry.generation === null ? 'Live' : `Live · version ${entry.generation}`;
   if (again) return again.generation === null ? 'Live again' : `Live as version ${again.generation}`;
   return null;

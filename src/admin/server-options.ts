@@ -80,3 +80,16 @@ export interface AdminServer {
 export function runtimeOptionsOf(options: AdminOptions, configFile: string): AdminRuntimeOptions {
   return { configFile, localStorageRoot: options.localStorageRoot ?? null };
 }
+
+/** The time limits of the jobs: the caller's, else the environment's; without either, those of `Operations`. */
+export function jobTimeouts(options: AdminOptions, env: Env) {
+  const limit = (given: number | undefined, name: string) => given ?? (Number(env[name]) > 0 ? Number(env[name]) : 0);
+  const syncTimeoutMs = limit(options.syncTimeoutMs, 'FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS');
+  const operationTimeoutMs = limit(options.operationTimeoutMs, 'FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS');
+  const refreshTimeoutMs = limit(options.refreshTimeoutMs, 'FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS');
+  return {
+    ...(syncTimeoutMs ? { syncTimeoutMs } : {}),
+    ...(operationTimeoutMs ? { operationTimeoutMs } : {}),
+    ...(refreshTimeoutMs ? { refreshTimeoutMs } : {}),
+  };
+}

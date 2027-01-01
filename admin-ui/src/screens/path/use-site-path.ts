@@ -15,6 +15,7 @@ import { useOperations, type Operations } from '../../operations';
 import type { PathStripProps } from './strip-props';
 import { liveAddress, livePagesOf } from './live-pages';
 import { sourceRows, step1, step2, step3, type Step1 } from './path-state';
+import { isNewer, refsOf, shownAfter } from './site-refs';
 import { usePending, type PendingState } from './use-pending';
 import { useSiteRefs } from './use-site-refs';
 
@@ -37,8 +38,12 @@ export interface TakeState {
 }
 
 export interface SitePath {
+  /** The release view on the screen. */
   release: ReleaseView | null;
   view: View | null;
+  /** The newest one that was read: another than `view` while a later preview waits to be shown (`isNewer`). */
+  now: View | null;
+  isNewer: boolean;
   /** The last read of the release view failed (the previous one, if any, stays in `release`). */
   loadError: string | null;
   /** When the shown release view was read successfully. */
@@ -46,7 +51,8 @@ export interface SitePath {
   /** When the release view was last read. */
   releaseReadAt: string | null;
   loading: boolean;
-  loadRelease: () => Promise<void>;
+  /** Reads it again; `isShown`: and shows it, whatever was chosen. Whether that succeeded. */
+  loadRelease: (isShown?: boolean) => Promise<boolean>;
   ops: Operations;
   pending: PendingState;
   runningPreview: Job | null;
@@ -96,50 +102,73 @@ function useReadOrder() {
   return { begin, isNewest, accept, dropAll };
 }
 
-/** The release view, read on demand; a failed read keeps the previous one and says when it was read. */
-function useReleaseRead(siteId: string, onRead: () => void) {
+interface Read {
+  shown: ReleaseView | null;
+  newest: ReleaseView | null;
+}
+
+const UNREAD: Read = { shown: null, newest: null };
+
+/**
+ * The release view, read on demand; a failed read keeps the previous one and says when it was read. While `isChosen`,
+ * the preview on the screen stays there (site-refs.ts shownAfter).
+ */
+function useReleaseRead(siteId: string, isChosen: () => boolean, onRead: () => void) {
   const { api } = useApp();
-  const [release, setRelease] = useState<ReleaseView | null>(null);
+  const [release, setRelease] = useState(UNREAD);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [releaseOkAt, setReleaseOkAt] = useState<string | null>(null);
   const [releaseReadAt, setReleaseReadAt] = useState<string | null>(null);
-  const read = useRef(onRead);
-  read.current = onRead;
+  const latest = useRef({ isChosen, onRead });
+  latest.current = { isChosen, onRead };
   const { begin, isNewest, accept, dropAll } = useReadOrder();
-  const loadRelease = useCallback(async () => {
-    read.current();
+  const loadRelease = useCallback(async (isShown = false) => {
+    latest.current.onRead();
     const mine = begin();
     setLoading(true);
     try {
       const answer = await api.release(siteId);
-      if (!accept(mine)) return;
-      setRelease(answer);
+      if (!accept(mine)) return true;
+      const stays = !isShown && latest.current.isChosen();
+      setRelease(({ shown }) => ({ shown: shownAfter(shown, answer, stays), newest: answer }));
       const at = new Date().toISOString();
       setReleaseReadAt(at);
       setReleaseOkAt(at);
       setLoadError(null);
+      return true;
     } catch (e) {
       if (accept(mine)) setLoadError(e instanceof Error ? e.message : 'The release state could not be read.');
+      return false;
     } finally {
       if (isNewest(mine)) setLoading(false);
     }
   }, [api, siteId, begin, isNewest, accept]);
   const reset = useCallback(() => {
     dropAll();
-    setRelease(null);
+    setRelease(UNREAD);
     setReleaseOkAt(null);
   }, [dropAll]);
-  return { release, loading, loadError, releaseOkAt, releaseReadAt, loadRelease, reset };
+  return { ...release, loading, loadError, releaseOkAt, releaseReadAt, loadRelease, reset };
 }
+
+/** What the strip says of live: the newest that was read, whatever preview is on the screen. */
+const liveFacts = (now: View | null) => ({
+  liveGeneration: now?.live?.generation ?? null,
+  liveAt: now?.live?.at ?? null,
+  cacheDueAt: now?.live?.delivery?.finalDueAt ?? null,
+  livePages: livePagesOf(now),
+  liveUrl: liveAddress(now),
+});
 
 /**
  * `onReread` runs whenever the release view is read again (opening, an operation that ended, refs
  * that moved, «Check now», Retry): a screen reads what else it shows then (Overview: the code).
+ * `isChosen`: whether a person has chosen something about the preview on the screen.
  */
-export function useSitePath(site: SiteView, onReread: () => void = () => {}): SitePath {
+export function useSitePath(site: SiteView, isChosen: () => boolean, onReread: () => void): SitePath {
   const { api, reloadSite, cdn } = useApp();
-  const read = useReleaseRead(site.id, onReread);
+  const read = useReleaseRead(site.id, isChosen, onReread);
   const { loadRelease, reset } = read;
   const unusable = Boolean(site.problem) || site.binding.status === 'unbound';
 
@@ -153,15 +182,16 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
     if (!site.problem) void loadRelease();
   }, [loadRelease, reset, site.problem]);
 
-  const view: View | null = read.release?.available ? read.release : null;
+  const view: View | null = read.shown?.available ? read.shown : null;
+  const now: View | null = read.newest?.available ? read.newest : null;
   // Each tick also reads the jobs (another tab's fetch shows up), and the release view again while live's cache
   // update is pending: its completion moves no ref.
-  const deliveryPending = view?.live?.delivery?.state === 'pending';
+  const deliveryPending = now?.live?.delivery?.state === 'pending';
   const pending = usePending(site.id, !unusable, () => {
     void ops.refresh();
     if (deliveryPending) void loadRelease();
   });
-  useSiteRefs(site.id, !unusable, loadRelease);
+  useSiteRefs(site.id, !site.problem, { shown: read.loading ? undefined : refsOf(read.newest), reread: loadRelease });
 
   const snapshotSources = site.sources.filter((s) => s.mode === 'snapshot');
   const runningPreview = ops.jobs.find((j) => j.kind === 'preview' && j.state === 'running') ?? null;
@@ -179,7 +209,8 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
   };
   const one = step1(stripInput);
   const cacheConfigured = cdn.current !== 'none';
-  const three = step3({ view, runningPublish, cachePurgeToken: site.cachePurgeToken, cacheConfigured });
+  const ofLive = { view: view && { ...view, live: now?.live ?? null }, runningPublish };
+  const three = step3({ ...ofLive, cachePurgeToken: site.cachePurgeToken, cacheConfigured });
 
   const followed = useFollowedPreview(runningPreview, ops.jobs);
   const startTake = () => {
@@ -206,12 +237,8 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
     two: step2(stripInput),
     three,
     previewAt: view?.preview?.at ?? null,
-    liveGeneration: view?.live?.generation ?? null,
-    liveAt: view?.live?.at ?? null,
-    cacheDueAt: view?.live?.delivery?.finalDueAt ?? null,
     previewBase: view?.links.preview.base ?? null,
-    livePages: livePagesOf(view),
-    liveUrl: liveAddress(view),
+    ...liveFacts(now),
     runningPreview,
     runningPublish,
     jobs: ops.jobs,
@@ -224,8 +251,10 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
   };
 
   return {
-    release: read.release,
+    release: read.shown,
     view,
+    now,
+    isNewer: isNewer(read.shown, read.newest),
     loadError: read.loadError,
     releaseOkAt: read.releaseOkAt,
     releaseReadAt: read.releaseReadAt,

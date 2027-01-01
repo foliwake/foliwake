@@ -6,11 +6,14 @@ import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { EngineStatus, RecoveryAnswer } from './recovery-types';
 import type { AddressAnswer, ListQuery, RedirectCheck, RedirectList } from './redirects-types';
+import type { RollbackChanges } from './rollback-types';
 import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
+
+export type { RollbackChanges, RollbackPageChange } from './rollback-types';
 
 export type Role = 'admin' | 'developer' | 'author';
 
@@ -113,27 +116,6 @@ export interface SiteAccess {
   role: Role | 'ci' | null;
   live: boolean;
   actions: Record<string, boolean>;
-}
-
-/** What a rollback would change on live now (`channels.rollbackChanges`, src/operations/rollback-changes.ts). */
-export interface RollbackChanges {
-  /** The live release it was compared with: the rollback's `expect.live`. */
-  live: string;
-  to: string;
-  code: { changes: boolean; live: string; to: string };
-  pages: RollbackPageChange[];
-  /** The pages of their own live serves after it (absent from older servers). */
-  pagesAfter?: number;
-}
-
-/** One page a rollback changes; `shared`: the header or footer of every page (absent from older servers). */
-export interface RollbackPageChange {
-  id: string;
-  path: string;
-  title: string | null;
-  change: 'returns' | 'removed' | 'changed' | 'moved';
-  livePath: string | null;
-  shared?: 'header' | 'footer' | null;
 }
 
 /** Where a rollback goes: a release, or the one before a release (the live one before a publication). */
