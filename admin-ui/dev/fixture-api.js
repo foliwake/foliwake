@@ -688,6 +688,7 @@ export function createFixtureApi(options = {}) {
     }
     // Pages path strip: FIXTURE pending edits (no source is read). `?force=1` answers the same with a new time.
     if (rest === '/pending' && method === 'GET') return [200, fixturePending(siteId, rawSources(site))];
+    if (rest === '/refs' && method === 'GET') return [200, { refs: fixturePending(siteId, []).refs }];
     // The fixture API has no engine — no operations, no release state, sync/preview/publish refused.
     if (rest === '/operations' && method === 'GET') return [200, { operations: [] }];
     if (rest === '/operation-details' && method === 'GET') {

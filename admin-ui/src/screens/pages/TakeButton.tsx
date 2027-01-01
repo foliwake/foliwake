@@ -18,7 +18,7 @@ export function TakeButton({ props, main, first }: { props: PathStripProps; main
       type="button"
       size={main ? 'lg' : 'sm'}
       variant={main ? 'default' : 'outline'}
-      className={cn(main ? 'w-full' : 'w-fit')}
+      className={cn(main ? 'w-full @xl:max-w-80' : 'w-fit')}
       disabled={one.button.disabled}
       onClick={props.onTake}
       data-testid="take-into-preview"
