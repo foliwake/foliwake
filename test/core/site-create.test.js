@@ -32,14 +32,15 @@ describe('sites.create', { timeout: 120_000, skip: SKIP_STORE }, () => {
   let workspace;
   let bundle;
   let commit;
+  let refused;
   const buckets = new Set();
 
-  async function writeConfig({ provisioning = true } = {}) {
+  async function writeConfig({ provisioning = true, createBucket = true } = {}) {
     const raw = {
       version: 1,
       addresses: { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' },
       sites: [],
-      ...(provisioning ? { provisioning: { sitesDir: 'sites', stateDir: 'state', storage: { endpoint: store.endpoint, region: store.region, bucket: `${prefix}-{site}`, accessKeyEnv: 'SC_TEST_ACCESS_KEY', secretKeyEnv: 'SC_TEST_SECRET_KEY', createBucket: true } } } : { sites: [{ id: 'other', code: { root: 'x', repository: null }, sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: 'x' } }], storage: { endpoint: store.endpoint, bucket: `${prefix}-other` }, stateDir: 'state/other' }] }),
+      ...(provisioning ? { provisioning: { sitesDir: 'sites', stateDir: 'state', storage: { endpoint: store.endpoint, region: store.region, bucket: `${prefix}-{site}`, accessKeyEnv: 'SC_TEST_ACCESS_KEY', secretKeyEnv: 'SC_TEST_SECRET_KEY', createBucket } } } : { sites: [{ id: 'other', code: { root: 'x', repository: null }, sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: 'x' } }], storage: { endpoint: store.endpoint, bucket: `${prefix}-other` }, stateDir: 'state/other' }] }),
     };
     await writeFile(file, `${JSON.stringify(raw, null, 2)}\n`);
   }
@@ -66,6 +67,12 @@ describe('sites.create', { timeout: 120_000, skip: SKIP_STORE }, () => {
     const bundleFile = path.join(dir, 'project.bundle');
     await run('git', ['bundle', 'create', '--quiet', bundleFile, 'HEAD'], { cwd: workspace.cwd });
     bundle = (await readFile(bundleFile)).toString('base64');
+    // Site code that release 1 refuses, for the attempts that fail in the last step.
+    await writeFile(workspace.file('site.yaml'), 'version: 1\nnonsense: true\n');
+    const refusedCommit = await workspace.commit('site code with an unknown key');
+    const refusedFile = path.join(dir, 'refused.bundle');
+    await run('git', ['bundle', 'create', '--quiet', refusedFile, 'HEAD'], { cwd: workspace.cwd });
+    refused = { bundle: (await readFile(refusedFile)).toString('base64'), commit: refusedCommit };
   });
   after(async () => {
     for (const bucket of buckets) await deleteTestBucket({ ...store, bucket }).catch(() => {});
@@ -183,6 +190,78 @@ describe('sites.create', { timeout: 120_000, skip: SKIP_STORE }, () => {
       assert.equal(again.state, 'succeeded', JSON.stringify(again.error));
       assert.equal(again.result.releaseOne.state, 'done');
       assert.equal((await core.operations.list({ site: 'half' })).operations.length, 2);
+    } finally {
+      await closeCore(runtime);
+    }
+  });
+
+  const s3 = (site) => createS3Store({ ...store, bucket: `${prefix}-${site}` });
+  const json = async (file) => JSON.parse(await readFile(file, 'utf8'));
+  const noBucket = (error) => error.kind === 'missing_bucket';
+
+  test('code that release 1 refuses, then at once the good code: one bucket is left, bound to this state', async () => {
+    buckets.add(`${prefix}-again`);
+    const { core, runtime } = caller(admin);
+    try {
+      const failed = await createAndWait(core, { site: 'again', code: refused });
+      assert.equal(failed.state, 'failed');
+      assert.equal(failed.error.code, 'CODE_RELEASE_INVALID');
+      await assert.rejects(ensureBucket(s3('again'), { create: false }), noBucket, 'the created bucket is gone');
+      assert.equal((await json(path.join(dir, 'state/again/creation.json'))).bucketCreated, false);
+
+      const done = await createAndWait(core, { site: 'again', code: { bundle, commit } });
+      assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+      assert.equal(done.result.bucketCreated, true);
+      assert.equal((await s3('again').get('refs/live.json')).status, 'ok');
+      const inBucket = JSON.parse((await s3('again').get('site.json')).body.toString());
+      const ofState = await json(path.join(dir, 'state/again/site-binding.json'));
+      assert.equal(inBucket.site, 'again');
+      assert.equal(inBucket.created_at, ofState.created_at, 'the bucket carries the moment of this state');
+    } finally {
+      await closeCore(runtime);
+    }
+  });
+
+  test('a bucket of the operator: a failed attempt removes only its own binding, then goes on', async () => {
+    buckets.add(`${prefix}-given`);
+    await writeConfig({ createBucket: false });
+    const { core, runtime } = caller(admin);
+    try {
+      await ensureBucket(s3('given'), { create: true });
+      await s3('given').putCreateOnly('operator/keep.txt', Buffer.from('kept'), 'text/plain');
+      const failed = await createAndWait(core, { site: 'given', code: refused });
+      assert.equal(failed.state, 'failed');
+      assert.equal((await s3('given').get('operator/keep.txt')).status, 'ok', 'the bucket and its object stay');
+      assert.equal((await s3('given').get('site.json')).status, 'missing', 'the binding of this attempt is gone');
+
+      const done = await createAndWait(core, { site: 'given', code: { bundle, commit } });
+      assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+      assert.equal(done.result.bucketCreated, false);
+      assert.equal((await s3('given').get('operator/keep.txt')).body.toString(), 'kept');
+    } finally {
+      await closeCore(runtime);
+      await writeConfig();
+    }
+  });
+
+  test('a binding another installation wrote into the bucket is never removed by a failed attempt', async () => {
+    buckets.add(`${prefix}-theirs`);
+    const { core, runtime } = caller(admin);
+    try {
+      const failed = await createAndWait(core, { site: 'theirs', code: refused });
+      assert.equal(failed.state, 'failed');
+      // Another installation makes the bucket of that name and binds it to its own state, at another moment.
+      const ours = await json(path.join(dir, 'state/theirs/site-binding.json'));
+      const other = { ...ours, schema: 'site-binding/1', created_at: '2001-01-01T00:00:00.000Z' };
+      await ensureBucket(s3('theirs'), { create: true });
+      await s3('theirs').putCreateOnly('site.json', Buffer.from(JSON.stringify(other)), 'application/json');
+      await s3('theirs').putCreateOnly('pages/keep.txt', Buffer.from('kept'), 'text/plain');
+
+      const again = await createAndWait(core, { site: 'theirs', code: refused });
+      assert.equal(again.state, 'failed');
+      assert.equal((await s3('theirs').get('pages/keep.txt')).status, 'ok');
+      const left = JSON.parse((await s3('theirs').get('site.json')).body.toString());
+      assert.equal(left.created_at, other.created_at);
     } finally {
       await closeCore(runtime);
     }

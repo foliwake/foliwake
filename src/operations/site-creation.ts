@@ -9,13 +9,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { SITE_BINDING_KEY, readSiteBinding, stateBindingPath } from '../sites/binding.js';
+import { SITE_BINDING_KEY, checkBinding, readSiteBinding, readStateBinding } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { ProvisioningError } from '../sites/provisioning.js';
 import { gitEnv } from '../shared/git-env.js';
 import { originAddress, refuseSecretPart } from '../sites/repository.js';
 import { bucketAdmin, bucketClient } from '../store/bucket-admin.js';
 import { ensureBucket, isLocalStore, openStore, removeLocalBucket } from '../store/index.js';
+import type { Store } from '../store/types.js';
 
 const run = promisify(execFile);
 
@@ -27,7 +28,7 @@ export interface CreationRecord {
   /** `registered`: written before the configuration names the site; the work sets the others. */
   state: 'registered' | 'running' | 'failed' | 'done';
   operation: string | null;
-  /** An attempt created the bucket: a later failed attempt may remove it (sticky across attempts). */
+  /** A bucket that this site's attempts made exists now: a failed attempt may remove it, and then notes false. */
   bucketCreated: boolean;
   /** The token of the registration that wrote a `registered` mark: only it may take the mark back. */
   claim?: string;
@@ -52,10 +53,10 @@ export async function readCreation(stateDir: string): Promise<CreationRecord | n
   }
 }
 
-/** Writes the record (a temporary file and a rename: never half a record); `bucketCreated` stays true once set. */
+/** Writes the record (a temporary file and a rename: never half a record); `bucketCreated` stays unless given. */
 export async function writeCreation(stateDir: string, record: Omit<CreationRecord, 'schema' | 'at' | 'bucketCreated'> & { bucketCreated?: boolean }): Promise<void> {
   await mkdir(stateDir, { recursive: true });
-  const bucketCreated = record.bucketCreated === true || (await readCreation(stateDir))?.bucketCreated === true;
+  const bucketCreated = record.bucketCreated ?? (await readCreation(stateDir))?.bucketCreated === true;
   const temp = `${creationFile(stateDir)}.${randomBytes(4).toString('hex')}.tmp`;
   await writeFile(temp, `${JSON.stringify({ schema: 'site-creation/1', ...record, bucketCreated, at: new Date().toISOString() }, null, 2)}\n`);
   await rename(temp, creationFile(stateDir));
@@ -290,21 +291,76 @@ export async function checkoutFromBundle({ codeRoot, bundle, commit, repository 
   }
 }
 
-/** What one failed attempt undoes: its bucket, the state binding, its checkout. The registration and the operation row stay. */
-export async function undoCreation(site: CredentialedSite, { bucketCreated, checkoutMade }: { bucketCreated: boolean; checkoutMade: boolean }): Promise<void> {
-  // Never undo a site that has a live release, whoever made it.
+/**
+ * The bucket of an attempt that brings code, bound at once and before anything else goes in: from here on the
+ * binding says whose bucket it is. A site created without code is bound by its first release, as ever.
+ * `noted`: an earlier attempt noted a bucket of its own; that counts only while the binding is still this state's.
+ * Answers whether a bucket that this site's attempts made is there now.
+ */
+export async function takeBucket(
+  site: CredentialedSite,
+  { create, bind, noted }: { create: boolean; bind: boolean; noted: boolean },
+): Promise<boolean> {
+  const created = await prepareBucket(site, { create });
   const store = openStore(site.store);
-  const live = await store.get('refs/live.json').catch((error: unknown) => ((error as { kind?: string }).kind === 'missing_bucket' ? null : Promise.reject(error)));
-  if (live?.status === 'ok') return;
-  if (bucketCreated) await removeCreatedBucket(site);
-  else if (live) {
-    // A bucket the operator made: only the binding this attempt wrote (a local folder keeps it: it has no
-    // delete, and a retry of this site accepts its own binding, prepareBucket).
-    const binding = await readSiteBinding(store);
-    if (binding?.site === site.id && !isLocalStore(store)) await bucketAdmin(site.store).remove([SITE_BINDING_KEY]);
-  }
-  await rm(stateBindingPath(site.stateDir), { force: true });
+  const own = created || (noted && (await bucketOwner(site, store)) === 'this-state');
+  if (bind) await checkBinding({ store, site, intent: 'init' });
+  return own;
+}
+
+/** Null for a bucket that does not exist; any other failure of a read stays one. */
+function noBucket(error: unknown): null {
+  if ((error as { kind?: string }).kind === 'missing_bucket') return null;
+  throw error;
+}
+
+type BucketOwner = 'this-state' | 'another' | 'nobody';
+
+/**
+ * Whose the bucket is now, whatever the kind of storage: this state's when its binding names this site and
+ * storage and carries the moment of this state's own binding (checkBinding writes them so). Another
+ * installation can use the same site and bucket names; its state was bound at another moment.
+ */
+async function bucketOwner(site: CredentialedSite, store: Pick<Store, 'get'>): Promise<BucketOwner> {
+  const inBucket = await readSiteBinding(store).catch(() => 'unreadable' as const);
+  if (inBucket === null) return 'nobody';
+  if (inBucket === 'unreadable') return 'another';
+  const ofState = await readStateBinding(site.stateDir).catch(() => null);
+  const same = ofState !== null && inBucket.created_at === ofState.created_at;
+  return same && inBucket.site === site.id && inBucket.storage_target === site.storageTarget ? 'this-state' : 'another';
+}
+
+/**
+ * What one failed attempt undoes, outside the site's state folder: a bucket this site's attempts made, or the
+ * binding written into a bucket of the operator, and its checkout. Nothing of a bucket is removed unless its
+ * binding is this state's (bucketOwner), and nothing of a site that is live. Answers whether a bucket that
+ * these attempts made is still there, for the mark.
+ *
+ * The state folder stays the site's own, with the registration, the operation row, what the publisher recorded
+ * of the attempt and the binding of that state. The publisher takes a state without a binding that holds such
+ * records for another installation's, and would refuse the next attempt. With the binding the same request
+ * goes on: it finds no bucket or an empty one, and binds it again.
+ */
+export async function undoCreation(
+  site: CredentialedSite,
+  { bucketCreated, checkoutMade }: { bucketCreated: boolean; checkoutMade: boolean },
+): Promise<boolean> {
+  const store = openStore(site.store);
+  const live = await store.get('refs/live.json').catch(noBucket);
+  // Never undo a site that has a live release, whoever made it.
+  if (live?.status === 'ok') return bucketCreated;
+  const owner = live ? await bucketOwner(site, store) : 'nobody';
+  if (owner === 'this-state') await removeOwn(site, store, bucketCreated);
   if (checkoutMade) await rm(site.codeRoot, { recursive: true, force: true });
+  // A bucket without a binding (an attempt stopped between making and binding it) is kept for the next attempt.
+  return bucketCreated && live !== null && owner === 'nobody';
+}
+
+/** A bucket these attempts made goes whole. In a bucket of the operator only the binding goes, where it can. */
+async function removeOwn(site: CredentialedSite, store: Store, bucketCreated: boolean): Promise<void> {
+  if (bucketCreated) return removeCreatedBucket(site);
+  // A local folder has no delete. Its binding stays, and the next attempt of this state accepts it.
+  if (!isLocalStore(store)) await bucketAdmin(site.store).remove([SITE_BINDING_KEY]);
 }
 
 /**
