@@ -1,9 +1,10 @@
-// The `details` key of a block definition: the block is a native <details>, closed until the reader opens it, and its
-// first field is the <summary>. It needs no JavaScript. The key enters the definition's signature only when it is set,
-// so the signatures of every other block stay as they were.
+// The `details` key of a block definition: the root element of the block is a native <details>, closed until the reader
+// opens it, and its first field is the <summary>. It needs no JavaScript. The fields stay the direct children of the
+// root, as in every block. The key enters the definition's signature only when it is set, so the signatures of every
+// other block stay as they were.
 //
 //   "details": "title"
-import type { Element, ElementContent } from 'hast';
+import type { Element } from 'hast';
 import { elementOf, onLines } from './block-html.js';
 import type { PackField } from './pack.js';
 
@@ -20,7 +21,12 @@ export function detailsOf(raw: unknown, fields: readonly PackField[], at: string
   return {};
 }
 
-/** The rendered fields of a block inside its <details>: the first one is what the reader opens. */
-export function inDetails([summary, ...rest]: readonly Element[]): ElementContent[] {
-  return [elementOf('details', {}, onLines([elementOf('summary', {}, [summary]), ...rest]))];
+/**
+ * The root element of such a block: its first field is the <summary>, which carries the field's name, with the heading
+ * inside. The kit reads a field as its text, so the value is the one a heading field has in any other block.
+ */
+export function disclosure(properties: Element['properties'], [heading, ...rest]: readonly Element[]): Element {
+  const { dataField, ...own } = heading.properties;
+  const summary = elementOf('summary', { dataField }, [elementOf(heading.tagName, own, heading.children)]);
+  return elementOf('details', properties, onLines([summary, ...rest]));
 }

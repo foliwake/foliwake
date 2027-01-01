@@ -272,7 +272,7 @@ Limits (checked by `page check` and when a code release is prepared; a violation
 
 ### 4.1 Common HTML rules
 
-- Component root: `<div data-component="<name>" class="<name>">` (HTML contract 2; contract 1 releases have `<section data-component="<name>" class="<name>">` and are served as recorded). Select by attribute, never by tag. `data-component` is the identity used by the loader and scripts. `class` is a styling convenience with the same value. Names match `^[a-z][a-z0-9-]*$`.
+- Component root: `<div data-component="<name>" class="<name>">` (HTML contract 2; contract 1 releases have `<section data-component="<name>" class="<name>">` and are served as recorded). A site block with `details` has `<details data-component="<name>" class="<name>">` (§4.7). Select by attribute, never by tag. `data-component` is the identity used by the loader and scripts. `class` is a styling convenience with the same value. Names match `^[a-z][a-z0-9-]*$`.
 - Every named field is an element with `data-field="<field>"`. It is a **direct child of its owner**: the component root, or the repeated item.
 - A list field renders as `<div data-field="<list>">`. Its direct children are the repeated items, each marked with the boolean attribute `data-item`. Item fields are direct children of their item.
 - Scripts therefore select a field with `owner.querySelector(':scope > [data-field="x"]')`. That selector cannot match a same-named field in a nested item.
@@ -651,6 +651,24 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
   and a build gate that refuses it for a kit without that kind (and for scripts that import the frozen
   `block-kit-1.js`). No page renders these kinds today, so no page, signature or code release changes.
 - Inline content of fields: text, bold, italic, inline code; links are not supported yet.
+- **`details`, a block that the reader opens (2027-01-01).** An optional key of a definition: `"details": "title"`.
+  It names the first field of the block, a `heading` that occurs exactly once (no `min`, no `max`); anything else is
+  `BLOCKS_PACK_INVALID`. The root element of the block is then a native `<details>`, closed, and that field is its
+  `<summary>`. It opens without JavaScript and without a request.
+
+  ```html
+  <details data-component="answer" class="answer">
+  <summary data-field="title"><h3 [id]>Show the answer</h3></summary>
+  <div data-field="text">
+  <p>More light.</p>
+  </div>
+  </details>
+  ```
+
+  The fields stay direct children of the root, so the block kit reads them as in any block, with the same values.
+  `data-field` of the first one is on the `<summary>`, and the heading inside has the anchor: `ctx.field('title')`
+  gives the `<summary>`. What a script adds to the root is inside the disclosure and hidden while it is closed. The key
+  is in the signature only when set. Deploy order as for `label`: an older engine refuses the key.
 - **Images inside text (2026-11-23).** A `text` paragraph, a `list` item, a `choices` answer, an answer's quote (`itemQuote`) and a `quote` paragraph may hold images among their text: `Лейка ![sign:2.1](images/2.1.png) — главная в саду.` Each goes through the same checks and variants as a body image (§5; missing alt is `CONTENT_IMAGE_ALT_MISSING`), is part of the page's media, and renders as the body's `<img src srcset sizes width height alt>` in place, inside the field's element (`<p data-field="caption">Лейка <img …> — главная в саду.</p>`); diagnostics name the field (`caption`, `options[0].why`). Still refused: an image in a `heading` field (`BLOCKS_INLINE_UNSUPPORTED`: a heading is the block's title and outline entry) and a reference-style image (`![a][ref]`). A paragraph that is exactly one image stays the `image` token, so it binds to an `image` field, never to a `text` field (the binding stays unambiguous). Pages that compiled before are unchanged: such paragraphs were errors. For block code: `fields` reads text (`textContent`), so an image inside text is not in `fields.caption`; read the element (`ctx.field('caption')`) to use it.
 - `image` fields go through the same checks and variants as body images (§5: path, type, size, decoding; missing alt is the warning `CONTENT_IMAGE_ALT_MISSING`, rendered `alt=""`); their variants are part of the page's media and are published with it. The caption is the Markdown image title, rendered as plain text (no Markdown, no HTML); without a title there is no `<figcaption>`.
 - **Heading anchors (blocks-v2 pages only).** A heading whose content ends, in the source, with a space or tab and `{#id}` gets `id="id"` and loses the suffix; this applies to every heading of the page (ATX, also with closing `#`s, and Setext), including heading fields inside blocks. A suffix glued to emphasis or code (`**Title**{#id}`), inside emphasis or inline code, or written with character references or escapes (`&#123;#id}`, `{\\#id}`) stays text. The ID grammar is the answer-ID grammar (a letter, then up to 63 letters, digits, `_`, `-`). `\{#id}` (escaped) and a suffix inside inline code stay text. Errors: `CONTENT_HEADING_ID_INVALID`, `CONTENT_HEADING_ID_DUPLICATE` (one namespace per page; answer IDs are separate, per question), `CONTENT_HEADING_EMPTY` (only an ID). Pages without `authoring: blocks-v2` keep `{#…}` as text.
