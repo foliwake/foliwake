@@ -66,12 +66,13 @@ describe('a fresh installation', () => {
     });
   });
 
-  test('a server that creates sites also offers the command for a project folder', async () => {
+  test('a server that creates sites also offers the commands: for a project folder, and to make one', async () => {
     await withDashboard({ version: 1, addresses, provisioning, sites: [] }, async (page) => {
       const cli = page.getByTestId('first-site-cli');
       await cli.waitFor();
-      assert.match(await cli.innerText(), /foliwake create my-site --create-site/);
-      await cli.getByRole('button', { name: /^Copy the command/ }).waitFor();
+      const text = await cli.innerText();
+      assert.match(text, /foliwake connect\b[\s\S]*foliwake create my-site --create-site/, 'a folder first, then none');
+      assert.equal(await cli.getByRole('button', { name: /^Copy the command/ }).count(), 2);
       assert.equal(await page.getByTestId('project-problems').count(), 0);
     });
   });

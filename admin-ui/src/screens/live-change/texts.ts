@@ -52,6 +52,16 @@ export function codeChangeText(code: RollbackChanges['code']): string {
 /** Whether live already is that version: nothing would change. */
 export const changesNothing = (plan: RollbackChanges): boolean => plan.pages.length === 0 && !plan.code.changes;
 
+/** The question and the button of a change after which live has no page. */
+export const TAKE_OFFLINE = 'Take the site offline';
+
+/** Whether a rollback takes the last pages off live. */
+export const takesOffline = ({ pages, pagesAfter }: Pick<RollbackChanges, 'pages' | 'pagesAfter'>): boolean =>
+  pagesAfter === 0 && pages.some((page) => page.change === 'removed' && !page.shared);
+
+/** Said of a change that leaves no page on live, whatever was there before. */
+export const NO_PAGE_LEFT = 'No page will be live.';
+
 /** The actions of the role table the dashboard gates (src/core/permissions.ts). */
 export type GatedAction = 'release.rollback' | 'publish.live';
 
