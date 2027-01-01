@@ -3,8 +3,10 @@ import { readdir } from 'node:fs/promises';
 
 import path from 'node:path';
 
+import type { KnownFiles } from '../content/known-files.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { buildSite } from '../content/site.js';
+import type { Digest } from '../shared/canonical.js';
 import { createPublishMediaProvider } from '../media/index.js';
 import { pageCacheIn } from '../content/page-cache.js';
 import { phase } from '../observability/timings.js';
@@ -36,6 +38,11 @@ export interface ResolvedContentRoot {
    * it: that is a pin already, and a publication reads it where it is until dispose(). Absent: copied.
    */
   pinWithLinks?: string | null;
+  /**
+   * What the manifests of the root's snapshots say of its files (content/known-files.ts): a publication that is given
+   * it lists no folder and opens no page that did not change. Null or absent: the folders are listed.
+   */
+  known?: KnownFiles | null;
   /** Snapshot-mode sources whose latest sync was not accepted (refuseStalePages()). */
   stale: StaleSource[];
   /**
@@ -72,6 +79,12 @@ export interface ContentRootOptions {
    * cannot be read. Needed outside the single-folder layout.
    */
   publishedPages?: PublishedPagesReader | undefined;
+  /**
+   * Selected snapshots are read where they are (shared/mounts.ts) and not linked file by file. Default: as
+   * `persistIdentity`, so for a preview or a publication. The read-only commands list the folders of the root
+   * themselves, and a listing does not enter a mount: they still get links.
+   */
+  readInPlace?: boolean | undefined;
   now?: () => Date;
 }
 
@@ -127,21 +140,28 @@ export async function readPublishedPages(
   return reader(readStopAt(before)).catch(() => null);
 }
 
+/** The Markdown files of a combined root (absolute), and the digests of those that are pages of a snapshot. */
+interface ScannedFiles {
+  files: readonly string[];
+  digests?: ReadonlyMap<string, Digest> | undefined;
+}
+
 /**
  * Scans the combined pages (front matter and image references, lexically; nothing rendered) and checks them
- * (checkCombinedPages). `files`: the Markdown files of the root. Unchanged pages come from the state directory's page
- * cache.
+ * (checkCombinedPages). Unchanged pages come from the state directory's page cache; one with a digest is not opened
+ * for that.
  */
 export async function scanCombinedPages(
   site: Pick<SourceSite, 'stateDir'>,
   dir: string,
   mapper: PageMapper | null,
-  { included, files }: { included: readonly SourceConfig[]; files: readonly string[] },
+  { included, files, digests }: { included: readonly SourceConfig[] } & ScannedFiles,
 ): Promise<Map<string, string>> {
   const contentRoot = path.join(dir, 'content');
   const media = createPublishMediaProvider({ contentRoot });
   const pageCache = pageCacheIn(site.stateDir, 'source-scan', {});
-  const options = { cwd: dir, contentRoot, media, renderPages: () => false, mapper, pageCache, files };
+  const digestOf = (file: string): Digest | undefined => digests?.get(file);
+  const options = { cwd: dir, contentRoot, media, renderPages: () => false, mapper, pageCache, files, digestOf };
   const scanned = await phase('content.scan', () => buildSite(options));
   return checkCombinedPages(scanned, included);
 }

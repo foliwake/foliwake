@@ -23,7 +23,14 @@ import { channelEntries } from '../operations/channel-entries.js';
 import { type CacheRefresh, readPreviewPin, refreshTimeoutMs, settleCommitted } from '../operations/content-operation.js';
 import { committedFact } from '../operations/delivery.js';
 import { type CommittedOperation, refreshPendingMessage } from '../operations/refresh-message.js';
-import { type ContentRoot, type ProgressHandler, contentFolderRoot, openSiteContentRoot, openSitePublisher } from '../operations/site-content.js';
+import {
+  type ContentRoot,
+  type ProgressHandler,
+  contentFolderRoot,
+  openSiteContentRoot,
+  openSitePublisher,
+  publisherRoot,
+} from '../operations/site-content.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import type { BlockDefinitionWarning } from '../publish/code.js';
 import { UsageError } from './describe-error.js';
@@ -307,9 +314,9 @@ async function runOperation(name: string, { args, options, config }: CommandCont
 }
 
 async function runOperationOn(name: string, { args, options, config }: CommandContext, content: ContentRoot, inputs: SourceInputs | null = null, pinnedBase: string | null | undefined = undefined): Promise<number> {
-  const contentRoot = content.root;
-  const intent = 'use';
-  const { publisher, store } = await phase('publisher.open', () => openSitePublisher({ contentRoot, sourceRoots: content.sourceRoots, pinWithLinks: content.pinWithLinks ?? null, mapper: content.mapper, config, onProgress: progressPrinter(options.json), intent }));
+  const intent = 'use' as const;
+  const opening = { ...publisherRoot(content), config, onProgress: progressPrinter(options.json), intent };
+  const { publisher, store } = await phase('publisher.open', () => openSitePublisher(opening));
   try {
     const context = { publisher, store, config, options };
     switch (name) {

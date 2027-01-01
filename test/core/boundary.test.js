@@ -53,7 +53,7 @@ const LARGE_FILES = {
   'src/sources/identity.ts': 283,
   'src/sources/provenance.ts': 390,
   'src/sources/registry.ts': 307,
-  'src/sources/snapshots.ts': 216,
+  'src/sources/snapshots.ts': 153,
 };
 
 // Files whose longest function is above MAX_FUNCTION_LINES: that function's exact length. Only down.
@@ -107,7 +107,7 @@ const LONGEST_FUNCTIONS = {
   'src/sources/local-markdown/index.ts': 157,
   'src/sources/provenance.ts': 90,
   'src/sources/registry.ts': 109,
-  'src/sources/snapshots.ts': 76,
+  'src/sources/snapshots.ts': 65,
 };
 
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.

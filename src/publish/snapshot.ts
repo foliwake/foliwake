@@ -8,6 +8,9 @@
 // copied (a symlinked image therefore reports CONTENT_IMAGE_NOT_FOUND in a
 // publication even if it works locally).
 //
+// A content root nobody changes, the selected snapshot of a source, is not copied: the private directory holds one
+// link to it (shared/mounts.ts) and it is read where it is. Its paths are those of a copy.
+//
 // Images: a publish media provider over the copy generates every
 // variant; only variant bytes are uploaded, never the original file.
 import { realpath } from 'node:fs/promises';
@@ -28,6 +31,7 @@ import type { EntityBinder } from '../collections/entity-binder.js';
 import { currentVersions, type PageEntities } from '../collections/page-entities.js';
 import type { CompiledReferences } from './compilation-code.js';
 import { type PublishMediaProvider, createPublishMediaProvider } from '../media/index.js';
+import { type KnownFiles, knownReading } from '../content/known-files.js';
 import { pageCacheIn } from '../content/page-cache.js';
 import { type DataSettings, dataCacheContext } from '../files/kinds.js';
 import type { BlobLookup } from '../files/pointed.js';
@@ -35,7 +39,8 @@ import { type PublishDataProvider, createPublishDataProvider } from '../files/pu
 import { imageLimitsOf } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import { phase } from '../observability/timings.js';
-import { UnreadableTree, copyTree, isOutOfHandles, linkTree } from '../shared/copy-tree.js';
+import { UnreadableTree, copyTree, isOutOfHandles } from '../shared/copy-tree.js';
+import { hasMounts, mountFolder } from '../shared/mounts.js';
 import { type PinFolder, createOwnFolder, createPin } from '../shared/pins.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
@@ -91,11 +96,13 @@ export interface PinSnapshotOptions {
    */
   sourceRoots?: readonly string[] | null | undefined;
   /**
-   * F2: a directory on the content root's file system where the pin is built with hard links (an immutable content
-   * root: selected snapshots). A root inside it is a pin already and is read where it is; its maker removes it. null:
-   * copied into the system temp folder.
+   * F2: the folder of pins of an immutable content root (selected snapshots), in the site's state: the root is
+   * mounted in a pin there and read where it is. A root inside it is a pin already; its maker removes it. null: a
+   * folder that may change, copied into the system temp folder.
    */
   pinWithLinks?: string | null | undefined;
+  /** What is known of an immutable root's files (content/known-files.ts); null or absent: its folders are listed. */
+  known?: KnownFiles | null | undefined;
   /** The path mappings of the content root's sources (buildSite `mapper`); absent: none. */
   mapper?: PageMapper | null | undefined;
   /** The site's variant cache (`<stateDir>/cache/media`); absent: every variant is encoded. */
@@ -221,8 +228,8 @@ interface Pin {
 }
 
 /**
- * The pin's private directory: for an immutable content root (links) in the folder of pins beside it, in the site's
- * state; for a copy a folder of its own in the system's folder for temporary files.
+ * The pin's private directory: for an immutable content root (a mount) in the folder of pins, in the site's state;
+ * for a copy a folder of its own in the system's folder for temporary files.
  */
 const pinDirectory = (pinWithLinks: string | null): Promise<PinFolder> =>
   pinWithLinks === null ? createOwnFolder('content-snapshot-') : createPin(pinWithLinks, 'content-snapshot-');
@@ -240,10 +247,11 @@ function pinnedName({ cwd, contentRoot, pinWithLinks = null }: PinSnapshotOption
 
 /**
  * Whether the content root is a pin already: where pins are made there is nothing but private directories, each of one
- * operation (sources/snapshots.ts resolveContentRoot, a site with several sources).
+ * operation (sources/snapshots.ts resolveContentRoot, a site with several sources). So is a root that holds mounts of
+ * this process: they are only made in such a directory, and a copy of it would leave them out.
  */
 const isPinned = ({ contentRoot, pinWithLinks = null }: PinSnapshotOptions): boolean =>
-  pinWithLinks !== null && isInside(pinWithLinks, contentRoot);
+  (pinWithLinks !== null && isInside(pinWithLinks, contentRoot)) || hasMounts(contentRoot);
 
 const CONTENT_MISSING =
   'The content folder, or a part of it, is gone or cannot be read, so its pages could not be taken. Put it back or ' +
@@ -256,17 +264,17 @@ function contentMissing(cause: unknown): never {
   throw new PublishError('PUBLISH_CONTENT_MISSING', CONTENT_MISSING, { cause });
 }
 
-// The content root copied (or linked) into a pin directory of its own; one that is a pin is read where it is, and
-// whoever made it removes it.
+// The content root copied, or mounted when nobody changes it, in a pin directory of its own; one that is a pin is
+// read where it is, and whoever made it removes it.
 async function pinContentRoot(options: PinSnapshotOptions): Promise<Pin> {
   const { contentRoot, pinWithLinks = null } = options;
   const from = await realpath(contentRoot).catch(contentMissing);
   if (isPinned(options)) return { dir: path.dirname(contentRoot), root: contentRoot, remove: async () => {} };
   const { dir, remove } = await pinDirectory(pinWithLinks);
   const root = path.join(dir, pinnedName(options));
-  const copy = pinWithLinks ? linkTree : copyTree;
+  const place: (from: string, to: string) => Promise<unknown> = pinWithLinks ? mountFolder : copyTree;
   try {
-    await phase('content.copy', () => copy(from, root));
+    await phase('content.copy', () => place(from, root));
   } catch (error) {
     await remove();
     if (error instanceof UnreadableTree) contentMissing(error);
@@ -299,6 +307,7 @@ function buildPinnedSite(dir: string, snapshotRoot: string, pinned: PinnedFiles,
       media: pinned.media,
       renderPages: selected ? ({ id }) => id !== null && selected.has(id) : undefined,
       ...compiledWith(options),
+      ...knownReading(snapshotRoot, options.known),
       mapper,
       sourceRoots,
       ...(imageLoading === undefined ? {} : { imageLoading }),

@@ -1,13 +1,15 @@
 // How much a piece of work looks at, in numbers that are the same on every machine: members of lists visited, rows
 // read from the state database, characters of JSON parsed and written, requests and bytes of the store, and folders
-// listed, the names they gave and files copied or linked. Time says little on a shared runner; a search through all
-// pages for each page shows in the first number at once, and a folder listed for each of its files in the names.
+// listed, the names they gave, files copied or linked, files opened and folders mounted. Time says little on a shared
+// runner; a search through all pages for each page shows in the first number at once, and a folder listed for each of
+// its files in the names.
 //
 // The built-in functions that walk a list are replaced while the work runs, so this is for tests and measurements in
 // a process of their own. A search counts what it compared: from where it was told to begin to what it found. Counted
 // too is what a loop (`for...of`), a spread or a constructor takes from an array, a Map or a Set. Not seen: a loop by
 // index or by `for...in`, the comparisons of a sort (a sort counts as one walk), copies such as `slice` or `toSorted`,
-// joins, searches in text or typed arrays, and work inside Node.js (`rm` lists what it removes).
+// joins, searches in text or typed arrays, work inside Node.js (`rm` lists what it removes), and files read through a
+// stream or a synchronous call.
 //
 // The counter's own code takes no array apart (`[first] = list`) and loops by index: that would count itself.
 import fs from 'node:fs/promises';
@@ -159,10 +161,15 @@ function countFiles(work) {
     work.listed += names.length;
   });
   const placed = notingAnswer(() => (work.placed += 1));
+  /** Counted when it is asked for, also when the file is not there: the file system was asked. */
+  const opened = noting(() => (work.opened += 1));
   return [
     () => replace(fs, 'readdir', listed),
     () => replace(fs, 'copyFile', placed),
     () => replace(fs, 'link', placed),
+    () => replace(fs, 'readFile', opened),
+    () => replace(fs, 'open', opened),
+    () => replace(fs, 'symlink', notingAnswer(() => (work.mounted += 1))),
   ];
 }
 
@@ -248,6 +255,10 @@ const NOTHING = {
   listings: 0,
   listed: 0,
   placed: 0,
+  /** Files asked for to read, whole or by a handle. */
+  opened: 0,
+  /** Folders put into a place by one symbolic link. */
+  mounted: 0,
 };
 
 /**

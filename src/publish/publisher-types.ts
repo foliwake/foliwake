@@ -6,6 +6,7 @@ import type { CollectionReading } from '../collections/reading.js';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { Diagnostic } from '../content/diagnostics.js';
+import type { KnownFiles } from '../content/known-files.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { FileCeilings } from '../files/size-limits.js';
@@ -87,6 +88,8 @@ export interface PublisherOptions {
   sourceRoots?: readonly string[] | null;
   /** F2: a directory on the content root's file system where the pin is built with hard links (an immutable content root: selected snapshots); null: copied into the system temp folder. */
   pinWithLinks?: string | null;
+  /** What is known of an immutable content root's files (src/content/known-files.ts); absent: it is listed. */
+  known?: KnownFiles | null;
   /** The path mappings of the content root's sources (src/publish/snapshot.ts `mapper`); absent: none. */
   mapper?: PageMapper | null;
   /** The plugins of the site's sources: some cannot have `blocks-v3` as the default dialect. */

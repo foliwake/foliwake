@@ -6,7 +6,7 @@
 // Markdown that fed that release — the connector-produced Markdown for Drupal and Google
 // Docs — and stays pinned until the preview is updated. No real Drupal, Google or bucket.
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -39,14 +39,15 @@ function request(port, pathname) {
   });
 }
 
-// Markdown files of a directory tree whose front matter `path:` is a page path → bytes.
+// Markdown files of a directory tree whose front matter `path:` is a page path → bytes. A folder of the tree may be
+// a snapshot read where it is: a link to its folder, entered like any other.
 async function markdownByPath(root) {
   const out = new Map();
   async function walk(dir) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(file);
-      else if (entry.name.endsWith('.md')) {
+    for (const name of await readdir(dir)) {
+      const file = path.join(dir, name);
+      if ((await stat(file)).isDirectory()) await walk(file);
+      else if (name.endsWith('.md')) {
         const bytes = await readFile(file);
         const match = /^path: (\S+)$/m.exec(bytes.toString('utf8'));
         if (match) out.set(match[1], { bytes, file: path.relative(root, file) });

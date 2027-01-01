@@ -41,7 +41,16 @@ import * as timings from '../observability/timings.js';
 /** Where the content root is and how its pages are pinned: fixed for one publisher. */
 export type PinSettings = Pick<
   PinSnapshotOptions,
-  'cwd' | 'contentRoot' | 'sourceRoots' | 'pinWithLinks' | 'mapper' | 'imageResize' | 'imageLoading' | 'data' | 'blobs'
+  | 'cwd'
+  | 'contentRoot'
+  | 'sourceRoots'
+  | 'pinWithLinks'
+  | 'known'
+  | 'mapper'
+  | 'imageResize'
+  | 'imageLoading'
+  | 'data'
+  | 'blobs'
 > & {
   /** The state database: its directory holds the media variant cache. */
   dbPath: string;

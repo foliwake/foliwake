@@ -131,7 +131,8 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
   const { assets, deliveryCeiling } = settings;
   const pinImages = { imageResize, imageLoading };
   const blobs = storeBlobs(core.store, settings.verifyExisting ?? false);
-  const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data, blobs };
+  const pinned = { cwd, contentRoot: root, sourceRoots, pinWithLinks, known: settings.known };
+  const pinSettings = { ...pinned, mapper, dbPath, ...pinImages, data, blobs };
   const pinWith = { ...pinSettings, collections, assets, deliveryCeiling };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);

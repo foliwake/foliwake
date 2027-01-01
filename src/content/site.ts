@@ -12,7 +12,9 @@ import { type SourceRead, readSource } from './page-source.js';
 import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
+import type { Digest } from '../shared/canonical.js';
 import { FolderNames } from '../shared/folder-names.js';
+import { mountedAt } from '../shared/mounts.js';
 import { artRootOf } from './art-keys.js';
 import type { DataSettings } from '../files/kinds.js';
 import { imageLimitsOf } from '../files/size-limits.js';
@@ -71,6 +73,11 @@ export interface BuildSiteOptions {
   files?: readonly string[] | undefined;
   /** The pages by their absolute file, as they were read already: no folder is listed and no page is read again. */
   reading?: PagesRead | undefined;
+  /**
+   * The digest of a page file (absolute) whose bytes cannot change, when it is known: a file of a snapshot, by its
+   * manifest. With a page cache, such a page is opened only when the cache does not have it. Absent: each is read.
+   */
+  digestOf?: ((absoluteFile: string) => Digest | undefined) | undefined;
 }
 
 export type PagesRead = ReadonlyMap<string, SourceRead>;
@@ -86,7 +93,10 @@ function errorCode(error: unknown): string | undefined {
   return error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
 }
 
-/** Every `*.md` file below `root`, skipping names that start with `.`. */
+/**
+ * Every `*.md` file below `root`, skipping names that start with `.`. A folder that is a snapshot read where it is
+ * (shared/mounts.ts) is listed as a folder; any other link is passed over.
+ */
 async function listMarkdownFiles(root: string): Promise<string[]> {
   const found: string[] = [];
   const walk = async (directory: string): Promise<void> => {
@@ -94,7 +104,7 @@ async function listMarkdownFiles(root: string): Promise<string[]> {
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue;
       const absolute = path.join(directory, entry.name);
-      if (entry.isDirectory()) await walk(absolute);
+      if (entry.isDirectory() || mountedAt(absolute) !== undefined) await walk(absolute);
       else if (entry.isFile() && entry.name.endsWith('.md')) found.push(absolute);
     }
   };
@@ -221,13 +231,18 @@ function defaultMediaProvider(cwd: string, root: string, data: DataSettings | nu
   return createLocalMediaProvider({ contentRoot: root, cacheDir, limits: imageLimitsOf(data) });
 }
 
-function processFile(cache: PageCache | null, options: ProcessPageOptions): Promise<ProcessedPage> {
+type DigestOf = BuildSiteOptions['digestOf'];
+
+function processFile(cache: PageCache | null, digestOf: DigestOf, options: ProcessPageOptions): Promise<ProcessedPage> {
   if (!cache) return processPage(options);
   const { cwd, contentRoot, absoluteFile, renderPages } = options;
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
   const artRoot = toPosix(path.relative(contentRoot, options.artRoot ?? contentRoot));
-  const input = { absoluteFile, contentRoot, file, source, mapping: options.mapping ?? null, renderPages, artRoot };
+  const place = { absoluteFile, contentRoot, file, source, artRoot };
+  // A page that was read already for this build is compiled from that reading: its digest is of those bytes.
+  const digest = options.sourceRead === undefined ? digestOf?.(absoluteFile) : undefined;
+  const input = { ...place, mapping: options.mapping ?? null, renderPages, digest };
   return cachedPage(cache, input, () => processPage(options));
 }
 
@@ -265,10 +280,13 @@ async function eachFile(files: readonly string[], process: (file: string) => Pro
 
 type CompileFile = (file: string, assets: PageAssets | null, sourceRead?: SourceRead) => Promise<ProcessedPage>;
 
+/** What every file of a build is compiled with; `digestOf` is for the page cache alone. */
+type CompiledSite = Omit<Parameters<typeof fileOptions>[0], 'assets'> & { digestOf: DigestOf };
+
 const compilerOf =
-  (cache: PageCache | null, site: Omit<Parameters<typeof fileOptions>[0], 'assets'>): CompileFile =>
+  (cache: PageCache | null, { digestOf, ...site }: CompiledSite): CompileFile =>
   (file, assets, sourceRead) =>
-    processFile(cache, fileOptions({ ...site, assets, sourceRead }, file));
+    processFile(cache, digestOf, fileOptions({ ...site, assets, sourceRead }, file));
 
 /**
  * The pages of a build. Who has to be told all item names at once (PageAssets.prepare) needs them before a page is laid
@@ -304,7 +322,7 @@ const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.so
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null, reading, files: listed, pageImage,
+  assets = null, reading, files: listed, pageImage, digestOf,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -332,7 +350,7 @@ export async function buildSite({
     return { pages: [], diagnostics: [diagnostic] };
   }
 
-  const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
+  const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots, digestOf };
   const compile = { siteBlocks, templates, authoringDefault, imageLoading, pageImage, references };
   const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...fileChecks(root, data, dataProvider) });
   const entries = (await pagesOf(files, assets, compileFile, reading)).sort(bySource);

@@ -5,7 +5,14 @@ import type { Publisher, PublishProgress } from '../publish/index.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { refusePublishedPathClashes, refuseStalePages } from '../sources/snapshots.js';
 import { retryBusy } from './busy.js';
-import { type ContentRoot, contentFolderRoot, fixedRoot, openSiteContentRoot, openSitePublisher } from './site-content.js';
+import {
+  type ContentRoot,
+  contentFolderRoot,
+  fixedRoot,
+  openSiteContentRoot,
+  openSitePublisher,
+  publisherRoot,
+} from './site-content.js';
 import { type SourceInputs, pinWithInputs } from './source-inputs.js';
 
 export interface OpenedSitePublisher {
@@ -31,7 +38,8 @@ export async function openPublisherFor(config: CredentialedSite, { content, cont
   try {
     const { warnings } = content === 'none' ? { warnings: [] } : refuseStalePages({ stale: root.stale, requested: null, state: root.identity, useSelected: [], channel: 'preview', notReread: root.notReread });
     if (content !== 'none') refusePublishedPathClashes(root, null, 'preview');
-    const { publisher } = await retryBusy(() => openSitePublisher({ config, contentRoot: root.root, sourceRoots: root.sourceRoots, pinWithLinks: root.pinWithLinks ?? null, mapper: root.mapper, onProgress, intent: 'use' }));
+    const opening = { config, ...publisherRoot(root), onProgress, intent: 'use' as const };
+    const { publisher } = await retryBusy(() => openSitePublisher(opening));
     return {
       publisher,
       inputs,

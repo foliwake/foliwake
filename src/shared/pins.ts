@@ -15,6 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { forgetMounts } from './mounts.js';
+
 const OWNER = '.owner';
 
 export type PinKind = 'combined-' | 'content-snapshot-';
@@ -84,9 +86,13 @@ async function removeAbandoned(parent: string): Promise<void> {
   }
 }
 
-/** The pin removed, then its owner file, then the lock: until the last file is gone it is in use. */
+/**
+ * The pin removed, then its owner file, then the lock: until the last file is gone it is in use. A mount in it
+ * (mounts.ts) goes as the link it is: the removal follows no link, so the folder behind it stays.
+ */
 async function removePin(dir: string): Promise<void> {
   try {
+    forgetMounts(dir);
     await rm(dir, { recursive: true, force: true });
     await rm(`${dir}${OWNER}`, { force: true });
   } finally {

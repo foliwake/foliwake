@@ -3,7 +3,9 @@
 // site-level check (duplicate IDs and paths, link targets) over all pages: only processPage is skipped.
 //
 // What a cached result depends on, and how each is checked:
-// - the page file: the digest of its bytes is part of the key (the file is read; parsing is the cost);
+// - the page file: the digest of its bytes is part of the key. The file is read for it, unless the caller knows the
+//   digest already (CachedPageInput `digest`: a file of a snapshot, by its manifest): then an unchanged page is not
+//   opened at all;
 // - its path (`file`, `source`) and its source path mapping: part of the key;
 // - the engine build and the compile context (code release, dialect, soft checks…): `context`;
 // - a rendered page's images: the digest of each (PageCache.digestOf) must equal the recorded one;
@@ -22,7 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
-import { digestBytes, sha256Hex } from '../shared/canonical.js';
+import { type Digest, digestBytes, sha256Hex } from '../shared/canonical.js';
 import { engineIdentity } from '../shared/engine-identity.js';
 import { DATA_NOT_ALLOWED } from './data-not-allowed.js';
 import { pageDataDependencies } from './page-data-inputs.js';
@@ -77,6 +79,8 @@ export interface CachedPageInput {
   renderPages: RenderPagesFilter | undefined;
   /** Where the page's art keys resolve (page.ts `artRoot`), content-root-relative; '' or absent: the content root. */
   artRoot?: string | undefined;
+  /** The digest of the file's bytes when it is known without reading it; absent: the file is read. */
+  digest?: Digest | undefined;
 }
 
 /**
@@ -111,13 +115,9 @@ export async function cachedPage(
   input: CachedPageInput,
   compute: () => Promise<ProcessedPage>,
 ): Promise<ProcessedPage> {
-  let bytes: Buffer;
-  try {
-    bytes = await readFile(input.absoluteFile);
-  } catch {
-    return compute(); // processPage reports why it cannot be read
-  }
-  const key = entryKey(cache, input, bytes);
+  const digest = input.digest ?? (await digestOfFile(input.absoluteFile));
+  if (digest === null) return compute(); // processPage reports why it cannot be read
+  const key = entryKey(cache, input, digest);
   const entry = await readEntry(cache, key);
   if (entry && isFresh(cache, input, entry) && (await hasSameAssets(cache, entry))) {
     if (Date.now() - entry.at > REFRESH_AFTER_MS) await touch(cache, key);
@@ -128,8 +128,13 @@ export async function cachedPage(
   return page;
 }
 
-function entryKey(cache: PageCache, input: CachedPageInput, bytes: Buffer): string {
-  const parts = [SCHEMA, cache.context, input.file, input.source, input.mapping, digestBytes(bytes)];
+/** The digest of the file as it is now; null when it cannot be read. */
+function digestOfFile(file: string): Promise<Digest | null> {
+  return readFile(file).then(digestBytes, () => null);
+}
+
+function entryKey(cache: PageCache, input: CachedPageInput, digest: Digest): string {
+  const parts = [SCHEMA, cache.context, input.file, input.source, input.mapping, digest];
   // Only a page below a source folder of a combined root adds its art root: the other keys stay as they were.
   if (input.artRoot) parts.push(input.artRoot);
   return sha256Hex(JSON.stringify(parts));
