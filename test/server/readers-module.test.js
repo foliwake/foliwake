@@ -13,10 +13,14 @@ import { startOriginSet } from '../../dist/server/one-port/origins.js';
 import { loadReaders } from '../../dist/server/one-port/readers.js';
 import { SettingsError, serverSettings } from '../../dist/server/one-port/settings.js';
 import { servedSite } from '../../dist/server/origin-sites.js';
+import { writeSites } from '../../dist/sites/site-writes.js';
+import { serverDatabaseFile } from '../../dist/sites/store/open.js';
+import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
 import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { SECRETS, clubSite, preview, reviewed, write } from '../publish/club-site.js';
 import { request } from '../publish/delivery-origins.js';
 import { cleanupAll } from '../publish/helpers.js';
+import { ensureOrganizations } from '../sites/sites-database-helpers.js';
 
 const ADDRESSES = ['/quiz', '/quiz.plain.html'];
 const HOST = 'club.localhost';
@@ -90,24 +94,37 @@ test('each site gets one provider, which stays the same until the server restart
   assert.deepEqual(made, ['club', 'other', 'ordinary']);
 });
 
-/** A server's configuration whose one site has the club's releases in a local folder. */
-async function configuredClub(t) {
+/** The folder of a server, and `storageOf`: a bucket in it with the club's releases, where the quiz page is live. */
+async function clubServer(t) {
   const club = await clubSite(t);
   await write(club, {});
   await reviewed(club, await preview(club));
   const folder = await mkdtemp(path.join(dir, 'server-'));
-  const storage = { endpoint: pathToFileURL(path.join(folder, 'storage')).href, bucket: 'club' };
-  const store = openStore({ ...storage, region: 'us-east-1', accessKeyId: 'x', secretAccessKey: 'x' });
-  await ensureBucket(store);
-  for (const key of club.store.keys()) {
-    const { body, contentType } = await club.store.get(key);
-    await store.putCreateOnly(key, body, contentType);
-  }
+  const storageOf = async (bucket) => {
+    const storage = { endpoint: pathToFileURL(path.join(folder, 'storage')).href, bucket };
+    const store = openStore({ ...storage, region: 'us-east-1', accessKeyId: 'x', secretAccessKey: 'x' });
+    await ensureBucket(store);
+    for (const key of club.store.keys()) {
+      const { body, contentType } = await club.store.get(key);
+      await store.putCreateOnly(key, body, contentType);
+    }
+    return storage;
+  };
+  return { storageOf, configFile: path.join(folder, 'foliwake.config.json') };
+}
+
+/** The entry of a site with these releases. */
+function siteOn(storage, id, host) {
   const source = { id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } };
   const code = { root: './club', repository: null };
-  const hosts = { liveHosts: [HOST], previewBaseHost: `preview.${HOST}` };
-  const site = { id: 'local', code, sources: [source], stateDir: './state', storage, ...hosts };
-  const configFile = path.join(folder, 'foliwake.config.json');
+  const hosts = { liveHosts: [host], previewBaseHost: `preview.${host}` };
+  return { id, code, sources: [source], stateDir: `./state-${id}`, storage, ...hosts };
+}
+
+/** A server's configuration whose one site has the club's releases. */
+async function configuredClub(t) {
+  const { storageOf, configFile } = await clubServer(t);
+  const site = siteOn(await storageOf('club'), 'local', HOST);
   await writeFile(configFile, JSON.stringify({ version: 1, sites: [site] }));
   return configFile;
 }
@@ -141,6 +158,85 @@ test('the live sites of `foliwake server` ask the module; its previews do not', 
       origins.close();
     }
   }
+});
+
+async function until(check, what) {
+  const end = Date.now() + 20_000;
+  while (!(await check())) {
+    assert.ok(Date.now() < end, `timed out: ${what()}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+const KEEPERS = `
+export const made = [];
+export default (siteId) => {
+  made.push(siteId);
+  if (siteId === 'broken') return {};
+  const validUntil = Date.now() + 3_600_000;
+  const member = { kind: 'session', state: 'signed-in', rights: ['club.read'], validUntil };
+  const guest = { kind: 'session', state: 'guest', rights: [], validUntil: null };
+  return { read: async ({ site, headers }) => (headers.cookie === 'sid=' + site ? member : guest) };
+};
+`;
+
+/** A server whose sites are in its database: `add` writes one as the dashboard does, while the server runs. */
+async function runningServer(t, readersFile) {
+  const { storageOf, configFile } = await clubServer(t);
+  await writeFile(configFile, JSON.stringify({ version: 1, siteStore: { kind: 'sqlite' } }));
+  await ensureOrganizations(serverDatabaseFile(configFile), ['default']);
+  const sites = new SqliteSiteStore(serverDatabaseFile(configFile));
+  t.after(() => sites.close());
+  const add = async (id, host) => {
+    const writes = [{ id, entry: siteOn(await storageOf(id), id, host), expect: { absent: true } }];
+    return writeSites({ configFile, store: sites, writes, actor: 'test', action: 'create', env: {} });
+  };
+  const logged = [];
+  const origins = await startOriginSet({ configFile, log: (line) => logged.push(line), readersFile });
+  const server = http.createServer((req, res) => origins.live(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    origins.close();
+  });
+  const ask = (Host, Cookie) => request(server.address().port, '/quiz', { headers: { Host, Cookie } });
+  const said = (pattern) =>
+    until(
+      () => pattern.test(logged.join('\n')),
+      () => `${pattern} in ${logged.join('\n')}`,
+    );
+  return { add, ask, said };
+}
+
+test('a site added to a running server gets its provider; a list with an unusable one is not served', async (t) => {
+  const file = await moduleOf(KEEPERS);
+  const { add, ask, said } = await runningServer(t, file);
+  const isFull = async (host, cookie) => {
+    const { status, text } = await ask(host, cookie);
+    assert.equal(status, 200, host);
+    return SECRETS.some((secret) => text.includes(secret));
+  };
+  await add('first', 'first.localhost');
+  await said(/now serving revision \d+: first$/m);
+  assert.equal(await isFull('first.localhost', 'sid=first'), true);
+
+  await add('second', 'second.localhost');
+  await said(/now serving revision \d+: first, second$/m);
+  const asBefore = async () => {
+    for (const site of ['first', 'second']) {
+      const other = site === 'first' ? 'second' : 'first';
+      assert.equal(await isFull(`${site}.localhost`, `sid=${site}`), true, site);
+      assert.equal(await isFull(`${site}.localhost`, `sid=${other}`), false, 'a session of the other site');
+    }
+  };
+  await asBefore();
+
+  await add('broken', 'broken.localhost');
+  await said(/is not served \(FOLIWAKE_READERS: .* or null, for broken\.\); the previous sites stay\./);
+  assert.equal((await ask('broken.localhost', 'sid=broken')).status, 404);
+  await asBefore();
+  const { made } = await import(pathToFileURL(file).href);
+  assert.deepEqual(made, ['first', 'second', 'broken'], 'a site keeps its provider when the list is replaced');
 });
 
 test('a server does not start on a module that gives its site no provider it can use', async (t) => {

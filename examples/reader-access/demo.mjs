@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 
-import { demoContainer, ensureImage } from './container.mjs';
+import { buildImage, demoContainer } from './container.mjs';
 import { COOKIE } from './readers/shared.mjs';
 import { publishFirst } from './site-steps.mjs';
 
@@ -20,8 +20,8 @@ const DEMO = demoContainer({ name: 'reader-access-demo', port: PORT });
 const LINK_MS = 120_000;
 
 async function up(container) {
-  ensureImage();
   if (container.exists()) throw new Error('The demonstration is already there. Remove it first: demo.mjs down');
+  buildImage(container.name);
   container.fillVolume();
   container.start();
   await container.waitReady();
@@ -75,6 +75,7 @@ async function check() {
   try {
     await up(container);
     await runChecks(container, PAGE);
+    console.log(`All checks passed. The engine was built from ${container.revision()}.`);
   } finally {
     container.remove();
   }
@@ -83,7 +84,8 @@ async function check() {
 const COMMANDS = {
   async up() {
     await up(DEMO);
-    console.log(`The page:      ${DEMO.origin}${PAGE}
+    console.log(`The engine:    built from ${DEMO.revision()}
+The page:      ${DEMO.origin}${PAGE}
 As a member:   node examples/reader-access/demo.mjs role member
 As an author:  ${DEMO.previewOrigin}${PAGE}
                user: preview, password: ${DEMO.previewPassword}

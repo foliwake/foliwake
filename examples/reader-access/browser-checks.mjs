@@ -6,6 +6,9 @@ import { chromium } from 'playwright-core';
 
 import { COOKIE } from './readers/shared.mjs';
 
+/** How long a request that a click might cause has to show itself. */
+const QUIET_MS = 1000;
+
 async function openPage(browser, { origin, page, session, javaScriptEnabled }) {
   const context = await browser.newContext({ javaScriptEnabled });
   await context.addCookies([{ name: COOKIE, value: session, url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -33,6 +36,7 @@ export async function browserChecks({ origin }, { page, member, closed }) {
         await blocks.nth(n).locator('summary').click();
         assert.equal(await text.isVisible(), true);
       }
+      await tab.waitForTimeout(QUIET_MS);
       assert.equal(requests.length, before, 'opening a block asks the server for nothing');
       assert.equal(await tab.evaluate(() => document.cookie).catch(() => ''), '', 'no script can read the session');
       await context.close();
