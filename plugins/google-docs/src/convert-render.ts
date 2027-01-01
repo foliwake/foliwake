@@ -1,6 +1,5 @@
 // The Markdown of a paragraph's inline segments: author text escaped, style runs merged into emphasis, links
 // grouped, code spans, and the check that the emphasis can be written in Markdown at all. Pure: no I/O.
-import { accessMarkProblems } from './access-mark.js';
 import { hardBreaks, spaceAround, trimmedLines } from './blanks.js';
 import type { RenderProblem, RenderSegment } from './convert-types.js';
 
@@ -70,7 +69,7 @@ export function renderSegments(
   segments: RenderSegment[],
   heading: boolean,
 ): { text: string; problems: RenderProblem[] } {
-  const problems: RenderProblem[] = accessMarkProblems(segments);
+  const problems: RenderProblem[] = [];
   const merged = mergedSegments(segments);
   let out = '';
   for (let i = 0; i < merged.length;) {

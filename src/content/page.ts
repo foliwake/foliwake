@@ -17,7 +17,7 @@ import type { PageReferenceUse, PageReferences } from './reference-resolve.js';
 import { type Diagnostic, sortDiagnostics } from './diagnostics.js';
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
-import type { MappedValues, PageMapping } from './page-mapping.js';
+import { type MappedValues, type PageMapping, isConvertedPage } from './page-mapping.js';
 import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
 import { compilePageBody } from './page-versions.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
@@ -250,7 +250,7 @@ export async function processPage({
   }
 
   await compilePageBody(
-    { tree, text, dialect, frontMatter, result, index, file, report, diagnostics },
+    { tree, text, dialect, frontMatter, result, index, file, isConverted: isConvertedPage(mapping), report, diagnostics },
     { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, imageLoading, references, artRoot, data,
       assets, pageImage, names, readers },
   );

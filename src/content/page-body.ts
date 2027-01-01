@@ -38,6 +38,8 @@ export interface ReadPage {
   result: PageResult;
   index: PageIndex;
   file: string;
+  /** Whether its source made the page of a document (page-mapping.ts). */
+  isConverted: boolean;
   report: Report;
   diagnostics: Diagnostic[];
 }
