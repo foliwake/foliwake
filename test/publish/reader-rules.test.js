@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { channel, sameEntry } from '../../dist/admin/release.js';
 import { readSide } from '../../dist/core/pages/release-sides.js';
 import { HistoryService } from '../../dist/history/origin.js';
-import { publicObjects, readEntry } from '../../dist/inspect/entry-objects.js';
+import { storedObjects, readEntry } from '../../dist/inspect/entry-objects.js';
 import { renderingOf } from '../../dist/inspect/entry-rendering.js';
 import { finishTargetStep } from '../../dist/integration/worker-target.js';
 import { isMovedKey } from '../../dist/operations/storage-move/records.js';
@@ -65,6 +65,8 @@ test('an ordinary entry keeps its digest and its objects; `full` adds the right 
   assert.ok(keys.every(isMovedKey), 'a storage move takes both along');
 });
 
+const WRONG_RIGHTS = [1, '', 'Club.Read', '!club.read', 'club..read'].map((right) => ({ right, body: FULL }));
+
 test('the inspection reads both bodies, has the same digest, and finds a damaged `full`', () => {
   const closed = entry('quiz', { right: CLUB });
   const work = renderingOf(closed, 2);
@@ -73,12 +75,12 @@ test('the inspection reads both bodies, has the same digest, and finds a damaged
   assert.equal(step.value, entryDigest(closed, 2));
 
   assert.equal(readEntry(closed).status, 'known');
-  const bodies = [...publicObjects(closed, 'live')].filter(({ role }) => role === 'body');
+  const bodies = [...storedObjects(closed, 'live')].filter(({ role }) => role === 'body');
   assert.deepEqual(
     bodies.map(({ target }) => target.key),
     [`blobs/sha256/${'a'.repeat(64)}`, `blobs/sha256/${'b'.repeat(64)}`],
   );
-  for (const full of [null, {}, { right: CLUB }, { right: CLUB, body: 'x' }, { right: 1, body: FULL }]) {
+  for (const full of [null, {}, { right: CLUB }, { right: CLUB, body: 'x' }, ...WRONG_RIGHTS]) {
     assert.equal(readEntry({ ...closed, full }).status, 'unreadable', JSON.stringify(full));
   }
 });
