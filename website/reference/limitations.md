@@ -187,13 +187,14 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   in front of your server. Clear it yourself after the publication. In a cache that Foliwake clears, the copy is gone when
   the purge of the publication is done.
 - **A rollback to a release from before the marks opens the old text again**, without a question.
-- On a site with `readers` the text of a page cannot hold a mark as it is: write `\{access=…}`, inline code or a closed
-  code fence. In a Google Docs document a line with a mark is refused; only a lesson of a
-  Drive folder can show one, in a monospaced font.
+- **A site with `readers` cannot show a mark in code**, not in a closed code fence either: `{access=…}` stops the page.
+  Write `\{access=…}` outside code.
+- **Not every mistake in a mark is found.** With unusual letters, brackets or signs, or formatting in both words, the
+  page shows the mark and its block. Look at the preview with `?version=public` before you publish.
 - Only blocks can be closed: no whole page, no section, and no page that is the header or footer of others.
 - A site has one right. Two memberships with different content are not possible.
-- They work on `blocks-v3` pages in Markdown. A Google Docs document, Drupal and components in YAML cannot have them, and
-  the page review in Drupal refuses a page that does.
+- They work on `blocks-v3` pages in Markdown. A Google Docs document, Drupal and components in YAML cannot have them: a
+  mark typed there stops the page. The page review in Drupal refuses a page that does.
 - A page with closed blocks cannot use files of the [media catalog](/guide/media), data files, collections or reference
   links (`ACCESS_UNSUPPORTED`). Take pictures from the content folder, or put the closed blocks on another page.
 - `foliwake dev` on your own files, the author extension and website history show the public version only. Look at a
@@ -205,7 +206,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - An app that embeds your pages gets the public version, unless it sends the reader's own cookie on. Then it must not
   cache the answer.
 - Your provider is asked for each request of such a page. While it does not answer, the page waits up to 2 seconds. At
-  most 500 requests wait at once; any more get the public version.
+  most 500 requests of a site wait at once; any more get the public version, a member too.
 - The right is checked for the last time when the body has been read. One that ends after that does not stop the answer.
 - In a synced source, marks that come before the code with `readers`, or before code with another right, stop the sync of
   the whole source. Sync with the new code: [use another right](/guide/closed-blocks#change-right).

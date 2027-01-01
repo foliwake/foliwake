@@ -79,7 +79,9 @@ Things to know:
 
 - The module is trusted code. It runs inside the server and can see whatever the server sees.
 - Take the rights from your own records, never from something a browser can write, such as a role in a cookie.
-- At most 500 requests wait for it at once. Any more get the public page, and the log says so once.
+- At most 500 requests of a site wait for it at once. Any more get the public page, and the log says so once. So with
+  more than 500 waiting guests a member gets the public page too. Keep your module fast, and keep a limit for each
+  address in your proxy.
 - It only decides. Your sign-in page sets the cookie, on the host of the site.
 - The server reads the module when it starts, and does not start when it cannot use it. Restart it after a change.
 - When an answer cannot be used, the log of the server says so, with the page and the reason:
@@ -109,16 +111,20 @@ on pages with `authoring: blocks-v3`.
 | `{access=!club.read}` | everybody else, for an invitation that members do not need |
 
 A mark that closes nothing stops the page, in a preview too. Otherwise a typing error would publish the block for
-everybody. On a site with `readers` this holds for a mark anywhere in the source: in a sentence, on a heading or a list
-item, in a line that is indented, or below a code fence that was never closed. It also holds for what only looks like a
-mark, such as `access:club.read` behind the name of a block, or a letter of another alphabet. The error shows the place
-and the line as it should be.
+everybody. On a site with `readers` this holds for `{access=…}` anywhere in the source: in a sentence, on a heading or a
+list item, in the front matter, and **in code too**. Nobody can tell whether a code fence above it was meant to end
+where it does.
 
-To write about a mark, as this page does, show it as text in one of these ways:
+It also holds for what only looks like a mark, such as `access:club.read` behind the name of a block, or a letter of
+another alphabet. In code such a mistake is only a warning, `ACCESS_MARK_AS_TEXT`, which names the line: look whether
+the code above it has its closing line. Look at `?version=public` of the preview too, since no search knows every
+mistake.
 
-- with a backslash before the brace: `\{access=club.read}`; a whole line also needs one before its colons, `\:::note`;
-- in `inline code`;
-- in a code fence with its closing line. One fence without an end on the page takes this away from all of them.
+To write about a mark, put a backslash before its brace, outside code: `\{access=club.read}`. A whole line also needs
+one before its colons, `\:::note`. A site with `readers` cannot show a mark in code. This page can, because its site has
+none.
+
+Text of a Google Docs document or of Drupal takes no marks, in no font. Keep a page with closed blocks in Markdown.
 
 The name of the right alone is an ordinary word in your text. Behind the name of a block it is refused, so do not give
 the right the name of a variant or an argument of your blocks.
@@ -129,6 +135,10 @@ A word that begins with `{access` at the end of an opening line is reserved on e
 
 A preview with a password shows the full version. Add `?version=public` to its address to see what a guest gets. A
 preview without a password shows the public version only.
+
+**Who leaves your team keeps an open preview for up to 12 hours.** A browser that was let in by the dashboard holds a
+cookie for that long, also after the account was removed, and it shows the closed blocks of previews. A restart
+of the server ends it at once.
 
 The comparison of a page in the dashboard shows both texts of both sides, and the right when it changes. So you see a
 change in a closed block before you publish it.

@@ -28,29 +28,36 @@ mark is the last word of the opening line. It is read on `blocks-v3` pages only,
 | `ACCESS_RIGHT_UNKNOWN` | It names another right than the code |
 | `ACCESS_NOT_CONFIGURED` | The code has no `readers` |
 | `ACCESS_ONLY_INVERSE` | Every mark of the page is an inverse one, so nothing is closed |
-| `ACCESS_UNSUPPORTED` | Another dialect, a section, an `access` key, the header or footer of other pages, or a page that also uses the media catalog, data files, collections or reference links |
+| `ACCESS_UNSUPPORTED` | Another dialect, a page made of a document, a section, an `access` key, the header or footer of other pages, or a page that also uses the media catalog, data files, collections or reference links |
+| `ACCESS_MARK_AS_TEXT` (warning) | What looks like a mark with a mistake in it stands in code, so the page shows it |
 | `ACCESS_LINK_LOST` (warning) | A link of the page names an anchor or a section of it that one version does not have |
 
-All but the last are errors, in a preview and a sync too.
+All but the last two are errors, in a preview and a sync too.
 
-**On a site with `readers`** a mark anywhere in the source is read on the opening line of a block or is an error. The
-source is compared as its author reads it: after Unicode normalisation, without invisible and combining characters, with
-look-alike letters, character references and backslashes resolved. A mark is then
+**On a site with `readers`** the source is searched as its author reads it: after Unicode normalisation, without
+invisible and combining characters, with look-alike letters, character references and backslashes resolved.
 
-- on a line that begins with `:::`: any brace, `access=`, `access:`, or the name of the right that is not in a read mark;
-- anywhere: `{access`, the right within 80 characters behind a brace, and `access=` or `access:` with the right.
+- **A mark** is a brace, the word `access` or a spelling one letter away from it, and `=` or `:`. Wherever it stands it
+  is read on the opening line of a block, or it is an error: in a sentence, in any code, in the front matter. Code is no
+  excuse, because a fence that its author forgot to close cannot be told from one that was meant. Only a backslash
+  outside code, `\{access=…}`, shows it as text.
+- **A mark with a mistake in it** has no such form: on a line that begins with `:::`, a brace with `access`, `access=`,
+  `access:` or the name of the right; anywhere, the right behind a brace, behind `access=`, or behind `access` in round
+  or square brackets. It is an error outside code, and in code the warning `ACCESS_MARK_AS_TEXT`. Another key in braces,
+  `{user: club.read}`, an anchor and the query of an address are none.
 
-It is text in four places only: in inline code; in a code fence that has its closing line, on a page where every fence has
-one; behind a backslash, `\{access=…}`; and in the front matter. A line that begins with `:::` is no part of inline code
-that began on an earlier line, and a backslash inside it does not make it text: it needs `\:::` too. A `component` fence is
-not code. Indented code is no excuse.
+A line that begins with `\:::` opens no block. A `component` fence is not code. What stands in neither form is text,
+such as other brackets with letters or signs that the search does not know.
 
 **On a site without the setting** a last word that begins with `{access`, or a mark glued to the block's name, is an error
 on an opening line; every other word keeps its meaning. Code and a line that begins with `\:::` show a mark as text.
 
-The Google Docs connector refuses a paragraph with a line that begins with `::` and has a mark, or that ends with one,
-unless it is a code run (a monospaced font in a lesson of a Drive folder). It does so for every site, since a document has
-no such syntax.
+**A page that a source made of a document** takes no mark. It is one whose location map is not `identity`
+([content-source-plugins.md](content-source-plugins.md)): Google Docs, Drupal, and other plugins that write Markdown
+themselves. Each paragraph, heading, cell and code of it, and its front matter, is searched by its text, without the
+backslashes and the emphasis that the source wrote, with the same rule, and every mark is `ACCESS_UNSUPPORTED`. On a
+site without `readers` that is so for a mark on an opening line only. The engine does it, in a sync, an author's view, a
+preview and a publication; a plugin has no rule of its own.
 
 ## 3. Two bodies
 

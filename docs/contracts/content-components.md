@@ -1076,6 +1076,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `SECTION_EMPTY` | warning | 4.8: an empty section (a leading or trailing separator, two in a row); it is not rendered (2026-11-16, was an error) |
 | `SECTION_METADATA_ONLY` | error | 4.8: a section with metadata and no content (was `SECTION_EMPTY` until 2026-11-16) |
 | `ACCESS_MARK_INVALID` / `_UNREAD` / `ACCESS_RIGHT_UNKNOWN` / `ACCESS_NOT_CONFIGURED` / `ACCESS_ONLY_INVERSE` / `ACCESS_UNSUPPORTED` | error | [reader-access.md](reader-access.md) §2: the mark `{access=…}` of a closed block |
+| `ACCESS_MARK_AS_TEXT` | warning | [reader-access.md](reader-access.md) §2: what looks like a mark stands in code, so the page shows it |
 | `ACCESS_LINK_LOST` | warning | [reader-access.md](reader-access.md) §2: a link to a place that one version of the page does not have |
 | `SECTION_CONTRACT` | error | 4.8: a `blocks-v3` page compiled for contract 1 |
 | `SITE_CONFIG_INVALID` | error | 4.8: `site.yaml` is invalid (`page check`; refuses a code release) |
