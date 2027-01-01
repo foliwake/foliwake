@@ -27,12 +27,20 @@ interface VersionRequest {
   code: ServingCode;
 }
 
+interface ChosenBody {
+  kind: 'body';
+  name: 'public' | 'full' | null;
+  body: Digest;
+  perReader: boolean;
+  until: number | null;
+}
+
 export type PageVersion =
   /**
    * `name`: null on a page that has one version. `perReader`: another reader may get another body at this address
-   * (perReaderHeaders).
+   * (perReaderHeaders). `until`: when the reader's right to this body ends, in milliseconds since 1970; null: never.
    */
-  | { kind: 'body'; name: 'public' | 'full' | null; body: Digest; perReader: boolean }
+  | ChosenBody
   /** Preview only: this code does not declare the right of the page, so the pair cannot go live. */
   | { kind: 'undeclared'; right: string };
 
@@ -41,14 +49,17 @@ function readerAddress({ liveUrl }: HandlerState, { headers, url, socket }: Inco
   return `${liveUrl ?? `${scheme}://${headers.host ?? 'localhost'}`}${url}`;
 }
 
-/** Whether the live reader gets the full version. One log line says why a provider's answer could not be used. */
-async function opensFull(state: HandlerState, { req }: Exchange, path: string, right: string): Promise<boolean> {
-  if (!state.readers) return false;
+/**
+ * Until when the live reader gets the full version; null: not at all. One log line says why a provider's answer could
+ * not be used.
+ */
+async function opensUntil(state: HandlerState, { req }: Exchange, path: string, right: string): Promise<number | null> {
+  if (!state.readers) return null;
   const { method = 'GET', headers } = req;
   const request = { site: state.site, method, url: readerAddress(state, req), headers };
-  const { granted, problem } = await readerHolds(state.readers, right, request);
+  const { until, problem } = await readerHolds(state.readers, right, request);
   if (problem !== null) state.log(`[origin] ${path}: public version, ${problem}`);
-  return granted;
+  return until;
 }
 
 /** Whether this is a preview that only holders of its password see. */
@@ -66,12 +77,13 @@ export async function selectVersion(
   { path, entry, code }: VersionRequest,
 ): Promise<PageVersion> {
   const { full } = entry;
-  if (full === undefined) return { kind: 'body', name: null, body: entry.body, perReader: false };
-  const versionNamed = (name: 'public' | 'full'): PageVersion => ({
+  if (full === undefined) return { kind: 'body', name: null, body: entry.body, perReader: false, until: null };
+  const versionNamed = (name: 'public' | 'full', until: number | null = null): PageVersion => ({
     kind: 'body',
     name,
     body: name === 'full' ? full.body : entry.body,
     perReader: state.channel === 'live',
+    until,
   });
   const { readers } = await siteSettingsOf(state, code.id, code.release);
   const isDeclared = readers?.right === full.right;
@@ -84,8 +96,20 @@ export async function selectVersion(
     state.log(`[origin] ${path}: public version, code ${code.id} does not declare the right of its closed blocks`);
     return versionNamed('public');
   }
-  const isOpen = await opensFull(state, exchange, path, full.right);
-  return versionNamed(isOpen ? 'full' : 'public');
+  const until = await opensUntil(state, exchange, path, full.right);
+  return until === null ? versionNamed('public') : versionNamed('full', until);
+}
+
+/** The chosen version with its stored body. A right that ended while the body was read gives the public version. */
+export async function readVersion(
+  version: ChosenBody,
+  entry: ContentEntry,
+  read: (body: Digest) => Promise<Buffer>,
+): Promise<{ version: ChosenBody; stored: Buffer }> {
+  const stored = await read(version.body);
+  if (version.until === null || version.until > Date.now()) return { version, stored };
+  const open: ChosenBody = { ...version, name: 'public', body: entry.body, until: null };
+  return { version: open, stored: await read(open.body) };
 }
 
 /** What the validator of a page adds for its version (addedValidator): nothing on a page that has one. */

@@ -173,6 +173,7 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'PREVIEW_PORT',
   'PREVIEW_SECRET',
   'PUBLIC_ORIGIN',
+  'READERS',
   'REMOTE',
   'RESCAN_INTERVAL_MS',
   'RESEND_API_KEY',
