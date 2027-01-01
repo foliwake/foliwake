@@ -5,7 +5,7 @@
 //
 // What a page names once is read once, before the copies: front matter, heading anchors and sections. A section whose
 // only content was taken out is not in that version: neither are its ID and its style.
-import type { Root, RootContent } from 'mdast';
+import type { RootContent } from 'mdast';
 import { type PageAccess, readPageAccess } from './access-marks.js';
 import { type Diagnostic, hasErrors } from './diagnostics.js';
 import { type BodyOptions, type ReadPage, compileBody } from './page-body.js';
@@ -14,6 +14,7 @@ import type { PageLink, PageResult, ProcessPageOptions } from './page.js';
 import { reportInto } from './page-walk.js';
 import { type SectionLayout, readSections } from './sections.js';
 import { blockMarkerOf } from './site-blocks.js';
+import { reportLostLinks } from './version-links.js';
 
 type CompileOptions = BodyOptions & Pick<ProcessPageOptions, 'readers'>;
 type WrittenPage = Omit<ReadPage, 'sectionLayout'>;
@@ -71,8 +72,14 @@ async function compileVersions(
   right: string,
   options: BodyOptions,
 ): Promise<void> {
-  const open = await compileVersion(page, members, options);
-  const full = await compileVersion(page, guests, options);
+  const contents = page.sectionLayout && sectionContents(page.sectionLayout, page.tree.children);
+  const openPage = versionOf(page, contents, members);
+  const fullPage = versionOf(page, contents, guests);
+  const linked = { ...page, path: page.result.path };
+  reportLostLinks(linked, openPage, `readers without \`${right}\``, page.report);
+  reportLostLinks(linked, fullPage, `readers with \`${right}\``, page.report);
+  const open = await compileVersion(page, openPage, options);
+  const full = await compileVersion(page, fullPage, options);
   join(page, open, full);
   reportUnsupported(page, [open.result, full.result]);
   const { result, diagnostics } = page;
@@ -83,20 +90,27 @@ async function compileVersions(
 
 type Version = Pick<ReadPage, 'result' | 'index' | 'diagnostics'>;
 
-/** One version of the page, compiled from a copy without the nodes of `without`. */
-async function compileVersion(
-  page: ReadPage,
+type VersionTree = Pick<ReadPage, 'tree' | 'sectionLayout'>;
+
+/** A copy of the page without the nodes of `without`. */
+function versionOf(
+  { tree, sectionLayout }: ReadPage,
+  contents: readonly RootContent[][] | null,
   without: ReadonlySet<RootContent>,
-  options: BodyOptions,
-): Promise<Version> {
-  const children = page.tree.children.filter((child) => !without.has(child));
-  const tree: Root = structuredClone({ ...page.tree, children });
-  const sectionLayout = page.sectionLayout && layoutWithout(page.sectionLayout, page.tree.children, without);
+): VersionTree {
+  const children = tree.children.filter((child) => !without.has(child));
+  return {
+    tree: structuredClone({ ...tree, children }),
+    sectionLayout: sectionLayout && contents && layoutWithout(sectionLayout, contents, without),
+  };
+}
+
+async function compileVersion(page: ReadPage, version: VersionTree, options: BodyOptions): Promise<Version> {
   const diagnostics: Diagnostic[] = [];
   const report = reportInto(diagnostics, page.file);
   const result = structuredClone(page.result);
   const index = { ...page.index, links: [] };
-  await compileBody({ ...page, tree, sectionLayout, result, index, diagnostics, report }, options);
+  await compileBody({ ...page, ...version, result, index, diagnostics, report }, options);
   return { result, index, diagnostics };
 }
 
@@ -104,17 +118,25 @@ const rendersNothing = ({ type }: RootContent): boolean => type === 'yaml' || ty
 
 const offsetOf = ({ position }: RootContent): number => position?.start.offset ?? 0;
 
+/** What each section renders, in the order of the sections; both lists are in the order of the page. */
+function sectionContents({ sections }: SectionLayout, children: readonly RootContent[]): RootContent[][] {
+  const contents: RootContent[][] = sections.map(() => []);
+  let at = 0;
+  for (const child of children) {
+    while (at + 1 < sections.length && sections[at + 1].startOffset <= offsetOf(child)) at += 1;
+    if (!rendersNothing(child)) contents[at].push(child);
+  }
+  return contents;
+}
+
 /** The sections that the taken nodes leave with content, and those that had none before. A page keeps at least one. */
 function layoutWithout(
-  layout: SectionLayout,
-  children: readonly RootContent[],
+  { sections, attributeNames }: SectionLayout,
+  contents: readonly RootContent[][],
   without: ReadonlySet<RootContent>,
 ): SectionLayout {
-  const { sections, attributeNames } = layout;
-  const kept = sections.filter((section, at) => {
-    const end = sections[at + 1]?.startOffset ?? Infinity;
-    const isInside = (child: RootContent) => offsetOf(child) >= section.startOffset && offsetOf(child) < end;
-    const content = children.filter((child) => isInside(child) && !rendersNothing(child));
+  const kept = sections.filter((_, at) => {
+    const content = contents[at];
     return content.length === 0 || content.some((child) => !without.has(child));
   });
   return { sections: kept.length > 0 ? kept : sections.slice(0, 1), attributeNames };
