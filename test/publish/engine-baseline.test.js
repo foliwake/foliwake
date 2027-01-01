@@ -1,8 +1,5 @@
-// Site setting media.resize: the default (engine) publishes exactly what
-// origin/main 77c180e published: the same stored bodies, entry digests,
-// metadata, media keys and variant cache keys (test/fixtures/media/engine-pages.json,
-// recorded with record-engine-pages.mjs). Its preview serves the stored body
-// unchanged, CDN-looking text and links included.
+// Engine resizing: the stored bodies, entry digests, metadata, media keys and cache keys must match the
+// recorded publication. Preview serves the stored body unchanged, including CDN-looking text and links.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -19,10 +16,13 @@ after(cleanupAll);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const RECORDED = JSON.parse(await readFile(path.join(ROOT, 'test/fixtures/media/engine-pages.json'), 'utf8'));
 
-test('engine mode: bodies, entry digests, metadata, media keys and cache keys as on origin/main', async (t) => {
+test('engine mode: bodies, entry digests, metadata, media keys and cache keys match the recording', async (t) => {
   const now = await engineScenario(ROOT);
   if (RECORDED.platform !== now.platform || RECORDED.versions !== now.versions) {
-    t.skip(`recorded on ${RECORDED.platform} with other library versions; re-record with test/fixtures/media/record-engine-pages.mjs`);
+    t.skip(
+      `Recorded on ${RECORDED.platform} with other library versions. ` +
+        'Re-record with node test/fixtures/media/record-engine-pages.mjs .',
+    );
     return;
   }
   assert.deepEqual(now.keys, RECORDED.keys);

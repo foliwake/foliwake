@@ -1,6 +1,5 @@
-// Deterministic source images for the variant tests and for the stored reference of the
-// encoding before the variant cache (test/fixtures/media/main-variants.json): every source
-// format, EXIF metadata with an orientation, and a real animated GIF.
+// Deterministic sources for the variant tests and test/fixtures/media/main-variants.json.
+// They cover every input format, EXIF orientation and a real animated GIF.
 import sharp from 'sharp';
 
 function gradient(width, height, shift = 0) {

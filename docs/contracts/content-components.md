@@ -65,7 +65,7 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
   with `field: "image"`; a list is `CONTENT_IMAGE_PATH`. The URL of its largest variant (`src`) is recorded as
   `entry.metadata.image`, only on pages that name one or get one from `pageImage: first` (next item). It is the engine's
   own `/media/<sha256>.<ext>`, also when a CDN resizes the page's images: the CDN's URLs are in `srcset` only (§4.2).
-  Beside it `entry.metadata.image_srcset` records every variant, `{width, url}` with widths ascending, the same
+  Beside it `entry.metadata.image_srcset` records each offered size, `{width, url}` with widths ascending, the same
   candidates that a body image has in `srcset` (since 2026-12-30). A query index gives them as `image.src` and
   `image.srcset` (releases-delivery.md §3.7). It stays a page field as well. Composition: releases-delivery.md §7,
   amendment 2026-12-05.
@@ -290,25 +290,52 @@ Limits (checked by `page check` and when a code release is prepared; a violation
 | `image.src` | local image path (section 5) | yes, if `image` is present | `src` = largest variant URL; `srcset`, `width`, `height` from the media provider (5.2) |
 | `image.alt` | string (may be `""`) | yes, if `image` is present | `alt`. `alt: ""` explicitly marks the image as decorative |
 
-Output order: title, description, image. Heading first gives a sensible reading order; CSS decides the visual placement. The `img` has no `loading="lazy"`, because a hero image is a likely LCP element.
+The title comes first, then the description and image. CSS controls visual placement. A hero follows the same
+loading rules as any other content picture.
 
-**Image attributes (still HTML contract version 1; component code is unaffected).** Every image, in the hero and in Markdown, renders with these attributes in this order:
+**Image attributes.** In a hero or Markdown, the following attributes precede any loading hints in this order.
 
 ~~~html
 <img data-field="image" src="<largest variant>" srcset="<url> <w>w, …" sizes="(max-width: 68rem) 100vw, 68rem" width="<W>" height="<H>" alt="…">
 ~~~
 
-(`data-field` only in the hero.) `srcset` lists the variants in ascending width: 480, 960 and 1600 where smaller than the image, plus the image's own width; nothing is upscaled; a GIF has one original-size variant. `width`/`height` are the original dimensions after EXIF orientation. With the demo image (960×400) and the local mapping, the hero image of F01 is:
+Only the hero in this example has `data-field`. The candidate widths are 480, 960 and 1600 px below the oriented
+width, plus that width itself. A GIF has only its own width. The engine never upscales. The `width` and `height`
+attributes give the dimensions after EXIF orientation.
+
+In engine previews and publications, `src` is always the full-width re-encode. Starting there, consider smaller
+encodes in descending width order. Omit a size if the last size kept takes no more bytes and is at most twice as
+wide. Otherwise keep it. This applies to every format and to both page files
+and Media originals. Only retained files enter `srcset` (ascending width), the page's media list and the upload
+list. The encoder cache can keep every width. Local development still offers all candidate widths on demand.
+
+The following example shows the local 960 × 400 hero in F01 before loading hints.
 
 ~~~html
 <img data-field="image" src="/media/images/road.jpg?w=960" srcset="/media/images/road.jpg?w=480 480w, /media/images/road.jpg?w=960 960w" sizes="(max-width: 68rem) 100vw, 68rem" width="960" height="400" alt="A road through the countryside">
 ~~~
 
-and its page metadata lists every variant: `"media": [{"source": "images/road.jpg", "url": "/media/images/road.jpg?w=480", "width": 480}, {"source": "images/road.jpg", "url": "/media/images/road.jpg?w=960", "width": 960}]`, plus `"images": ["images/road.jpg"]` (sorted original source paths of the page's local images; also listed, lexically and without reading files, for pages not rendered under `renderPages`). The §4.4 examples below include this amendment (960×400 source image).
+The page's `media` list contains both sizes. Each item records `source` (`images/road.jpg`), the corresponding
+`url` from `srcset` and its numeric `width`. The separate `images` list contains sorted local source paths, here
+`["images/road.jpg"]`. Even for pages excluded by `renderPages`, the engine collects these paths without reading
+image files. See also the 960 × 400 example in §4.4.
 
-*Image resizing by a CDN.* The site setting `media` (project configuration, not site code; `src/media/resize.ts`) says who makes these widths. `engine` (default) is the above. With `{"resize": "cdn", "cdnBase": "https://<media host>"}` a publication encodes each image **once**, at its own width (the same re-encode, metadata stripping and decode validation as the largest variant; one stored file, so one `media` key per image), `src` is that file and `srcset` lists the same widths as Cloudflare Images transform URLs of it: `<cdnBase>/cdn-cgi/image/width=<w>,format=auto,quality=80,metadata=none/media/<sha256>.<ext> <w>w`. The entry records the origin as `metadata.image_cdn`. The stored body is the same for preview and live (a reviewed preview goes live byte for byte); the preview listener serves exactly these candidates as `/media/<sha256>.<ext>`, because the media host serves live images only (releases-delivery.md §3.4.4). Page metadata `media` then lists only the stored file of each image. The local dev server is unaffected.
+_Image resizing by a CDN._ With `media.resize` set to `cdn` and a configured `cdnBase`, a publication stores
+only the full-width re-encode, with the same validation and metadata stripping. The entry records the origin in
+`metadata.image_cdn`. The file is the `src` and the only media key for that image. The stored `srcset` lists
+all candidate widths as Cloudflare Images transforms, without comparing sizes, in this form
+`<cdnBase>/cdn-cgi/image/width=<w>,format=auto,quality=80,metadata=none/media/<sha256>.<ext> <w>w`.
+Preview and live share the stored body. The preview listener maps these candidates to `/media/<sha256>.<ext>`
+because the media host serves only live images (releases-delivery.md §3.4.4).
 
-*Native lazy loading.* The site setting `media.loading` (`lazy`, the default, or `eager`; `src/media/resize.ts`) adds loading attributes to every content `<img>` of a body, after `alt` (render.ts `applyImageLoading`; the sanitizer allows exactly `loading="lazy"`, `decoding="async"` and `fetchpriority="high"`). With `lazy`: the images of the first section (the first root `<section data-section>` of a `blocks-v3` page) stay eager, and the first image of the page, when eager, gets `fetchpriority="high"`; every other image gets `loading="lazy" decoding="async"`. A page without sections keeps only its first image eager. With `eager` no loading attribute is written. The rule depends on the body tree only, so it stays deterministic; the stored body is the same for the full page and `.plain.html`, preview and live. A change applies to pages prepared afterwards.
+_Native lazy loading._ With the default `media.loading: lazy`, all images in the first root
+`<section data-section>` stay eager. Without sections the first image stays eager. For each body, find the first
+eligible picture (§2.2) in reading order at least 480 px wide and 180 px tall after orientation. Search only the
+first two sections, or the whole body without sections. Skip decorative placements, stand-ins and inline
+references. Only this picture gets `fetchpriority="high"` and it too loads eagerly. If none qualifies, omit the hint.
+All remaining images outside the eager group get `loading="lazy" decoding="async"`. These fixed attributes follow
+the image attributes above. With `media.loading: eager` omit all three hints. The same body supplies the full page
+and `.plain.html` in preview and live. These rules apply when a page is prepared, independently for each fragment.
 
 ### 4.3 Accordion
 
@@ -742,7 +769,9 @@ The body hash covers the mapped URLs. File size and decode limits are deferred.
 7. Every image is served only as `sharp` re-encodings in its own format (EXIF orientation applied; EXIF, XMP, IPTC and ICC metadata stripped). The original file is never served or published. Variant widths and the `<img>` form are in 4.2.
 8. Limits: the file is at most its image limit (20 MiB by default; a site with `files` may lower it with
    `files.limits.image.maxBytes`, an installation may raise its ceiling, §5.3 registry v2 amendment) and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
-9. Local mode: `/media/<encoded path>?w=<width>` for each variant (the bare `/media/<path>` without `w` is not an image URL any more). Publication mode: `/media/<sha256 of the variant bytes>.<ext>`; every variant key is listed in the entry's `media`. Output is byte-deterministic for the same input and `sharp`/libvips version.
+9. Local mode uses `/media/<encoded path>?w=<width>` for each variant and requires `w`. Publication uses
+   `/media/<sha256 of the variant bytes>.<ext>` for each retained file (§4.2) and lists its key in `media`.
+   The same input and `sharp`/libvips version produce the same bytes.
 
 **Art keys (amendment 2026-11-29, branch `feat/git-markdown-drive-art`, not accepted).** A reference may also be an
 art key: `art:<key>`, e.g. `![A can beside a bed.](art:watering/can-near-bed)`, a stable name by meaning that
@@ -908,7 +937,12 @@ pointer is a change of the page, an edit of a real file beside it is not. Pages 
 - Author text from Markdown text nodes and from YAML strings becomes hast **text** or attribute values only. The serializer escapes it. No author string is ever parsed as HTML.
 - Raw HTML in Markdown is an error. `remark-rehype` runs with `allowDangerousHtml: false`, which is its default.
 - No authored value can create elements, attributes, event handlers, styles, IDs or classes. Classes come only from component names (validated) and `language-*` on code. The `lang` value is restricted to `^[A-Za-z0-9_+-]+$`; a code fence with any other `lang` renders without a class.
-- `rehype-sanitize` runs last, with a project schema that allows only these elements: `h1`–`h6 p a img ul ol li blockquote pre code em strong br hr section div details summary` (the lesson component adds `form fieldset legend label input span dl dt dd`, below). It allows only `href`, `title` on `a`; `src`, `srcset`, `sizes`, `width`, `height`, `alt` on `img` (the four responsive attributes are generated from the media provider, never from author text); `start` on `ol`; `class` on `section` and `code`; and `data-component`, `data-field`, `data-item`. The generator must not depend on the sanitizer to make a page valid (see the invariant in 4.4).
+- `rehype-sanitize` runs last. The project schema permits
+  `h1 h2 h3 h4 h5 h6 p a img ul ol li blockquote pre code em strong br hr section div details summary`
+  and the lesson additions below. It allows `href` and `title` on `a`, and `src`, `srcset`, `sizes`, `width`,
+  `height`, `alt` and the fixed loading hints in §4.2 on `img`. The media provider supplies responsive attributes.
+  It also allows `start` on `ol`, `class` on `section` and `code`, and `data-component`, `data-field` and `data-item`.
+  Sanitization must leave generated HTML unchanged (§4.4).
 - Contract 2: the block allowances below on `section` are on `div`; `section` allows only the validated section properties (§4.8).
 - Lesson component (§4.5): `data-lesson-id` on `section`; `data-item` and `data-step-id` on `li`; `method` (value `dialog` only), `data-question-id` and `data-correct` on `form`; `data-item` and `data-option-id` on `label`; `type` (value `radio` only), `name` (value `answer` only) and `value` on `input`; `data-option-id` on `dt`. Every ID-valued attribute must match the source-ID pattern. No `action`, `for`, `id`, `button`, `select` or `textarea` is allowed. The lesson strings are still text nodes or attribute values; `body` Markdown is checked by node type before rendering (§4.5).
 - 2026-10-25 amendment (fence-form question, §4.6): `data-question-id` (source ID), `data-select` (`single` or `multiple` only) and `data-version` (`1` only) on `section`; `type` on `input` also allows `checkbox`; `data-correct` on `form` allows one or more source IDs separated by single spaces. All additive; generated only from validated values.

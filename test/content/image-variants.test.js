@@ -79,7 +79,10 @@ test('hero and Markdown images: fixed attribute order, src = largest, oriented w
   assert.deepEqual(home.images, ['img/wide.jpg']);
   const md = page(built, 'md.md');
   assert.ok(
-    md.body.includes('<img src="/media/img/rotated.jpg?w=100" srcset="/media/img/rotated.jpg?w=100 100w" sizes="(max-width: 68rem) 100vw, 68rem" width="100" height="300" alt="A picture" fetchpriority="high">'),
+    md.body.includes(
+      '<img src="/media/img/rotated.jpg?w=100" srcset="/media/img/rotated.jpg?w=100 100w" ' +
+        'sizes="(max-width: 68rem) 100vw, 68rem" width="100" height="300" alt="A picture">',
+    ),
     md.body,
   );
   // buildSite with the default local provider writes nothing to the cache.
@@ -116,7 +119,13 @@ test('CONTENT_IMAGE_DECODE and CONTENT_IMAGE_TOO_LARGE are errors at the image p
 test('GIF renders as one original-size variant', async () => {
   const cwd = await site({ 'md.md': markdownPage('a.gif'), 'a.gif': await solid(1800, 90).gif().toBuffer() });
   const md = page(await buildSite({ cwd }), 'md.md');
-  assert.ok(md.body.includes('<img src="/media/a.gif?w=1800" srcset="/media/a.gif?w=1800 1800w" sizes="(max-width: 68rem) 100vw, 68rem" width="1800" height="90" alt="A picture" fetchpriority="high">'), md.body);
+  assert.ok(
+    md.body.includes(
+      '<img src="/media/a.gif?w=1800" srcset="/media/a.gif?w=1800 1800w" sizes="(max-width: 68rem) 100vw, ' +
+        '68rem" width="1800" height="90" alt="A picture">',
+    ),
+    md.body,
+  );
 });
 
 test('images lists referenced local images for unrendered pages without reading them', async () => {

@@ -63,17 +63,18 @@ const coverOf = async (site, width, colour = COLOURS.red) =>
   site.editor.replace(site.item, await picture(width, 2, colour));
 
 test(
-  'the sizes of a page image are those of the same picture in a body, at every width where one is added',
+  'a page image and the same picture in the body offer identical widths at each breakpoint, including ties',
   T,
   async () => {
+    // At one pixel over each breakpoint these flat PNGs tie with the next smaller encode.
     const sizes = {
       24: [24],
       480: [480],
-      481: [480, 481],
+      481: [481],
       960: [480, 960],
-      961: [480, 960, 961],
+      961: [480, 961],
       1600: [480, 960, 1600],
-      1601: [480, 960, 1600, 1601],
+      1601: [480, 960, 1601],
     };
     await withSite({ code: { 'query.yaml': EVERY_PAGE } }, async (site) => {
       const pages = Object.keys(sizes).map((width) => `w${width}`);
@@ -303,7 +304,7 @@ test('a replaced catalogue picture: its sizes are first in a new preview, then l
     await coverOf(site, 1100, COLOURS.blue);
     const preview = await previewed(site);
     const second = (await column(site, 'preview', 'image.srcset'))['/cover'];
-    assert.deepEqual(widthsOf(second), [480, 960, 1100]);
+    assert.deepEqual(widthsOf(second), [480, 1100], 'the 960 px encode ties with the 1100 px one');
     assert.equal((await column(site, 'live', 'image.srcset'))['/cover'], first, 'live is as it was');
     await publish(site, ['cover'], { expect: { preview } });
     assert.equal((await column(site, 'live', 'image.srcset'))['/cover'], second);

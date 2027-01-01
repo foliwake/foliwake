@@ -76,8 +76,22 @@ describe('supported basic_html renders to the same HTML through the engine', () 
     ['character references and Markdown syntax in text stay literal', '<p>*not em* _x_ `code` [x](y) &lt;b&gt; &amp;copy; # 1. a\\b ~ | ! &gt;</p>', '<p>*not em* _x_ `code` [x](y) &#x3C;b> &#x26;copy; # 1. a\\b ~ | ! ></p>'],
     ['block-starting text at line starts stays text', '<p>1. one<br>- two<br>+ three<br>&gt; four<br>## five<br>===<br>~~~</p>', '<p>1. one<br>\n- two<br>\n+ three<br>\n> four<br>\n## five<br>\n===<br>\n~~~</p>'],
     ['non-breaking spaces are kept', '<p>a&nbsp;b</p>', '<p>a b</p>'],
-    ['drupal-media embed', '<drupal-media data-entity-type="media" data-entity-uuid="aaaaaaaa-0000-4000-8000-000000000001" data-view-mode="default"></drupal-media>', '<p><img src="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg" srcset="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg 1w" sizes="(max-width: 68rem) 100vw, 68rem" width="1" height="1" alt="Media alt" fetchpriority="high"></p>'],
-    ['uploaded image with alt', '<p>x <img data-entity-type="file" data-entity-uuid="aaaaaaaa-0000-4000-8000-000000000001" src="/sites/default/files/a.jpg" alt="Own alt" width="10" height="5"></p>', '<p>x <img src="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg" srcset="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg 1w" sizes="(max-width: 68rem) 100vw, 68rem" width="1" height="1" alt="Own alt" fetchpriority="high"></p>'],
+    [
+      'drupal-media embed',
+      '<drupal-media data-entity-type="media" data-entity-uuid="aaaaaaaa-0000-4000-8000-000000000001" ' +
+        'data-view-mode="default"></drupal-media>',
+      '<p><img src="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg" ' +
+        'srcset="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg 1w" ' +
+        'sizes="(max-width: 68rem) 100vw, 68rem" width="1" height="1" alt="Media alt"></p>',
+    ],
+    [
+      'uploaded image with alt',
+      '<p>x <img data-entity-type="file" data-entity-uuid="aaaaaaaa-0000-4000-8000-000000000001" ' +
+        'src="/sites/default/files/a.jpg" alt="Own alt" width="10" height="5"></p>',
+      '<p>x <img src="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg" ' +
+        'srcset="/media/media/aaaaaaaa-0000-4000-8000-000000000001.jpg 1w" ' +
+        'sizes="(max-width: 68rem) 100vw, 68rem" width="1" height="1" alt="Own alt"></p>',
+    ],
     ['adjacent bold runs continue one run (no "**a****b**")', '<p><strong>a</strong><strong>b</strong> c</p>', '<p><strong>ab</strong> c</p>'],
     ['adjacent italic runs continue one run', '<p>x<em>a</em><em>b</em>y</p>', '<p>x<em>ab</em>y</p>'],
     ['adjacent runs with a space between stay two', '<p><strong>a</strong> <strong>b</strong></p>', '<p><strong>a</strong> <strong>b</strong></p>'],

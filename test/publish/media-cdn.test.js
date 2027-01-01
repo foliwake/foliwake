@@ -176,8 +176,9 @@ test('engine (default): every width is encoded and srcset lists the own files', 
   assert.equal(published.result.state, 'committed');
   const { cr } = await live(store);
   const entry = Object.values(cr.entries).find((e) => e.page_id === 'gallery');
-  assert.equal(published.encoded, entry.media.length);
-  assert.ok(entry.media.length > 6, 'smaller widths are files of their own');
+  assert.equal(published.encoded, 11);
+  assert.equal(entry.media.length, 10, 'the 480 px WebP is heavier than the 500 px file');
+  assert.equal(entry.media.filter((key) => key.endsWith('.webp')).length, 1);
   const liveGet = await serve(store, 'live');
   const page = await liveGet('/gallery');
   assert.equal(count(page.text, '/cdn-cgi/'), 2, 'only the author text and link');

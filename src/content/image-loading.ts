@@ -15,24 +15,27 @@ export function imagesOf(node: HastNodes, out: Element[] = []): Element[] {
   return out;
 }
 
-/**
- * Native lazy loading of content images (site setting `media.loading`, default `lazy`), in place.
- * The eager images: those of the first section of the page (the first `<section data-section>`,
- * `authoring: blocks-v3`); on a page without sections, the first image only. Every other image
- * gets `loading="lazy" decoding="async"`; the first image of the page, when eager, gets
- * `fetchpriority="high"`. Attributes go after `alt`, so the earlier order is unchanged.
- * `eager` adds nothing. Depends on the tree only: the same page renders the same HTML.
- */
+// The placement mark excludes decorations, stand-ins and inline references, even if the file is large.
+function substantial(image: Element): boolean {
+  const picture = image.data?.pagePicture;
+  return picture !== undefined && picture.width >= 480 && picture.height >= 180;
+}
+
+/** Keep the opening eager and promote at most one content picture in reading order. */
 export function applyImageLoading(hast: HastRoot, loading: ImageLoading = 'lazy'): void {
   if (loading === 'eager') return;
   const all = imagesOf(hast);
   if (all.length === 0) return;
-  const firstSection = hast.children.find(isPageSection);
-  const eager = new Set(firstSection ? imagesOf(firstSection) : all.slice(0, 1));
+  const [first, second] = hast.children.filter(isPageSection);
+  const opening = first ? imagesOf(first) : all.slice(0, 1);
+  const eligible = first ? opening : all;
+  const lead = eligible.find(substantial) ?? (second && imagesOf(second).find(substantial));
+  const eager = new Set(opening);
   for (const img of all) {
-    if (eager.has(img)) continue;
-    img.properties.loading = 'lazy';
-    img.properties.decoding = 'async';
+    if (img === lead) img.properties.fetchPriority = 'high';
+    else if (!eager.has(img)) {
+      img.properties.loading = 'lazy';
+      img.properties.decoding = 'async';
+    }
   }
-  if (eager.has(all[0])) all[0].properties.fetchPriority = 'high';
 }

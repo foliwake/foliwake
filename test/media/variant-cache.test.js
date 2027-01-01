@@ -59,8 +59,12 @@ test('a cached run yields the same descriptions, keys and bytes as an uncached o
   const uncached = await run(null);
   const cold = await run(cacheDir);
   const warm = await run(cacheDir);
-  const variants = uncached.artifacts.length;
-  assert.equal(variants, 2 + 3 + 1 + 2 + 3, 'photo 480/900 (oriented), shot 480/960/1000, gif 1, webp 480/500, avif 480/960/1100');
+  const variants = 2 + 3 + 1 + 2 + 3;
+  assert.equal(uncached.artifacts.length, variants - 1, 'the heavier WebP stays in the cache only');
+  assert.deepEqual(
+    uncached.described.map(({ srcset }) => srcset.map(({ width }) => width)),
+    [[480, 900], [480, 960, 1000], [300], [500], [480, 960, 1100]],
+  );
   assert.equal((await sharp(await readFile(path.join(root, 'anim.gif')), { animated: true }).metadata()).pages, 3, 'a real animation');
   for (const other of [cold, warm]) {
     assert.deepEqual(other.described, uncached.described);
@@ -79,10 +83,13 @@ test('a cached run yields the same descriptions, keys and bytes as an uncached o
   }
 });
 
-test('cold and warm cached runs give exactly the variants of the encoder before the cache (main)', async (t) => {
+test('cold and warm cached runs give exactly the recorded variants and their digests', async (t) => {
   const here = `${process.platform}-${process.arch}`;
   if (MAIN.platform !== here || MAIN.versions !== SHARP_VERSIONS) {
-    t.skip(`reference recorded on ${MAIN.platform} with other library versions; re-record with test/fixtures/media/record-main-variants.mjs`);
+    t.skip(
+      `Reference recorded on ${MAIN.platform} with other library versions. ` +
+        'Re-record with node test/fixtures/media/record-main-variants.mjs .',
+    );
     return;
   }
   const sources = Object.fromEntries(await Promise.all(IMAGES.map(async (name) => [name, sha256Hex(await readFile(path.join(root, name)))])));
@@ -214,5 +221,58 @@ test('cache failures never fail a render: unreadable entries, an unlistable or u
     assert.ok(writeFailed.totals['media.cache.write-failed'] >= 1);
   } finally {
     await chmod(cacheDir, 0o700);
+  }
+});
+
+async function pattern(width, height) {
+  const raw = { width, height, channels: 3 };
+  const pixels = Buffer.alloc(raw.width * raw.height * raw.channels);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 7919) % 251;
+  return sharp(pixels, { raw }).png().toBuffer();
+}
+
+test('keep a heavier width if the next one is more than twice as wide', async () => {
+  const relativePath = 'wide.png';
+  await writeFile(path.join(root, relativePath), await pattern(1921, 256));
+  const media = createPublishMediaProvider({ contentRoot: root });
+  const image = await media.describe(relativePath);
+  // The 1600 px file drops out. For 960 px the next offer is now just over twice as wide.
+  assert.deepEqual(
+    image.srcset.map(({ width }) => width),
+    [480, 960, 1921],
+  );
+  const [small, medium, full] = media.artifacts();
+  assert.ok(small.bytes.length < medium.bytes.length && medium.bytes.length > full.bytes.length);
+});
+
+test('skip consecutive heavier PNGs up to exactly twice the width on both sources', async () => {
+  const bytes = await pattern(1920, 256);
+  const relativePath = 'pattern.png';
+  await writeFile(path.join(root, relativePath), bytes);
+  const options = { contentRoot: root, cacheDir: path.join(dir, 'pattern') };
+  const local = createLocalMediaProvider(options);
+  const variants = await Promise.all([480, 960, 1600, 1920].map((width) => local.variant({ relativePath, width })));
+  const [small, medium, large, full] = variants.map((variant) => variant.bytes);
+  assert.ok(small.length < full.length && full.length < medium.length && medium.length < large.length);
+  assert.ok(medium.length < bytes.length, 'the private upload would give a different comparison');
+  const original = { sha256: sha256Hex(bytes), read: async () => bytes, ext: '.png', label: relativePath };
+  const url = (file) => `/media/${sha256Hex(file)}.png`;
+  for (const catalog of [false, true]) {
+    const media = createPublishMediaProvider(options);
+    const image = catalog ? await media.describeOriginal(original) : await media.describe(relativePath);
+    assert.deepEqual(image, {
+      ok: true,
+      width: 1920,
+      height: 256,
+      src: url(full),
+      srcset: [
+        { width: 480, url: url(small) },
+        { width: 1920, url: url(full) },
+      ],
+    });
+    assert.deepEqual(
+      media.artifacts().map((file) => file.bytes),
+      [small, full],
+    );
   }
 });

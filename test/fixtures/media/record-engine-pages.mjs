@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Records what an engine build publishes for test/fixtures/media/engine-pages-scenario.js into
-// engine-pages.json. The stored file was made with origin/main 77c180e (before the site setting
-// media.resize), from an exported, built tree:
+// engine-pages.json, including the widths offered in the stored HTML.
 //
 //   node test/fixtures/media/record-engine-pages.mjs <built engine tree>
 //

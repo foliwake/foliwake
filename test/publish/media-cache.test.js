@@ -1,12 +1,13 @@
 // Previews and publications reuse the state directory's variant cache
 // (<stateDir>/cache/media): same store keys, same bytes, same HTML as without it.
 import assert from 'node:assert/strict';
-import { cp, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import sharp from 'sharp';
 
+import { sha256Hex } from '../../dist/shared/canonical.js';
 import { withTimings } from '../../dist/observability/timings.js';
 import { fixtureImages } from '../media/fixture-images.js';
 import { cleanupAll, live, setup } from './helpers.js';
@@ -45,14 +46,28 @@ async function publishAll({ ws, store, publisher }) {
   return { ws, contentRelease: sr.content_release, entries: cr.entries, bodies, media, encoded: totals['media.variants.encoded'] ?? 0, cached: totals['media.variants.cached'] ?? 0 };
 }
 
+async function rejectedFiles(cacheDir, files, publication) {
+  const uploaded = new Set(publication.media.map(([key]) => key));
+  const missing = [];
+  for (const file of files) {
+    const bytes = await readFile(path.join(cacheDir, file));
+    const key = `media/${sha256Hex(bytes)}${path.extname(file)}`;
+    if (uploaded.has(key)) continue;
+    const { width, format } = await sharp(bytes).metadata();
+    missing.push(`${width}.${format}`);
+  }
+  return missing.sort();
+}
+
 test('a cached publication is identical to an uncached one: same content release, HTML, keys and bytes', async () => {
   const coldSite = await setup();
   await addGalleries(coldSite.ws);
   const cold = await publishAll(coldSite);
   const cacheDir = path.join(cold.ws, '.foliwake', 'cache', 'media');
   const files = (await readdir(cacheDir, { recursive: true })).filter((name) => /\.(jpg|png|gif|webp|avif)$/.test(name));
-  assert.ok(cold.media.length > 10);
-  assert.equal(files.length, cold.media.length, 'every variant was stored in the state directory');
+  assert.equal(files.length, cold.encoded, 'every encode is cached');
+  assert.equal(cold.media.length, 15);
+  assert.deepEqual(await rejectedFiles(cacheDir, files, cold), ['1600.png', '480.webp']);
   assert.deepEqual([cold.encoded > 0, cold.cached], [true, 0]);
 
   // A second site state with that cache: nothing is encoded, and the output is the same.
@@ -61,6 +76,16 @@ test('a cached publication is identical to an uncached one: same content release
   await cp(cacheDir, path.join(warmSite.ws, '.foliwake', 'cache', 'media'), { recursive: true });
   const warm = await publishAll(warmSite);
   assert.deepEqual([warm.encoded, warm.cached], [0, cold.encoded + cold.cached]);
+  for (const site of [coldSite, warmSite]) {
+    const uploaded = site.store
+      .keys()
+      .filter((key) => key.startsWith('media/'))
+      .sort();
+    assert.deepEqual(
+      uploaded,
+      cold.media.map(([key]) => key),
+    );
+  }
   assert.equal(warm.contentRelease, cold.contentRelease, 'same content release ID');
   assert.deepEqual(warm.entries, cold.entries);
   assert.deepEqual(warm.bodies, cold.bodies, 'same HTML');

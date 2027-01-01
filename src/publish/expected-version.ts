@@ -129,10 +129,13 @@ export function notPreviewed(pageId: string, expect: ExpectedVersion): PublishEr
 }
 
 /** The message of a page whose prepared entry differs from its reviewed entry. */
-export function changedPage(pageId: string, expect: ExpectedVersion, moved = ''): PublishError {
+export function changedPage(pageId: string, expect: ExpectedVersion, moved = '', sameSource = false): PublishError {
+  const reason = sameSource
+    ? '. Its source did not change. The page is now built differently, possibly due to a Foliwake update or setting.'
+    : ': its source changed after the preview was prepared.';
   return new PublishError(
     'PUBLISH_PREVIEW_CHANGED',
-    `Page "${pageId}" differs from the reviewed preview ${expect.preview}${moved}: its source changed after the preview was prepared. ${REVIEW_AGAIN}`,
+    `Page "${pageId}" differs from the reviewed preview ${expect.preview}${moved}${reason} ${REVIEW_AGAIN}`,
   );
 }
 
@@ -196,7 +199,8 @@ export function comparePrepared(
     if (verdict === 'bindings') throw changedBindings(p.entry.page_id, expect);
     const moved = found.path !== p.path ? ` (path ${found.path} → ${p.path})` : '';
     if (!pendingCode) refuseDifferent(p as PreparedEntry, reviewed, reviewedEntry, expect);
-    throw changedPage(p.entry.page_id, expect, moved);
+    const sameSource = p.entry.source_digest === reviewedEntry.source_digest;
+    throw changedPage(p.entry.page_id, expect, moved, sameSource);
   }
 }
 

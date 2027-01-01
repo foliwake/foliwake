@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Records what an engine build makes of test/media/fixture-images.js (descriptions: oriented
-// size and every variant URL = SHA-256 of its bytes) into main-variants.json. The stored file was
-// made with the encoder before the variant cache (origin/main caed75b, the PR's base):
+// Records the oriented dimensions and content-addressed URLs offered by the publication provider for
+// test/media/fixture-images.js in main-variants.json.
 //
 //   node test/fixtures/media/record-main-variants.mjs <built engine checkout>
 //
