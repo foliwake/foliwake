@@ -193,8 +193,9 @@ function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
         (error: unknown) => {
           if (mine !== generation.current) return;
           mark(path, false);
+          // Said also when it is stale: the preview on the screen may stay (path/site-refs.ts).
+          setError(path, failure(error));
           if (stale(error)) onStale();
-          else setError(path, failure(error));
         },
       );
     },

@@ -40,7 +40,7 @@ import { randomBytes } from 'node:crypto';
 
 import { type ContentOperationOutcome, runContentOperation } from '../operations/content-operation.js';
 import { committedFact, settledFact } from '../operations/delivery.js';
-import type { ExpectedVersion } from '../publish/db.js';
+import type { PublishAsked } from './job-requests.js';
 import type { PublishProgress } from '../publish/index.js';
 import type { Env } from '@foliwake/release-formats/brand';
 import type { Digest } from '../shared/canonical.js';
@@ -456,7 +456,7 @@ export class Operations {
     return job;
   }
 
-  startPublish(site: Site, { pages, expect, useSelected = [] }: { pages: string[]; expect: ExpectedVersion; useSelected?: string[] }): Job {
+  startPublish(site: Site, { pages, useSelected = [], ...expected }: PublishAsked): Job {
     this.#admit(site.id);
     const job = this.#newJob(site.id, 'publish', { pages, message: 'Waiting…' });
     const dir = adminTimingsDir(this.#options.env);
@@ -466,7 +466,7 @@ export class Operations {
         job.stage = 'validating';
         job.message = 'Publishing…';
         const run = this.#options.contentOperation ?? runContentOperation;
-        const outcome = await run(site as CredentialedSite, { kind: 'publish', pages, expect, useSelected, requestedBy: 'admin', onProgress: this.#progress(job, site), onCommitted: (result) => this.#committedResult(job, result), wait: true, ...(this.#options.refreshTimeoutMs ? { refreshTimeoutMs: this.#options.refreshTimeoutMs } : {}) });
+        const outcome = await run(site as CredentialedSite, { kind: 'publish', pages, ...expected, useSelected, requestedBy: 'admin', onProgress: this.#progress(job, site), onCommitted: (result) => this.#committedResult(job, result), wait: true, ...(this.#options.refreshTimeoutMs ? { refreshTimeoutMs: this.#options.refreshTimeoutMs } : {}) });
         this.#record(job, 'publish', withLeftOutLines(outcome), site);
       } catch (error) {
         this.#thrown(job, 'publish', error, site);

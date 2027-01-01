@@ -92,7 +92,7 @@ export function PageDrawer({
     // Opened once per page (the drawer is keyed by page).
   }, []);
 
-  // Both reads are explicit GETs of stored data for this page and the preview shown in the list.
+  // Both reads are explicit GETs of stored data for this page, the preview shown in the list and live.
   useEffect(() => {
     let active = true;
     setLink({ state: 'loading' });
@@ -116,7 +116,7 @@ export function PageDrawer({
     return () => {
       active = false;
     };
-  }, [api, site.id, page.pageId, previewRelease]);
+  }, [api, site.id, page.pageId, previewRelease, view.live?.release]);
 
   const status = STATUS[page.state];
   const StateIcon = PAGE_STATE_ICON[page.state];
