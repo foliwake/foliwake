@@ -29,6 +29,9 @@ export function blockOpenerOf(line: string): BlockOpener | null {
 
 export const isBlockCloser = (line: string): boolean => CLOSER.test(line);
 
+/** A source line without its indentation and the signs of quotes and list items. */
+export const withoutPrefixes = (line: string): string => line.slice(PREFIX.exec(line)?.[0].length ?? 0);
+
 /** What a source line holds from its first `:::` on, also in a list or a quote; null when it does not begin with it. */
 export function markerTextOf(line: string): { text: string; column: number } | null {
   const start = PREFIX.exec(line)?.[0].length ?? 0;
