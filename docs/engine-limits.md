@@ -1256,6 +1256,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       by the digest the manifest has for it: its file is not opened. A chosen page is always read and compiled from its
       file. So a file of a snapshot that somebody changed or removed by hand is noticed only for the pages an operation
       builds, where before every file was linked first. Nothing in the engine writes into a snapshot.
+    - Nothing repairs such a file by itself, and there is no forced sync. A sync with nothing new keeps the selected
+      snapshot. A removed file is read again by the next sync that finds any change. A file written over in place is
+      its stored object (`objects/sha256/…`, one file under two names), and a sync keeps a file by its digest without
+      hashing it again: every later snapshot has the damaged bytes, until that very page changes upstream; changed
+      back, the old damaged snapshot is selected again. And when the page cache had no entry for the page while it was
+      damaged, it now has the facts of the damaged bytes under the digest of the right ones. What repaired it when
+      tried (one source, one laptop): `sources/<source>`, `objects` and `cache/pages` of the site's state removed,
+      then a sync. With the objects kept the damage came back, with the page cache kept the page was still not found.
     - For each page that did not change, one small file of the page cache is still opened (two on a site with several
       sources, which are read twice: for the check of their owners and by the publisher). The first preview and the
       first publication after new code or a new engine find nothing in the cache and read every page once.

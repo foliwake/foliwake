@@ -5,11 +5,12 @@
 // By hand at a real size: FOLIWAKE_LARGE_SITE_PAGES=5000 node --test test/large-site/in-place.test.js
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { appendFile, cp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { digestBytes } from '../../dist/shared/canonical.js';
+import { linkTree } from '../../dist/shared/copy-tree.js';
 import { manifestPages } from '../../dist/sources/snapshot-manifest.js';
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { REPO, cleanupAll } from '../publish/helpers.js';
@@ -172,9 +173,24 @@ async function linkThatBreaks(stage, page, tell) {
   await tell('preview of every page after it', () => stage.preview());
 }
 
+/**
+ * The way before for a site with one source, whose snapshot the publisher linked itself: a link for each file in a
+ * folder of pins, which the publisher then lists and reads.
+ */
+async function linkedPin({ root, pinWithLinks }) {
+  await mkdir(pinWithLinks, { recursive: true });
+  const dir = await mkdtemp(path.join(pinWithLinks, 'content-snapshot-'));
+  const contentRoot = path.join(dir, 'content');
+  await linkTree(root, contentRoot);
+  return { contentRoot, remove: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/** How each kind of site was read before. */
+const WAY_BEFORE = { single: { reading: BEFORE, pin: linkedPin }, synced: { reading: BEFORE } };
+
 /** Previews and publications of a small site, then what goes wrong; what each told, and what is stored. */
-async function storyOf(sources, reading) {
-  const stage = await openStage({ pages: 45, sources, reading });
+async function storyOf(sources, way = {}) {
+  const stage = await openStage({ pages: 45, sources, ...way });
   const [, second, third] = stage.site.pages;
   const told = {};
   const tell = async (name, work) => (told[name] = await toldBy(work));
@@ -192,7 +208,7 @@ async function storyOf(sources, reading) {
 for (const sources of ['single', 'synced']) {
   test(`${sources}: read in place, the operations tell and store what they did before`, async () => {
     const inPlace = await storyOf(sources);
-    const before = await storyOf(sources, BEFORE);
+    const before = await storyOf(sources, WAY_BEFORE[sources]);
     assert.deepEqual(inPlace.told, before.told);
     assert.deepEqual(Object.keys(inPlace.stored), Object.keys(before.stored));
     assert.deepEqual(inPlace.stored, before.stored);

@@ -84,12 +84,13 @@ async function startSite(dir, store) {
 }
 
 /** Opens the content as an operation does, does `work` with a publisher over it, and closes both. */
-async function withContent({ dir, store, config, registry, reading = {} }, work) {
+async function withContent({ dir, store, config, registry, reading = {}, pin = null }, work) {
   const publishedPages = storePagesReader(store, SITE);
   const content = await resolveContentRoot(config, { registry, persistIdentity: true, publishedPages, ...reading });
+  const pinned = pin === null ? null : await pin(content);
   try {
-    const { root: contentRoot, sourceRoots, pinWithLinks, mapper, known } = content;
-    const from = { contentRoot, sourceRoots, pinWithLinks, mapper, known };
+    const { sourceRoots, pinWithLinks, mapper, known } = content;
+    const from = { contentRoot: pinned?.contentRoot ?? content.root, sourceRoots, pinWithLinks, mapper, known };
     const publisher = await open(dir, store, { ...from, maxRecordBytes: MAX_RECORD_BYTES });
     try {
       return await work(publisher);
@@ -97,6 +98,7 @@ async function withContent({ dir, store, config, registry, reading = {} }, work)
       publisher.close();
     }
   } finally {
+    await pinned?.remove();
     await content.dispose();
   }
 }
@@ -149,17 +151,19 @@ function operations(context, folder) {
  * A site of `pages` pages, live, with its folder; `close()` removes the folder. `files`: only so many of the pages
  * have a file, so that the work on the releases is seen without the reading of the folder. `sources`: how the content
  * comes (SOURCES); with snapshots, `edit` syncs the source after it wrote the page, and `write` leaves that to `sync`.
- * `reading`: options of the content root (resolveContentRoot), to read it another way.
+ * `reading`: options of the content root (resolveContentRoot), to read it another way. `pin`: given the content root,
+ * makes the folder the publisher reads in its place, `{ contentRoot, remove }`.
  */
-export async function openStage({ inFolder = false, files = Infinity, sources = 'folders', reading, ...options }) {
-  const site = largeSite(options);
+export async function openStage({ inFolder = false, files = Infinity, sources = 'folders', ...options }) {
+  const { reading, pin, ...shape } = options;
+  const site = largeSite(shape);
   const dir = await makeWorkspace({ content: false });
   const { objects, settings } = await newStore(dir, inFolder);
   await startSite(dir, objects);
   const folder = path.join(dir, 'content');
   await writeFolder({ ...site, pages: site.pages.slice(0, files) }, folder);
   const { store, measure } = workCounter(objects);
-  const context = { dir, store, reading, ...(await siteInWorkspace(dir, site.languages, sources)) };
+  const context = { dir, store, reading, pin, ...(await siteInWorkspace(dir, site.languages, sources)) };
   await syncSources(context);
   await withContent(context, () => null); // the source takes its page IDs before a release has them
   await putLive(objects, site);
