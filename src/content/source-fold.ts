@@ -14,7 +14,7 @@ export interface FoldedSource {
 const LOOK_ALIKES: ReadonlyArray<readonly [string, string]> = [
   ['a', 'аαɑᴀꭺ⍺'],
   ['b', 'вβʙƅь'],
-  ['c', 'сϲᴄⲥↄ'],
+  ['c', 'сϲᴄⲥↄҫȼ'],
   ['d', 'ԁᴅɗ'],
   ['e', 'еεєᴇҽ℮ɛ'],
   ['f', 'ꜰƒϝ'],
@@ -30,7 +30,7 @@ const LOOK_ALIKES: ReadonlyArray<readonly [string, string]> = [
   ['p', 'рρᴘ'],
   ['q', 'ԛգ'],
   ['r', 'гᴦʀ'],
-  ['s', 'ѕꜱʂտ'],
+  ['s', 'ѕꜱʂտς'],
   ['t', 'тτᴛ'],
   ['u', 'υսʋᴜ'],
   ['v', 'ѵνᴠ'],
@@ -59,6 +59,11 @@ const NAMED_REFERENCES: Readonly<Record<string, string>> = {
   period: '.',
   excl: '!',
   nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  shy: '',
+  zwnj: '',
+  zwj: '',
   tab: ' ',
 };
 
