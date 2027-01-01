@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { ReleasePage } from '../../api/types';
 import { pageName } from '../pages/status';
 import { plural } from '../shared';
+import { NO_PAGE_LEFT, TAKE_OFFLINE } from './texts';
 
 import { ICON } from '@/components/icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -27,6 +28,7 @@ export function UnpublishDialog({
   page,
   liveHost,
   expectLive,
+  isLast,
   onClose,
   onConfirm,
 }: {
@@ -34,19 +36,21 @@ export function UnpublishDialog({
   liveHost: string;
   /** The live version the screen showed. */
   expectLive: string;
+  /** Without it no page is live. */
+  isLast: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const [understood, setUnderstood] = useState(false);
   const shared = page.shared ?? null;
   const path = page.livePath ?? page.path;
+  const question = shared ? `Take the ${shared.slot} off live?` : `Take “${pageName(page)}” off live?`;
+  const button = shared ? `Remove the ${shared.slot} from every page` : 'Take off live';
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-xl" data-testid="unpublish-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
-          <DialogTitle>
-            {shared ? `Take the ${shared.slot} off live?` : `Take “${pageName(page)}” off live?`}
-          </DialogTitle>
+          <DialogTitle>{isLast ? `${TAKE_OFFLINE}?` : question}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3 text-sm">
           {shared ? (
@@ -57,9 +61,11 @@ export function UnpublishDialog({
               preview and the page’s source are not changed, so publishing it again brings it back.
             </p>
           )}
+          {isLast ? <p data-testid="unpublish-last">{NO_PAGE_LEFT}</p> : null}
           <p className="text-muted-foreground text-xs" data-testid="unpublish-guard">
-            Other pages stay as they are; links to this page from them stop working. This makes a new version; the
-            current one stays in History. If live changes before you confirm, nothing is changed.
+            {isLast ? null : 'Other pages stay as they are; links to this page from them stop working. '}
+            This makes a new version; the current one stays in History. If live changes before you confirm, nothing is
+            changed.
           </p>
           <details className="text-xs" data-testid="unpublish-technical">
             <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
@@ -86,7 +92,7 @@ export function UnpublishDialog({
             onClick={onConfirm}
           >
             <ICON.danger aria-hidden="true" />
-            {shared ? `Remove the ${shared.slot} from every page` : 'Take off live'}
+            {isLast ? TAKE_OFFLINE : button}
           </Button>
         </DialogFooter>
       </DialogContent>

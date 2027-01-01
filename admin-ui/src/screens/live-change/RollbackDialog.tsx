@@ -3,12 +3,13 @@
 // every page changes (a shared header or footer, or the code), each page and the code (RollbackPlan.tsx),
 // and the guard: the live version the screen showed. The server refuses the rollback when live is another
 // version by then (`expect.live`, as for the CLI), and this dialog already says so when live moved before
-// it opened. The button names the version, and confirms exactly the release the plan was read for.
+// it opened. A return to a version without pages is called what it does: it takes the site offline.
+// The button names the version, and confirms exactly the release the plan was read for.
 import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
 import { PlanChanges } from './RollbackPlan';
-import { changesNothing } from './texts';
+import { TAKE_OFFLINE, changesNothing, takesOffline } from './texts';
 import { useCore } from './use-live-change';
 
 import { Spinner } from '@/components/spinner';
@@ -74,11 +75,12 @@ export function RollbackDialog({
   const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
   const moved = ready !== null && ready.live !== request.expectLive;
   const allowed = ready !== null && !moved && !changesNothing(ready);
+  const isOffline = allowed && takesOffline(ready);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-xl" data-testid="make-live-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
-          <DialogTitle>{request.title}</DialogTitle>
+          <DialogTitle>{isOffline ? `${TAKE_OFFLINE}?` : request.title}</DialogTitle>
           {request.lead ? (
             <p className="text-muted-foreground" data-testid="rollback-lead">
               {request.lead}
@@ -99,7 +101,7 @@ export function RollbackDialog({
             data-testid="make-live-confirm"
             onClick={() => ready && onConfirm(ready.to, request.expectLive)}
           >
-            {request.confirmLabel}
+            {isOffline ? TAKE_OFFLINE : request.confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
