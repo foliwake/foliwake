@@ -238,6 +238,7 @@ for (const [edit, body] of Object.entries(EDITS)) {
         const refused = await start();
         assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
         assert.equal((await site.entries('live')).signs, undefined);
+        if (edit === 'one more picture') assert.match(JSON.stringify(refused), /does not have there/);
       } finally {
         await site.close();
       }
