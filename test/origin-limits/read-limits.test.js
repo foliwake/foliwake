@@ -1,5 +1,6 @@
 // What the origin holds and does within a small runtime's limits: readLimits in @foliwake/origin.
 import '../isolate-ledger.js';
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const servers = [];
 after(() => servers.forEach((server) => server.close()));
 
+const liveRecord = { schema: 'code-release/1', files: { 'a.css': `sha256:${'c'.repeat(64)}` } };
+const liveId = codeReleaseId(liveRecord);
+
 function idOf(prefix, index) {
   return `${prefix}_${String(index).padStart(32, '0')}`;
 }
@@ -36,11 +40,12 @@ function storeWithHistory(length, { parentOfLast = null, delays = {}, missing = 
   const objects = new Map();
   const put = (key, value) => objects.set(key, Buffer.from(JSON.stringify(value)));
   put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
-  put(`code-releases/${idOf('cd', 0)}.json`, { files: { 'a.css': `sha256:${'c'.repeat(64)}` } });
-  objects.set(`code/${idOf('cd', 0)}/a.css`, Buffer.from('css'));
+  put(`code-releases/${liveId}.json`, liveRecord);
+  objects.set(`code/${liveId}/a.css`, Buffer.from('css'));
   for (let index = 0; index < length; index++) {
     const parent = index + 1 < length ? idOf('sr', index + 1) : parentOfLast;
-    put(`site-releases/${idOf('sr', index)}.json`, { content_release: idOf('cr', index), code_release: idOf('cd', 0), parent });
+    const release = { content_release: idOf('cr', index), code_release: liveId, parent };
+    put(`site-releases/${idOf('sr', index)}.json`, release);
     put(`content-releases/${idOf('cr', index)}.json`, { entries: { [`/page-${index}`]: { media: [mediaKeyOf(index)] } } });
     objects.set(mediaKeyOf(index), Buffer.from('image'));
   }
@@ -120,11 +125,14 @@ test('the record cache counts bytes: a small budget reads a large record again, 
   const big = { entries: { '/x': { media: [] }, filler: 'x'.repeat(1000) } };
   const body = Buffer.from(JSON.stringify(big));
   const reads = [];
+  const record = { schema: 'code-release/1', files: {}, html_contract: 1, shell: 'shell.json' };
+  const id = codeReleaseId(record);
+  const release = { content_release: idOf('cr', 0), code_release: id, parent: null, html_contract: 1 };
   const objects = {
     'refs/live.json': { site_release: idOf('sr', 0), generation: 1 },
-    [`site-releases/${idOf('sr', 0)}.json`]: { content_release: idOf('cr', 0), code_release: idOf('cd', 0), parent: null, html_contract: 1 },
+    [`site-releases/${idOf('sr', 0)}.json`]: release,
     [`content-releases/${idOf('cr', 0)}.json`]: big,
-    [`code-releases/${idOf('cd', 0)}.json`]: { files: {}, html_contract: 1, shell: 'shell.json' },
+    [`code-releases/${id}.json`]: record,
   };
   const store = {
     async get(key) {
@@ -164,7 +172,7 @@ test('without limits too, the current release answers a restarted origin without
   const response = await get(port, `/${mediaKeyOf(0)}`);
   assert.equal(response.statusCode, 200);
   const currentRelease = [`site-releases/${idOf('sr', 0)}.json`, `content-releases/${idOf('cr', 0)}.json`];
-  const liveCode = `code-releases/${idOf('cd', 0)}.json`;
+  const liveCode = `code-releases/${liveId}.json`;
   assert.deepEqual(reads, ['refs/live.json', ...currentRelease, liveCode, mediaKeyOf(0)]);
 });
 
@@ -294,9 +302,9 @@ test('without limits, a read that fails after the whole chain was followed still
 test('without limits, the code of the current release is proved from that release alone', async () => {
   const { store, reads } = storeWithHistory(50);
   const { port } = await originOver(store);
-  assert.equal((await get(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
+  assert.equal((await get(port, `/code/${liveId}/a.css`)).statusCode, 200);
   const expected = ['refs/live.json', `site-releases/${idOf('sr', 0)}.json`, currentContent];
-  assert.deepEqual(reads, [...expected, `code-releases/${idOf('cd', 0)}.json`, `code/${idOf('cd', 0)}/a.css`]);
+  assert.deepEqual(reads, [...expected, `code-releases/${liveId}.json`, `code/${liveId}/a.css`]);
 });
 
 test('without limits, a burst of cold page requests reads each record and body once', async () => {
@@ -333,7 +341,7 @@ test('without limits, an unreadable older release is a 503 that is proved again,
 test('without limits, a release outside the committed chain proves nothing', async () => {
   const { store } = storeWithHistory(5);
   // Prepared over the current release, but never committed: the reference still names release 0.
-  const prepared = { content_release: idOf('cr', 99), code_release: idOf('cd', 0), parent: idOf('sr', 0) };
+  const prepared = { content_release: idOf('cr', 99), code_release: liveId, parent: idOf('sr', 0) };
   const objects = new Map([
     [`site-releases/${idOf('sr', 99)}.json`, prepared],
     [`content-releases/${idOf('cr', 99)}.json`, { entries: { '/prepared': { media: [mediaKeyOf(99)] } } }],
@@ -426,7 +434,8 @@ test('a code file reads no content release at all', async () => {
   const assetStreams = { head: async () => ({ status: 'ok', size: 1, contentType: null }), open: async () => ({ status: 'missing' }) };
   const { port } = await originOver(store, { readLimits: limits, assetStreams });
   const answer = await new Promise((resolve, reject) => {
-    http.request({ host: '127.0.0.1', port, path: `/code/${idOf('cd', 0)}/a.css`, method: 'HEAD' }, resolve).on('error', reject).end();
+    const options = { host: '127.0.0.1', port, path: `/code/${liveId}/a.css`, method: 'HEAD' };
+    http.request(options, resolve).on('error', reject).end();
   });
   assert.equal(answer.statusCode, 200);
   assert.equal(answer.headers.etag, `"${'c'.repeat(64)}"`);
@@ -442,10 +451,15 @@ function storeWithCodeHistory(length, filesPerRelease) {
     return Object.fromEntries(names);
   };
   put('refs/live.json', { site_release: idOf('sr', 0), generation: length });
+  const ids = [];
   for (let index = 0; index < length; index++) {
     const parent = index + 1 < length ? idOf('sr', index + 1) : null;
-    put(`site-releases/${idOf('sr', index)}.json`, { content_release: idOf('cr', index), code_release: idOf('cd', index), parent });
-    put(`code-releases/${idOf('cd', index)}.json`, { files: filesOf(index) });
+    const record = { schema: 'code-release/1', files: filesOf(index) };
+    const id = codeReleaseId(record);
+    ids.push(id);
+    const release = { content_release: idOf('cr', index), code_release: id, parent };
+    put(`site-releases/${idOf('sr', index)}.json`, release);
+    put(`code-releases/${id}.json`, record);
   }
   const reads = [];
   const store = {
@@ -455,7 +469,8 @@ function storeWithCodeHistory(length, filesPerRelease) {
       return body ? { status: 'ok', body, token: '"t"', contentType: null } : { status: 'missing' };
     },
   };
-  return { store, reads, objects, put };
+  const codeUrl = (index, file = 0) => `/code/${ids[index]}/r${index}/file-${file}.css`;
+  return { store, reads, objects, put, ids, codeUrl };
 }
 
 const HEAD_ONLY_STREAMS = { head: async () => ({ status: 'ok', size: 1, contentType: null }), open: async () => ({ status: 'missing' }) };
@@ -466,19 +481,17 @@ function head(port, pathname) {
   });
 }
 
-const codeUrl = (index, file = 0) => `/code/${idOf('cd', index)}/r${index}/file-${file}.css`;
-
 test('an older code file reads the releases down to its own and only its own code release', async () => {
-  const { store, reads } = storeWithCodeHistory(50, 10);
+  const { store, reads, ids, codeUrl } = storeWithCodeHistory(50, 10);
   const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
   assert.equal((await head(port, codeUrl(5))).statusCode, 200);
-  assert.deepEqual(reads.filter((key) => key.startsWith('code-releases/')), [`code-releases/${idOf('cd', 5)}.json`]);
+  assert.deepEqual(reads.filter((key) => key.startsWith('code-releases/')), [`code-releases/${ids[5]}.json`]);
   assert.equal(countOf(reads, 'site-releases/'), 6, 'stopped when it was proved');
   assert.equal(countOf(reads, 'content-releases/'), 0);
 });
 
 test('proving one older code release does not keep older ones from being proved', async () => {
-  const { store } = storeWithCodeHistory(50, 10);
+  const { store, codeUrl } = storeWithCodeHistory(50, 10);
   const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
   assert.equal((await head(port, codeUrl(2))).statusCode, 200);
   assert.equal((await head(port, codeUrl(7))).statusCode, 200);
@@ -486,9 +499,9 @@ test('proving one older code release does not keep older ones from being proved'
 });
 
 test('a code release in the history without the file, and one outside it, are 404, and a walk is not repeated', async () => {
-  const { store, reads } = storeWithCodeHistory(5, 2);
+  const { store, reads, ids } = storeWithCodeHistory(5, 2);
   const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
-  assert.equal((await head(port, `/code/${idOf('cd', 3)}/nothing.css`)).statusCode, 404);
+  assert.equal((await head(port, `/code/${ids[3]}/nothing.css`)).statusCode, 404);
   const outside = `/code/${idOf('cd', 99)}/r99/file-0.css`;
   assert.equal((await head(port, outside)).statusCode, 404);
   reads.length = 0;
@@ -500,17 +513,20 @@ test('a code release in the history without the file, and one outside it, are 40
 test('a negative answer is not kept: a code release published later is served at once', async () => {
   const { store, put } = storeWithCodeHistory(3, 2);
   const { port } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
-  const newUrl = `/code/${idOf('cd', 77)}/new.css`;
+  const record = { schema: 'code-release/1', files: { 'new.css': `sha256:${'c'.repeat(64)}` } };
+  const id = codeReleaseId(record);
+  const newUrl = `/code/${id}/new.css`;
   assert.equal((await head(port, newUrl)).statusCode, 404);
-  put(`code-releases/${idOf('cd', 77)}.json`, { files: { 'new.css': `sha256:${'c'.repeat(64)}` } });
-  put(`site-releases/${idOf('sr', 77)}.json`, { content_release: idOf('cr', 77), code_release: idOf('cd', 77), parent: idOf('sr', 0) });
+  put(`code-releases/${id}.json`, record);
+  const next = { content_release: idOf('cr', 77), code_release: id, parent: idOf('sr', 0) };
+  put(`site-releases/${idOf('sr', 77)}.json`, next);
   put('refs/live.json', { site_release: idOf('sr', 77), generation: 4 });
   assert.equal((await head(port, newUrl)).statusCode, 200);
 });
 
 test('walking code history keeps file names to the budget: nothing over it outlives the request', async () => {
   // The budget holds 2 proofs, and each code release lists 3 files.
-  const { store, reads } = storeWithCodeHistory(4, 3);
+  const { store, reads, codeUrl } = storeWithCodeHistory(4, 3);
   const readLimits = { ...limits, evidenceBytes: 360 };
   const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
   assert.equal((await head(port, codeUrl(3))).statusCode, 200, 'the proof answers this request');
@@ -520,7 +536,7 @@ test('walking code history keeps file names to the budget: nothing over it outli
 });
 
 test('a code release beyond the bound answers 503, never 404, then is served', async () => {
-  const { store } = storeWithCodeHistory(25, 1);
+  const { store, codeUrl } = storeWithCodeHistory(25, 1);
   const { port, logged } = await originOver(store, { readLimits: limits, assetStreams: HEAD_ONLY_STREAMS });
   assert.equal((await head(port, codeUrl(14))).statusCode, 503);
   assert.ok(logged.some((line) => line.includes('its limit, before its end')));
@@ -531,7 +547,7 @@ test('a code release beyond the bound answers 503, never 404, then is served', a
 });
 
 test('with a hundred large code releases, an older file costs one code release', async () => {
-  const { store, reads } = storeWithCodeHistory(100, 200);
+  const { store, reads, codeUrl } = storeWithCodeHistory(100, 200);
   const readLimits = { ...WORKER_READ_LIMITS };
   const { port, logged } = await originOver(store, { readLimits, assetStreams: HEAD_ONLY_STREAMS });
   assert.equal((await head(port, codeUrl(99))).statusCode, 200);
@@ -601,7 +617,7 @@ test('evidence dropped between two releases of a walk: the walk records nothing 
   const nothing = get(port, `/media/${'f'.repeat(64)}.png`);
   try {
     await until(() => underWay.get('site-releases/') === 1);
-    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200);
+    assert.equal((await head(port, `/code/${liveId}/a.css`)).statusCode, 200);
     assert.ok(logged.some((line) => line.includes('over its budget')), 'the code request dropped the evidence');
   } finally {
     release();
@@ -623,7 +639,7 @@ test('a walk that passed kept evidence dropped under it answers 503, then the ne
   const second = get(port, nothing);
   try {
     await until(() => underWay.get('site-releases/') === 1);
-    assert.equal((await head(port, `/code/${idOf('cd', 0)}/a.css`)).statusCode, 200, 'and it drops the evidence');
+    assert.equal((await head(port, `/code/${liveId}/a.css`)).statusCode, 200, 'and it drops the evidence');
   } finally {
     release();
   }
@@ -668,7 +684,9 @@ test('a bounded store refuses an object over the limit before reading any of it'
 test('the broker refuses a record over the limit, and keeps a read to one per record', async () => {
   const objects = {
     'refs/live.json': { bytes: Buffer.from(JSON.stringify({ site_release: idOf('sr', 0) })) },
-    [`site-releases/${idOf('sr', 0)}.json`]: { bytes: Buffer.from(JSON.stringify({ content_release: idOf('cr', 0), code_release: idOf('cd', 0) })) },
+    [`site-releases/${idOf('sr', 0)}.json`]: {
+      bytes: Buffer.from(JSON.stringify({ content_release: idOf('cr', 0), code_release: liveId })),
+    },
     [`content-releases/${idOf('cr', 0)}.json`]: { size: 1024 * 1024 },
   };
   const fake = fakeS3({ objects });

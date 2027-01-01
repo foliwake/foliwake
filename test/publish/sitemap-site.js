@@ -20,6 +20,8 @@ export const REVISION = `git:${'5'.repeat(40)}`;
 /** Stores the code release `base` with `files` in place of its own; the ID of the new one. */
 export async function storeCode(store, base, files) {
   const record = await readJson(store, codeReleaseKey(base));
+  // File-only variants exercise the legacy reader, including its exact read counts.
+  if (Object.hasOwn(files, SITE_FILE)) delete record.site_settings;
   const bodies = new Map(Object.entries(files).map(([file, text]) => [file, Buffer.from(text)]));
   for (const [file, bytes] of bodies) record.files[file] = digestBytes(bytes);
   const id = codeReleaseId(record);

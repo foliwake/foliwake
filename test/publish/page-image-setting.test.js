@@ -30,8 +30,8 @@ const STYLE = { 'styles/styles.css': '/* new */\n' };
 const INDEX = { 'query.yaml': queryOf(['title', 'image.src']).replace('["/cover", "/photo", "/plain"]', '["/**"]') };
 const ALL = ['mulch', 'road', 'named', 'plain'];
 const MEDIA_URL = /^\/media\/[0-9a-f]{64}\.[a-z]+$/;
-/** What the engine read for the same preview before it knew `pageImage`. */
-const READS_BEFORE_THE_SETTING = 19;
+/** Exact read count with settings in the code record. */
+const PREVIEW_READS = 16;
 const ROAD = '![Road](images/road.jpg)';
 
 /** A site with an index of pictures and the pages of ALL; `live`: the pages published at the start. */
@@ -326,7 +326,7 @@ for (const [shape, edit] of Object.entries(OLDER)) {
     await withSite(
       async (site, armed) => {
         const { sr } = await releaseAt(site, 'live');
-        const key = `code/${sr.code_release}/site.yaml`;
+        const key = `code-releases/${sr.code_release}.json`;
         const damage = () => site.store.injectFault({ op: 'get', key, when: 'before', kind: 'unavailable', times: 9 });
         const other = async (second) => done(await promoted(second, STYLE));
         const start = publishRoad(site);
@@ -376,7 +376,8 @@ test('with the setting off a preview reads nothing for it, and needs no code fro
       const read = site.store.log.slice(mark).filter(([op]) => op === 'get' || op === 'head');
       const ofOldCode = read.filter(([, key]) => key.includes(sr.code_release));
       assert.deepEqual(ofOldCode, []);
-      assert.equal(read.length, READS_BEFORE_THE_SETTING);
+      assert.deepEqual(read.filter(([, key]) => key.endsWith('/site.yaml')), []);
+      assert.equal(read.length, PREVIEW_READS);
     },
     { code: OFF },
   );

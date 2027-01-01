@@ -133,6 +133,7 @@ test('preparing code says when the line will show nothing, and why', async (t) =
 async function storeWithSiteFile(store, cdId, text) {
   const record = await readJson(store, codeReleaseKey(cdId));
   const bytes = Buffer.from(text);
+  delete record.site_settings;
   record.files[SITE_FILE] = digestBytes(bytes);
   const id = codeReleaseId(record);
   for (const file of Object.keys(record.files)) {

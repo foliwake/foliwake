@@ -212,6 +212,20 @@ Stored as `content-releases/cr_example_01.json`.
 ~~~json
 {
   "schema": "code-release/1",
+  "site_settings": {
+    "version": 1,
+    "min_reader": 1,
+    "config": {
+      "authoring": null,
+      "pageImage": null,
+      "delivery": { "assetPrefix": null, "csp": "off" },
+      "externalLinks": [],
+      "blocks": null,
+      "headFields": [],
+      "head": null,
+      "chrome": null
+    }
+  },
   "html_contract": 1,
   "shell": "shell.json",
   "component_assets": "components/components.json",
@@ -226,6 +240,15 @@ Stored as `content-releases/cr_example_01.json`.
   }
 }
 ~~~
+
+Preparation checks `site.yaml` strictly and writes the normalized `SiteConfig` into `site_settings.config`,
+including defaults even when there is no file. The record stays private. The public shell keeps its existing
+projections. A captured `site.yaml` stays private too, and full verification still checks its file digest.
+
+Readers check the complete canonical code record against its ID before interpreting settings. They validate
+known fields and ignore unknown optional fields. They refuse malformed settings, unknown format versions
+and unsupported reader levels. Only an absent `site_settings` selects the legacy reader, which checks and
+parses a listed `site.yaml` or uses defaults if none is listed.
 
 The asset directory is `code/cd_example_01/` and contains exactly the files listed, copied byte for byte with relative imports intact. No bundling.
 
@@ -253,8 +276,7 @@ other `shell.json` and code release ID keeps its bytes. Composition: section 7 a
 *Amendment 2027-01-01 (languages):* when the release's `site.yaml` has `languages`, the generated shell also has
 `"languages"`: the settings as they were read, `{"at": "start" | "end", "folders": [{"folder", "audience"}],
 "default"}` (`@foliwake/release-formats/language-settings`). Without the lines the key is absent, so every other
-`shell.json` and code release ID keeps its bytes. A preview goes by it (§3.9); live and the publisher read
-`site.yaml`.
+`shell.json` keeps its bytes. A preview uses the shell (§3.9). Live and the publisher use the release settings.
 
 *Amendment 2026-12-05 (site head settings):* when the release's `site.yaml` has any of `head.icon`,
 `head.appleTouchIcon`, `head.themeColor`, `head.siteName` and `head.image`, the generated shell also has
@@ -322,7 +344,9 @@ this amendment does not capture the file, and serves a release that lists it wit
 
 A code release supports exactly one HTML contract version. This engine prepares code for the current version only, 2; stored contract 1 code stays valid and servable.
 
-Provenance (Git revision, author) is recorded on the operation and site release, not inside the code release record, so identical files produce an identical code release ID.
+The operation and site release hold provenance (Git revision, author). Preparing the same inputs with the same
+engine produces the same code release ID. Adding `site_settings` to the canonical record changes that ID once
+on the next preparation, even without `site.yaml`. Existing releases keep their IDs and page ETags.
 
 ### 3.3 Site release
 
@@ -610,9 +634,8 @@ Additive: no migration of stored records.
     files cannot be stored, while the release of a rollback is built, that release has none (`none: off`, with the
     origin) and the message says why; the next publication tries again. A listed `access.yaml` that is lost or damaged
     is no such reason: it is code, and fails the rollback.
-  - A full rollback reads the `site.yaml` of its code before it builds, one request more than for the check of that code
-    right before the write. A rollback of the code alone is refused, as before, while the `site.yaml` of the live code
-    is damaged, because it has to compare how the pages were compiled; a full rollback does not look at it.
+  - A full rollback builds with the target release's settings. A code-only rollback also needs the live
+    settings to compare compilation policies. Only legacy releases need a separate settings file read.
 - **Routes of the indexes** (§8.1). Live: `GET`/`HEAD <target>` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
 - **Delivery of the sitemap (2026-12-31).** On live, every address that ends in `.xml` belongs to it: no page, index or
   redirect can have one. `GET` and `HEAD` of them are finished here, whatever the release declares: before a response
@@ -1042,8 +1065,8 @@ not go live together, and one preview does not hold both:
   have another `pageImage` than the code it is for, also after a rebase; the dialect is compared page by page, since a
   page may name its own. A publication that lost its CAS to code with another policy ends in `PUBLISH_CODE_CHANGED`.
   Pages are refused without evidence only when that code cannot be read.
-- The key needs new readers first. An older engine refuses the code release, and an older origin or Worker answers `503`
-  for live pages, because it reads `site.yaml` too.
+- Update every serving process first. Versions that still parse the source can answer `503` for live
+  pages when they encounter an unfamiliar key.
 
 Strict equality leaves no page-by-page path from one HTML contract to the next, and the same holds for a change of the compilation policy in `site.yaml`. The migration replaces the site as a whole, in two steps.
 

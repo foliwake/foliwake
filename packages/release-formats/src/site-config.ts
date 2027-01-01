@@ -238,7 +238,7 @@ function readBlocks(pair: Pair | undefined, report: Report): BlocksEntry | null 
 }
 
 /** Why `name` cannot be in `head.fields` (null: it can). */
-function headFieldProblem(name: unknown): string | null {
+export function headFieldProblem(name: unknown): string | null {
   if (typeof name !== 'string') return 'must be a page field name';
   if (NOT_PAGE_FIELDS.includes(name)) return 'is a front matter key with a meaning of its own, not a page field';
   const shaped = name.length <= PAGE_FIELD_NAME_MAX_LENGTH && PAGE_FIELD_NAME_PATTERN.test(name);

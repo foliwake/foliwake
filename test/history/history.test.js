@@ -12,7 +12,7 @@ import { HistoryService } from '../../dist/history/origin.js';
 import { createOrigin } from '@foliwake/origin/server';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, readJson } from '../publish/helpers.js';
-import { LIVE_HOST, SITE, TIMES, aboutPage, buildHistoryFixture, homePage } from './fixture.js';
+import { LIVE_HOST, SITE, TIMES, aboutPage, buildHistoryFixture, codeVariant, homePage } from './fixture.js';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const hex = (sr) => sr.slice(3);
@@ -91,7 +91,7 @@ const mainOf = (html) => html.slice(html.indexOf('<main>'), html.indexOf('</main
 
 before(async () => {
   memory = createMemoryStore();
-  fx = await buildHistoryFixture(memory);
+  fx = await buildHistoryFixture(memory, { settings: 'version: 1\n# private source\n' });
   observed = observedStore(memory);
   fake = http.createServer((req, res) => {
     fakeCalls += 1;
@@ -412,6 +412,18 @@ describe('missing and corrupt objects (acceptance 8)', () => {
   });
 });
 
+test('a history host never serves the private source or settings record', async () => {
+  const { get } = await enter(fx.releases.R1);
+  const id = fx.codeX;
+  const record = await readJson(memory, `code-releases/${id}.json`);
+  assert.ok(record.files['site.yaml'] && record.site_settings);
+  assert.equal((await get(`/code/${id}/styles/styles.css`)).status, 200);
+  for (const route of [`/code-releases/${id}.json`, `/code/${id}/site.yaml`, `/code/${id}/site_settings`]) {
+    assert.equal((await get(route)).status, 404, route);
+  }
+  assert.doesNotMatch((await get(`/code/${id}/shell.json`)).text, /private source|site_settings/);
+});
+
 describe('page shell integrity (review round 2, finding 3)', () => {
   test('a corrupt-but-valid shell, or a shell without a declared digest, makes the version unavailable', async () => {
     const r = fx.releases;
@@ -445,10 +457,8 @@ describe('page shell integrity (review round 2, finding 3)', () => {
       assert.equal((await svc.availability(SITE, r.R1)).state, 'unavailable');
       observed.transform.clear();
       // The code release record declares no digest for its shell.
-      observed.transform.set(`code-releases/${fx.codeX}.json`, (bytes) => {
-        const record = JSON.parse(bytes.toString('utf8'));
+      await codeVariant(memory, observed.transform, r.R1, (record) => {
         delete record.files[record.shell];
-        return Buffer.from(JSON.stringify(record));
       });
       const noDigest = await browseHome(fresh());
       assert.equal(noDigest.status, 500);

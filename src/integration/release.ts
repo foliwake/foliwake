@@ -2,6 +2,8 @@
 // built from it and the review route serves it. Only immutable records and
 // digest-checked bodies are read; the mutable refs/preview.json is never
 // consulted here.
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
+import { publicCodeFile } from '@foliwake/origin/asset-urls';
 import { type ChromeHtml, pageChromePaths, readPageChrome } from '@foliwake/release-formats/site-chrome';
 import { TEMPLATES_FILE } from '@foliwake/release-formats/templates';
 import type { ShellRecord } from '../publish/code.js';
@@ -56,8 +58,14 @@ export async function readPreviewRelease(store: Pick<Store, 'get'>, siteRelease:
     'content-release',
     await readJson(reader.readContentReleaseRecord('preview', sr.content_release)),
   );
-  const cd = trustRecord('code-release', await readJson(reader.readCodeReleaseRecord(sr.code_release)));
+  const value = await readJson(reader.readCodeReleaseRecord(sr.code_release));
+  const invalid = (reason: string) => new ReleaseReadError(`Code release ${sr.code_release}: ${reason}`);
+  const { record: cd } = verifiedCodeSettings(sr.code_release, value, invalid);
   return { siteRelease, sr, cr, cd };
+}
+
+export function reviewCodeFile(release: PreviewRelease, file: string): boolean {
+  return publicCodeFile(file) && Object.hasOwn(release.cd.files, file);
 }
 
 /** A preview body by digest, checked against it (`preview/blobs/sha256/<hex>`). */

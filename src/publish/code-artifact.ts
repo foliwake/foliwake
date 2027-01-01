@@ -1,9 +1,10 @@
 // A prepared code release read back from the store (contract §3.2, §6.2): its verification
 // (readCodeArtifact; verified-artifacts.ts keeps it for a while) and the single files compiling reads (blocks,
-// templates, site.yaml).
+// templates and settings).
 // Moved out of src/publish/code.ts, which builds code releases.
 import type { BlockPack } from '../content/pack.js';
 import { PACK_SCHEMA, parsePack } from '../content/pack.js';
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import { digestBytes } from '../shared/canonical.js';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import type { Store } from '../store/types.js';
@@ -25,11 +26,8 @@ import {
   type CodeReleaseId,
   type CodeReleaseRecord,
   codeFileKey,
-  codeReleaseId,
   codeReleaseKey,
-  optionalPropertyOf,
   propertyOf,
-  trustRecord,
 } from './records.js';
 
 // Checked releases that are kept for a while, under the names their callers always had here.
@@ -123,22 +121,9 @@ export async function readCodeArtifact(
   store: Pick<Store, 'get' | 'getIfNoneMatch'>,
   cdId: CodeReleaseId,
 ): Promise<CodeArtifact> {
-  const recordObject = await store.get(codeReleaseKey(cdId));
-  if (recordObject.status !== 'ok') {
-    throw notPrepared(cdId);
-  }
-  const invalid: Invalid = (message) =>
-    new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${message}`);
-  let record: unknown;
-  try {
-    record = JSON.parse(recordObject.body.toString('utf8'));
-  } catch (error) {
-    throw invalid(`record is not JSON (${errorMessage(error)})`);
-  }
-  const files = optionalPropertyOf(record, 'files');
-  if (optionalPropertyOf(record, 'schema') !== 'code-release/1' || !files || typeof files !== 'object')
-    throw invalid('not a code-release/1 record');
-  if (codeReleaseId(record) !== cdId) throw invalid('the record does not hash to its ID');
+  const invalid = invalidCode(cdId);
+  const { record, settings } = await checkedRelease(store, cdId);
+  const { files } = record;
   const htmlContract = propertyOf(record, 'html_contract');
   if (!Number.isInteger(htmlContract)) throw invalid('html_contract is not an integer');
   const shellFile = propertyOf(record, 'shell');
@@ -147,7 +132,7 @@ export async function readCodeArtifact(
   const listed: Array<[string, unknown]> = Object.entries(files);
   let blocks: BlockPack | null = null;
   let templates: TemplateRegistry | null = null;
-  let siteConfig: SiteConfig = DEFAULT_SITE_CONFIG;
+  let siteConfig = settings ?? DEFAULT_SITE_CONFIG;
   // Files whose bytes are read here; every other file only has to hold the bytes its digest names.
   const read = new Set<unknown>([BLOCKS_FILE, TEMPLATES_FILE, ACCESS_FILE, SITE_FILE, shellFile, descriptorFile]);
   const bodies = await checkedBodies(store, cdId, { listed, read, invalid });
@@ -160,7 +145,7 @@ export async function readCodeArtifact(
       const access = parseAccessConfig(body);
       if (access.problems) throw invalid(access.problems.join('; '));
     }
-    if (file === SITE_FILE) siteConfig = decodeSiteConfig(cdId, body);
+    if (file === SITE_FILE && settings === null) siteConfig = decodeSiteConfig(cdId, body);
     if (file === shellFile || file === descriptorFile) {
       try {
         parsed.set(file, JSON.parse(body.toString('utf8')));
@@ -189,7 +174,7 @@ export async function readCodeArtifact(
   // descriptor rules when the release was built; as before, they are trusted.
   return {
     id: cdId,
-    record: trustRecord('code-release', record),
+    record,
     shell: shell as ShellRecord, // parsed shell.json, html_contract checked above
     descriptor: descriptor as ComponentDescriptor, // the same (components trusted, see above)
     blocks,
@@ -205,7 +190,7 @@ function pageSettings({ externalLinks, redirects, sitemap, languages, ...config 
   return redirects ? { ...settings, redirects } : settings;
 }
 
-// The settings of a release's site.yaml: valid, or CODE_RELEASE_INVALID (damage, never "no settings").
+// Legacy releases keep the strict source reader.
 function decodeSiteConfig(cdId: CodeReleaseId, bytes: Buffer): SiteConfig {
   const { config, problems } = parseSiteConfig(bytes);
   if (!config)
@@ -311,16 +296,43 @@ export async function readCodeAuthoring(
 }
 
 /**
- * The site settings of a stored code release, read the same way: the defaults when the record
- * lists no site.yaml. Throws CODE_RELEASE_NOT_PREPARED / CODE_RELEASE_INVALID.
+ * Read the verified settings, loading a listed site.yaml only for a legacy release.
  */
 export async function readCodeSiteConfig(
   store: Pick<Store, 'get'>,
   cdId: CodeReleaseId,
   parsedRecord?: unknown,
 ): Promise<SiteConfig> {
-  const bytes = await readListedCodeFile(store, cdId, SITE_FILE, parsedRecord);
+  const { record, settings } = await checkedRelease(store, cdId, parsedRecord);
+  if (settings) return settings;
+  const bytes = await listedBytes(store, cdId, record.files, SITE_FILE);
   return bytes === null ? DEFAULT_SITE_CONFIG : decodeSiteConfig(cdId, bytes);
+}
+
+function invalidCode(cdId: CodeReleaseId): Invalid {
+  return (message) => new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${message}`);
+}
+
+async function checkedRelease(store: Pick<Store, 'get'>, cdId: CodeReleaseId, value?: unknown) {
+  const invalid = invalidCode(cdId);
+  if (value === undefined) {
+    const object = await store.get(codeReleaseKey(cdId));
+    if (object.status !== 'ok') throw notPrepared(cdId);
+    try {
+      value = JSON.parse(object.body.toString('utf8'));
+    } catch (error) {
+      throw invalid(`record is not JSON (${errorMessage(error)})`);
+    }
+  }
+  return verifiedCodeSettings(cdId, value, invalid);
+}
+
+/** The descriptor alone for content publication, checked against the code record. */
+export async function readCodeDescriptor(store: Pick<Store, 'get'>, cdId: CodeReleaseId): Promise<ComponentDescriptor> {
+  const { record } = await checkedRelease(store, cdId);
+  const bytes = await listedBytes(store, cdId, record.files, record.component_assets);
+  if (!bytes) throw invalidCode(cdId)(`${record.component_assets} is missing or does not match its digest`);
+  return JSON.parse(bytes.toString('utf8')) as ComponentDescriptor;
 }
 
 // A file of a stored code release, checked against the digest its record lists; null when not listed.
@@ -330,34 +342,19 @@ export async function readListedCodeFile(
   file: string,
   parsedRecord?: unknown,
 ): Promise<Buffer | null> {
-  let record: unknown = parsedRecord;
-  if (record === undefined) {
-    const recordObject = await store.get(codeReleaseKey(cdId));
-    if (recordObject.status !== 'ok')
-      throw new PublishError('CODE_RELEASE_NOT_PREPARED', `Code release ${cdId} is not in this store.`);
-    try {
-      record = JSON.parse(recordObject.body.toString('utf8'));
-    } catch (error) {
-      throw new PublishError(
-        'CODE_RELEASE_INVALID',
-        `Code release ${cdId} is invalid: record is not JSON (${errorMessage(error)})`,
-      );
-    }
-  }
-  const invalid = (message: string) =>
-    new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${message}`);
-  if (codeReleaseId(record) !== cdId) throw invalid('the record does not hash to its ID');
-  // Identity is not validity: only a well-formed record may say "not listed".
-  const files = optionalPropertyOf(record, 'files');
-  if (
-    optionalPropertyOf(record, 'schema') !== 'code-release/1' ||
-    files === null ||
-    typeof files !== 'object' ||
-    Array.isArray(files)
-  )
-    throw invalid('not a code-release/1 record');
+  const { record } = await checkedRelease(store, cdId, parsedRecord);
+  return listedBytes(store, cdId, record.files, file);
+}
+
+async function listedBytes(
+  store: Pick<Store, 'get'>,
+  cdId: CodeReleaseId,
+  files: CodeReleaseRecord['files'],
+  file: string,
+): Promise<Buffer | null> {
+  const invalid = invalidCode(cdId);
   if (!Object.hasOwn(files, file)) return null;
-  const digest: unknown = (files as Record<string, unknown>)[file];
+  const digest = files[file];
   if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest))
     throw invalid(`the digest listed for ${file} is not a sha256 digest`);
   const object = await store.get(codeFileKey(cdId, file));

@@ -18,7 +18,7 @@ import path from 'node:path';
 import type { BlocksEntry } from '@foliwake/release-formats/blocks-entry';
 import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
-import type { PageImageSetting } from '@foliwake/release-formats/site-config';
+import type { PageImageSetting, SiteConfig } from '@foliwake/release-formats/site-config';
 import type { SiteHead } from '@foliwake/release-formats/site-head';
 import { isCodeExtension } from '@foliwake/release-formats/code-files';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
@@ -60,6 +60,7 @@ export interface SiteCodeIssue {
 }
 
 export interface SiteCode {
+  settings: SiteConfig;
   redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   /** null when no block folder has a definition */
   pack: BlockPack | null;
@@ -252,6 +253,7 @@ export async function siteCodeOf(tree: CodeTree, htmlContract: number): Promise<
     issues,
     descriptor,
     generated: isGenerated,
+    settings,
     templates,
     authoringDefault,
     pageImage: settings.pageImage,

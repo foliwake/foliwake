@@ -20,6 +20,12 @@ export const UNSERVED_CODE_FOLDERS: readonly string[] = Object.freeze(['models/'
 /** The same files as path endings (`/access.yaml`, `/site.yaml`). */
 export const UNSERVED_ROOT_FILES: readonly string[] = Object.freeze(UNSERVED_CODE_FILES.map((file) => `/${file}`));
 
+export function publicCodeFile(file: string): boolean {
+  if (file.split('/').some((part) => !part || part.startsWith('.'))) return false;
+  if (UNSERVED_ROOT_FILES.some((ending) => `/${file}`.endsWith(ending))) return false;
+  return !UNSERVED_CODE_FOLDERS.some((folder) => file.startsWith(folder));
+}
+
 const CODE_FILE_URL = /^\/(code\/cd_[0-9a-f]+\/[^?#]+)$/;
 const MEDIA_FILE_URL = new RegExp(`^/(media/${MEDIA_FILE_NAME.source.slice(1, -1)})$`);
 
@@ -87,7 +93,6 @@ export function assetKeyOf(pathname: string): string | null {
   const match = CODE_FILE_URL.exec(path) ?? MEDIA_FILE_URL.exec(path);
   if (!match) return null;
   const key = match[1]!;
-  const isUnserved = UNSERVED_ROOT_FILES.some((file) => key.endsWith(file));
-  const file = key.startsWith('code/') ? key.split('/').slice(2).join('/') : '';
-  return isUnserved || UNSERVED_CODE_FOLDERS.some((folder) => file.startsWith(folder)) ? null : key;
+  if (!key.startsWith('code/')) return key;
+  return publicCodeFile(key.split('/').slice(2).join('/')) ? key : null;
 }
