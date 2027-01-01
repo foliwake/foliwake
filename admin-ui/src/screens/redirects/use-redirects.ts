@@ -192,14 +192,15 @@ export function useRedirects(core: CoreClient, site: string, input: Question, ty
     if (changed && !refreshing && !error) again();
   }, [changed, refreshing, error, again]);
 
+  // After giving up, a page of yet another release is not waited for: the rows say why, like the check.
+  const conflict = error ? { answer: null, failure: { code: 'RELEASE_CHANGED', message: error } } : undefined;
   const rows = usePaged<AnyRow, RedirectList>(
-    changed ? undefined : current,
+    changed ? conflict : current,
     refreshing,
     (_, cursor, signal) => read.list(query, signal, cursor),
     sameHeads,
     again,
   );
-  const conflict = error ? { answer: null, failure: { code: 'RELEASE_CHANGED', message: error } } : undefined;
   const check = usePaged<RedirectProblem, CheckPage>(
     reading?.check ?? conflict,
     refreshing,

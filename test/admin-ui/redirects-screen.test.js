@@ -502,6 +502,38 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     }
   });
 
+  test('after giving up, a list of yet another release says so and does not read for ever', async () => {
+    const opened = await signedIn(WIDE);
+    let disagree = false;
+    let later = false;
+    try {
+      await opened.route(READS, (route) => {
+        const check = CHECKS.test(route.request().url());
+        const data = check
+          ? { release: 'different-preview', problems: [], total: 0, cursor: null }
+          : { live: 'later-live', preview: 'later-preview', rows: [], total: 0, withheld: 0, cursor: null };
+        const altered = check ? disagree : later;
+        return altered ? route.fulfill({ json: { result: { data } } }) : route.continue();
+      });
+      await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+      await heard('8 rows differ.', opened);
+      disagree = true;
+      await opened.getByTestId('redirects-read').click();
+      await heard('The releases keep changing.', opened);
+      later = true;
+      await view('Live', opened).click();
+      const unread = opened.getByTestId('rows-unread');
+      await unread.waitFor();
+      assert.match(await unread.innerText(), /The releases keep changing\. Read again/);
+      [disagree, later] = [false, false];
+      await opened.getByTestId('redirects-read').click();
+      await rows(opened).first().waitFor();
+      assert.equal(await unread.count(), 0);
+    } finally {
+      await opened.context().close();
+    }
+  });
+
   for (const source of [false, true]) {
     const panel = source ? 'redirects-problems' : 'redirects-rows';
     const message = source ? 'It was checked again.' : 'They were read again.';
