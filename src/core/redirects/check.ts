@@ -14,7 +14,7 @@ import { compileRedirects, type RedirectReview } from '../../redirects/compile.j
 import { buildRedirectObject } from '../../redirects/object.js';
 import { nextTurn, readRedirects } from '../../redirects/read.js';
 import { refusal } from '../errors.js';
-import { redirectReportSchema, safeProblem, safeReport } from '../redirect-report.js';
+import { redirectReportSchema, safeProblem, safeReport, safeTable, table } from '../redirect-report.js';
 import { siteReleaseId } from '../release-ids.js';
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import type { CredentialedSite } from '../../sites/config.js';
@@ -36,6 +36,7 @@ const problem = redirectReportSchema.shape.examples.element.extend({
 const result = redirectReportSchema.extend({
   release: siteReleaseId,
   configured: z.boolean(),
+  tables: z.array(table),
   fingerprint: z.string(),
   skipped: z.array(z.object({ stage: z.enum(stages), reason: z.string() })),
   problems: z.array(problem),
@@ -136,7 +137,8 @@ async function inspect({ config, store, site, release: selected, redirects, snap
   const revision = fingerprint([snapshots, files, problems]);
   const scrub = scrubberFor(site.privateValues);
   const report = safeReport(redirectReport(review), scrub);
-  const summary = { release: release.id, configured, fingerprint: revision, skipped: missing, ...report };
+  const tables = redirects.map((from) => safeTable(from, scrub));
+  const summary = { release: release.id, configured, tables, fingerprint: revision, skipped: missing, ...report };
   const { entry, add } = visibleRows<z.output<typeof problem>>();
   const pause = timeSlice();
   for (const item of problems) {

@@ -8,6 +8,7 @@ import { CodeScreen } from './screens/code/CodeScreen';
 import { HistoryScreen } from './screens/history/HistoryScreen';
 import { MediaScreen } from './screens/media/MediaScreen';
 import { PagesScreen } from './screens/pages/PagesScreen';
+import { RedirectsScreen } from './screens/redirects/RedirectsScreen';
 import { SettingsScreen } from './screens/Settings';
 import { SourcesScreen } from './screens/sources';
 
@@ -45,6 +46,8 @@ export function SiteScreen({ route, site }: { route: SiteRoute; site: SiteView }
         );
       }
       return <PagesScreen site={site} pageId={route.sub} />;
+    case 'redirects':
+      return <RedirectsScreen key={site.id} site={site} />;
     case 'media':
       return <MediaScreen key={site.id} siteId={site.id} open={route.sub} noPage={route.noPage ?? null} />;
     case 'sources':

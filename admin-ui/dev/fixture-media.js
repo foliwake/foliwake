@@ -60,8 +60,25 @@ function listed({ folder, kind, tags = [], trashed = false }) {
   return tagged.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
 }
 
+const FIXTURE_PREVIEW = `sr_${'0'.repeat(32)}`;
+const NO_TABLE = {
+  configured: false,
+  tables: [],
+  accepted: true,
+  fingerprint: '',
+  skipped: [],
+  examples: [],
+  rows: 0,
+  omitted: 0,
+  errors: 0,
+  notes: 0,
+};
+
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
+  // The fixture sites name no redirect table: the Redirects screen says how to begin.
+  'redirects.list': () => ({ live: null, preview: FIXTURE_PREVIEW, rows: [], withheld: 0, total: 0, cursor: null }),
+  'redirects.check': () => ({ ...NO_TABLE, release: FIXTURE_PREVIEW, problems: [], total: 0, cursor: null }),
   'media.list': (input) => {
     const items = listed(input);
     return { items, total: items.length, cursor: null };

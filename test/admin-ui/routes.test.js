@@ -10,8 +10,15 @@ const { ACTIVITY_TAB, SECTIONS, parseRoute, siteHash } = await importSource('rou
 const { fallbackSite } = await importSource('shell/site-memory.ts');
 
 describe('routes', () => {
-  test('the rail has the six site screens, in order', () => {
-    assert.deepEqual(Object.values(SECTIONS), ['Pages', 'Media', 'Sources', 'Code', 'History', 'Settings']);
+  test('the rail has the seven site screens, in order', () => {
+    const names = ['Pages', 'Redirects', 'Media', 'Sources', 'Code', 'History', 'Settings'];
+    assert.deepEqual(Object.values(SECTIONS), names);
+  });
+
+  test('Redirects takes no sub-path', () => {
+    const route = { kind: 'site', siteId: 'learn', section: 'redirects', sub: null };
+    assert.deepEqual(parseRoute('#/sites/learn/redirects'), { route, canonical: null });
+    assert.deepEqual(parseRoute('#/sites/learn/redirects/rows'), { route, canonical: '#/sites/learn/redirects' });
   });
 
   test('a canonical hash parses to its route without a replacement', () => {

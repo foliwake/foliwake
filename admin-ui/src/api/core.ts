@@ -5,6 +5,7 @@ import { ApiError, type AdminApi } from './client';
 import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { EngineStatus, RecoveryAnswer } from './recovery-types';
+import type { AddressAnswer, ListQuery, RedirectCheck, RedirectList } from './redirects-types';
 import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
@@ -190,6 +191,8 @@ export interface Me {
   installation: boolean;
 }
 
+type CallKind = 'query' | 'mutation' | 'void';
+
 interface TrpcError {
   message?: string;
   data?: {
@@ -205,12 +208,16 @@ function fieldsOf(error: TrpcError | undefined): Record<string, string> {
 }
 
 export class CoreClient {
-  constructor(private readonly api: AdminApi) {}
+  private readonly api: AdminApi;
 
-  private async call<T>(kind: 'query' | 'mutation', path: string, input?: unknown, signal?: AbortSignal): Promise<T> {
+  constructor(api: AdminApi) {
+    this.api = api;
+  }
+
+  private async call<T>(kind: CallKind, path: string, input?: unknown, signal?: AbortSignal): Promise<T> {
     const query = kind === 'query' && input !== undefined ? `?input=${encodeURIComponent(JSON.stringify(input))}` : '';
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (kind === 'mutation') headers['Content-Type'] = 'application/json';
+    if (kind !== 'query') headers['Content-Type'] = 'application/json';
     if (this.api.csrfToken) headers['X-Foliwake-CSRF'] = this.api.csrfToken;
     let response: Response;
     try {
@@ -220,9 +227,10 @@ export class CoreClient {
         credentials: 'same-origin',
         cache: 'no-store',
         ...(signal ? { signal } : {}),
-        ...(kind === 'mutation' ? { body: JSON.stringify(input ?? null) } : {}),
+        ...(kind !== 'query' ? { body: JSON.stringify(input ?? null) } : {}),
       });
     } catch {
+      signal?.throwIfAborted();
       throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached.' });
     }
     const parsed = (await response.json().catch(() => null)) as {
@@ -238,7 +246,14 @@ export class CoreClient {
       const fields = fieldsOf(error);
       throw new ApiError(response.status, { code: code ?? `HTTP_${response.status}`, message, fields });
     }
-    return parsed?.result?.data as T;
+    signal?.throwIfAborted();
+    const result = parsed?.result;
+    // A void mutation can return an empty result object. All other procedures return an object or array.
+    const missing = kind !== 'void' && (!result?.data || typeof result.data !== 'object');
+    if (!result || typeof result !== 'object' || Array.isArray(result) || missing) {
+      throw new ApiError(response.status, { code: 'INVALID_RESPONSE', message: 'The server response was unreadable.' });
+    }
+    return result.data as T;
   }
 
   me = () => this.call<Me>('query', 'account.me');
@@ -248,16 +263,16 @@ export class CoreClient {
   updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) =>
     this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });
   removeMember = (org: string, account: string, expect: MembershipValue) =>
-    this.call<void>('mutation', 'org.members.remove', { org, account, expect });
+    this.call<void>('void', 'org.members.remove', { org, account, expect });
   invitations = (org: string) => this.call<Invitation[]>('query', 'org.invitations.list', { org });
   invite = (org: string, email: string, value: MembershipValue) =>
     this.call<InvitationSent>('mutation', 'org.invitations.create', { org, email, value });
   revokeInvitation = (org: string, invitation: string) =>
-    this.call<void>('mutation', 'org.invitations.revoke', { org, invitation });
+    this.call<void>('void', 'org.invitations.revoke', { org, invitation });
   resendInvitation = (org: string, invitation: string) =>
     this.call<InvitationSent>('mutation', 'org.invitations.resend', { org, invitation });
   keys = () => this.call<CliKey[]>('query', 'account.keys.list');
-  revokeKey = (key: string) => this.call<void>('mutation', 'account.keys.revoke', { key });
+  revokeKey = (key: string) => this.call<void>('void', 'account.keys.revoke', { key });
   revokeAllKeys = () => this.call<{ revoked: number }>('mutation', 'account.keys.revokeAll');
   /** The site's recorded operations, newest first. */
   operations = (site: string, limit = 50) =>
@@ -346,6 +361,15 @@ export class CoreClient {
     const input = { ...query, pages: pages.map((id) => ({ id })), ...(at === null ? {} : { at }) };
     return this.call<StorageGraph>('query', 'sites.storageGraph', input, signal);
   };
+  /** The redirect tables in the source now, against the pages of a release: problems, 100 at a time. */
+  redirectsCheck = (site: string, channel: 'live' | 'preview', cursor?: string, signal?: AbortSignal) =>
+    this.call<RedirectCheck>('query', 'redirects.check', { site, channel, ...(cursor ? { cursor } : {}) }, signal);
+  /** The redirect rows of a release, or what differs from live to the preview. */
+  redirectsList = (site: string, query: ListQuery, signal?: AbortSignal) =>
+    this.call<RedirectList>('query', 'redirects.list', { site, ...query }, signal);
+  /** What addresses answer on a release. A POST, so that no address stands in a URL. */
+  redirectsTry = (site: string, channel: 'live' | 'preview', addresses: string[]) =>
+    this.call<{ answers: AddressAnswer[] }>('mutation', 'redirects.testBatch', { site, channel, addresses });
   /** A page of the site's pictures in path order; a folder includes its subfolders. */
   mediaList = (site: string, query: Media.MediaQuery) =>
     this.call<Media.MediaList>('query', 'media.list', { site, ...query });
