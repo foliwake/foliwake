@@ -8,7 +8,7 @@ import { RowsTable } from './Rows';
 import { ShowMore } from './ShowMore';
 import type { Paged } from './use-paged';
 import type { AnyRow, RowsQuery } from './use-redirects';
-import { type Counts, VIEWS, noRowsText } from './words';
+import { type Counts, UNREAD, VIEWS, noRowsText, rowsIn } from './words';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -47,8 +47,8 @@ function ViewFilter({ query, counts, onView }: Pick<HeadProps, 'query' | 'counts
           onClick={() => onView(view)}
         >
           {VIEWS[view]}
-          {counts[view] === null ? null : (
-            <span className="ml-1.5 tabular-nums">{counts[view].toLocaleString('en-US')}</span>
+          {rowsIn(counts[view]) === null ? null : (
+            <span className="ml-1.5 tabular-nums">{rowsIn(counts[view])?.toLocaleString('en-US')}</span>
           )}
         </button>
       ))}
@@ -86,43 +86,49 @@ interface ListProps {
   onClear: () => void;
 }
 
+const withheldIn = ({ first }: ListProps['rows']): number => first?.withheld ?? 0;
+
 function saidOf({ query, rows }: ListProps): string {
-  if (rows.failure !== null && rows.first === null) return '';
-  if (rows.first === null) return 'Reading the rows…';
-  if (rows.total === 0) return noRowsText(query.view, query.find);
+  if (rows.failure !== null) return '';
+  if (rows.first === null || rows.isReading) return 'Reading the rows…';
+  if (rows.total === 0) return noRowsText(query.view, query.find, withheldIn(rows));
   return `${rows.total.toLocaleString('en-US')} ${rows.total === 1 ? 'row' : 'rows'}`;
 }
 
-function List({ query, rows, onClear }: ListProps) {
-  if (rows.first === null) {
-    if (rows.failure === null) return <p className="text-muted-foreground text-sm">Reading the rows…</p>;
+function Empty({ query, rows, onClear }: ListProps) {
+  return (
+    <EmptyState icon={query.find === '' ? undefined : ICON.noMatch} testId="rows-empty">
+      {noRowsText(query.view, query.find, withheldIn(rows))}{' '}
+      {query.find === '' ? null : (
+        <button type="button" className={textButtonClass} onClick={onClear}>
+          Show all rows
+        </button>
+      )}
+    </EmptyState>
+  );
+}
+
+function List(list: ListProps) {
+  const { query, rows } = list;
+  if (rows.failure !== null) {
     return (
-      <Note title="The rows could not be read." warning>
-        {rows.failure.message}
-      </Note>
+      <div data-testid="rows-unread">
+        <Note title={UNREAD[query.view]} warning>
+          {rows.failure.message}
+        </Note>
+      </div>
     );
   }
-  if (rows.total === 0) {
-    return (
-      <EmptyState icon={query.find === '' ? undefined : ICON.noMatch} testId="rows-empty">
-        {noRowsText(query.view, query.find)}{' '}
-        {query.find === '' ? null : (
-          <button type="button" className={textButtonClass} onClick={onClear}>
-            Show all rows
-          </button>
-        )}
-      </EmptyState>
-    );
-  }
+  if (rows.first === null) return <p className="text-muted-foreground text-sm">Reading the rows…</p>;
+  if (rows.total === 0) return <Empty {...list} />;
   return (
     <>
       {rows.wasRestarted ? (
         <p className="text-muted-foreground text-sm">The rows changed meanwhile. They were read again.</p>
       ) : null}
-      <RowsTable view={query.view} rows={rows.rows} />
-      {rows.failure === null ? null : <p className="text-destructive text-sm">{rows.failure.message}</p>}
+      <RowsTable view={query.view} rows={rows.rows} isBusy={rows.isReading} />
+      {rows.addFailure === null ? null : <p className="text-destructive text-sm">{rows.addFailure.message}</p>}
       <ShowMore
-        key={`${query.view} ${query.find}`}
         shown={rows.rows.length}
         total={rows.total}
         hasMore={rows.hasMore}

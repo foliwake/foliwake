@@ -26,7 +26,9 @@ function Source({ row }: { row: RedirectRow }) {
       <code className={cn(ADDRESS, 'font-medium')}>{row.pattern ?? row.source}</code>
       {isFolder ? <Badge variant="neutral">Folder rule</Badge> : null}
       {row.exactOnly ? <span className="text-muted-foreground text-xs">This spelling only</span> : null}
-      {row.coverage ? <CoverageDetails coverage={row.coverage} title={coverageTitle(row, row.coverage)} /> : null}
+      {row.coverage ? (
+        <CoverageDetails coverage={row.coverage} title={coverageTitle(row, row.coverage)} withCount={false} />
+      ) : null}
     </div>
   );
 }
@@ -68,13 +70,7 @@ function ChangeRow({ change }: { change: RedirectChange }) {
       <td className="align-top! md:w-28">
         <Badge variant={change.change === 'removed' ? 'neutral' : 'changed'}>{CHANGES[change.change]}</Badge>
       </td>
-      {change.withheld || !row ? (
-        <td colSpan={4} className="text-muted-foreground">
-          A row that this account may not see.
-        </td>
-      ) : (
-        <Cells row={row} was={change.change === 'replaced' ? change.before : undefined} />
-      )}
+      {row ? <Cells row={row} was={change.change === 'replaced' ? change.before : undefined} /> : null}
     </tr>
   );
 }
@@ -84,9 +80,16 @@ const isChange = (row: AnyRow): row is RedirectChange => 'change' in row;
 const keyOf = (row: AnyRow, index: number): string =>
   isChange(row) ? `${index}` : `${row.pattern ?? ''} ${row.source}`;
 
-export function RowsTable({ view, rows }: { view: RowsView; rows: readonly AnyRow[] }) {
+interface RowsTableProps {
+  view: RowsView;
+  rows: readonly AnyRow[];
+  /** The rows are asked for again, and these may be of the question before. */
+  isBusy: boolean;
+}
+
+export function RowsTable({ view, rows, isBusy }: RowsTableProps) {
   return (
-    <div className="bg-card overflow-hidden rounded-xl border">
+    <div className="bg-card overflow-hidden rounded-xl border" aria-busy={isBusy}>
       <table className={cn(dataTableClass, 'max-md:[&_tr]:px-3')}>
         <thead>
           <tr>

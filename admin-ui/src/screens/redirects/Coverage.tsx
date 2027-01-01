@@ -28,7 +28,7 @@ function Examples({ examples }: Pick<Coverage, 'examples'>) {
           <li key={source} className="flex flex-wrap items-center gap-1">
             <code className={codeClass}>{source}</code>
             <span aria-hidden="true">→</span>
-            <span className="sr-only">goes to</span>
+            <span className="sr-only">{destination === null ? 'is' : 'goes to'}</span>
             {destination === null ? 'gone' : <code className={codeClass}>{destination}</code>}
           </li>
         ))}
@@ -37,14 +37,21 @@ function Examples({ examples }: Pick<Coverage, 'examples'>) {
   );
 }
 
-/** `title`: the line that opens the details. */
-export function CoverageDetails({ coverage, title }: { coverage: Coverage; title: string }) {
+interface CoverageProps {
+  coverage: Coverage;
+  /** The line that opens the details. */
+  title: string;
+  /** False where the title says the count already. */
+  withCount?: boolean;
+}
+
+export function CoverageDetails({ coverage, title, withCount = true }: CoverageProps) {
   const cut = cutText(coverage);
   return (
     <details className="text-xs" data-testid="redirect-coverage">
       <summary className="text-muted-foreground w-fit cursor-pointer font-medium">{title}</summary>
       <ul className="text-muted-foreground mt-1 grid gap-1.5">
-        <li>{reachedText(coverage)}</li>
+        {withCount ? <li>{reachedText(coverage)}</li> : null}
         <Examples examples={coverage.examples} />
         {coverageLines(coverage).map(({ text, paths }) => (
           <li key={text} className="grid gap-1">

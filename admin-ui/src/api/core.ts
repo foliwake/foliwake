@@ -348,11 +348,11 @@ export class CoreClient {
     return this.call<StorageGraph>('query', 'sites.storageGraph', input, signal);
   };
   /** The redirect tables in the source now, against the pages of a release: problems, 100 at a time. */
-  redirectsCheck = (site: string, channel: 'live' | 'preview', cursor?: string) =>
-    this.call<RedirectCheck>('query', 'redirects.check', { site, channel, ...(cursor ? { cursor } : {}) });
+  redirectsCheck = (site: string, channel: 'live' | 'preview', cursor?: string, signal?: AbortSignal) =>
+    this.call<RedirectCheck>('query', 'redirects.check', { site, channel, ...(cursor ? { cursor } : {}) }, signal);
   /** The redirect rows of a release, or what differs from live to the preview. */
-  redirectsList = (site: string, query: ListQuery) =>
-    this.call<RedirectList>('query', 'redirects.list', { site, ...query });
+  redirectsList = (site: string, query: ListQuery, signal?: AbortSignal) =>
+    this.call<RedirectList>('query', 'redirects.list', { site, ...query }, signal);
   /** What addresses answer on a release. A POST, so that no address stands in a URL. */
   redirectsTry = (site: string, channel: 'live' | 'preview', addresses: string[]) =>
     this.call<{ answers: AddressAnswer[] }>('mutation', 'redirects.testBatch', { site, channel, addresses });

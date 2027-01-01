@@ -124,6 +124,7 @@ Source,Destination,Status
 Open **Redirects** in the rail of a site. The screen reads and changes nothing. Rows are still edited in the table.
 
 - The first lines say how many rows live and the preview have, how many differ, and which tables the site names.
+  With access rules they also say how many rows and changes are hidden, since closed addresses are never listed.
 - **Try an address** takes an old address or a pasted URL. It answers for live and for the preview: the page,
   the new address with its status, gone, or no answer, and the row or folder rule that gives the answer.
 - **The table in the source** checks the table as it is now against the pages of the preview, or of live
@@ -133,7 +134,9 @@ Open **Redirects** in the rail of a site. The screen reads and changes nothing. 
   Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
   100 rows at a time.
 
-Press **Read again** after you edit the table or after a command-line publication. Publish and roll back
+Each part reads for itself. If one cannot be read, for example a damaged preview table, it says so in its
+place and the others keep working. Press **Read again** after you edit the table or after a publication
+made elsewhere. What is on the screen stays until the new answer is there. Publish and roll back
 through the API as described below.
 
 ## Check the source and try addresses
@@ -149,7 +152,7 @@ The answer names the configured inputs in `tables`. Read `problems` for each tab
 fix. If `skipped` lists any checks, fix the earlier errors and try again. For this call and `redirects.list`,
 repeat the request with the returned `cursor` until it is null. Start over if the server reports a stale cursor.
 Use `channel: "preview"` or `"live"` to list one stored table. Add `find: "bridge"` to search either end of a
-rule.
+rule. `withheld` counts the rows or changes that the access rules keep out of the answer.
 
 `redirects.test` uses a stored release. This query tests a single path.
 

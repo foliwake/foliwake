@@ -1,6 +1,6 @@
-// A site without a redirect table: what redirects are for, the lines of site.yaml that name a first table, and the
-// guide.
-import { FIRST_TABLE, GUIDE_URL } from './words';
+// What stands in place of the panels: a site without a redirect table is told what redirects are for, with the lines
+// of site.yaml that name a first table; a site without any release is told that there is nothing to read yet.
+import { FIRST_TABLE, GUIDE_URL, NOTHING_YET } from './words';
 
 import { ICON } from '@/components/icons';
 import { codeBlockClass, linkClass, noticeBlockClass } from '@/lib/classes';
@@ -31,6 +31,22 @@ export function NoTables() {
       <p className="text-muted-foreground max-w-prose">
         After that authors change the rows in the table, and this screen shows them.
       </p>
+      <GuideLink>Keep old addresses working</GuideLink>
+    </section>
+  );
+}
+
+/** No preview and nothing live: whether a table is named cannot be told yet, so it is not said. */
+export function NoRelease() {
+  return (
+    <section className={cn(noticeBlockClass, 'justify-items-start gap-4 p-6')} data-testid="redirects-no-release">
+      <div className="grid gap-1">
+        <h2 className="text-lg font-semibold">No preview yet</h2>
+        <p className="text-muted-foreground max-w-prose">
+          {NOTHING_YET} Redirects are read and checked with a preview: build the first preview of the pages, and the
+          tables that <code>site.yaml</code> names show up here.
+        </p>
+      </div>
       <GuideLink>Keep old addresses working</GuideLink>
     </section>
   );

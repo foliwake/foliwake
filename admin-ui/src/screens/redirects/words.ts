@@ -31,31 +31,66 @@ export function tableName({ source, path, tab }: RedirectTable): string {
 
 export const placeText = (at: RowPlace): string => `${tableName(at)}, row ${numberOf(at.row)}`;
 
-export interface Counts {
-  live: number | null;
-  preview: number | null;
-  changes: number | null;
-}
-
 export interface Heads {
   live: string | null;
   preview: string | null;
 }
 
-function differText(changes: number | null): string {
-  if (changes === null) return '';
-  if (changes === 0) return ' They are the same.';
-  return ` ${many(changes, 'row differs', 'rows differ')}.`;
+/** What one list said of itself, or why it could not say it. */
+export type Told = { rows: number; withheld: number } | { failure: { code: string; message: string } };
+
+/** `heads` null: not known yet. A count is null while it is on its way, and when its release is not there. */
+export interface Counts {
+  heads: Heads | null;
+  live: Told | null;
+  preview: Told | null;
+  changes: Told | null;
 }
 
-/** "Live: 640 rows. Preview: 809 rows. 169 rows differ." */
-export function headText(heads: Heads, counts: Counts): string {
-  if (heads.live === null && heads.preview === null) return 'This site has no preview yet, and nothing is published.';
-  const live = heads.live === null ? 'Nothing is published yet.' : `Live: ${rowsOf(counts.live ?? 0)}.`;
-  if (heads.preview === null) return `${live} There is no preview.`;
-  const both = heads.live !== null;
-  return `${live} Preview: ${rowsOf(counts.preview ?? 0)}.${both ? differText(counts.changes) : ''}`;
+const isCounted = (told: Told | null): told is { rows: number; withheld: number } => told !== null && 'rows' in told;
+
+/** The rows of a count; null while they are not known. */
+export const rowsIn = (told: Told | null): number | null => (isCounted(told) ? told.rows : null);
+
+const withheldIn = (told: Told | null): number => (isCounted(told) ? told.withheld : 0);
+
+function placeCount(name: string, told: Told | null): string {
+  if (told === null) return '';
+  return isCounted(told) ? `${name}: ${rowsOf(told.rows)}.` : `${name}: the rows cannot be read.`;
 }
+
+/** Never "the same" while a change is hidden: then the count is only of what is shown. */
+function differText(changes: Told | null): string {
+  if (!isCounted(changes)) return '';
+  const { rows, withheld } = changes;
+  if (withheld > 0) {
+    const differs = many(rows, 'row that is shown differs', 'rows that are shown differ');
+    const shown = rows === 0 ? 'No row that is shown differs' : differs;
+    return `${shown}; ${many(withheld, 'more change is', 'more changes are')} hidden by the access rules.`;
+  }
+  return rows === 0 ? 'They are the same.' : `${many(rows, 'row differs', 'rows differ')}.`;
+}
+
+function hiddenText({ live, preview }: Counts): string {
+  const [onLive, inPreview] = [withheldIn(live), withheldIn(preview)];
+  if (onLive + inPreview === 0) return '';
+  const places = [
+    ...(onLive > 0 ? [`${numberOf(onLive)} on live`] : []),
+    ...(inPreview > 0 ? [`${numberOf(inPreview)} in the preview`] : []),
+  ];
+  return `Not counted: rows at addresses that the access rules of the site close (${places.join(', ')}).`;
+}
+
+/** "Live: 640 rows. Preview: 809 rows. 169 rows differ."; what is not known yet is not said. */
+export function headText(counts: Counts): string {
+  const { heads } = counts;
+  if (heads !== null && heads.live === null && heads.preview === null) return NOTHING_YET;
+  const live = heads?.live === null ? 'Nothing is published yet.' : placeCount('Live', counts.live);
+  const preview = heads?.preview === null ? 'There is no preview.' : placeCount('Preview', counts.preview);
+  return [live, preview, differText(counts.changes), hiddenText(counts)].filter((part) => part !== '').join(' ');
+}
+
+export const NOTHING_YET = 'This site has no preview yet, and nothing is published.';
 
 export const VIEWS: Record<RowsView, string> = { preview: 'Preview', live: 'Live', changes: 'Changes' };
 
@@ -93,27 +128,26 @@ export interface Said {
   title: string;
   /** Where it goes, apart so that it can be set as an address. */
   destination: string | null;
+  /** Said after the destination: "(301, permanent)". */
+  status: string;
   text: string;
 }
 
 const NO_ROW = 'No page stands there, and no row that the server kept answers it.';
 
+const said = (tone: Said['tone'], title: string, text: string): Said => ({
+  ...{ tone, title, text },
+  ...{ destination: null, status: '' },
+});
+
 /** What a visitor gets at the address, in words. */
 export function answerSaid(answer: AddressAnswer): Said {
   const { reason, status, destination } = answer;
-  if (reason === 'page') {
-    return { tone: 'ok', title: 'A page (200)', destination: null, text: 'A page stands there. It wins over any row.' };
-  }
-  if (reason === 'redirect') {
-    return { tone: 'ok', title: `Goes on (${statusText(status)})`, destination, text: '' };
-  }
-  if (reason === 'gone') {
-    const text = 'Visitors are told that the address was removed.';
-    return { tone: 'ok', title: 'Gone (410)', destination: null, text };
-  }
-  if (reason === 'absent') return { tone: 'none', title: 'No answer (404)', destination: null, text: NO_ROW };
-  const text = 'The table of this release could not be read. Pages still answer.';
-  return { tone: 'failed', title: 'Not known (503)', destination: null, text };
+  if (reason === 'page') return said('ok', 'A page (200)', 'A page stands there. It wins over any row.');
+  if (reason === 'redirect') return { ...said('ok', 'Goes to', ''), destination, status: `(${statusText(status)})` };
+  if (reason === 'gone') return said('ok', 'Gone (410)', 'Visitors are told that the address was removed.');
+  if (reason === 'absent') return said('none', 'No answer (404)', NO_ROW);
+  return said('failed', 'Not known (503)', 'The table of this release could not be read. Pages still answer.');
 }
 
 /** The rule that gives the answer: "Folder rule /library/* · moves.csv, row 4"; null without one. */
@@ -123,10 +157,22 @@ export function ruleText({ match }: AddressAnswer): string | null {
   return `${rule} · ${placeText(match.at)}`;
 }
 
-/** Said once under a 404: where the reason can be, since the server gives none. */
+/** Said under a 404 of the preview: where the reason can be, since the server gives none. */
 export const WHY_NOT =
   'Why not? A row is left out when its new address is no published page, or while a page still stands at the old ' +
   'address: see the problems below. Capitals and .html matter. Access rules of the site can hide an address too.';
+
+/** Said when the preview answers and live does not. */
+export const NOT_LIVE_YET = 'Live has no answer yet: the row is in the preview and not published.';
+
+const isAbsent = (answer: AddressAnswer | null): boolean => answer?.reason === 'absent';
+
+/** What to say under the two answers; null: nothing. */
+export function afterAnswers(live: AddressAnswer | null, preview: AddressAnswer | null): string | null {
+  if (isAbsent(preview)) return WHY_NOT;
+  if (!isAbsent(live)) return null;
+  return preview === null ? WHY_NOT : NOT_LIVE_YET;
+}
 
 export const NO_RELEASE: Record<'live' | 'preview', string> = {
   live: 'Nothing is published yet.',
@@ -148,11 +194,13 @@ const WHAT: Record<string, string> = {
   REDIRECT_TARGET_MISSING: 'The new address is no published page',
   REDIRECT_CHAIN: 'The row leads to another row',
   REDIRECT_FRAGMENT_UNCHECKED: 'The part after # was not checked',
-  REDIRECT_PREFIX: 'Folder rule',
   REDIRECT_PREFIX_EMPTY: 'The folder rule reaches no page',
   REDIRECT_PREFIX_PARTIAL: 'The folder rule was checked in part',
   REDIRECT_PREFIX_PAGES_STAY: 'Pages still stand in the old folder',
 };
+
+/** A folder rule of which nothing is wrong: it is no note, and what it reaches stands on its row. */
+export const isRoutine = ({ code }: RedirectProblem): boolean => code === 'REDIRECT_PREFIX';
 
 /** What is wrong, in plain words; a code this dashboard does not know is shown as it is. */
 export const whatOf = (code: string): string => WHAT[code] ?? code;
@@ -225,12 +273,28 @@ export const reachedText = ({ pages, pagesAtLeast }: Coverage): string =>
 export const cutText = ({ pagesAtLeast, candidatesChecked }: Coverage): string | null =>
   pagesAtLeast ? `The server checked ${numberOf(candidatesChecked ?? 0)} addresses; more may work.` : null;
 
-/** Why a list of rows is empty. */
-export function noRowsText(view: RowsView, find: string): string {
+const hiddenChanges = (withheld: number): string =>
+  `${many(withheld, 'change is', 'changes are')} hidden by the access rules of the site.`;
+
+/** Why a list of rows is empty. `withheld`: how many rows or changes the access rules keep out of it. */
+export function noRowsText(view: RowsView, find: string, withheld = 0): string {
   if (find !== '') return `No row has “${find}” in an address. Capitals matter.`;
-  if (view === 'changes') return 'No changes: the preview and live have the same rows.';
+  if (view === 'changes') {
+    if (withheld > 0) return `No change among the rows that are shown. ${hiddenChanges(withheld)}`;
+    return 'No changes: the preview and live have the same rows.';
+  }
   return view === 'live' ? 'Live has no rows.' : 'The preview has no rows.';
 }
 
-/** "100 of 100,000" */
-export const amountText = (shown: number, total: number): string => `${numberOf(shown)} of ${numberOf(total)}`;
+/** Why a list cannot be shown, before what the server said. */
+export const UNREAD: Record<RowsView, string> = {
+  preview: 'The rows of the preview cannot be read.',
+  live: 'The rows of live cannot be read.',
+  changes: 'The changes cannot be read.',
+};
+
+/** "100 of 100,000"; without a total "100 shown", and "All 340 shown" at the end. */
+export function amountText(shown: number, total: number | null, hasMore = true): string {
+  if (total !== null) return `${numberOf(shown)} of ${numberOf(total)}`;
+  return hasMore ? `${numberOf(shown)} shown` : `All ${numberOf(shown)} shown`;
+}

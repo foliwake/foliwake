@@ -74,8 +74,6 @@ export interface RedirectChange {
   change: 'added' | 'replaced' | 'removed';
   before?: RedirectRow;
   after?: RedirectRow;
-  /** The account may not see one of the addresses: neither half is sent. */
-  withheld: boolean;
 }
 
 export type RowsView = 'preview' | 'live' | 'changes';
@@ -85,6 +83,8 @@ export interface RedirectList {
   live: string | null;
   preview: string | null;
   rows: (RedirectRow | RedirectChange)[];
+  /** Rows, or changes, that the access rules keep out of the list (absent from an older server). */
+  withheld?: number;
   total: number;
   cursor: string | null;
 }

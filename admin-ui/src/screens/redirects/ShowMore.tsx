@@ -7,9 +7,13 @@ import { amountText } from './words';
 import { Spinner } from '@/components/spinner';
 import { Button } from '@/components/ui/button';
 
+/** So many rows come at once: a list that shows more has had a foot. */
+const PART = 100;
+
 interface ShowMoreProps {
   shown: number;
-  total: number;
+  /** Null: the list does not know how long it is. */
+  total: number | null;
   hasMore: boolean;
   isAdding: boolean;
   /** What the list holds, in the plural: "rows". */
@@ -20,23 +24,21 @@ interface ShowMoreProps {
 export function ShowMore({ shown, total, hasMore, isAdding, noun, onMore }: ShowMoreProps) {
   const amount = useRef<HTMLSpanElement>(null);
   const before = useRef({ shown, hasMore });
-  // A list that once had more keeps its foot, so the count that got the keyboard stays.
-  const wasLong = useRef(hasMore);
-  if (hasMore) wasLong.current = true;
   const added = shown - before.current.shown;
   useEffect(() => {
     const hadMore = before.current.hasMore;
     before.current = { shown, hasMore };
     if (hadMore && !hasMore && document.activeElement === document.body) amount.current?.focus();
   }, [shown, hasMore]);
-  if (!wasLong.current) return null;
+  if (!hasMore && shown <= PART) return null;
+  const text = amountText(shown, total, hasMore);
   return (
     <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 text-sm">
       <span ref={amount} tabIndex={-1} className="outline-none" data-testid="amount">
-        {amountText(shown, total)}
+        {text}
       </span>
       <span role="status" className="sr-only">
-        {added > 0 ? `${added} more ${noun}, ${amountText(shown, total)}` : ''}
+        {added > 0 ? `${added} more ${noun}, ${text}` : ''}
       </span>
       {hasMore ? (
         <Button type="button" variant="outline" aria-disabled={isAdding} onClick={isAdding ? undefined : onMore}>

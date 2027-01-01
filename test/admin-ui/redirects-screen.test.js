@@ -1,8 +1,8 @@
 // The Redirects screen in Chrome against a real one-port server with a site whose live and preview tables differ
 // (redirects-site.js): what the head says, what an address answers on live and in the preview and by which rule, the
 // problems of the source with their table, row and column, the rows in parts with search and changes, what a folder
-// rule reaches, a refused table, a site without a table, a phone, and the keyboard. FOLIWAKE_SHOTS=<folder> keeps
-// screenshots.
+// rule reaches, a refused table, a site without a table or without a release, access rules, a phone, the keyboard,
+// and what stays on the screen while it reads again or a part fails. FOLIWAKE_SHOTS=<folder> keeps screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -22,17 +22,30 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
   let t;
   let browser;
   let page;
+  let session = null;
   const problems = [];
 
-  async function open(viewport, site = 'paper') {
+  /** A signed-in page on the dashboard. The server gives few sign-in links a minute, so one sign-in serves all. */
+  async function signedIn(viewport) {
     const isPhone = viewport === PHONE;
-    const context = await browser.newContext({ viewport, hasTouch: isPhone, isMobile: isPhone });
+    const options = { viewport, hasTouch: isPhone, isMobile: isPhone };
+    const context = await browser.newContext(session ? { ...options, storageState: session } : options);
     const opened = await context.newPage();
     opened.setDefaultTimeout(15_000);
-    opened.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-    opened.on('pageerror', (error) => problems.push(String(error)));
-    await t.signIn(opened);
+    if (session) await opened.goto(t.origin);
+    else await t.signIn(opened);
     await opened.getByRole('heading', { level: 1 }).first().waitFor();
+    session ??= await context.storageState();
+    return opened;
+  }
+  async function open(viewport, site = 'paper') {
+    const opened = await signedIn(viewport);
+    // The refusals that the tests themselves put in the way, and the requests that the screen cancels.
+    // A site without a release answers the check with 404 for the preview and for live.
+    const isNoRelease = (m) => /status of 404/.test(m.text()) && m.location().url.includes('redirects.check');
+    const isExpected = (m) => /status of (422|500)|net::ERR_/.test(m.text()) || isNoRelease(m);
+    opened.on('console', (m) => m.type() === 'error' && !isExpected(m) && problems.push(m.text()));
+    opened.on('pageerror', (error) => problems.push(String(error.stack ?? error)));
     await opened.evaluate((to) => (window.location.hash = to), `#/sites/${site}/redirects`);
     await opened.getByRole('heading', { level: 1, name: 'Redirects' }).waitFor();
     return opened;
@@ -84,19 +97,23 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
   test('an address answers for live and for the preview, with the row that gives the answer', async () => {
     const moved = await tryAddress('/news/bridge.html');
     for (const answer of [moved.live, moved.preview]) {
-      assert.match(answer, /Goes on \(301, permanent\) to \/news\/new-bridge/);
+      assert.match(answer, /Goes to \/news\/new-bridge \(301, permanent\)/);
       assert.match(answer, /Row \/news\/bridge\.html · moves\.csv, row 2/);
     }
     const soon = await tryAddress('/news/soon');
     assert.match(soon.live, /No answer \(404\)/);
-    assert.match(soon.preview, /Goes on \(301, permanent\) to \/news\/fresh/);
-    assert.match(await page.getByTestId('try-said').innerText(), /Why not\?/);
+    assert.match(soon.preview, /Goes to \/news\/fresh \(301, permanent\)/);
+    const after = page.getByTestId('try-after');
+    assert.equal(await after.innerText(), 'Live has no answer yet: the row is in the preview and not published.');
     await shot('02-try-404-1440');
     const folder = await tryAddress('/library/Maps/City');
-    assert.match(folder.live, /to \/guides\/maps\/city/);
+    assert.match(folder.live, /Goes to \/guides\/maps\/city/);
     assert.match(folder.live, /Folder rule \/library\/\* · moves\.csv, row/);
     await shot('03-try-folder-rule-1440');
+    await tryAddress('/nowhere');
+    assert.match(await after.innerText(), /^Why not\? A row is left out/);
     const gone = await tryAddress('/news/withdrawn');
+    assert.equal(await after.count(), 0);
     assert.match(gone.live, /Gone \(410\)/);
     const stands = await tryAddress('/contact');
     assert.match(stands.preview, /A page \(200\)/);
@@ -105,8 +122,8 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
   test('a pasted URL is asked by its path, and the query goes on', async () => {
     const pasted = await tryAddress('https://old.example.com/old-contact?lang=en#top');
     assert.match(await page.getByTestId('try-said').innerText(), /\/old-contact\?lang=en answers/);
-    assert.match(pasted.live, /to \/contact\?lang=en/);
-    assert.match(pasted.preview, /Goes on \(302, temporary\) to \/contact\?from=old/);
+    assert.match(pasted.live, /Goes to \/contact\?lang=en/);
+    assert.match(pasted.preview, /Goes to \/contact\?from=old \(302, temporary\)/);
     await page.getByLabel('Old address').fill('   ');
     await page.getByRole('button', { name: 'Try', exact: true }).click();
     await heard('Type an old address');
@@ -128,6 +145,10 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     assert.equal(await notes.evaluate((node) => node.open), false);
     await notes.locator('summary').first().click();
     assert.match(await notes.innerText(), /Pages still stand in the old folder/);
+    assert.equal(await panel.locator('[data-code="REDIRECT_PREFIX"]').count(), 0, 'a rule without a fault is no note');
+    const listed = await notes.getByTestId('redirect-problem').count();
+    assert.match(await notes.locator('summary').first().innerText(), new RegExp(`^Notes \\(${listed}\\)$`));
+    assert.equal(await panel.getByRole('button', { name: 'Show more' }).count(), 0);
     await shot('04-problems-notes-1440');
   });
 
@@ -170,6 +191,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     assert.match(await coverage.locator('summary').innerText(), /^Reaches 2 pages$/);
     await coverage.locator('summary').click();
     const text = await coverage.innerText();
+    assert.ok(!text.includes('Pages reached'), 'the count is said once, in the line that opens the rule');
     assert.match(text, /\/library\/maps\/city\s*→\s*goes to\s*\/guides\/maps\/city/);
     assert.match(text, /1 page stays at the old address and wins:\s*\/library\/kept/);
     await rule.getByTestId('redirect-coverage').locator('summary').click();
@@ -218,7 +240,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
 
   test('a table with an error is refused, and the screen says what stays', async () => {
     await t.table('moves.csv', [...SECOND, '/news/soon,/offers,301']);
-    await page.getByTestId('redirects-read').getByRole('button', { name: 'Read again' }).click();
+    await page.getByTestId('redirects-read').click();
     await heard('The table is refused.');
     const panel = page.getByTestId('redirects-problems');
     const text = await panel.innerText();
@@ -232,6 +254,8 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     await panel.scrollIntoViewIfNeeded();
     await shot('11-refused-1440');
     await t.table('moves.csv', SECOND);
+    await page.getByTestId('redirects-read').click();
+    await page.getByTestId('check-notes').waitFor();
   });
 
   test('a site without a table says how to begin and links to the guide', async () => {
@@ -247,6 +271,177 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
       await shot('12-no-table-1440', plain);
     } finally {
       await plain.context().close();
+    }
+  });
+
+  /** Holds every answer of the procedures that `url` names back by `ms`, while `act` runs. */
+  async function slowed(url, ms, act, of = page) {
+    await of.route(url, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await route.continue().catch(() => {});
+    });
+    try {
+      return await act();
+    } finally {
+      await of.unroute(url);
+    }
+  }
+  const refusal = (code, message) => ({ error: { message, code: -32603, data: { coreError: { code, message } } } });
+  const inputOf = (request) => JSON.parse(new URL(request.url()).searchParams.get('input') ?? '{}');
+  const LISTS = /[/]api[/]rpc[/]redirects[.]list/;
+  const READS = /[/]api[/]rpc[/]redirects[.](list|check)/;
+
+  test('reading again keeps what is shown and what the person was doing', async () => {
+    await tryAddress('/news/bridge.html');
+    await page.getByLabel('Old address').fill('/library/half-typ');
+    const notes = page.getByTestId('check-notes');
+    if (!(await notes.evaluate((node) => node.open))) await notes.locator('summary').first().click();
+    await slowed(READS, 1200, async () => {
+      await page.getByTestId('redirects-read').click();
+      await page.locator('[data-testid="redirects-problems"][aria-busy="true"]').waitFor();
+      assert.equal(await rows().count(), 100);
+      assert.match(await page.getByTestId('try-live').innerText(), /Goes to \/news\/new-bridge/);
+      assert.match(await page.getByTestId('redirects-head').innerText(), /^Live: 241 rows\./);
+      await shot('13-reading-again-1440');
+      await page.locator('[data-testid="redirects-problems"][aria-busy="false"]').waitFor();
+    });
+    assert.equal(await page.getByLabel('Old address').inputValue(), '/library/half-typ');
+    assert.equal(await notes.evaluate((node) => node.open), true);
+    assert.equal(await page.getByTestId('redirects-read').evaluate((node) => node === document.activeElement), true);
+    assert.equal(await rows().count(), 100);
+  });
+
+  test('the address field is there before any list has answered', async () => {
+    const opened = await signedIn(WIDE);
+    try {
+      await opened.route(READS, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        await route.continue().catch(() => {});
+      });
+      await opened.evaluate(() => (window.location.hash = '#/sites/paper/redirects'));
+      const answer = await tryAddress('/news/bridge.html', opened);
+      assert.match(answer.live, /Goes to \/news\/new-bridge/);
+      assert.equal(await rows(opened).count(), 0, 'the rows were still on their way');
+    } finally {
+      await opened.context().close();
+    }
+  });
+
+  test('a preview table that cannot be read is told in the rows, and live and the field stay', async () => {
+    const message = 'The publisher refused this operation.';
+    const damaged = await open(WIDE);
+    try {
+      await damaged.route(LISTS, (route) => {
+        if (inputOf(route.request()).channel === 'live') return route.continue();
+        return route.fulfill({ status: 422, json: refusal('PUBLISH_REDIRECTS_INVALID', message) });
+      });
+      await damaged.getByTestId('redirects-read').click();
+      const unread = damaged.getByTestId('rows-unread');
+      await unread.waitFor();
+      assert.match(await unread.innerText(), /The rows of the preview cannot be read\.\s+The publisher refused/);
+      await damaged.waitForFunction(() =>
+        document.querySelector('[data-testid="redirects-head"]').innerText.includes('Preview: the rows cannot'),
+      );
+      const head = await damaged.getByTestId('redirects-head').innerText();
+      assert.equal(head, `Live: ${LIVE} rows. Preview: the rows cannot be read.`);
+      const answer = await tryAddress('/news/bridge.html', damaged);
+      assert.match(answer.live, /Goes to \/news\/new-bridge/);
+      assert.equal(await damaged.getByTestId('check-said').count(), 1);
+      await unread.scrollIntoViewIfNeeded();
+      await shot('14-preview-unread-1440', damaged);
+      await view('Live', damaged).click();
+      await rows(damaged).first().waitFor();
+      assert.equal(await rows(damaged).count(), 100);
+      assert.equal(await unread.count(), 0);
+    } finally {
+      await damaged.context().close();
+    }
+  });
+
+  test('with access rules the screen counts what is hidden and never says "the same"', async () => {
+    const closed = await open(WIDE, 'closed');
+    try {
+      await closed.waitForFunction(() =>
+        document.querySelector('[data-testid="redirects-head"]')?.innerText.includes('differs'),
+      );
+      const head = await closed.getByTestId('redirects-head').innerText();
+      const differ = 'No row that is shown differs; 2 more changes are hidden by the access rules.';
+      const hidden =
+        'Not counted: rows at addresses that the access rules of the site close (1 on live, 3 in the preview).';
+      assert.equal(head, `Live: 1 row. Preview: 1 row. ${differ} ${hidden}`);
+      await view('Changes', closed).click();
+      const empty = closed.getByTestId('rows-empty');
+      await empty.waitFor();
+      const none = 'No change among the rows that are shown. 2 changes are hidden by the access rules of the site.';
+      assert.equal((await empty.innerText()).trim(), none);
+      assert.ok(!(await closed.locator('main').innerText()).includes('/closed/'), 'no closed address is shown');
+      await shot('15-access-rules-1440', closed);
+    } finally {
+      await closed.context().close();
+    }
+  });
+
+  test('a site that names a table and has no release is told that there is no preview yet', async () => {
+    const fresh = await open(WIDE, 'fresh');
+    try {
+      const block = fresh.getByTestId('redirects-no-release');
+      await block.waitFor();
+      assert.match(await block.innerText(), /No preview yet/);
+      assert.equal(await fresh.getByTestId('redirects-empty').count(), 0);
+      await shot('16-no-release-1440', fresh);
+    } finally {
+      await fresh.context().close();
+    }
+  });
+
+  test('a part that failed to come is said, and the word goes when the next try brings it', async () => {
+    let failures = 1;
+    await page.route(LISTS, (route) => {
+      const isPart = inputOf(route.request()).cursor !== undefined;
+      if (!isPart || failures-- <= 0) return route.continue();
+      return route.fulfill({ status: 500, json: refusal('INTERNAL', 'The operation failed unexpectedly.') });
+    });
+    try {
+      const panel = page.getByTestId('redirects-rows');
+      await panel.getByRole('button', { name: 'Show more' }).click();
+      await heard('The operation failed unexpectedly.');
+      assert.equal(await rows().count(), 100);
+      await panel.getByRole('button', { name: 'Show more' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="redirect-row"]').length === 200);
+      assert.ok(!(await panel.innerText()).includes('The operation failed unexpectedly.'));
+    } finally {
+      await page.unroute(LISTS);
+    }
+  });
+
+  test('search waits for the end of typing and cancels the pass before', async () => {
+    const asked = [];
+    const cancelled = [];
+    const finds = (request) => LISTS.test(request.url()) && inputOf(request).find !== undefined;
+    const onAsked = (request) => finds(request) && asked.push(inputOf(request).find);
+    const onFailed = (request) => finds(request) && cancelled.push(inputOf(request).find);
+    page.on('request', onAsked);
+    page.on('requestfailed', onFailed);
+    try {
+      await search().pressSequentially('bridge', { delay: 120 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="redirect-row"]').length === 3);
+      assert.deepEqual(asked, ['bridge']);
+      await slowed(LISTS, 1500, async () => {
+        await search().fill('brid');
+        await page.waitForTimeout(800);
+        const last = page.waitForResponse((response) => inputOf(response.request()).find === 'today');
+        await search().fill('today');
+        await last;
+        await page.locator('[data-testid="redirects-rows"] [aria-busy="false"]').waitFor();
+      });
+      assert.equal(await said().innerText(), '1 row');
+      assert.deepEqual(asked, ['bridge', 'brid', 'today']);
+      assert.deepEqual(cancelled, ['brid']);
+    } finally {
+      page.off('request', onAsked);
+      page.off('requestfailed', onFailed);
+      await search().fill('');
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="redirect-row"]').length === 100);
     }
   });
 

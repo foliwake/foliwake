@@ -1,7 +1,7 @@
-// What the Redirects screen reads: on opening the rows of the preview and how many rows live and the changes have, one
-// request after the other, so that a large table is not worked through three times at once; then the check of the
-// source, and the list that is shown. "Read again" asks all of it anew.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// What the Redirects screen reads, each part for itself: how many rows live, the preview and the changes have, the
+// check of the source, and the list that is shown. A part that fails says so in its own place and leaves the others
+// alone. "Read again" asks all of them anew, and each keeps what it shows until its new answer is there.
+import { useEffect, useMemo, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type {
@@ -12,91 +12,95 @@ import type {
   RedirectRow,
   RowsView,
 } from '../../api/redirects-types';
-import { type Asked, useAnswer } from '../media/use-answer';
-import { useWhenPagesChange } from '../media/use-no-page';
+import { failureOf } from '../media/use-answer';
 import { type Page, type Paged, usePaged } from './use-paged';
-import type { Counts, Heads } from './words';
+import type { Counts, Heads, Told } from './words';
 
-export interface Opening {
-  heads: Heads;
-  counts: Counts;
-  /** The first rows of the preview. */
-  first: RedirectList;
-  /** When the answer came, in milliseconds. */
-  at: number;
-}
+type Channel = 'live' | 'preview';
 
-async function open(core: CoreClient, site: string): Promise<Opening> {
-  const first = await core.redirectsList(site, { channel: 'preview' });
-  const heads = { live: first.live, preview: first.preview };
-  const count = async (channel: RowsView) => (await core.redirectsList(site, { channel, limit: 1 })).total;
-  const live = heads.live === null ? 0 : await count('live');
-  const changes = heads.live === null || heads.preview === null ? null : await count('changes');
-  return { heads, counts: { live, preview: first.total, changes }, first, at: Date.now() };
-}
-
-/** A page of the check: its problems as the rows, and the whole answer for what it says of the table. */
-export type CheckPage = Page<RedirectProblem> & { told: RedirectCheck };
+/** A page of the check: its problems as the rows, and the whole answer. `told` null: the site has no release. */
+export type CheckPage = Page<RedirectProblem> & { told: RedirectCheck | null; channel: Channel | null };
 export type AnyRow = RedirectRow | RedirectChange;
-
-/** The release the source is checked against: the preview, else live; null: there is none. */
-export const checkedChannel = (heads: Heads | undefined): 'live' | 'preview' | null => {
-  if (!heads) return null;
-  if (heads.preview !== null) return 'preview';
-  return heads.live === null ? null : 'live';
-};
 
 export interface RowsQuery {
   view: RowsView;
   find: string;
 }
 
-export interface Redirects {
-  opening: Asked<Opening>;
-  channel: 'live' | 'preview' | null;
-  check: Paged<RedirectProblem, CheckPage>;
-  rows: Paged<AnyRow, RedirectList>;
-  again: () => void;
+const NO_COUNTS: Counts = { heads: null, live: null, preview: null, changes: null };
+
+interface Counted {
+  heads: Heads | null;
+  told: Told;
 }
 
-function useCheck(core: CoreClient, site: string, channel: 'live' | 'preview' | null, version: number) {
-  const read = useMemo(() => {
-    if (channel === null) return null;
-    return async (cursor?: string): Promise<CheckPage> => {
-      const told = await core.redirectsCheck(site, channel, cursor);
-      return { told, rows: told.problems, total: told.total, cursor: told.cursor };
-    };
-  }, [core, site, channel, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  return usePaged<RedirectProblem, CheckPage>(read);
+async function count(core: CoreClient, site: string, channel: RowsView, signal: AbortSignal): Promise<Counted> {
+  try {
+    const list = await core.redirectsList(site, { channel, limit: 1 }, signal);
+    const heads = { live: list.live, preview: list.preview };
+    return { heads, told: { rows: list.total, withheld: list.withheld ?? 0 } };
+  } catch (error) {
+    return { heads: null, told: { failure: failureOf(error) } };
+  }
 }
 
-function useRows(core: CoreClient, site: string, { view, find }: RowsQuery, opening: Opening | null) {
-  const read = useMemo(() => {
-    if (opening === null) return null;
-    const query = { channel: view, ...(find === '' ? {} : { find }) };
-    return (cursor?: string) => core.redirectsList(site, { ...query, ...(cursor ? { cursor } : {}) });
-  }, [core, site, view, find, opening]);
-  const isOpened = view === 'preview' && find === '';
-  return usePaged<AnyRow, RedirectList>(read, isOpened ? (opening?.first ?? null) : null);
+/**
+ * The three counts, one request after the other, so that a large table is not worked through three times at once. A
+ * release that is not there is not asked for. Each count is put as soon as it is known.
+ */
+async function readCounts(core: CoreClient, site: string, signal: AbortSignal, put: (part: Partial<Counts>) => void) {
+  const live = await count(core, site, 'live', signal);
+  const preview = await count(core, site, 'preview', signal);
+  const heads = live.heads ?? preview.heads;
+  put({ heads, live: heads?.live === null ? null : live.told, preview: heads?.preview === null ? null : preview.told });
+  const hasBoth = heads === null || (heads.live !== null && heads.preview !== null);
+  put({ changes: hasBoth ? (await count(core, site, 'changes', signal)).told : null });
 }
 
-const isOther = (list: RedirectList, { live, preview }: Heads): boolean =>
-  list.live !== live || list.preview !== preview;
-
-export function useRedirects(core: CoreClient, site: string, query: RowsQuery): Redirects {
-  const [version, setVersion] = useState(0);
-  const again = useCallback(() => setVersion((now) => now + 1), []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const question = useMemo(() => () => open(core, site), [core, site, version]);
-  const opening = useAnswer(question);
-  const channel = checkedChannel(opening.answer?.heads);
-  const check = useCheck(core, site, channel, version);
-  const rows = useRows(core, site, query, opening.answer);
-  useWhenPagesChange(site, again);
-  // Another release is live or in the preview than when the counts were read: all of it is read again.
-  const moved = opening.answer !== null && rows.first !== null && isOther(rows.first, opening.answer.heads);
+export function useCounts(core: CoreClient, site: string, version: number): Counts {
+  const [counts, setCounts] = useState(NO_COUNTS);
   useEffect(() => {
-    if (moved) again();
-  }, [moved, again]);
-  return { opening, channel, check, rows, again };
+    const control = new AbortController();
+    const put = (part: Partial<Counts>) => control.signal.aborted || setCounts((now) => ({ ...now, ...part }));
+    void readCounts(core, site, control.signal, put);
+    return () => control.abort();
+  }, [core, site, version]);
+  return counts;
+}
+
+const NO_RELEASE: CheckPage = { told: null, channel: null, rows: [], total: 0, cursor: null };
+
+const isNoRelease = (error: unknown): boolean => failureOf(error).code === 'REDIRECTS_NO_RELEASE';
+
+/** The source against the pages of the preview, or of live when there is no preview. */
+export function useCheck(core: CoreClient, site: string, version: number): Paged<RedirectProblem, CheckPage> {
+  const read = useMemo(() => {
+    let chosen: Channel = 'preview';
+    const page = async (channel: Channel, cursor: string | undefined, signal: AbortSignal): Promise<CheckPage> => {
+      const told = await core.redirectsCheck(site, channel, cursor, signal);
+      return { told, channel, rows: told.problems, total: told.total, cursor: told.cursor };
+    };
+    return async (cursor: string | undefined, signal: AbortSignal): Promise<CheckPage> => {
+      if (cursor !== undefined) return page(chosen, cursor, signal);
+      for (const channel of ['preview', 'live'] as const) {
+        chosen = channel;
+        const told = await page(channel, undefined, signal).catch((error: unknown) => {
+          if (isNoRelease(error)) return null;
+          throw error;
+        });
+        if (told !== null) return told;
+      }
+      return NO_RELEASE;
+    };
+  }, [core, site]);
+  return usePaged<RedirectProblem, CheckPage>(read, version);
+}
+
+export function useRows(core: CoreClient, site: string, { view, find }: RowsQuery, version: number) {
+  const read = useMemo(() => {
+    const query = { channel: view, ...(find === '' ? {} : { find }) };
+    return (cursor: string | undefined, signal: AbortSignal) =>
+      core.redirectsList(site, { ...query, ...(cursor ? { cursor } : {}) }, signal);
+  }, [core, site, view, find]);
+  return usePaged<AnyRow, RedirectList>(read, version);
 }

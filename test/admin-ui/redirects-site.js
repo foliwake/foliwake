@@ -1,7 +1,8 @@
 // A real one-port server in this process, on a free port and a data folder of its own, with two sites on local folder
 // storage, for the browser tests of the Redirects screen (redirects-*.test.js). Site `paper` names three redirect
 // tables and has rows of every kind: live has an older table, the preview a newer one, so there are rows added,
-// replaced and removed, rows left out, notes and folder rules. Site `plain` has no table. Not a test file.
+// replaced and removed, rows left out, notes and folder rules. Site `plain` has no table. Site `closed` has access
+// rules that close some of its old addresses. Site `fresh` names a table and has no release. Not a test file.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -75,6 +76,9 @@ export const SECOND = [
   '/expired/*,,410',
 ];
 
+const CLOSED_FIRST = ['/old-open,/open,301', '/closed/a,/open,301'];
+const CLOSED_SECOND = [...CLOSED_FIRST, '/closed/b,/open,301', '/secret,/open,301'];
+
 const OLD_LINKS = ['/about-us.php,/old-contact,301', '/team.php,/contact,301'];
 
 /** So many rows that the list is read in parts. */
@@ -92,14 +96,19 @@ function freePort() {
   });
 }
 
-async function codeRoot(dir, settings) {
+const ONE_TABLE = 'version: 1\nredirects:\n  from:\n    - path: moves.csv\n';
+const ACCESS = 'version: 1\nallow: ["/**"]\ndeny: ["/closed/**", "/secret"]\n';
+const SITES = ['paper', 'plain', 'closed', 'fresh'];
+
+/** `files`: the settings of the site by their name, `site.yaml` and perhaps `access.yaml`. */
+async function codeRoot(dir, files) {
   await mkdir(dir, { recursive: true });
   for (const sub of ['components', 'scripts', 'styles']) {
     await cp(path.join(REPO, sub), path.join(dir, sub), { recursive: true });
   }
-  await writeFile(path.join(dir, 'site.yaml'), settings);
+  for (const [name, text] of Object.entries(files)) await writeFile(path.join(dir, name), text);
   gitInit(dir);
-  git(dir, 'add', 'site.yaml');
+  git(dir, 'add', ...Object.keys(files));
   commitCode(dir, 'site code');
 }
 
@@ -123,28 +132,37 @@ async function installation() {
   const configFile = path.join(dataDir, 'foliwake.config.json');
   // A folder store must be private to its owner.
   const folder = { recursive: true, mode: 0o700 };
-  for (const id of ['paper', 'plain']) await mkdir(path.join(dataDir, 'storage', id), folder);
-  await codeRoot(path.join(dataDir, 'paper-code'), SETTINGS);
-  await codeRoot(path.join(dataDir, 'plain-code'), 'version: 1\n');
-  const sites = ['paper', 'plain'].map((id) => entry(dataDir, id, settings.previewDomain));
+  for (const id of SITES) await mkdir(path.join(dataDir, 'storage', id), folder);
+  await codeRoot(path.join(dataDir, 'paper-code'), { 'site.yaml': SETTINGS });
+  await codeRoot(path.join(dataDir, 'plain-code'), { 'site.yaml': 'version: 1\n' });
+  await codeRoot(path.join(dataDir, 'closed-code'), { 'site.yaml': ONE_TABLE, 'access.yaml': ACCESS });
+  await codeRoot(path.join(dataDir, 'fresh-code'), { 'site.yaml': ONE_TABLE });
+  const sites = SITES.map((id) => entry(dataDir, id, settings.previewDomain));
   await writeFile(configFile, JSON.stringify({ version: 1, sites }, null, 2));
   return { dataDir, settings, configFile };
 }
 
-/** Writes one of the three tables of `paper`. */
-export const tableWriter = (dataDir) => async (file, rows) => {
-  const at = path.join(dataDir, 'paper-content', file);
-  await mkdir(path.dirname(at), { recursive: true });
-  await writeFile(at, HEAD + rows.join('\n') + '\n');
-};
+/** Writes a table of a site, of `paper` unless another is named. */
+export const tableWriter =
+  (dataDir) =>
+  async (file, rows, site = 'paper') => {
+    const at = path.join(dataDir, `${site}-content`, file);
+    await mkdir(path.dirname(at), { recursive: true });
+    await writeFile(at, HEAD + rows.join('\n') + '\n');
+  };
 
 async function content(dataDir) {
   const root = path.join(dataDir, 'paper-content');
   for (const [id, pagePath] of Object.entries(PAGES)) {
     await writePage(root, `${id}.md`, { id, pagePath, title: id });
   }
-  await writePage(path.join(dataDir, 'plain-content'), 'home.md', { id: 'home', pagePath: '/', title: 'Home' });
+  for (const site of ['plain', 'closed', 'fresh']) {
+    await writePage(path.join(dataDir, `${site}-content`), 'home.md', { id: 'home', pagePath: '/', title: 'Home' });
+  }
+  await writePage(path.join(dataDir, 'closed-content'), 'open.md', { id: 'open', pagePath: '/open', title: 'Open' });
   const table = tableWriter(dataDir);
+  await table('moves.csv', CLOSED_FIRST, 'closed');
+  await table('moves.csv', ['/old,/,301'], 'fresh');
   await table('moves.csv', FIRST);
   await table('archive/old-links.csv', OLD_LINKS);
   await table('archive/items.csv', items());
@@ -170,10 +188,19 @@ function steps(operator) {
   return { done, preview, publish };
 }
 
-/** Live gets the first table and every page but `fresh`; the preview then gets the second table and `fresh`. */
+/**
+ * Live gets the first table and every page but `fresh`; the preview then gets the second table and `fresh`. `closed`
+ * gets two rows live, one of them at a closed address, and two more closed ones in the preview.
+ */
 async function releases(operator, dataDir) {
   const { done, preview, publish } = steps(operator);
-  for (const site of ['paper', 'plain']) await done(await operator.code.prepare({ site }), `code of ${site}`);
+  for (const site of ['paper', 'plain', 'closed']) {
+    await done(await operator.code.prepare({ site }), `code of ${site}`);
+  }
+  await preview('closed');
+  await publish('closed', ['home', 'open']);
+  await tableWriter(dataDir)('moves.csv', CLOSED_SECOND, 'closed');
+  await preview('closed');
   await preview('paper');
   await publish('paper', Object.keys(PAGES));
   const fresh = { id: 'fresh', pagePath: '/news/fresh', title: 'fresh' };

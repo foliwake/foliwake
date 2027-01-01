@@ -19,21 +19,42 @@ const coverage = (more = {}) => ({
 const check = (more = {}) => ({ accepted: true, rows: 812, omitted: 0, errors: 0, notes: 0, skipped: [], ...more });
 
 describe('the head', () => {
+  const told = (rows, withheld = 0) => ({ rows, withheld });
+  const counts = (live, preview, changes, heads = BOTH) => ({ heads, live, preview, changes });
+
   test('counts live and the preview, and says how many rows differ', () => {
-    const counts = { live: 640, preview: 1809, changes: 1169 };
-    assert.equal(words.headText(BOTH, counts), 'Live: 640 rows. Preview: 1,809 rows. 1,169 rows differ.');
-    const one = { live: 1, preview: 1, changes: 1 };
-    assert.equal(words.headText(BOTH, one), 'Live: 1 row. Preview: 1 row. 1 row differs.');
-    assert.match(words.headText(BOTH, { live: 2, preview: 2, changes: 0 }), /They are the same\.$/);
+    const large = counts(told(640), told(1809), told(1169));
+    assert.equal(words.headText(large), 'Live: 640 rows. Preview: 1,809 rows. 1,169 rows differ.');
+    const one = counts(told(1), told(1), told(1));
+    assert.equal(words.headText(one), 'Live: 1 row. Preview: 1 row. 1 row differs.');
+    assert.match(words.headText(counts(told(2), told(2), told(0))), /They are the same\.$/);
   });
 
   test('says which release is missing instead of a zero', () => {
-    const none = { live: 0, preview: 0, changes: null };
-    const nowhere = words.headText({ live: null, preview: null }, none);
+    const nowhere = words.headText(counts(null, null, null, { live: null, preview: null }));
     assert.equal(nowhere, 'This site has no preview yet, and nothing is published.');
-    const first = words.headText({ live: null, preview: 'sr_2' }, { live: 0, preview: 3, changes: null });
+    const first = words.headText(counts(null, told(3), null, { live: null, preview: 'sr_2' }));
     assert.equal(first, 'Nothing is published yet. Preview: 3 rows.');
-    assert.equal(words.headText({ live: 'sr_1', preview: null }, none), 'Live: 0 rows. There is no preview.');
+    const only = words.headText(counts(told(0), null, null, { live: 'sr_1', preview: null }));
+    assert.equal(only, 'Live: 0 rows. There is no preview.');
+  });
+
+  test('says only what is known yet, and a count that failed as such', () => {
+    assert.equal(words.headText(counts(null, null, null, null)), '');
+    assert.equal(words.headText(counts(told(5), null, null)), 'Live: 5 rows.');
+    const failure = { failure: { code: 'PUBLISH_REDIRECTS_INVALID', message: 'Refused.' } };
+    assert.equal(words.headText(counts(told(5), failure, failure)), 'Live: 5 rows. Preview: the rows cannot be read.');
+    assert.equal(words.rowsIn(failure), null);
+    assert.equal(words.rowsIn(told(7)), 7);
+  });
+
+  test('never says "the same" while the access rules hide a change', () => {
+    const text = words.headText(counts(told(1, 1), told(1, 3), told(0, 2)));
+    assert.ok(!text.includes('the same'));
+    assert.match(text, /No row that is shown differs; 2 more changes are hidden by the access rules\./);
+    assert.match(text, /Not counted: rows at addresses that the access rules of the site close \(1 on live, 3 in the/);
+    const some = words.headText(counts(told(4), told(5), told(1, 1)));
+    assert.match(some, /1 row that is shown differs; 1 more change is hidden by the access rules\.$/);
   });
 
   test('names a table by its file or tab, and a source only when it is not the default', () => {
@@ -72,7 +93,8 @@ describe('what an address answers', () => {
     const match = { source: '/news/bridge.html', at: { ...at, row: 3 } };
     const moved = answer({ reason: 'redirect', status: 302, destination: '/news/new?x=1', match });
     const said = words.answerSaid(moved);
-    assert.deepEqual([said.tone, said.title, said.destination], ['ok', 'Goes on (302, temporary)', '/news/new?x=1']);
+    assert.deepEqual([said.tone, said.title, said.destination], ['ok', 'Goes to', '/news/new?x=1']);
+    assert.equal(said.status, '(302, temporary)');
     assert.equal(words.ruleText(moved), 'Row /news/bridge.html · moves.csv, row 3');
   });
 
@@ -89,6 +111,17 @@ describe('what an address answers', () => {
     assert.deepEqual([absent.tone, absent.title], ['none', 'No answer (404)']);
     const unread = words.answerSaid(answer({ reason: 'unavailable', status: 503 }));
     assert.deepEqual([unread.tone, unread.title], ['failed', 'Not known (503)']);
+  });
+
+  test('under the answers: not published yet, or where the reason of a 404 can be', () => {
+    const absent = answer({ reason: 'absent' });
+    const moved = answer({ reason: 'redirect', status: 301, destination: '/new' });
+    assert.equal(words.afterAnswers(absent, moved), words.NOT_LIVE_YET);
+    assert.equal(words.afterAnswers(absent, absent), words.WHY_NOT);
+    assert.equal(words.afterAnswers(moved, absent), words.WHY_NOT);
+    assert.equal(words.afterAnswers(absent, null), words.WHY_NOT);
+    assert.equal(words.afterAnswers(moved, moved), null);
+    assert.equal(words.afterAnswers(null, moved), null);
   });
 
   test('a status it does not know is shown as a number', () => {
@@ -121,6 +154,8 @@ describe('the check of the source', () => {
     assert.equal(words.problemPlace({ ...problem, column: null }), 'moves.csv, row 41');
     assert.equal(words.whatOf('REDIRECT_DUPLICATE'), 'The old address stands in two rows');
     assert.equal(words.whatOf('REDIRECT_OF_TOMORROW'), 'REDIRECT_OF_TOMORROW');
+    assert.equal(words.isRoutine({ ...problem, kind: 'note', code: 'REDIRECT_PREFIX' }), true);
+    assert.equal(words.isRoutine({ ...problem, kind: 'note', code: 'REDIRECT_PREFIX_EMPTY' }), false);
   });
 });
 
@@ -162,5 +197,16 @@ describe('an empty list', () => {
     assert.equal(words.noRowsText('changes', ''), 'No changes: the preview and live have the same rows.');
     assert.equal(words.noRowsText('live', ''), 'Live has no rows.');
     assert.equal(words.amountText(100, 100000), '100 of 100,000');
+    assert.equal(words.amountText(100, null), '100 shown');
+    assert.equal(words.amountText(340, null, false), 'All 340 shown');
+  });
+
+  test('an empty list of changes says when changes are hidden', () => {
+    const text = words.noRowsText('changes', '', 2);
+    assert.equal(
+      text,
+      'No change among the rows that are shown. 2 changes are hidden by the access rules of the site.',
+    );
+    assert.equal(words.noRowsText('preview', '', 3), 'The preview has no rows.');
   });
 });

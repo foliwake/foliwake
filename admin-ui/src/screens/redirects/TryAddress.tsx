@@ -5,7 +5,7 @@ import { type FormEvent, useId, useMemo, useState } from 'react';
 import type { CoreClient } from '../../api/core';
 import type { AddressAnswer } from '../../api/redirects-types';
 import { type Asked, failureOf, useAnswer } from '../media/use-answer';
-import { ADDRESS_MAX, NO_RELEASE, WHY_NOT, answerSaid, pathOf, ruleText } from './words';
+import { ADDRESS_MAX, NO_RELEASE, afterAnswers, answerSaid, pathOf, ruleText } from './words';
 
 import { ICON, TONE_ICON, TONE_TEXT, type Tone } from '@/components/icons';
 import { Spinner } from '@/components/spinner';
@@ -62,8 +62,8 @@ function Answer({ channel, answer }: { channel: Channel; answer: AddressAnswer |
               {said.title}
               {said.destination === null ? null : (
                 <>
-                  {' to '}
-                  <code className={codeClass}>{said.destination}</code>
+                  {' '}
+                  <code className={codeClass}>{said.destination}</code> {said.status}
                 </>
               )}
             </span>
@@ -76,12 +76,11 @@ function Answer({ channel, answer }: { channel: Channel; answer: AddressAnswer |
   );
 }
 
-const isAbsent = (answer: AddressAnswer | null): boolean => answer?.reason === 'absent';
-
 function Answers({ asked }: { asked: Asked<Tried> }) {
   const { answer: tried, failure } = asked;
   if (failure !== null) return <p className="text-destructive">{failure.message}</p>;
   if (tried === null) return null;
+  const after = afterAnswers(tried.live, tried.preview);
   return (
     <>
       <p>
@@ -91,9 +90,11 @@ function Answers({ asked }: { asked: Asked<Tried> }) {
         <Answer channel="live" answer={tried.live} />
         <Answer channel="preview" answer={tried.preview} />
       </div>
-      {isAbsent(tried.live) || isAbsent(tried.preview) ? (
-        <p className="text-muted-foreground max-w-prose text-xs">{WHY_NOT}</p>
-      ) : null}
+      {after === null ? null : (
+        <p className="text-muted-foreground max-w-prose text-xs" data-testid="try-after">
+          {after}
+        </p>
+      )}
     </>
   );
 }

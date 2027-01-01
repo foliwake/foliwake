@@ -1,13 +1,24 @@
 // What the check of the source found: first what refuses the whole table, then the rows that are left out, each with
-// its table, row and column, what is wrong and what to do. Notes are folded away. A cell is named, never shown.
+// its table, row and column, what is wrong and what to do. Notes are folded away, and a folder rule of which nothing is
+// wrong is no note. A cell is named, never shown.
 import { useId } from 'react';
 
 import type { ProblemKind, RedirectCheck, RedirectProblem } from '../../api/redirects-types';
-import type { Paged } from './use-paged';
-import type { CheckPage } from './use-redirects';
 import { CoverageDetails } from './Coverage';
 import { ShowMore } from './ShowMore';
-import { CHECKED, KINDS, acceptedText, placeText, problemPlace, refusedText, skippedText, whatOf } from './words';
+import type { Paged } from './use-paged';
+import type { CheckPage } from './use-redirects';
+import {
+  CHECKED,
+  KINDS,
+  acceptedText,
+  isRoutine,
+  placeText,
+  problemPlace,
+  refusedText,
+  skippedText,
+  whatOf,
+} from './words';
 
 import { Note } from '@/components/note';
 import { Badge } from '@/components/ui/badge';
@@ -65,33 +76,47 @@ function Summary({ check }: { check: RedirectCheck }) {
   );
 }
 
-interface ProblemsProps {
-  channel: 'live' | 'preview';
-  check: Paged<RedirectProblem, CheckPage>;
+type Check = Paged<RedirectProblem, CheckPage>;
+
+/**
+ * The server lists the folder rules without a fault last, so when one of them is reached nothing of what is shown
+ * here is left to read.
+ */
+function shownOf(check: Check) {
+  const shown = check.rows.filter((problem) => !isRoutine(problem));
+  const isAtRoutine = check.rows.length > shown.length;
+  return { shown, hasMore: check.hasMore && !isAtRoutine };
 }
 
-function Found({ check }: { check: Paged<RedirectProblem, CheckPage> & { first: CheckPage } }) {
-  const { first, rows } = check;
-  const serious = rows.filter(({ kind }) => kind !== 'note');
-  const notes = rows.filter(({ kind }) => kind === 'note');
+function Notes({ notes, hasMore }: { notes: readonly RedirectProblem[]; hasMore: boolean }) {
+  if (notes.length === 0) return null;
+  return (
+    <details className={disclosureClass} data-testid="check-notes">
+      <summary>
+        Notes ({notes.length.toLocaleString('en-US')}
+        {hasMore ? ' and more' : ''})
+      </summary>
+      <List problems={notes} />
+    </details>
+  );
+}
+
+function Found({ check, told }: { check: Check; told: RedirectCheck }) {
+  const { shown, hasMore } = shownOf(check);
+  const serious = shown.filter(({ kind }) => kind !== 'note');
   return (
     <>
-      <Summary check={first.told} />
+      <Summary check={told} />
       {check.wasRestarted ? (
         <p className="text-muted-foreground text-sm">The source changed meanwhile. It was checked again.</p>
       ) : null}
       {serious.length > 0 ? <List problems={serious} /> : null}
-      {notes.length > 0 ? (
-        <details className={disclosureClass} data-testid="check-notes">
-          <summary>Notes ({first.told.notes.toLocaleString('en-US')})</summary>
-          <List problems={notes} />
-        </details>
-      ) : null}
-      {check.failure === null ? null : <p className="text-destructive text-sm">{check.failure.message}</p>}
+      <Notes notes={shown.filter(({ kind }) => kind === 'note')} hasMore={hasMore} />
+      {check.addFailure === null ? null : <p className="text-destructive text-sm">{check.addFailure.message}</p>}
       <ShowMore
-        shown={rows.length}
-        total={check.total}
-        hasMore={check.hasMore}
+        shown={shown.length}
+        total={null}
+        hasMore={hasMore}
         isAdding={check.isAdding}
         noun="problems and notes"
         onMore={check.more}
@@ -100,28 +125,33 @@ function Found({ check }: { check: Paged<RedirectProblem, CheckPage> & { first: 
   );
 }
 
-export function Problems({ channel, check }: ProblemsProps) {
+export function Problems({ check }: { check: Check }) {
   const id = useId();
-  const { first, failure } = check;
+  const { first, failure, isReading } = check;
+  const told = first?.told ?? null;
   return (
-    <section className={panelClass} aria-labelledby={id} data-testid="redirects-problems">
+    <section className={panelClass} aria-labelledby={id} aria-busy={isReading} data-testid="redirects-problems">
       <div className="grid gap-1">
         <h2 id={id} className="font-semibold">
           The table in the source
         </h2>
-        <p className="text-muted-foreground text-sm">As it is now, checked against the pages of {CHECKED[channel]}.</p>
+        {first?.channel ? (
+          <p className="text-muted-foreground text-sm">
+            As it is now, checked against the pages of {CHECKED[first.channel]}.
+          </p>
+        ) : null}
       </div>
       {first === null && failure === null ? (
         <p role="status" className="text-muted-foreground text-sm">
           Checking the source…
         </p>
       ) : null}
-      {first === null && failure !== null ? (
+      {failure === null ? null : (
         <Note title="The source could not be checked." warning>
           {failure.message}
         </Note>
-      ) : null}
-      {first === null ? null : <Found check={{ ...check, first }} />}
+      )}
+      {told === null ? null : <Found check={check} told={told} />}
     </section>
   );
 }
