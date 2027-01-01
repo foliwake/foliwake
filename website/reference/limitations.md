@@ -460,7 +460,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - A synced source (Git, Drive, Docs, a sent project folder) is not copied: a preview or publication reads its snapshot
   where it is and opens only the pages it builds. The same 5,000 pages from snapshots take 1 to 1.5 seconds for one
   page on that laptop. It still grows with the site, slowly: the list of the snapshot's files is read whole, and one
-  small cache file is opened for each page. The first preview and the first publication after a release of code or an
+  small cache file is opened for each page, two on a site with several sources. The first preview and the first publication after a release of code or an
   update of Foliwake read every page once: about 4 seconds there.
 - `foliwake dev`, `page check` and `page changes` on a site with several sources still link every file of the synced
   ones for each run.
