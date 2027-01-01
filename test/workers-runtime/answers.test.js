@@ -93,6 +93,14 @@ async function namedByHome(same, pattern) {
 }
 
 const PARTS = {
+  'the Worker advertises the settings reader in its delivery bundle': async ({ workerPort }) => {
+    const nonce = '3'.repeat(32);
+    const headers = { 'X-Foliwake-Probe': nonce };
+    const reply = await ask(workerPort, '/.well-known/foliwake-redirects', { method: 'HEAD', headers });
+    assert.equal(reply.status, 204);
+    assert.equal(reply.headers['x-foliwake-settings'], `1 ${SITE} live ${nonce} worker`);
+  },
+
   'a page: GET, HEAD and 304, and again from the cache of the runtime': async ({ same, workerPort }) => {
     const home = await assertServed(same, '/');
     assert.match(textOf(home), /<h1>Welcome<\/h1>/);

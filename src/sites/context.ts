@@ -32,7 +32,7 @@ import {
   SiteBindingError,
 } from './binding.js';
 import type { CredentialedSite } from './config.js';
-import { redirectDelivery, redirectInventoryWarning } from './redirect-delivery.js';
+import { redirectDelivery, redirectInventoryWarning, settingsDelivery } from './redirect-delivery.js';
 import { guardStateBinding } from './binding-guard.js';
 import { type RepositoryIdentity, verifyRepositoryBinding } from './repository.js';
 
@@ -111,6 +111,7 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     ...publishFileOptions(site),
     // The site's media catalog, read at the first `asset:` reference of a preparation.
     assets: siteAssets(site, store),
+    settingsDelivery: settingsDelivery(site),
     deliveryCeiling: site.deliveryCeiling ?? null,
   };
 }
@@ -135,11 +136,26 @@ function publishFileOptions(site: CredentialedSite) {
 function branchSettingsOf(site: CredentialedSite, store: Store, now: () => Date): BranchManagerOptions {
   const lockWait = site.lockWaitMs ? { lockWaitMs: site.lockWaitMs } : {};
   const writeGuard = () => guardStateBinding(site);
-  return { store, dbPath: site.dbPath, defaultBranch: site.defaultBranch, now, ...lockWait, writeGuard };
+  const { dbPath, defaultBranch } = site;
+  return { store, dbPath, defaultBranch, now, ...lockWait, writeGuard, settingsDelivery: settingsDelivery(site) };
+}
+
+function closeResources(opened: Array<{ close(): void }>) {
+  while (opened.length) {
+    const resource = opened.pop(); // defined: the array is not empty
+    try {
+      resource?.close();
+    } catch {
+      // already closed by its owner
+    }
+  }
 }
 
 /** `site`: a Site from selectSite() (src/sites/config.ts), so its credentials are present. */
-export async function createSiteContext(site: CredentialedSite, { purger, store: injected, now = () => new Date(), ensure = true, create = false }: SiteContextOptions = {}): Promise<SiteContext> {
+export async function createSiteContext(
+  site: CredentialedSite,
+  { purger, store: injected, now = () => new Date(), ensure = true, create = false }: SiteContextOptions = {},
+): Promise<SiteContext> {
   if (!site || typeof site.id !== 'string' || !site.storageTarget || !site.stateDir || !site.dbPath) {
     throw new TypeError('createSiteContext: `site` must be a Site from selectSite()');
   }
@@ -180,9 +196,11 @@ export async function createSiteContext(site: CredentialedSite, { purger, store:
 
   // `requireBinding: false` is for read-only use (status) and for `init`
   // after checkBinding({ intent: 'init' }) has created the bindings.
-  async function openPublisher({ onProgress, purger: override, requireBinding = true, checkedBinding, ...rest }: OpenPublisherOptions = {}): Promise<Publisher> {
+  async function openPublisher(request: OpenPublisherOptions = {}): Promise<Publisher> {
+    const { onProgress, purger: override, requireBinding = true, checkedBinding, ...rest } = request;
     assertOpen();
-    if (requireBinding && !stillChecked(checkedBinding)) await phase('store.binding.recheck', () => check({ intent: 'use' }));
+    if (requireBinding && !stillChecked(checkedBinding))
+      await phase('store.binding.recheck', () => check({ intent: 'use' }));
     const activePurger = override !== undefined ? override : purger;
     // The checkout is verified lazily, only by operations that capture code (init, prepareCode). Every
     // mutating call checks the binding again inside the state lease (binding-guard.ts).
@@ -210,14 +228,7 @@ export async function createSiteContext(site: CredentialedSite, { purger, store:
   function close(): void {
     if (closed) return;
     closed = true;
-    while (opened.length) {
-      const resource = opened.pop(); // defined: the array is not empty
-      try {
-        resource?.close();
-      } catch {
-        // already closed by its owner
-      }
-    }
+    closeResources(opened);
   }
 
   return {

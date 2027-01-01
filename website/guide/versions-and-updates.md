@@ -42,6 +42,27 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 | an exact release, `sha-…` or a digest | What the server is pinned to. No command. |
 | an image of your own, or a server without `foliwake docker` | Only that a release exists. Foliwake cannot compare it, so it also gives **no security warning**. Look at the [releases](https://github.com/foliwake/foliwake/releases) yourself. |
 
+## Updating settings readers
+
+A release of the site code can need a *reader level*: the lowest version of the settings format that a server or
+Worker must understand to show it. The engine asks every listener for its level before such code goes live.
+
+1. List the direct addresses of additional origins, Workers and reserves for each channel in
+   [`FOLIWAKE_REDIRECT_ORIGINS`](/guide/redirects#delivery-setup). Allow the same HEAD request as for redirects.
+2. Update the read broker before the delivery Worker. Update every serving replica, including preview and
+   reserve origins, and the publishing server before using new settings.
+3. Retry a refused change after updating or reconnecting the named listener. Today's releases need at most
+   level 1 and skip this check. Older engines can still return `503` on an unfamiliar key in `site.yaml`.
+
+If a listener cannot confirm the required level, publication or preview stops with `CODE_SETTINGS_UNSUPPORTED`.
+Branch selection or bootstrap reports `BRANCH_SETTINGS_UNSUPPORTED` if the branch manager or a preview listener
+cannot read the settings. Check the named listener and its reported level before retrying.
+`BRANCH_CODE_INVALID` means the stored code record is damaged. Verify the record against its release ID.
+
+**Before downgrading**, resolve pending writes and recovery on the newer engine. Return live, preview and every
+branch to code the older version reads. Check for pending migrations and deployments that could restore newer
+settings before switching any replica back.
+
 ## Updates that need your hand {#by-hand}
 
 Most updates need nothing from you. These do, when your site uses what they change:

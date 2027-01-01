@@ -19,6 +19,7 @@
 //                                 rollback) live content uses a component the code does not declare
 //   CODE_RELEASE_INVALID          code release validation failed (contract §3.2), or a stored
 //                                 prepared artifact does not match its record (promotion)
+//   CODE_SETTINGS_UNSUPPORTED     a required listener could not confirm the settings reader level for live or preview
 //   CODE_RELEASE_NOT_PREPARED     promote/rollback target has no code-releases/<cd>.json in the store
 //   CODE_SOURCE_NOT_GIT           the site root is not a Git work tree, or `git` is missing
 //   CODE_REVISION_NOT_FOUND       the requested revision names no commit (or the repo has no commits)

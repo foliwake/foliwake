@@ -22,6 +22,7 @@ import {
   findEntry,
   siteReleaseKey,
 } from './records.js';
+import { requireSettings, type SettingsDelivery } from './settings-activation.js';
 import { retiredPagesCheck } from './retired-pages.js';
 import type { PreparedEntry } from './snapshot.js';
 import { boundPages } from '../bindings/records.js';
@@ -305,6 +306,7 @@ export type RecheckSteps = Pick<
   PublisherSteps,
   'liveCode' | 'readRef' | 'forEachBounded' | 'requireRedirectDelivery'
 > & {
+  settingsDelivery: SettingsDelivery | undefined;
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
 
@@ -363,7 +365,8 @@ export function reviewRecheck(core: PublisherCore, steps: RecheckSteps) {
   async function recheckReviewed(intent: PublishIntent, target: IntentTarget): Promise<void> {
     await steps.requireRedirectDelivery(intent);
     await refuseRetiredPages(intent, target);
-    await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
+    const level = await liveCode.beforeCas(intent, target.code_release);
+    await requireSettings(core, steps.settingsDelivery, intent, target, level);
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
       const cr = await readRecord('content-release', contentReleaseKey(target.content_release));

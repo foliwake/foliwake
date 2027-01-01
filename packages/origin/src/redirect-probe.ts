@@ -1,5 +1,6 @@
 import { PREFIX_SCHEMA, REDIRECT_SCHEMA, redirectVersion } from '@foliwake/release-formats/redirect-object';
 import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
+import { SETTINGS_READER_LEVEL } from '@foliwake/release-formats/site-settings';
 import type { HandlerState } from './handler-state.js';
 import { type Exchange, send } from './responses.js';
 
@@ -20,7 +21,9 @@ export async function redirectProbe(state: HandlerState, exchange: Exchange, pat
   const negotiated = exchange.req.headers['x-foliwake-redirect-formats'] === 'max';
   const supportsPrefixes = typeof ready === 'number' && Number.isSafeInteger(ready) && ready >= maximum;
   const format = negotiated && supportsPrefixes ? PREFIX_SCHEMA : REDIRECT_SCHEMA;
-  const value = [format, state.site, state.channel, nonce, kind].join(' ');
+  const identity = [state.site, state.channel, nonce, kind].join(' ');
+  exchange.res.setHeader('X-Foliwake-Settings', `${SETTINGS_READER_LEVEL} ${identity}`);
+  const value = `${format} ${identity}`;
   exchange.res.setHeader('X-Foliwake-Redirects', value);
   if (state.authToken !== null) return false;
   send(state, exchange, 204, { 'Cache-Control': 'no-store' }, '');

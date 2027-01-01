@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 import { ROOT, measure } from './code-shape.js';
+import { sourceFiles } from './import-graph.js';
 
 const SRC = path.join(ROOT, 'src');
 
@@ -73,7 +74,7 @@ const LONGEST_FUNCTIONS = {
   'src/auth/builtin.ts': 81,
   'src/branches/db.ts': 101,
   'src/branches/deletion.ts': 103,
-  'src/branches/index.ts': 89,
+  'src/branches/index.ts': 73,
   'src/cli/core-runtime.ts': 101,
   'src/content/blocks.ts': 96,
   'src/content/frontmatter.ts': 222,
@@ -91,7 +92,7 @@ const LONGEST_FUNCTIONS = {
   'src/server/server.ts': 126,
   'src/shared/state-lock.ts': 89,
   'src/sites/addresses.ts': 89,
-  'src/sites/context.ts': 97,
+  'src/sites/context.ts': 95,
   'src/source/index.ts': 330,
   'src/sources/acquisition/client.ts': 85,
   'src/sources/acquisition/inflate.ts': 103,
@@ -172,6 +173,18 @@ test('src/core reaches neither src/cli nor src/admin, not even through what it i
     [...seen].filter(isClient).map((file) => path.relative(SRC, file)),
     [],
   );
+});
+
+test('production never imports or calls the settings level override', async () => {
+  const owner = 'packages/release-formats/src/site-settings.ts';
+  const files = ['src', 'admin-ui/src', 'packages', 'plugins'].flatMap(sourceFiles);
+  assert.ok(files.includes(owner));
+  for (const file of files) {
+    if (/^(packages|plugins)\/[^/]+\/(?!src\/)/.test(file)) continue;
+    const source = await readFile(path.join(ROOT, file), 'utf8');
+    const uses = source.match(/\bsetSettingsLevelsForTest\b/g) ?? [];
+    assert.equal(uses.length, file === owner ? 1 : 0, file);
+  }
 });
 
 test('the guard sees src/, admin-ui/src and packages/*/src', () => {

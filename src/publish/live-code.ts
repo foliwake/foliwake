@@ -8,12 +8,18 @@
 // A remembered check holds only while the store has shown no integrity failure since
 // (storeIntegrityGeneration: a damaged object found by any operation of this process, or a failed
 // verification); a failed check forgets every check of its operation.
+import { requiredSettingsReader } from '@foliwake/release-formats/site-settings';
 import { type CodeArtifact, storeIntegrityGeneration, verifyCodeArtifact } from './code-artifact.js';
 import type { OperationKind } from './db.js';
 import type { CodeReleaseId } from './records.js';
 import type { Store } from '../store/types.js';
 
-const LIVE_CODE_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>(['code_release', 'rollback_code', 'site_migration', 'rollback_full']);
+const LIVE_CODE_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
+  'code_release',
+  'rollback_code',
+  'site_migration',
+  'rollback_full',
+]);
 
 /** Operations remembered as having checked their code in this process (oldest leave first). */
 const MAX_OPERATIONS = 64;
@@ -22,26 +28,27 @@ export interface LiveCodeCheck {
   /** Checks `cdId` file by file now, for `operation`, and remembers that it did. */
   verify(operation: string, cdId: CodeReleaseId): Promise<CodeArtifact>;
   /** Before a live CAS of `intent`: checks the code it makes live unless `intent`'s operation did in this process. */
-  beforeCas(intent: { operation_id: string; kind: OperationKind; channel: string | null }, cdId: CodeReleaseId): Promise<void>;
+  beforeCas(
+    intent: { operation_id: string; kind: OperationKind; channel: string | null },
+    cdId: CodeReleaseId,
+  ): Promise<number | undefined>;
 }
+
+type Checked = { generation: number; level: number };
 
 type OnVerified = (artifact: CodeArtifact) => void;
 
 export function createLiveCodeCheck(store: Store, onVerified: OnVerified = () => {}): LiveCodeCheck {
   // operation → code release → the store's integrity generation when that check passed
-  const checked = new Map<string, Map<CodeReleaseId, number>>();
-  const remember = (operation: string, cdId: CodeReleaseId, generation: number): void => {
-    const codes = checked.get(operation) ?? new Map<CodeReleaseId, number>();
-    codes.set(cdId, generation);
+  const checked = new Map<string, Map<CodeReleaseId, Checked>>();
+  const remember = (operation: string, artifact: CodeArtifact, generation: number): void => {
+    const codes = checked.get(operation) ?? new Map<CodeReleaseId, Checked>();
+    codes.set(artifact.id, { generation, level: requiredSettingsReader(artifact.record) });
     checked.delete(operation);
     checked.set(operation, codes);
     while (checked.size > MAX_OPERATIONS) {
       checked.delete(checked.keys().next().value as string);
     }
-  };
-  const stillChecked = (operation: string, cdId: CodeReleaseId): boolean => {
-    const generation = checked.get(operation)?.get(cdId);
-    return generation !== undefined && generation === storeIntegrityGeneration(store);
   };
   const verify = async (operation: string, cdId: CodeReleaseId): Promise<CodeArtifact> => {
     const generation = storeIntegrityGeneration(store);
@@ -52,7 +59,7 @@ export function createLiveCodeCheck(store: Store, onVerified: OnVerified = () =>
       checked.delete(operation);
       throw error;
     }
-    if (generation === storeIntegrityGeneration(store)) remember(operation, cdId, generation);
+    if (generation === storeIntegrityGeneration(store)) remember(operation, artifact, generation);
     onVerified(artifact);
     return artifact;
   };
@@ -60,8 +67,10 @@ export function createLiveCodeCheck(store: Store, onVerified: OnVerified = () =>
     verify,
     async beforeCas(intent, cdId) {
       if (intent.channel === 'preview' || !LIVE_CODE_KINDS.has(intent.kind)) return;
-      if (stillChecked(intent.operation_id, cdId)) return;
-      await verify(intent.operation_id, cdId);
+      const known = checked.get(intent.operation_id)?.get(cdId);
+      if (known?.generation === storeIntegrityGeneration(store)) return known.level;
+      const artifact = await verify(intent.operation_id, cdId);
+      return requiredSettingsReader(artifact.record);
     },
   };
 }

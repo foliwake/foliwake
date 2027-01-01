@@ -11,8 +11,15 @@ import { CONFIG_FILE_NAME } from './config-types.js';
 
 type Endpoint = string | { url: string; host: string };
 
+type Question = 'x-foliwake-redirects' | 'x-foliwake-settings';
+type Answer = { kind: string; level: number };
+
+function settingsLevel(value: string) {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : 0;
+}
+
 /** Only the installation supplies addresses. Never send a preview token or follow a redirect to another host. */
-function probe(site: string, channel: Channel, endpoint: Endpoint, required: number): Promise<string | null> {
+function probe(site: string, channel: Channel, endpoint: Endpoint, question: Question): Promise<Answer | null> {
   const url = new URL(typeof endpoint === 'string' ? endpoint : endpoint.url);
   if (!['http:', 'https:'].includes(url.protocol) || url.href !== url.origin + '/') return Promise.resolve(null);
   const client = url.protocol === 'https:' ? https : http;
@@ -27,13 +34,13 @@ function probe(site: string, channel: Channel, endpoint: Endpoint, required: num
       response.resume();
       const challenge = channel === 'preview' && response.statusCode === 401;
       if (response.statusCode !== 204 && !challenge) return resolve(null);
-      const value = response.headers['x-foliwake-redirects'];
+      const value = response.headers[question];
       if (typeof value !== 'string') return resolve(null);
       const format = value.split(' ')[0];
-      if (redirectVersion(format) < required) return resolve(null);
+      const level = question === 'x-foliwake-redirects' ? redirectVersion(format) : settingsLevel(format);
       const prefix = [format, site, channel, nonce].join(' ');
       const kind = ['origin', 'worker'].find((name) => value === prefix + ' ' + name);
-      resolve(kind ?? null);
+      resolve(kind && level ? { kind, level } : null);
     });
     request.on('error', () => resolve(null));
     request.end();
@@ -124,39 +131,84 @@ export function redirectInventoryWarning(site: Site, channel: Channel) {
   }
 }
 
+async function listenersOf(site: Site, channel: Channel) {
+  if (site.configFile) await starting.get(path.resolve(site.configFile));
+  return [...localEndpoints(site, channel), ...extras(site, channel)];
+}
+
+function inventoryGap(site: Site, channel: Channel, kinds: (string | null)[]) {
+  const { provider, several } = site.cache;
+  if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare) && !kinds.includes('worker')) {
+    return workerAdvice(site);
+  }
+  if (!kinds.length) return missingListener(site, channel);
+  if (kinds.includes(null)) {
+    return `Check the ${channel} listener for "${site.id}" and any reserves in FOLIWAKE_REDIRECT_ORIGINS.`;
+  }
+  if (channel === 'live' && several?.varnish && !kinds.includes('origin')) {
+    return `Add the origin behind Varnish to FOLIWAKE_REDIRECT_ORIGINS under "${site.id}".live.`;
+  }
+}
+
 /** Check both the server's own routing and any additional listeners the installation names. */
 export function redirectDelivery(site: Site) {
   return async (channel: Channel, explain: (message: string) => void = () => {}, required = 1): Promise<boolean> => {
     try {
-      if (site.configFile) await starting.get(path.resolve(site.configFile));
-      const endpoints = [...localEndpoints(site, channel), ...extras(site, channel)];
-      const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint, required)));
+      const endpoints = await listenersOf(site, channel);
+      const answers = await Promise.all(endpoints.map((url) => probe(site.id, channel, url, 'x-foliwake-redirects')));
+      const kinds = answers.map((answer) => (answer && answer.level >= required ? answer.kind : null));
       if (required > 1 && kinds.includes(null)) {
         explain('Check listener availability and prefix support on every origin, Worker and broker.');
         return false;
       }
-      const { provider, several } = site.cache;
-      if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare) && !kinds.includes('worker')) {
-        explain(workerAdvice(site));
-        return false;
-      }
-      if (!endpoints.length) {
-        explain(missingListener(site, channel));
-        return false;
-      }
-      if (kinds.includes(null)) {
-        explain(`Check the ${channel} listener for "${site.id}" and any reserves in FOLIWAKE_REDIRECT_ORIGINS.`);
-        return false;
-      }
-      if (channel === 'preview') return kinds.every((kind) => kind === 'origin');
-      if (several?.varnish && !kinds.includes('origin')) {
-        explain(`Add the origin behind Varnish to FOLIWAKE_REDIRECT_ORIGINS under "${site.id}".live.`);
-        return false;
-      }
-      return true;
+      const gap = inventoryGap(site, channel, kinds);
+      if (gap) explain(gap);
+      return !gap && (channel !== 'preview' || kinds.every((kind) => kind === 'origin'));
     } catch {
       explain(invalid);
       return false;
+    }
+  };
+}
+
+// Identify a listener without repeating credentials or an invalid URL from the installation.
+function listenerName(endpoint: Endpoint) {
+  try {
+    if (typeof endpoint !== 'string') return `${new URL(endpoint.url).origin} (Host ${endpoint.host})`;
+    return new URL(endpoint).origin;
+  } catch {
+    return 'invalid listener URL';
+  }
+}
+
+export function settingsDelivery(site: Site) {
+  return async (channel: Channel, required: number): Promise<string | null> => {
+    try {
+      const endpoints = await listenersOf(site, channel);
+      const answers = await Promise.all(
+        endpoints.map(async (endpoint) => {
+          try {
+            return await probe(site.id, channel, endpoint, 'x-foliwake-settings');
+          } catch {
+            return null;
+          }
+        }),
+      );
+      for (const [index, endpoint] of endpoints.entries()) {
+        const answer = answers[index];
+        const wrongKind = channel === 'preview' && answer?.kind !== 'origin';
+        if (answer && !wrongKind && answer.level >= required) continue;
+        const level = answer && !wrongKind ? `level ${answer.level}` : 'no valid answer';
+        return `${listenerName(endpoint)} reported ${level}. Check the listener and update its delivery software.`;
+      }
+      const gap = inventoryGap(
+        site,
+        channel,
+        answers.map((answer) => answer?.kind ?? null),
+      );
+      return gap ? `No answer. ${gap}` : null;
+    } catch {
+      return `No answer. ${invalid}`;
     }
   };
 }
