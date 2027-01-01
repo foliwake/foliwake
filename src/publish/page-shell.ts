@@ -2,6 +2,7 @@
 // an input. `page_fields` comes from site.yaml `head.fields` and is written only when the list has names;
 // `chrome` comes from site.yaml `chrome` and `head` from its head settings, each written only when the file has it.
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
+import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import type { SiteHead } from '@foliwake/release-formats/site-head';
@@ -10,13 +11,14 @@ export type { ShellRecord };
 
 /**
  * The page shell of a code release; `pageFields` (site.yaml `head.fields`) only when there are some,
- * `chrome` (site.yaml `chrome`) and `head` (its head settings) only when the site has them.
+ * `chrome` (site.yaml `chrome`), `head` (its head settings) and `languages` only when the site has them.
  */
 export function shellRecord(
   htmlContract: number,
   pageFields: readonly string[] = [],
   chrome: SiteChrome | null = null,
   head: SiteHead | null = null,
+  languages: LanguageSettings | null = null,
 ): ShellRecord {
   return {
     schema: 'page-shell/1',
@@ -28,5 +30,6 @@ export function shellRecord(
     ...(pageFields.length > 0 ? { page_fields: [...pageFields] } : {}),
     ...(chrome ? { chrome: { ...chrome } } : {}),
     ...(head ? { head: structuredClone(head) } : {}),
+    ...(languages ? { languages: structuredClone(languages) } : {}),
   };
 }

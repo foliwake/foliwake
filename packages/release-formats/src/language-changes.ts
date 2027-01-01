@@ -90,37 +90,74 @@ export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, path
   return [...found.values()];
 }
 
-/** The line that tells a person of the pages of one folder, with the `lang` that its pages need. */
-function leftOutLine({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
-  const { tag } = folder.audience;
+/** The left-out pages of one folder or ending for one reason, in plain fields: what a result says of them. */
+export interface LeftOutGroup {
+  /** Where the languages of the site are: in a folder, or at the end of an address. */
+  where: 'folder' | 'ending';
+  /** That folder or ending, such as `/de`. */
+  place: string;
+  /** The tag of the place in site.yaml: the `lang` that fits its pages. */
+  tag: string;
+  reason: LeftOutReason;
+  pages: number;
+  /** The first of them. */
+  paths: string[];
+}
+
+/** What a result says of the pages that `languages` leaves out of their groups. */
+export interface LeftOutReport {
+  /** All of them. */
+  pages: number;
+  /** By place and reason, the first of them. */
+  groups: LeftOutGroup[];
+  /** How many more such groups there are. */
+  omitted: number;
+}
+
+/** How many groups a result lists; the others are counted. */
+const GROUPS_LISTED = 20;
+
+/** The report of what `leftOutAmong` found; null: no page is left out. */
+export function leftOutReport({ at }: LanguageSettings, found: readonly LeftOutPages[]): LeftOutReport | null {
+  if (found.length === 0) return null;
+  const groupOf = ({ folder, why, pages, examples }: LeftOutPages): LeftOutGroup => ({
+    where: at === 'end' ? 'ending' : 'folder',
+    place: folder.folder,
+    tag: folder.audience.tag,
+    reason: why,
+    pages,
+    paths: examples,
+  });
+  return {
+    pages: found.reduce((sum, each) => sum + each.pages, 0),
+    groups: found.slice(0, GROUPS_LISTED).map(groupOf),
+    omitted: Math.max(0, found.length - GROUPS_LISTED),
+  };
+}
+
+/** The line that tells a person of one group, with the `lang` that its pages need. */
+function leftOutLine({ where, place, tag, reason, pages, paths }: LeftOutGroup): string {
   const ends = pages === 1 ? 'ends' : 'end';
-  const where = at === 'end' ? `that ${ends} in ${folder.folder}` : `in ${folder.folder}`;
-  const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${where} (${examples.join(', ')})`;
-  if (why === 'no-lang') return `${which}: no \`lang\`; write \`lang: ${tag}\`.`;
+  const at = where === 'ending' ? `that ${ends} in ${place}` : `in ${place}`;
+  const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${at} (${paths.join(', ')})`;
+  if (reason === 'no-lang') return `${which}: no \`lang\`; write \`lang: ${tag}\`.`;
   return `${which}: its \`lang\` does not fit \`lang: ${tag}\`.`;
 }
 
-/** How many folders a note names; the others are counted. */
-const FOLDERS_NAMED = 5;
+/** How many groups a client that shows lines names; the others are counted. */
+const GROUPS_NAMED = 5;
 
 const ADVICE =
   'No page in another language links these pages. ' +
   'Write `lang` in the front matter, or in a path mapping rule of the source.';
 
-/** The line for the folders that are not named: how many pages they have, and in how many folders. */
-function restLine(rest: readonly LeftOutPages[]): string {
-  const pages = rest.reduce((sum, found) => sum + found.pages, 0);
-  const folders = new Set(rest.map(({ folder }) => folder.folder)).size;
-  return `And ${pages} more ${pages === 1 ? 'page' : 'pages'} in ${folders} ${folders === 1 ? 'folder' : 'folders'}.`;
-}
-
 /**
- * What tells a person of the left-out pages: a line for each of the first folders, a count for the rest, and once
- * what to write. So the note of a site of 100 folders is as short as that of one with six. None without such pages.
+ * The report as lines, for a client that shows text: one for each of the first groups, the number of pages in the
+ * others, and once what to write.
  */
-export function leftOutNotes(settings: LanguageSettings, found: readonly LeftOutPages[]): string[] {
-  if (found.length === 0) return [];
-  const named = found.slice(0, FOLDERS_NAMED).map((pages) => leftOutLine(settings, pages));
-  const rest = found.slice(FOLDERS_NAMED);
-  return [...named, ...(rest.length > 0 ? [restLine(rest)] : []), ADVICE];
+export function leftOutLines({ pages, groups }: LeftOutReport): string[] {
+  const named = groups.slice(0, GROUPS_NAMED);
+  const rest = pages - named.reduce((sum, group) => sum + group.pages, 0);
+  const more = rest > 0 ? [`And ${rest} more ${rest === 1 ? 'page' : 'pages'} elsewhere.`] : [];
+  return [...named.map(leftOutLine), ...more, ADVICE];
 }

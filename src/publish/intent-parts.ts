@@ -1,6 +1,8 @@
 // Parts of a stored publisher intent (db.ts PublishIntent) that other modules name on their own: the
 // source snapshots an operation was pinned with, the version a publication was reviewed against, the
 // pages a preview left out, and what an operation records of redirects and of sitemaps.
+import type { LeftOutReport } from '@foliwake/release-formats/language-changes';
+
 import type { Digest } from '../shared/canonical.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
@@ -60,8 +62,8 @@ export interface SitemapIntent {
   sitemap_manifest?: Digest | null;
   /** What the operation answers of the sitemap, when the code asks for one. */
   sitemap_report?: SitemapReport;
-  /** The pages that `languages` of the code leaves out of their groups, a line for each folder and reason. */
-  language_notes?: string[];
+  /** The pages that `languages` of the code leaves out of their groups, by place and reason; absent: none. */
+  language_report?: LeftOutReport;
 }
 
 /** What an operation records of the redirects it prepares; PublishIntent has these fields. */

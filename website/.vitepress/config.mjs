@@ -69,6 +69,7 @@ export default defineConfig({
           { text: 'References in text', link: '/guide/references-in-text' },
           { text: 'Redirects', link: '/guide/redirects' },
           { text: 'Sitemap', link: '/guide/sitemap' },
+          { text: 'A site in several languages', link: '/guide/languages' },
           { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
           { text: 'Work with an AI agent', link: '/guide/ai-agents' },

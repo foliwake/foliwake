@@ -545,13 +545,22 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   are left out with `robots: noindex`.
 - [`languages`](/reference/site-settings#languages) matches the languages of a page by their address (`/prices` and
   `/de/prices`), and each page needs its own `lang`. A translation with an address of its own (`/de/preise`) is not
-  matched: no page field such as `translation_key` is read yet. The site's own code is not told of the counterparts
-  yet, for a language switcher; it can read the `hreflang` links of a live page.
+  matched: no page field such as `translation_key` is read yet.
+- The [other languages of a page](/guide/languages#switcher) are told to the site's code in the
+  page's `<head>` only. The plain body (`.plain.html`) and `@foliwake/next` do not carry them, nor do website history,
+  the author's view of one document and the Drupal review links. `foliwake dev --remote` passes on what the remote
+  page says. The engine makes no language switcher; the guide has a block for one.
+- A preview tells the site's code of every page of the preview, also one that the access rules close on live, and of
+  pages that are not published yet: a link of the switcher that works on a preview can lead nowhere on live until its
+  page is published. While code with `languages` waits to be released, the preview is composed with the live code
+  and has none of this; `foliwake dev` and a branch preview show it.
 - After an emergency deny, or when a purge fails, a kept copy of a page can name a counterpart that was closed for up
-  to 5 minutes, longer in Varnish or a CDN while the origin is down. A group of more than 100 pages refreshes all
-  HTML when it changes.
-- A preview does not say which pages `languages` leaves out; the publication and the code release do. A code release
-  looks at every page of the site for that.
+  to 5 minutes, longer in Varnish or a CDN while the origin is down. An operation that refreshes more
+  than 100 addresses refreshes all HTML instead: a page in 100 languages does, together with one more page.
+- The pages that `languages` leaves out are named by the dashboard and by `foliwake dev`. The result of a preview, a
+  publication, a code release and a rollback has them in its field `leftOutLanguages`; the `foliwake` command line
+  does not print that field yet. A preview and a code release look at every page for it, and `foliwake page check`
+  does not warn of such pages.
 - [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
   others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
   matter that an author writes, so the field cannot be set in them: only a path mapping rule of the source can add it,

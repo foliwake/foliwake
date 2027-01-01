@@ -83,14 +83,15 @@ function resultSteps(core: PublisherCore) {
     if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
-    const told = COMMITTED_STATES.has(out.state) ? [sitemapNote(intent), ...(intent.language_notes ?? [])] : [];
-    const notes = [message, ...told].filter(Boolean);
+    const landed = COMMITTED_STATES.has(out.state);
+    const notes = [message, landed ? sitemapNote(intent) : null].filter(Boolean);
     if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
-    if (intent.sitemap_report && COMMITTED_STATES.has(out.state)) out.sitemap = intent.sitemap_report;
+    if (intent.sitemap_report && landed) out.sitemap = intent.sitemap_report;
+    if (intent.language_report && landed) out.leftOutLanguages = intent.language_report;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (
       (intent.kind === 'code_release' || intent.kind === 'rollback_code' || intent.kind === 'site_migration') &&

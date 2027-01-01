@@ -34,7 +34,33 @@ const sitemapReport = z.object({
   changes: z.object({ added: z.number(), removed: z.number() }).optional(),
 });
 
+/** Pages that `languages` of the site code leaves out of their groups: for one folder or ending and one reason. */
+const leftOutGroup = z.object({
+  where: z.enum(['folder', 'ending']),
+  /** The folder or ending, such as `/de`. */
+  place: z.string(),
+  /** Its tag in site.yaml: the `lang` that fits its pages. */
+  tag: z.string(),
+  reason: z.enum(['no-lang', 'other-lang']),
+  pages: z.number(),
+  /** The page paths of the first of them. */
+  paths: z.array(z.string()),
+});
+
+export const leftOutLanguages = z.object({
+  /** All left-out pages. */
+  pages: z.number(),
+  groups: z.array(leftOutGroup),
+  /** How many more groups there are than `groups` lists. */
+  omitted: z.number(),
+});
+
 export const operationResultSchema = z.object({
+  /**
+   * The pages of this operation that no page in another language names, since their `lang` is missing or does not
+   * fit (site.yaml `languages`); of the whole site for new code, of the preview for a preview. Absent: none.
+   */
+  leftOutLanguages: leftOutLanguages.optional(),
   /** The sitemap of what went live, or of a preview if it did; absent: the site code asks for none. */
   sitemap: sitemapReport.optional(),
   accepted: z.object({ pages: z.boolean(), redirects: z.boolean() }).optional(),
@@ -94,6 +120,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
     ...(result.accepted ? { accepted: result.accepted } : {}),
     ...(result.redirects ? { redirects: safeReport(result.redirects, scrub) } : {}),
     ...(result.sitemap ? { sitemap: result.sitemap } : {}),
+    ...(result.leftOutLanguages ? { leftOutLanguages: result.leftOutLanguages } : {}),
     operationId: result.operationId,
     state: result.state,
     code: result.code ?? null,

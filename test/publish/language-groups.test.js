@@ -6,7 +6,12 @@ import { test } from 'node:test';
 
 import { compileGlob, globMatches } from '@foliwake/release-formats/query';
 import { parseAccessConfig } from '@foliwake/release-formats/access';
-import { leftOutAmong, leftOutNotes, pagesWithOtherLinks } from '@foliwake/release-formats/language-changes';
+import {
+  leftOutAmong,
+  leftOutLines,
+  leftOutReport,
+  pagesWithOtherLinks,
+} from '@foliwake/release-formats/language-changes';
 import { groupOf, headLinks, placeOf, readerFacts, releaseGroupReads } from '@foliwake/release-formats/language-groups';
 import { parseSiteConfig } from '@foliwake/release-formats/site-config';
 
@@ -93,7 +98,7 @@ test('a site whose addresses end with the language names endings, and is read th
   assert.deepEqual(linksOf(ENDINGS, pages, '/lessons/ka'), []);
   assert.deepEqual(refreshed({ '/a/ru': 'ru' }, { '/a/ru': 'ru', '/a/en': 'en' }, ENDINGS), ['/a/en', '/a/ru']);
   const [left] = leftOutAmong(ENDINGS, pagesOf({ '/a/en': null }), ['/a/en']);
-  assert.match(leftOutNotes(ENDINGS, [left])[0], /^1 page that ends in \/en \(\/a\/en\): no `lang`/);
+  assert.match(leftOutLines(leftOutReport(ENDINGS, [left]))[0], /^1 page that ends in \/en \(\/a\/en\): no `lang`/);
 
   const plain = settingsOf('{ /: en, /de: de, /de/at: de-AT }', '', 'endings');
   assert.deepEqual(place(plain, '/prices'), ['/', '/prices']);
@@ -137,7 +142,7 @@ test('a page whose own lang is missing or another language is left out, and the 
   const many = Object.fromEntries(Array.from({ length: 7 }, (_, n) => [`/de/p${n}`, null]));
   const [told] = leftOutAmong(THREE, pagesOf(many), Object.keys(many));
   assert.deepEqual([told.pages, told.examples], [7, ['/de/p0', '/de/p1', '/de/p2']]);
-  assert.deepEqual(leftOutNotes(THREE, [told, left[1]]), [
+  assert.deepEqual(leftOutLines(leftOutReport(THREE, [told, left[1]])), [
     '7 pages in /de (/de/p0, /de/p1, /de/p2): no `lang`; write `lang: de`.',
     '1 page in /de (/de/b): its `lang` does not fit `lang: de`.',
     'No page in another language links these pages. ' +

@@ -80,6 +80,11 @@ function lostWarnings({ channel, state, snapshot }: PublishIntent): string[] {
   return landed && channel === 'preview' && snapshot && snapshot.length > 0 ? [WARNINGS_NOT_KEPT] : [];
 }
 
+/** The pages an operation that landed leaves out of their languages, as its result has them; nothing without any. */
+function leftOutOf({ language_report: report, state }: PublishIntent): Pick<OperationResult, 'leftOutLanguages'> {
+  return report && COMMITTED_STATES.has(state) ? { leftOutLanguages: report } : {};
+}
+
 /** A publisher intent as an outcome; the result is what the intent proves about the commit. */
 export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
   const delivery = intentDelivery(intent);
@@ -88,6 +93,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     ...acceptance(intent),
     ...(intent.redirect_report ? { redirects: safeReport(intent.redirect_report, scrub) } : {}),
     ...(intent.sitemap_report && COMMITTED_STATES.has(intent.state) ? { sitemap: intent.sitemap_report } : {}),
+    ...leftOutOf(intent),
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,

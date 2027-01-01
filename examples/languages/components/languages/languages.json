@@ -1,0 +1,8 @@
+{
+  "$schema": "../../.foliwake/schemas/block-1.schema.json",
+  "label": { "en": "Language switcher" },
+  "description": {
+    "en": "Makes the list of links right after it the language switcher: each link leads to this page in its language."
+  },
+  "fields": [{ "name": "label", "type": "text", "label": { "en": "Label" } }]
+}

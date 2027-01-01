@@ -73,12 +73,19 @@ languages:
 `/prices`, `/de/prices` and `/uk/prices` are one page in three languages: the folder is taken off, and what is left
 must be the same. **Every page needs its own `lang`** in its front matter, or from a path mapping rule of its source,
 in the language of its folder (`lang: en` is right for `en-GB`). A page without it, or with another language, is left
-out, and the result of the publication or code release says so with what to write. Only pages that anybody may read
+out: `foliwake dev` warns on the page, and the dashboard names such pages after a preview, a publication and a code
+release, with what to write. Only pages that anybody may read
 are named, and none with `robots: noindex`. A page that is alone keeps its one link to itself. The links need the
 site's `liveUrl`.
 
 A folder is `/` or a page path. Its tag is a language (ISO 639-1), with an optional script (ISO 15924) and an optional
 country (ISO 3166-1): `de`, `zh-Hant`, `en-GB`. No folder and no tag is named twice, and `default` is one of the tags.
+
+Each such page also carries its languages as data for the site's own code, which makes the language switcher:
+`<script type="application/json" data-foliwake="translations">` in its `<head>`, a list of `{ "lang", "path" }` with
+the page itself, also on a preview, a branch preview and in `foliwake dev`. It keeps pages with `robots: noindex`,
+since readers may open them, and needs no `liveUrl`. The guide [A site in several
+languages](/guide/languages) leads from these lines to a switcher.
 
 A site whose addresses end with the language, such as `/lessons/signs/ru` and `/lessons/signs/en`, writes `endings`
 in place of `folders`, in the same form: `endings: { /ru: ru, /en: en }`. A site has one of the two.

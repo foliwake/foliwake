@@ -157,6 +157,10 @@
       "types": "./dist/head-tags.d.ts",
       "default": "./dist/head-tags.js"
     },
+    "./translations": {
+      "types": "./dist/translations.d.ts",
+      "default": "./dist/translations.js"
+    },
     "./templates": {
       "types": "./dist/templates.d.ts",
       "default": "./dist/templates.js"

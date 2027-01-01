@@ -1,0 +1,28 @@
+/* languages: the label of the language switcher, and the list of links right after it.
+   Definition: languages.json. HTML: <div data-component="languages"><p data-field="label">…</div>
+   <ul><li><a href="/de">Deutsch</a> <code>de</code></li>…</ul> */
+
+@layer blocks {
+  [data-component="languages"],
+  [data-component="languages"] + ul {
+    display: inline-flex;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  [data-component="languages"] [data-field="label"] {
+    margin: 0;
+  }
+
+  [data-component="languages"] + ul code {
+    font-size: 0.75em;
+    text-transform: uppercase;
+  }
+
+  [data-component="languages"] + ul a[aria-current] {
+    font-weight: 700;
+    text-decoration: none;
+  }
+}

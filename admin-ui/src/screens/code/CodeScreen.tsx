@@ -9,6 +9,7 @@ import { ProblemNotice } from '../shared';
 import { CodeStrip } from './CodeStrip';
 import { Developers } from './Developers';
 import { ReleasePolicy } from './ReleasePolicy';
+import { RunWarnings } from './ResultSlot';
 import { useCodeRollout } from './use-code-rollout';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -40,6 +41,7 @@ export function CodeScreen({ site }: { site: SiteView }) {
       <ProblemNotice site={site} />
       <Problems problem={rollout.problem} operations={rollout.operationsProblem} />
       {site.problem ? null : <CodeStrip site={site} rollout={rollout} />}
+      {site.problem ? null : <RunWarnings rollout={rollout} />}
       {site.problem ? null : <ReleasePolicy site={site} />}
       <Developers site={site} />
     </>

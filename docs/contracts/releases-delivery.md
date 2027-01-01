@@ -250,6 +250,12 @@ so every other `shell.json`, and with it every other code release ID, keeps its 
 `"chrome": {"header": "/nav", "footer": "/footer"}` (the slots it names). Without it the key is absent, so every
 other `shell.json` and code release ID keeps its bytes. Composition: section 7 and content-components.md §4.
 
+*Amendment 2027-01-01 (languages):* when the release's `site.yaml` has `languages`, the generated shell also has
+`"languages"`: the settings as they were read, `{"at": "start" | "end", "folders": [{"folder", "audience"}],
+"default"}` (`@foliwake/release-formats/language-settings`). Without the lines the key is absent, so every other
+`shell.json` and code release ID keeps its bytes. A preview goes by it (§3.9); live and the publisher read
+`site.yaml`.
+
 *Amendment 2026-12-05 (site head settings):* when the release's `site.yaml` has any of `head.icon`,
 `head.appleTouchIcon`, `head.themeColor`, `head.siteName` and `head.image`, the generated shell also has
 `"head": {…}` with exactly those keys and values as written (`themeColor` a string or `{light, dark}`). Without them
@@ -761,9 +767,13 @@ has it, so the deliveries are updated before such code is released.
   and after names none.
   This holds while both sides have the same code and the same header and footer pages. Other code, and a page that
   becomes or stops being a header or footer, refresh all HTML, which is decided first (`chrome-purge.ts`).
-- **Left out.** For the pages of an operation: by folder and reason (no `lang`, a `lang` that does not fit), with a
-  count and the first three addresses, for the first five of them; the others are counted, and what to write is said
-  once.
+- **Left out.** The result of an operation has `leftOutLanguages` when pages of it are left out, and no free text
+  for it: `pages` (all of them), `groups` (the first 20) and `omitted` (how many more groups). A group is one folder
+  or ending and one reason: `where` (`folder` or `ending`), `place` (`/de`), `tag` (the `lang` that fits), `reason`
+  (`no-lang`, `other-lang`), `pages`, and `paths`, the page paths of the first three. Core passes the fields on as
+  they are (`operationResultSchema`), also for an operation that recovery settled; page paths in fields are not
+  hidden as those in a message are. A client writes its own words: the dashboard lines among the warnings of the
+  result, `foliwake dev` a warning `CONTENT_LANGUAGE_LEFT_OUT` on each such working page.
 - **Delivery.** A composed live page of a delivery with a live address is sent with
   `<link rel="alternate" hreflang="<tag>" href="<origin><path>">` for each link of its set, after the canonical
   link, in place of the one link to itself that a page with `lang` has otherwise. The set is part `alternates` of
@@ -773,10 +783,24 @@ has it, so the deliveries are updated before such code is released.
   rules, and its emergency restrictions, at the moment of the answer. An `access.yaml` that cannot be read closes
   every page for the links and never fails the page: a delivery that applies no rules to pages serves it with its
   own link, and logs a line. Preview and branch hosts send no links.
+- **For the site's code.** A composed page with counterparts has, after these links, one element
+  `<script type="application/json" data-foliwake="translations">` whose text is the JSON list of
+  `{"lang": <tag>, "path": <path>}` of its members, itself too, in the order of the tags
+  (`@foliwake/release-formats/translations`). Every `<` in it is written `\u003c`, so no text ends the element. It
+  is no script type: a browser runs nothing, and the strict policy (`delivery.csp`) names no source for it. Paths,
+  so it needs no live address. The list is part `translations` of `added` in the page's validator; a page without
+  counterparts has no element and keeps its ETag. Live: the members as above, by the `languages` of `site.yaml`,
+  which a live page reads anyway. The plain preview host and a branch host: the members among all pages of the
+  preview that are no header or footer, whatever the rules of the code close, by `languages` of the shell of the
+  code they compose with (`shell.json`, §3.2: the settings as code preparation read them, only in the shell of code
+  that has the lines, so no other shell changes). A preview reads no settings file for it; a code release whose
+  shell has no such part gives a preview without the element. `foliwake dev`: the same among the working pages;
+  `--remote` passes on the element of the remote page. The plain body, website history and review routes have none.
 - **Operations.** A publication, an unpublication and a full rollback to the same code add the pages whose links or
   facts change to the paths they refresh, worked out anew for each attempt, so also after a lost race. Their result
-  names the left-out pages among their own in its message; a code release, a code rollback and a migration, which
-  refresh all HTML, name those of the whole site.
+  names the left-out pages among their own; a code release, a code rollback, a migration and a full rollback that
+  brings other code, which refresh all HTML, name those of the whole site; a preview names those of all its pages,
+  by the code that goes live with it.
 - **Bounded, not immediate.** A kept copy can name a counterpart that was closed for up to 5 minutes after an
   emergency restriction or a failed purge, and longer in Varnish or a CDN while the origin is down.
 

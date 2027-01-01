@@ -8,9 +8,12 @@ import { after, test } from 'node:test';
 
 import { compileGlob } from '@foliwake/release-formats/query';
 import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
+import { withLeftOutLines, withLeftOutWarnings } from '../../dist/admin/language-lines.js';
+import { operationResult, operationResultSchema } from '../../dist/core/operation-result.js';
+import { scrubberFor } from '../../dist/core/scrub.js';
 import { BOTH, ORIGIN, listen, nodeOrigin, workerOrigin } from './delivery-origins.js';
 import { cleanupAll, live, makeWorkspace, open, writeContent } from './helpers.js';
-import { leftOutAmong, leftOutNotes } from '@foliwake/release-formats/language-changes';
+import { leftOutAmong, leftOutLines, leftOutReport } from '@foliwake/release-formats/language-changes';
 import { losingStore, page, sitemapSite } from './sitemap-site.js';
 
 after(cleanupAll);
@@ -48,7 +51,7 @@ async function languageSite(t) {
   const refreshedBy = async (run) => {
     scopes.length = 0;
     const result = committed(await run());
-    return { ...scopes.at(-1), message: result.message };
+    return { ...scopes.at(-1), message: result.message, leftOut: result.leftOutLanguages };
   };
   return { ...site, refreshedBy };
 }
@@ -185,43 +188,97 @@ test('no live address, a preview and code without the lines: no links between la
   assert.deepEqual(await linksOf(await nodeOrigin(t, store), '/prices'), OWN.en);
 });
 
-test('a result says which pages are left out and what to write, for a publication and for new code', async (t) => {
-  const { write, publish, release, publisher, plain, refreshedBy } = await languageSite(t);
+const group = (place, tag, reason, paths, pages = paths.length) => ({
+  where: 'folder',
+  place,
+  tag,
+  reason,
+  pages,
+  paths,
+});
+const ODD = group('/de', 'de', 'no-lang', ['/de/odd']);
+const WRONG = group('/fr', 'fr', 'other-lang', ['/fr/wrong']);
+const PLAIN = group('/', 'en', 'no-lang', ['/a', '/b']);
+
+test('a result names the left-out pages in fields: its own for a publication, all for new code', async (t) => {
+  const { store, write, publish, release, publisher, plain, refreshedBy } = await languageSite(t);
+  const withLines = (await live(store)).ref.site_release;
   await write('odd', { path: '/de/odd' });
   await write('wrong', { path: '/fr/wrong', more: 'lang: de\n' });
   const published = await refreshedBy(() => publish('odd', 'wrong'));
-  assert.equal(
-    published.message,
-    '1 page in /de (/de/odd): no `lang`; write `lang: de`. ' +
-      '1 page in /fr (/fr/wrong): its `lang` does not fit `lang: fr`. ' +
-      ADVICE,
-  );
+  assert.deepEqual(published.leftOut, { pages: 2, groups: [ODD, WRONG], omitted: 0 });
+  assert.equal(published.message, undefined, 'no free text carries a path');
   await write('en', { ...EN, text: 'other text' });
-  assert.equal((await refreshedBy(() => publish('en'))).message, undefined, 'only of its own pages');
+  assert.equal((await refreshedBy(() => publish('en'))).leftOut, undefined, 'only of its own pages');
+
+  const previewed = committed(await publisher.preview({ requestedBy: 'test' }));
+  // The preview also has the pages of the working folder that were never published.
+  const drafts = group('/', 'en', 'no-lang', ['/', '/a', '/b'], 5);
+  assert.deepEqual(previewed.leftOutLanguages.groups, [drafts, ODD, WRONG], 'a preview: of all its pages');
 
   committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
+  assert.equal(committed(await publisher.preview({ requestedBy: 'test' })).leftOutLanguages, undefined);
   const released = await refreshedBy(() => release(code()));
   assert.equal(released.all, true);
-  assert.match(released.message, /^2 pages in \/ \(\/a, \/b\): no `lang`.* 1 page in \/de \(\/de\/odd\): no `lang`/);
-  assert.match(released.message, /1 page in \/fr \(\/fr\/wrong\): its `lang` does not fit `lang: fr`/);
-  assert.equal(released.message.split(ADVICE).length, 2, 'what to write is said once');
+  assert.deepEqual(released.leftOut, { pages: 4, groups: [PLAIN, ODD, WRONG], omitted: 0 });
+
+  committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
+  const back = await refreshedBy(() => publisher.rollback({ to: withLines, requestedBy: 'test' }));
+  assert.deepEqual(back.leftOut, { pages: 2, groups: [PLAIN], omitted: 0 }, 'a rollback that brings the lines: all');
+
+  const lines = (await live(store)).sr.code_release;
+  committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
+  const codeBack = await refreshedBy(() => publisher.rollbackCode({ to: lines, requestedBy: 'test' }));
+  assert.deepEqual(codeBack.leftOut?.groups, [PLAIN], 'and a rollback of the code alone');
 });
 
-test('the note names a few folders, counts the rest and says once what to write, whatever the number', () => {
+test('the report lists twenty groups and counts the rest; as lines: five, the other pages, the advice once', () => {
   const tags = ['en', 'de', 'fr', 'it', 'es', 'pt', 'nl', 'pl'];
   const folders = Object.fromEntries(tags.map((tag, at) => [at === 0 ? '/' : `/${tag}`, tag]));
   const languagesOf = (lines) => parseSiteConfig(Buffer.from(`version: 1\nlanguages:\n  ${lines}\n`)).config.languages;
   const settings = languagesOf(`folders: ${JSON.stringify(folders)}`);
   const paths = tags.flatMap((tag, at) => [`${at === 0 ? '' : `/${tag}`}/a`, `${at === 0 ? '' : `/${tag}`}/b`]);
   const reads = { page: () => ({ lang: null, noindex: false }) };
-  const notes = leftOutNotes(settings, leftOutAmong(settings, reads, paths));
-  assert.equal(notes.length, 7, 'five folders, the rest, the advice');
-  assert.equal(notes[0], '2 pages in / (/a, /b): no `lang`; write `lang: en`.');
-  assert.deepEqual(notes.slice(5), ['And 6 more pages in 3 folders.', ADVICE]);
-  assert.deepEqual(leftOutNotes(settings, []), []);
+  const report = leftOutReport(settings, leftOutAmong(settings, reads, paths));
+  assert.deepEqual([report.pages, report.groups.length, report.omitted], [16, 8, 0]);
+  assert.deepEqual(report.groups[1], group('/de', 'de', 'no-lang', ['/de/a', '/de/b']));
+  const lines = leftOutLines(report);
+  assert.equal(lines.length, 7, 'five folders, the rest, the advice');
+  assert.equal(lines[0], '2 pages in / (/a, /b): no `lang`; write `lang: en`.');
+  assert.deepEqual(lines.slice(5), ['And 6 more pages elsewhere.', ADVICE]);
+  assert.equal(leftOutReport(settings, []), null);
+
+  const many = Array.from({ length: 30 }, (_, n) => ({ ...leftOutAmong(settings, reads, ['/a'])[0], pages: n + 1 }));
+  const long = leftOutReport(settings, many);
+  assert.deepEqual([long.pages, long.groups.length, long.omitted], [465, 20, 10]);
   const ending = languagesOf('endings: { /en: en, /fr: fr }');
-  const [one] = leftOutNotes(ending, leftOutAmong(ending, reads, ['/a/fr']));
-  assert.equal(one, '1 page that ends in /fr (/a/fr): no `lang`; write `lang: fr`.');
+  const one = leftOutReport(ending, leftOutAmong(ending, reads, ['/a/fr']));
+  assert.deepEqual(one.groups, [{ ...group('/fr', 'fr', 'no-lang', ['/a/fr']), where: 'ending' }]);
+  assert.equal(leftOutLines(one)[0], '1 page that ends in /fr (/a/fr): no `lang`; write `lang: fr`.');
+});
+
+test('the fields reach a client with their paths, where free text would lose them; the dashboard gets lines', () => {
+  const report = { pages: 2, groups: [ODD, WRONG], omitted: 0 };
+  const scrub = scrubberFor({ codeRoot: '/srv/site', stateDir: '/srv/state', words: [] });
+  assert.equal(scrub('1 page in /de (/de/odd)').includes('/de/odd'), false, 'what free text does to a path');
+  const result = { operationId: 'op', kind: 'publish', state: 'done', leftOutLanguages: report };
+  const answered = operationResult(result, { scrub, live: true });
+  assert.deepEqual(answered.leftOutLanguages, report);
+  assert.deepEqual(operationResultSchema.parse(answered).leftOutLanguages, report);
+  assert.equal(
+    operationResult({ ...result, leftOutLanguages: undefined }, { scrub, live: true }).leftOutLanguages,
+    undefined,
+  );
+
+  const shown = withLeftOutLines({ result, warnings: ['before'] });
+  assert.deepEqual(shown.warnings, [
+    'before',
+    '1 page in /de (/de/odd): no `lang`; write `lang: de`.',
+    '1 page in /fr (/fr/wrong): its `lang` does not fit `lang: fr`.',
+    ADVICE,
+  ]);
+  assert.deepEqual(withLeftOutWarnings({ ...answered, leftOutLanguages: undefined }).warnings, []);
+  assert.equal(withLeftOutWarnings(answered).warnings.length, 3);
 });
 
 test('a Node delivery whose access.yaml is lost serves its pages, each with its own link only', async (t) => {
