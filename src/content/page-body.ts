@@ -9,6 +9,7 @@ import type { FrontMatterResult } from './frontmatter.js';
 import { mdastToHast, renderHast, type RenderOptions } from './render.js';
 import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
+import { readPageAccess } from './access-marks.js';
 import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
@@ -54,6 +55,7 @@ export type BodyOptions = Pick<
   | 'assets'
   | 'pageImage'
   | 'names'
+  | 'readers'
 >;
 
 /** Checks and prepares every block, image and fence of the page, in document order, then the page image. */
@@ -76,8 +78,13 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
 export async function compileBody(page: ReadPage, options: BodyOptions): Promise<void> {
   const { tree, text, dialect, frontMatter, result, index, file, report, diagnostics } = page;
   const { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, references } = options;
-  const { artRoot, data, assets, names, imageLoading = 'lazy', pageImage = null } = options;
+  const { readers, artRoot, data, assets, names, imageLoading = 'lazy', pageImage = null } = options;
 
+  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, report });
+  if (access !== null) {
+    const fix = 'Remove the marks until this version of Foliwake can compile them.';
+    report('ACCESS_UNSUPPORTED', { line: 1, column: 1 }, 'Closed blocks are not compiled yet.', fix);
+  }
   const assetStep = assetStepOf(assets);
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };

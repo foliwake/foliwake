@@ -23,6 +23,11 @@ const folded = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowe
  * several, which is reported with the block's variants and their labels.
  */
 export function variantOf(ctx: ReadContext, definition: BlockDefinition, word: string, at: Origin): string | null {
+  if (word.includes('{access')) {
+    const message = `${quoted(word)}: a block of a Google Docs document cannot be closed for some readers.`;
+    ctx.issues.error(at, message, 'Remove `{access=…}`, or keep the page in Markdown.');
+    return null;
+  }
   if (definition.argument !== null) return argumentOf(ctx, definition, word, at);
   if (word === '') return word;
   const byName = definition.variants?.find((variant) => folded(variant) === folded(word));

@@ -20,6 +20,8 @@ export type LiveCompilation = ProcessPageOptions['siteBlocks'] & {
   /** The `links.external` globs of its site.yaml: links to those pages are not reported. */
   externalLinks?: string[];
   references?: ProcessPageOptions['references'];
+  /** The `readers` of its site.yaml: the right of closed blocks. */
+  readers?: ProcessPageOptions['readers'];
   /** The code release all of this was read from (the page cache's context); absent: pages are not cached. */
   codeRelease?: string;
 };
@@ -76,6 +78,7 @@ export async function renderMaterialized(render: MaterializedRender) {
   const media = createLocalMediaProvider({ contentRoot: filesDir, cacheDir, limits });
   const references = siteBlocks?.references;
   const externalLinks = siteBlocks?.externalLinks;
+  const readers = siteBlocks?.readers;
   const built = await buildSite({
     cwd: filesDir,
     contentRoot: filesDir,
@@ -85,6 +88,7 @@ export async function renderMaterialized(render: MaterializedRender) {
     mapper,
     references,
     externalLinks,
+    readers,
     pageCache: syncPageCache(render),
     assets: render.assets ?? null,
     ...dataOption(render),

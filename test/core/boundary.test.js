@@ -41,7 +41,7 @@ const LARGE_FILES = {
   'src/content/blocks.ts': 463,
   'src/content/references.ts': 419,
   'src/content/render.ts': 498,
-  'src/content/site-blocks.ts': 477,
+  'src/content/site-blocks.ts': 476,
   'src/integration/server.ts': 505,
   'src/publish/code.ts': 231,
   'src/server/server.ts': 261,

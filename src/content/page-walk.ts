@@ -8,6 +8,7 @@ import { visitParents } from 'unist-util-visit-parents';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './blocks.js';
+import { MARK_START } from './block-opener.js';
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
 import { reportUnreadBlocks } from './unread-blocks.js';
@@ -297,6 +298,11 @@ function visitImage({ definitions, tasks }: WalkFacts, node: Image | ImageRefere
   tasks.push({ kind: 'image', node: image });
 }
 
+function fenceInfoFix(info: string): string {
+  if (info.includes(MARK_START)) return 'A component fence cannot be closed; only a `:::name` block of the site can.';
+  return `Write only \`component\` after the fence and put \`name: ${info.split(/\s+/)[0]}\` inside the fence.`;
+}
+
 function visitCode({ report, tasks }: WalkFacts, node: Code, parent: Nodes): void {
   const lang = node.lang ?? null;
   if (lang === 'component') {
@@ -313,7 +319,7 @@ function visitCode({ report, tasks }: WalkFacts, node: Code, parent: Nodes): voi
         'COMPONENT_FENCE_INFO',
         startOf(node),
         `The component fence info string must be exactly "component", found "component ${node.meta}".`,
-        `Write only \`component\` after the fence and put \`name: ${node.meta.split(/\s+/)[0]}\` inside the fence.`,
+        fenceInfoFix(node.meta),
       );
     } else {
       tasks.push({ kind: 'component', node });

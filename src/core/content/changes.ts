@@ -29,8 +29,10 @@ const C = BRAND.command;
 
 // With no live release nothing else says what pages will be compiled against.
 async function workingSiteCode(codeRoot: string): Promise<LiveSiteCode> {
-  const { pack, authoringDefault, externalLinks } = await readSiteCode(codeRoot);
-  return authoringDefault === null ? { pack, externalLinks } : { pack, authoringDefault, externalLinks };
+  const { pack, authoringDefault, externalLinks, settings } = await readSiteCode(codeRoot);
+  const { readers } = settings;
+  const code = { pack, externalLinks, ...(readers ? { readers } : {}) };
+  return authoringDefault === null ? code : { ...code, authoringDefault };
 }
 
 export interface ComparePagesOptions {
@@ -56,8 +58,8 @@ export async function comparePages(options: ComparePagesOptions): Promise<Compar
   const live = store ? await channelEntries(store, 'live') : null;
   const code = store && live ? await readLiveSiteBlocks(store) : await workingSiteCode(codeRoot);
   const authoringDefault = code.authoringDefault ?? null;
-  const { externalLinks } = code;
-  const compile = { siteBlocks: code, authoringDefault, externalLinks };
+  const { externalLinks, readers } = code;
+  const compile = { siteBlocks: code, authoringDefault, externalLinks, readers };
   const site = await buildSite({ cwd, contentRoot, ...compile, mapper, sourceRoots, data, assets });
   const remaining = new Map(live?.entries ?? []);
   const rows: PageChange[] = [];

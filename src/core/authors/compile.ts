@@ -90,6 +90,7 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
       siteBlocks: code.pack ? { pack: code.pack, soft: true } : { pack: null, problem, soft: true },
       templates: code.artifact.templates,
       authoringDefault: code.artifact.authoring,
+      readers: code.artifact.readers,
       references: code.references,
       mapping: mapper?.(document) ?? null,
       assets: unaskedAssets(NOT_LOOKED_UP),
