@@ -32,6 +32,7 @@ const EXCLUDED_FOLDERS = {
   packages: 'Google Chrome and a Next.js production build',
   server: 'one-port servers and Chrome (origin-browser), ~130 s',
   types: 'negative type checks, run by pnpm typecheck',
+  'workers-runtime': 'the pinned Wrangler and the Workers runtime; a job of its own in tests.yml',
 };
 
 /** Files inside the set's folders that are left out. */

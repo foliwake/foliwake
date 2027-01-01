@@ -20,6 +20,23 @@ This builds the engine packages if they are stale, then bundles both Workers int
 
 The script runs a pinned Wrangler through `npx`. To use an installed one, set `WRANGLER` to its path.
 
+## Test in the Workers runtime
+
+```sh
+node tools/test-run.mjs test/workers-runtime/answers.test.js
+```
+
+This bundles both Workers as the build does and starts them in the local Workers runtime (`workerd`, through
+`wrangler dev`), over a store that lives in the test. It then asks the delivery Worker and a Node origin over the
+same store for a page, a plain body, code, media with a range, a redirect, the sitemap, a closed page, an unknown
+address and a broken store, and the answers must be the same. It needs the pinned Wrangler, as the build does
+(`npx` fetches it once; `WRANGLER` names an installed one), and no account. Pull requests run it as a job of its
+own ([tests.yml](../../.github/workflows/tests.yml)).
+
+The other Worker tests run the Workers' code in Node, which allows what the runtime refuses. The local runtime
+is not Cloudflare's network: its cache has no purge by tag, and it shows neither the limits of a plan nor what
+the edge does to an answer on the way out.
+
 ## Configure
 
 Copy each example and replace every example name and `<...>`:

@@ -8,20 +8,15 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { wranglerCommand } from './wrangler.mjs';
+
 const WORKER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(WORKER_DIR, '../..');
 const WORKERS = ['delivery', 'broker'];
-// The version the Workers were last tested with. Set WRANGLER to use an installed one instead.
-const WRANGLER_VERSION = '4.157.0';
 
 function run(command, args, cwd) {
   const { status } = spawnSync(command, args, { cwd, stdio: 'inherit' });
   if (status !== 0) process.exit(status ?? 1);
-}
-
-function wranglerCommand() {
-  if (process.env.WRANGLER) return { command: process.env.WRANGLER, prefix: [] };
-  return { command: 'npx', prefix: ['--yes', `wrangler@${WRANGLER_VERSION}`] };
 }
 
 function configOf(worker) {
