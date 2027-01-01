@@ -40,6 +40,7 @@ export function createOrigin({
   defaultBranch = DEFAULT_BRANCH, // preview only: branch served on plain 127.0.0.1/localhost hosts
   access = null,
   responseCache = null,
+  readers = null,
   assetStreams = null,
   streamLengthHeader = false,
   readLimits = null,
@@ -56,6 +57,7 @@ export function createOrigin({
     defaultBranch,
     access,
     responseCache,
+    readers,
     assetStreams,
     streamLengthHeader,
     readLimits,

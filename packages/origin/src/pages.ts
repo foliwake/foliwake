@@ -1,5 +1,5 @@
 // Ordinary pages: the release a request is pinned to, composed with its code.
-import { canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
+import { type Digest, canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import { type ContentEntry, type SiteRefRecord, entryDigest } from '@foliwake/versioned-repository/foliwake-records';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
@@ -22,6 +22,7 @@ import {
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromePriorityAdded, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
 import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
+import { type ServingCode, perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
 import {
   type PageDelivery,
   ROOT_DELIVERY,
@@ -64,7 +65,7 @@ export interface PageParts {
   entry: ContentEntry;
   /** Every entry of the page's content release: its chrome fragments come from there. */
   entries: PageEntries;
-  codeReleaseId: string;
+  code: ServingCode;
   shell: ShellRecord;
   htmlContract: number;
   extraHeaders: Record<string, string>;
@@ -95,13 +96,13 @@ export function entryPathOf(entries: PageEntries, pagePath: string): string | nu
 
 function pageEtag(
   state: HandlerState,
-  { entry, codeReleaseId, htmlContract, delivery, shell }: PageParts,
+  { entry, code, htmlContract, delivery, shell }: PageParts,
   chrome: PageChrome,
   added: Record<string, unknown>,
 ): string {
   const validator = {
     entry: entryDigest(entry, htmlContract),
-    code: codeReleaseId,
+    code: code.id,
     compose: COMPOSE_VERSION,
     env: state.layout.env,
     // The site's address is not in the release: a page that names it changes when it does.
@@ -119,10 +120,15 @@ function pageEtag(
  * A page body as this channel serves it. Preview serves the CDN image URLs of an
  * entry whose images a CDN resizes (`metadata.image_cdn`) as the engine's own
  * `/media/…` paths: the media host serves live images only
- * (@foliwake/release-formats/media-urls). Any other body is served as stored.
+ * (@foliwake/release-formats/media-urls). Any other body is served as stored. `digest`: the chosen version of the
+ * page (reader-access.ts); absent: the public one.
  */
-export async function readPageBody(state: HandlerState, entry: ContentEntry): Promise<Buffer> {
-  const body = await readBody(state, entry.body);
+export async function readPageBody(
+  state: HandlerState,
+  entry: ContentEntry,
+  digest: Digest = entry.body,
+): Promise<Buffer> {
+  const body = await readBody(state, digest);
   const cdn = entry.metadata.image_cdn;
   return state.channel === 'preview' && typeof cdn === 'string' ? previewMediaUrls(body, cdn, entry.media) : body;
 }
@@ -135,15 +141,19 @@ function readChrome(state: HandlerState, parts: PageParts, delivery: PageDeliver
 }
 
 export async function respondPage(state: HandlerState, exchange: Exchange, parts: PageParts): Promise<void> {
-  const { path, entry, codeReleaseId, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
+  const { path, entry, code, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
+  const version = await selectVersion(state, exchange, parts);
+  if (version.kind === 'undeclared') {
+    return refuseUndeclaredRight(state, exchange, { path, code, right: version.right }, extraHeaders);
+  }
   const delivery = parts.delivery ?? ROOT_DELIVERY;
-  const body = deliveredBody(delivery, await readPageBody(state, entry));
+  const body = deliveredBody(delivery, await readPageBody(state, entry, version.body));
   const chrome = await readChrome(state, parts, delivery);
-  const codeBase = codeBaseOf(delivery, codeReleaseId);
+  const codeBase = codeBaseOf(delivery, code.id);
   const robots = pageRobotsHeaders(entry);
   const languages = parts.languages ?? NO_LANGUAGES;
   const etag = pageEtag(state, parts, chrome, { ...robots, ...languagesAdded(languages) });
-  const headers = {
+  const pageHeaders = {
     ...HTML_HEADERS,
     ETag: etag,
     ...cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id)),
@@ -154,7 +164,8 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     ...robots,
     ...extraHeaders,
   };
-  if (ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
+  const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
+  if (!version.perReader && ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }
   const { env } = state.layout;
@@ -327,7 +338,7 @@ async function serveEntry(
     path: pathname,
     entry,
     entries: contentRelease.entries,
-    codeReleaseId,
+    code: { id: codeReleaseId, release: codeRelease },
     shell,
     htmlContract: contentRelease.html_contract,
     extraHeaders,

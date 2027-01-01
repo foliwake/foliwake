@@ -6,7 +6,7 @@
 // with other code: the site release's code, or on a branch host the branch's selected code.
 import { blocksHeaderValue } from '@foliwake/release-formats/blocks-entry';
 import { cdnOrigin } from '@foliwake/release-formats/media-urls';
-import { canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
+import { type Digest, canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
 import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
 import { type RequestBranch, branchIdentityHeaders, readActiveBranchRef, unknownBranch } from './branch-hosts.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
@@ -14,6 +14,7 @@ import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
 import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
+import { perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
 import {
   readChannelRef,
   readCodeRelease,
@@ -56,6 +57,8 @@ const AMBIGUOUS_TEXT =
 
 /** What a plain response names besides the page: its code release and its release headers. */
 interface PlainParts {
+  /** The body sent: the public one, or the full one of a page with closed blocks. */
+  body: Digest;
   etag: string;
   htmlContract: number;
   lang: string | null;
@@ -68,13 +71,13 @@ interface PlainParts {
 function plainEtag(
   state: HandlerState,
   entry: ContentEntry,
-  { htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
+  { body, htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
 ): string {
   // The authored language is part of the validator: it is sent as Content-Language, and a
   // 304 cannot remove a header a cache stored with the earlier 200 (RFC 9111 §4.3.4).
   const validator = {
     page_id: entry.page_id,
-    body: entry.body,
+    body,
     media: entry.media,
     html_contract: htmlContract,
     lang,
@@ -169,14 +172,21 @@ async function servePlain(
     state.log(`[origin] html_contract mismatch in ${siteRef.site_release} (plain body): ${[...versions].join(', ')}`);
     return answerIncompatibleRelease(state, exchange);
   }
-  const body = await readPageBody(state, entry);
+  const code = { id: codeReleaseId, release: codeRelease };
+  const version = await selectVersion(state, exchange, { path: entryPath, entry, code });
+  if (version.kind === 'undeclared') {
+    const headers = { ...releaseHeaders, 'X-Plain-Unavailable': 'undeclared-right' };
+    return refuseUndeclaredRight(state, exchange, { path: entryPath, code, right: version.right }, headers);
+  }
+  const body = await readPageBody(state, entry, version.body);
   const htmlContract = contentRelease.html_contract;
   const lang = authoredLanguage(entry);
-  const parts = { htmlContract, lang, codeRelease: codeReleaseId };
+  const parts = { body: version.body, htmlContract, lang, codeRelease: codeReleaseId };
   const etag = plainEtag(state, entry, parts);
   const codeHeaders = await codeReleaseHeaders(state, codeReleaseId, codeRelease);
-  const headers = plainHeaders(state, entry, { ...parts, etag, releaseHeaders, codeHeaders });
-  if (ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) {
+  const pageHeaders = plainHeaders(state, entry, { ...parts, etag, releaseHeaders, codeHeaders });
+  const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
+  if (!version.perReader && ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }
   send(state, exchange, 200, { ...headers, 'Content-Length': body.length }, body);
