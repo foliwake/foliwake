@@ -1,8 +1,9 @@
 // The strip of Pages (approved mock): one ruled sheet, Sources → Preview → Live, with serif figures at display
 // size, the register line between the stations (RegisterLine.tsx), and one action in its own column that
 // changes with the state (strip-state.ts): Build first preview, Update preview (N), Publish N pages…,
-// Publishing…, or nothing once nothing is waiting. On a phone the stations stack with the line down the left
-// and the action sits in the sticky bar at the bottom.
+// Publishing…, or nothing once nothing is waiting. The layout follows the width of the strip, not of the window (the
+// rail beside it takes its share): a narrower strip has the action under the stations, a narrow one stacks them with
+// the line down the left. On a phone the action sits in the sticky bar at the bottom.
 //
 // Accessibility: a <section> with a heading, the stations an ordered list; the line is decorative and each
 // station says its state in words; the pending count is the one polite live region.
@@ -38,11 +39,13 @@ export interface StripActionProps {
   resolving: boolean;
   /** «Live · version N»: a publication of this tab just went live. */
   stamp: boolean;
+  /** «Undo» of the last publication (live-changes.tsx); null: nothing to go back to. */
+  undo: ReactNode;
   firstSource: string | null;
 }
 
-const STATION = 'flex min-w-0 gap-3 p-5 max-md:not-first:border-t md:flex-col md:gap-2 md:not-first:border-l';
-const FIGURE = 'font-display text-5xl leading-none font-[450] md:text-6xl';
+const STATION = 'flex min-w-0 gap-3 p-5 @max-xl:not-first:border-t @xl:flex-col @xl:gap-2 @xl:not-first:border-l';
+const FIGURE = 'font-display text-5xl leading-none font-[450] @4xl:text-6xl';
 
 function Station({
   testId,
@@ -162,11 +165,17 @@ const CACHE_TEXT = {
   'no-token': 'Cache without a purge token',
 } as const;
 
+/** «yet» only before anything was live: a new site starts with an empty version 1. */
+function nothingLiveText({ liveGeneration, isLiveEmpty }: PathStripProps): string {
+  if (isLiveEmpty === null) return 'Not known: the code of live could not be read';
+  return liveGeneration === null || liveGeneration <= 1 ? 'Nothing is live yet' : 'Nothing is live now';
+}
+
 function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
   const { three, runningPublish } = props;
   const elapsed = useElapsed(runningPublish?.startedAt, runningPublish?.finishedAt ?? null);
-  const none = props.liveGeneration === null;
-  const cache = three.cache && three.state !== 'publishing' ? CACHE_TEXT[three.cache] : null;
+  const none = props.liveGeneration === null || props.isLiveEmpty !== false;
+  const cache = three.cache && !none && three.state !== 'publishing' ? CACHE_TEXT[three.cache] : null;
   return (
     <Station
       testId="step-live"
@@ -181,7 +190,7 @@ function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActi
         </p>
       ) : (
         <p className="text-sm">
-          {none ? 'Not live yet' : `Version · ${whenPrepared(props.liveAt).replace(/^on /, '')}`}
+          {none ? nothingLiveText(props) : `Version · ${whenPrepared(props.liveAt).replace(/^on /, '')}`}
         </p>
       )}
       {cache ? (
@@ -202,6 +211,7 @@ function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActi
         </p>
       ) : null}
       {props.liveBase && !none ? <OpenLink href={`${props.liveBase}/`} label="Open live" kind="site-live" /> : null}
+      {strip.undo}
     </Station>
   );
 }
@@ -223,7 +233,7 @@ function MainAction({ props, strip }: { props: PathStripProps; strip: StripActio
     <Button
       type="button"
       size="lg"
-      className="w-full"
+      className="w-full @xl:max-w-80"
       disabled={publishing || strip.publishBlocked || strip.choosingForGraph || action.count === 0}
       aria-busy={strip.resolving || undefined}
       aria-describedby="blocked-reasons"
@@ -242,20 +252,23 @@ export function ProofStrip({ props, strip }: { props: PathStripProps; strip: Str
   return (
     <section
       aria-labelledby={headingId}
-      className="bg-card text-card-foreground mb-6 overflow-hidden rounded-xl border"
+      className="bg-card text-card-foreground @container mb-6 overflow-hidden rounded-xl border"
       data-testid="path-strip"
     >
       <h2 id={headingId} className="sr-only">
         From your sources to live
       </h2>
-      <div className="grid md:grid-cols-[repeat(3,minmax(0,1fr))_minmax(13rem,16rem)]">
+      <div className="grid @xl:grid-cols-3 @4xl:grid-cols-[repeat(3,minmax(0,1fr))_minmax(13rem,16rem)]">
         <ol className="contents">
           <SourcesStation props={props} strip={strip} />
           <PreviewStation props={props} strip={strip} />
           <LiveStation props={props} strip={strip} />
         </ol>
         <div
-          className="grid content-center gap-2 p-5 text-center max-md:border-t md:border-l"
+          className={cn(
+            'grid content-center justify-items-center gap-2 p-5 text-center',
+            '@max-4xl:border-t @xl:@max-4xl:col-span-3 @4xl:border-l',
+          )}
           data-testid="strip-action"
         >
           {phone ? null : <MainAction props={props} strip={strip} />}

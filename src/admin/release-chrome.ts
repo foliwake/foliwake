@@ -22,12 +22,18 @@ export interface SharedPart {
 }
 
 type PageFields = Readonly<Record<string, unknown>> | undefined;
-type Entries = Record<string, { metadata?: { fields?: PageFields } }>;
+export type Entries = Record<string, { metadata?: { fields?: PageFields } }>;
 /** One side as release.ts reads it: page ID → its path and entry. */
 type Side = ReadonlyMap<string, { path: string; entry: { page_id: string; metadata: unknown } }>;
 
-function byPath(side: Side): Entries {
+const sidesByPath = new WeakMap<Side, Entries>();
+
+/** The same object for the same side, so that what is found out about its fragments is kept with it. */
+export function byPath(side: Side): Entries {
+  const known = sidesByPath.get(side);
+  if (known) return known;
   const entries: Entries = {};
+  sidesByPath.set(side, entries);
   for (const { path, entry } of side.values())
     entries[path] = { metadata: entry.metadata as Entries[string]['metadata'] };
   return entries;

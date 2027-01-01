@@ -9,6 +9,7 @@ import { importSource } from './ts-source.js';
 const texts = await importSource('screens/live-change/texts.ts');
 const { changesNothing, codeChangeText, liveHostOf, pageChangeText, refusalText, roleReason, undoLabel, versionName } =
   texts;
+const { takesOffline } = texts;
 
 const plan = (pages, changes = false) => ({
   live: 'sr_a',
@@ -23,6 +24,14 @@ test('one noun: a site release is a "version"', () => {
   assert.equal(undoLabel(5), 'Undo (make version 4 live)');
   assert.equal(undoLabel(1), 'Undo (make the previous version live)');
   assert.equal(undoLabel(null), 'Undo (make the previous version live)');
+});
+
+test('only a rollback that takes the last pages off live is called so', () => {
+  const gone = { change: 'removed', shared: null };
+  assert.equal(takesOffline({ pagesAfter: 0, pages: [gone] }), true);
+  assert.equal(takesOffline({ pagesAfter: 1, pages: [gone] }), false);
+  for (const pages of [[], [{ ...gone, shared: 'header' }]])
+    assert.equal(takesOffline({ pagesAfter: 0, pages }), false);
 });
 
 test('what a rollback changes, page by page and in the code', () => {

@@ -32,6 +32,7 @@ import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
 import { type LiveDelivery, liveDelivery } from './release-delivery.js';
+import { livePageFacts } from './release-live.js';
 import { samePageInputs } from '../bindings/review.js';
 import { waitingPages } from './release-waiting.js';
 import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
@@ -55,6 +56,8 @@ export interface Channel {
   code: string | null;
   /** The operation that committed the ref (live: its cache refresh is looked up in the state database). */
   operation: string | null;
+  /** The record of the site release. */
+  record: unknown;
   entries: Map<string, { path: string; entry: Entry }>;
   /** Preview: `migration` when every page was rebuilt against its code (new code waiting while that code is not live). */
   update?: 'selected' | 'migration' | null;
@@ -94,7 +97,7 @@ export async function channel(store: Store, name: 'live' | 'preview'): Promise<C
   }
   const code = isObject(sr) && typeof sr.code_release === 'string' ? sr.code_release : null;
   const update = isObject(sr) && (sr.preview_update === 'selected' || sr.preview_update === 'migration') ? sr.preview_update : null;
-  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, entries, update };
+  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, record: sr, entries, update };
 }
 
 const renderingOf = ({ body, full, metadata, media }: Entry): string => JSON.stringify({ body, full, metadata, media });
@@ -261,6 +264,18 @@ function deliveryOf(site: Site, { operation, release }: Channel): Promise<LiveDe
   );
 }
 
+async function liveView(site: Site, store: Store, live: Channel) {
+  const { release, generation, at, code, entries } = live;
+  const [delivery, facts] = await Promise.all([deliveryOf(site, live), livePageFacts(site, store, live)]);
+  return { release, generation, at, code, pages: entries.size, delivery, ...facts };
+}
+
+/** What a publication of this preview names, as the person saw it: the preview, its snapshots and live. */
+function expectOf(preview: string, live: string | null, inputs: SourceInputs) {
+  const sources = Object.fromEntries(Object.entries(inputs).map(([source, { snapshot }]) => [source, snapshot]));
+  return { preview, live, sources };
+}
+
 export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: { signal: AbortSignal; timeoutMs: number; jobs?: readonly Job[] }) {
   const selections = await readSourceInputs(site).catch(() => ({}) as SourceInputs);
   const identity = await readIdentityFile(site.dbPath, site.id).catch(() => null);
@@ -281,7 +296,6 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     return { available: false as const, reason: describeFailure(error), selections, links: linkInfo };
   }
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
-  const delivery = live ? await deliveryOf(site, live) : null;
   const attempt = lastAttempt(jobs, await latestRecordedAttempt(site.dbPath).catch(() => null), site);
   // §2.2: problems of the last attempt. A failed attempt left the older preview in place: its problem is shown
   // once, above the list. The current preview's attempt may have left pages out (content errors).
@@ -348,7 +362,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   const blocked = blockedReasons({ jobs, preview, live, inputs, selections, codeCurrent, pendingCode });
   return {
     available: true as const,
-    live: live ? { release: live.release, generation: live.generation, at: live.at, code: live.code, pages: live.entries.size, delivery } : null,
+    live: live && (await liveView(site, store, live)),
     preview: preview
       ? {
           release: preview.release,
@@ -384,7 +398,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     /** Selected snapshots now (snapshot-mode sources). */
     selections,
     /** What a publication of this preview sends (the reviewed version). */
-    expect: preview ? { preview: preview.release, sources: Object.fromEntries(Object.entries(inputs ?? {}).map(([s, i]) => [s, i.snapshot])) } : null,
+    expect: preview && expectOf(preview.release, live?.release ?? null, inputs ?? {}),
     lastAttempt: attempt,
     blocked,
     /** Pages fetched from the sources but not in the preview yet (null: cannot be told). */

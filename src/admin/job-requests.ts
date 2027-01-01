@@ -4,6 +4,8 @@ import { isCodeReleaseId } from '../publish/code.js';
 import type { ExpectedVersion } from '../publish/db.js';
 import { ApiError } from './errors.js';
 
+const SITE_RELEASE = /^sr_[0-9a-f]{32}$/;
+
 /** The code a branch host showed, when named. Absent means the reviewer looked at the plain preview host. */
 function expectedCode(expect: object): { code?: string } {
   const code = (expect as { code?: unknown }).code;
@@ -14,14 +16,34 @@ function expectedCode(expect: object): { code?: string } {
   return { code };
 }
 
-/** Validates the body of `POST …/publish`: `{ pages: string[], expect: { preview, sources?, code? }, useSelected?: string[] }`. */
-export function publishRequest(body: Record<string, unknown>): { pages: string[]; expect: ExpectedVersion; useSelected: string[] } {
+/** The live release the person saw, when named: another one refuses the publication (PUBLISH_SUPERSEDED). */
+function expectedLive(expect: object): { expectLive?: string } {
+  const { live = null } = expect as { live?: unknown };
+  if (live === null) return {};
+  if (typeof live !== 'string' || !SITE_RELEASE.test(live)) {
+    throw new ApiError(400, 'BAD_REQUEST', '`expect.live` must be the live release you saw (sr_<hex>).');
+  }
+  return { expectLive: live };
+}
+
+export interface PublishAsked {
+  pages: string[];
+  expect: ExpectedVersion;
+  expectLive?: string;
+  useSelected?: string[];
+}
+
+/**
+ * Validates the body of `POST …/publish`: `{ pages: string[], expect: { preview, live?, sources?, code? },
+ * useSelected?: string[] }`.
+ */
+export function publishRequest(body: Record<string, unknown>): PublishAsked {
   const pages = body.pages;
   if (!Array.isArray(pages) || pages.length === 0 || !pages.every((p) => typeof p === 'string' && p !== '')) {
     throw new ApiError(400, 'BAD_REQUEST', '`pages` must list the page IDs to publish (at least one). Only the selected pages are published.');
   }
   const expect = body.expect;
-  if (expect === null || typeof expect !== 'object' || Array.isArray(expect) || typeof (expect as { preview?: unknown }).preview !== 'string' || !/^sr_[0-9a-f]{32}$/.test((expect as { preview: string }).preview)) {
+  if (expect === null || typeof expect !== 'object' || Array.isArray(expect) || typeof (expect as { preview?: unknown }).preview !== 'string' || !SITE_RELEASE.test((expect as { preview: string }).preview)) {
     throw new ApiError(400, 'EXPECT_REQUIRED', 'Publishing from the dashboard needs the reviewed version: `expect.preview` (the preview release you reviewed) and `expect.sources` (its source snapshots). Review the preview first.');
   }
   const sources = (expect as { sources?: unknown }).sources;
@@ -37,7 +59,8 @@ export function publishRequest(body: Record<string, unknown>): { pages: string[]
     ...(sources ? { sources: sources as Record<string, string | null> } : {}),
     ...code,
   };
-  return { pages: [...new Set(pages as string[])], expect: reviewed, useSelected: [...new Set(useSelected as string[])] };
+  const named = { ...expectedLive(expect), useSelected: [...new Set(useSelected as string[])] };
+  return { pages: [...new Set(pages as string[])], expect: reviewed, ...named };
 }
 
 /**

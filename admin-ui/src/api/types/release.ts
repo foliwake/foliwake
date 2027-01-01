@@ -201,6 +201,8 @@ export interface BlockedReason {
 /** The version a publication sends back (what the reviewer saw). */
 export interface ExpectedVersion {
   preview: string;
+  /** The live release beside which it was reviewed. */
+  live?: string | null;
   sources: Record<string, string | null>;
 }
 
@@ -214,6 +216,12 @@ export type ReleaseView =
         at: string;
         code: string | null;
         pages: number;
+        /** It has no page beside a header and footer. Null: not known. Absent from older servers. */
+        isEmpty?: boolean | null;
+        /** The address of the page without which no page is live (null: there is no such page, or it is not known). */
+        lastPage?: string | null;
+        /** A publication of pages made it, without other redirects, over a version that has pages. */
+        undoable?: boolean;
         /** Absent from older servers. */ delivery?: LiveDelivery | null;
       } | null;
       preview: {
@@ -250,3 +258,9 @@ export type ReleaseView =
       dataUpdated?: string[] | null;
       links: ReleaseLinks;
     };
+
+/** The site releases of the preview and live now; null: there is none. */
+export interface SiteRefs {
+  preview: string | null;
+  live: string | null;
+}

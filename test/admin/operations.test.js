@@ -155,7 +155,9 @@ describe('admin sync, preview and publish jobs (SeaweedFS)', { skip }, () => {
     assert.equal(release.preview.current, true);
     assert.deepEqual(Object.keys(release.preview.inputs), ['docs']);
     assert.equal(release.preview.inputs.docs.revision, 'r1');
-    assert.deepEqual(release.expect, { preview: preview.result.siteRelease, sources: { docs: release.preview.inputs.docs.snapshot } });
+    const sources = { docs: release.preview.inputs.docs.snapshot };
+    const expected = { preview: preview.result.siteRelease, live: release.live.release, sources };
+    assert.deepEqual(release.expect, expected);
     const docsPage = release.pages.find((p) => p.source === 'docs');
     assert.equal(docsPage.state, 'new');
     const liveBefore = await getBytes('a', 'refs/live.json');
@@ -375,9 +377,11 @@ describe('admin sync, preview and publish jobs (SeaweedFS)', { skip }, () => {
     assert.equal(release.preview.release, preview.result.siteRelease);
     assert.equal(release.preview.current, true);
     const page = release.pages.find((p) => p.source === 'docs').pageId;
+    // Without the live release they saw (the dashboard names it, and then the second one is refused).
+    const { live: _live, ...expect } = release.expect;
     const [p1, p2] = await Promise.all([
-      run(client, 'a', '/publish', { pages: [page], expect: release.expect }),
-      run(other, 'a', '/publish', { pages: [page], expect: release.expect }),
+      run(client, 'a', '/publish', { pages: [page], expect }),
+      run(other, 'a', '/publish', { pages: [page], expect }),
     ]);
     const states = [p1.result?.state, p2.result?.state].sort();
     assert.ok(states.includes('committed') || states.includes('done'), JSON.stringify([p1, p2]));
