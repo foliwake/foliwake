@@ -87,6 +87,8 @@ const WRITERS = {
   // Collection versions a source sync derives (structured-content.md §5.5): create-only, content-addressed objects
   // under collections/v1/, written outside the lease by the sync before its selection; the sweep copies them.
   'src/collections/version-store.ts': 'sweep',
+  // Collection delivery heads and artifacts: collection release commands use release-lease.ts to lock and check the binding.
+  'src/collections/release-storage.ts': 'lease',
   // Usage indexes of site releases (structured-content.md §6.9): create-only caches under bindings/v1/, written outside
   // the lease by a status read; the sweep copies them, and one that is missing is built again from the uses records.
   'src/bindings/usage-cache.ts': 'sweep',

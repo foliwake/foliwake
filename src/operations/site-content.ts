@@ -279,13 +279,7 @@ export async function openSiteContentRoot(
   // Plugins are loaded only when a remote source decides the layout.
   const registry =
     config.sources.length === 1 && config.sources[0].plugin !== 'local-markdown' ? await loadRegistry() : null;
-  const documentRoots = config.collections ? await workingDocumentRoots(config.codeRoot) : undefined;
-  for (const sourceId of documentRoots?.keys() ?? []) {
-    const source = config.sources.find((source) => source.id === sourceId);
-    if (!source) {
-      throw new SourceError('SOURCE_CONFIG_INVALID', `document collection source "${sourceId}" is unknown`);
-    }
-  }
+  const documentRoots = config.collections ? await workingDocumentRoots(config.codeRoot, config.sources) : undefined;
   return resolveContentRoot(config, {
     registry,
     persistIdentity,

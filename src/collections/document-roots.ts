@@ -18,8 +18,17 @@ export function documentRoots(site: CollectionSite | null): DocumentRoots {
   return roots;
 }
 
-export async function workingDocumentRoots(codeRoot: string): Promise<DocumentRoots> {
-  return documentRoots(collectionSiteOf(await workingTreeCollectionFiles(codeRoot)));
+export async function workingDocumentRoots(
+  codeRoot: string,
+  sources?: readonly { id: string }[],
+): Promise<DocumentRoots> {
+  const roots = documentRoots(collectionSiteOf(await workingTreeCollectionFiles(codeRoot)));
+  for (const source of roots.keys()) {
+    if (sources && !sources.some(({ id }) => id === source)) {
+      throw new SourceError('SOURCE_CONFIG_INVALID', `document collection source "${source}" is unknown`);
+    }
+  }
+  return roots;
 }
 
 /** One source has bare paths. In a combined folder each path begins with its source ID. */
@@ -47,6 +56,21 @@ export function reserveDocumentPages(mapper: PageMapper | null, roots: readonly 
     }
     return mapper?.(path) ?? null;
   };
+}
+
+/** Reserves the document subtrees as they are laid out in a combined content root. */
+export function reservePlacedDocumentPages(
+  mapper: PageMapper | null,
+  roots: DocumentRoots | undefined,
+  sources: readonly { id: string }[],
+): PageMapper | null {
+  return reserveDocumentPages(
+    mapper,
+    documentRootsBelow(
+      roots ?? new Map(),
+      sources.map(({ id }) => id),
+    ),
+  );
 }
 
 /** A snapshot older than a newly reserved root must be synced before any of its files are mounted. */

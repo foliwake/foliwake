@@ -8,7 +8,6 @@ import path from 'node:path';
 import type { Digest } from '../shared/canonical.js';
 import type { DocumentSyncPlan } from '../collections/document-sync.js';
 import type { TablePlan } from '../collections/sync-tables.js';
-import { sessionTables } from '../collections/requests.js';
 import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
 import type { CollectionSyncOptions } from '../collections/sync-options.js';
 import { phase, phaseSync } from '../observability/timings.js';
@@ -28,8 +27,7 @@ import type { PluginSource, SourceConfig } from './config.js';
 import type { OperationContext, RedactingLogger, SourceDiagnostic } from './plugin-api.js';
 import type { LoadedPlugin } from './registry.js';
 import { type CheckedSession, SESSION_METHODS, checkSession } from './checked-session.js';
-import { sourceIgnores } from './listed-paths.js';
-import { itemCacheScope, sessionContext } from './session-context.js';
+import { createSourceSessionContext } from './session-context.js';
 import { JobFailure, isMissingFolder } from './job-errors.js';
 import { pluginFailure } from './plugin-failure.js';
 import type { Checked } from './validate.js';
@@ -213,21 +211,7 @@ export async function openSession(
   cache: { configDigest: Digest; access: string } | null,
 ): Promise<CheckedSession> {
   let creating = true;
-  const context = sessionContext({
-    sourceId: job.source.id,
-    credentials,
-    credentialNames: resolved.registered.descriptor.credentialSchema.map((f) => f.name),
-    httpsPorts: job.source.httpsPorts ?? [],
-    logger: job.logger,
-    secrets: job.secrets,
-    creating: () => creating,
-    repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
-    itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
-    dataExtensions: job.options.dataExtensions,
-    ignoresPath: sourceIgnores(job.source),
-    ...sessionTables(job.tables?.requests),
-    collectionDocumentRoot: job.documents?.rootOf,
-  });
+  const context = createSourceSessionContext(job, resolved, credentials, cache, () => creating);
   let created: unknown;
   try {
     created = await raced(

@@ -44,19 +44,23 @@ export default class CollectionRelease extends DirectCommand {
     }
     const { createCollectionReleasePublisher, createCollectionPreviewReader } =
       await import('../../../collections/release-delivery.js');
+    const { withCollectionReleaseWrite } = await import('../../../collections/release-lease.js');
     const publisher = createCollectionReleasePublisher(options);
+    const write = <Result>(run: () => Promise<Result>) => withCollectionReleaseWrite(site, run);
     const releaseOf = () => {
       if (!flags.release) throw new UsageError(`Name the release to ${action} with --release.`);
       return flags.release;
     };
     const expectedLive = flags['expected-live'] === 'none' ? null : flags['expected-live'];
     if (action === 'publish') {
-      const result = await publisher.publish({ preview: releaseOf(), expectedLive });
+      const preview = releaseOf();
+      const result = await write(() => publisher.publish({ preview, expectedLive }));
       this.log(result.release);
       return result;
     }
     if (action === 'rollback') {
-      const result = await publisher.rollback({ release: releaseOf(), expectedLive });
+      const release = releaseOf();
+      const result = await write(() => publisher.rollback({ release, expectedLive }));
       this.log(result.release);
       return result;
     }
@@ -77,11 +81,13 @@ export default class CollectionRelease extends DirectCommand {
     const config = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
     if (!config) throw new UsageError('No collection definitions were found in the site code folder.');
     const reading = siteReading(site);
-    const result = await publisher.preview({
-      config,
-      tables: reading.tables(null),
-      leaksSecret: await reading.secrets(),
-    });
+    const result = await write(async () =>
+      publisher.preview({
+        config,
+        tables: reading.tables(null),
+        leaksSecret: await reading.secrets(),
+      }),
+    );
     this.log(result.release);
     return result;
   }

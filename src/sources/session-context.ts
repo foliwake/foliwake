@@ -7,6 +7,11 @@
 // transport was removed before the merge): a plugin that needs
 // `requestEgress`/`op.egress` finds them absent and fails closed with
 // SOURCE_UNSUPPORTED (contract §4.1 MUST 4).
+import { sessionTables } from '../collections/requests.js';
+import type { Digest } from '../shared/canonical.js';
+import type { PluginSource } from './config.js';
+import { sourceIgnores } from './listed-paths.js';
+import type { JobContext } from './sync-job.js';
 import { AcquisitionError } from './acquisition/errors.js';
 import { type CheckedRepositoryRequest, checkRepositoryRequest, sameRequest } from './acquisition/request.js';
 import { type ItemCacheScope, openItemCache } from './item-cache.js';
@@ -67,6 +72,31 @@ export function sessionContext(input: SessionContextInput): SessionContext {
     ...tablesOf(input.tables, input.waitingTables),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };
+}
+
+/** A source job's private inputs and permissions, wired for the plugin's create call. */
+export function createSourceSessionContext(
+  job: JobContext,
+  resolved: Extract<PluginSource, { ok: true }>,
+  credentials: Readonly<Record<string, string>>,
+  cache: { configDigest: Digest; access: string } | null,
+  creating: () => boolean,
+): SessionContext {
+  return sessionContext({
+    sourceId: job.source.id,
+    credentials,
+    credentialNames: resolved.registered.descriptor.credentialSchema.map((f) => f.name),
+    httpsPorts: job.source.httpsPorts ?? [],
+    logger: job.logger,
+    secrets: job.secrets,
+    creating,
+    repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
+    itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
+    dataExtensions: job.options.dataExtensions,
+    ignoresPath: sourceIgnores(job.source),
+    ...sessionTables(job.tables?.requests),
+    collectionDocumentRoot: job.documents?.rootOf,
+  });
 }
 
 // `dataExtensions` only on a site with data files: every other context stays as it was.

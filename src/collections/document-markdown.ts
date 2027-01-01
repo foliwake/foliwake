@@ -144,52 +144,59 @@ export function collectDocumentRows(
       const expected = `${key}/${language}.md`;
       const document = group.get(language);
       if (!document) documentError(expected, 1, 'a configured language document is missing');
-      const { frontMatter, preamble, sections } = parseCollectionMarkdown(
-        document.markdown,
-        document.path,
-        docs.headingStyle,
-      );
-      if (preamble) documentError(document.path, 1, 'text appears before a mapped heading');
-      const primary = language === docs.primaryLanguage;
-      for (const name of Object.keys(frontMatter)) {
-        if (!primary) documentError(document.path, 1, 'translations cannot set shared front matter fields');
-        const target = Object.keys(docs.metadata).find((field) => docs.metadata[field] === name);
-        if (!target) documentError(document.path, 1, 'front matter contains an unmapped field');
-        fields[target] = frontMatter[name]!;
-      }
-      const found = new Set<string>();
-      for (const section of sections) {
-        const target = Object.keys(docs.sections).find((field) => {
-          const selector = docs.sections[field]![language];
-          return selector && matches(selector, section);
-        });
-        if (!target) {
-          const ignored = docs.ignoreHeadings[language]?.find((selector) => matches(selector, section));
-          if (ignored) {
-            if (section.body && !ignored.allowContent)
-              documentError(document.path, section.line, 'ignored heading contains unmapped content');
-            continue;
-          }
-          documentError(document.path, section.line, 'heading does not match a configured field');
-        }
-        if (found.has(target))
-          documentError(document.path, section.line, `more than one heading maps to field ${target}`);
-        found.add(target);
-        if (section.body) {
-          const values = (fields[target] ??= Object.create(null) as Record<string, JsonValue>) as Record<
-            string,
-            JsonValue
-          >;
-          values[language] = section.body;
-        }
-      }
-      for (const field of model.fields) {
-        if (!field.localized || !field.required) continue;
-        const translations = fields[field.name] as Record<string, JsonValue> | undefined;
-        if (!translations?.[language])
-          documentError(document.path, 1, `required field ${field.name} is missing for this language`);
-      }
+      mapLanguageDocument(document, language, docs, model, fields);
     }
     return { path: key, fields };
   });
+}
+
+/** Maps one language's authored sections and shared metadata into its record. */
+function mapLanguageDocument(
+  document: CollectionDocument,
+  language: string,
+  docs: NonNullable<Collection['from']['documents']>,
+  model: Model,
+  fields: Record<string, JsonValue>,
+): void {
+  const { frontMatter, preamble, sections } = parseCollectionMarkdown(
+    document.markdown,
+    document.path,
+    docs.headingStyle,
+  );
+  if (preamble) documentError(document.path, 1, 'text appears before a mapped heading');
+  const primary = language === docs.primaryLanguage;
+  for (const name of Object.keys(frontMatter)) {
+    if (!primary) documentError(document.path, 1, 'translations cannot set shared front matter fields');
+    const target = Object.keys(docs.metadata).find((field) => docs.metadata[field] === name);
+    if (!target) documentError(document.path, 1, 'front matter contains an unmapped field');
+    fields[target] = frontMatter[name]!;
+  }
+  const found = new Set<string>();
+  for (const section of sections) {
+    const target = Object.keys(docs.sections).find((field) => {
+      const selector = docs.sections[field]![language];
+      return selector && matches(selector, section);
+    });
+    if (!target) {
+      const ignored = docs.ignoreHeadings[language]?.find((selector) => matches(selector, section));
+      if (ignored) {
+        if (section.body && !ignored.allowContent)
+          documentError(document.path, section.line, 'ignored heading contains unmapped content');
+        continue;
+      }
+      documentError(document.path, section.line, 'heading does not match a configured field');
+    }
+    if (found.has(target)) documentError(document.path, section.line, `more than one heading maps to field ${target}`);
+    found.add(target);
+    if (section.body) {
+      const values = (fields[target] ??= Object.create(null) as Record<string, JsonValue>) as Record<string, JsonValue>;
+      values[language] = section.body;
+    }
+  }
+  for (const field of model.fields) {
+    if (!field.localized || !field.required) continue;
+    const translations = fields[field.name] as Record<string, JsonValue> | undefined;
+    if (!translations?.[language])
+      documentError(document.path, 1, `required field ${field.name} is missing for this language`);
+  }
 }

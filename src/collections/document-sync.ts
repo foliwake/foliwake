@@ -132,39 +132,20 @@ export async function acquireDocuments(
       );
       if (maxBytes <= 0)
         throw new JobFailure('SOURCE_LIMIT_EXCEEDED', 'the collection documents exceed the sync budget');
-      const request = { scanId: scan.scanId, path: name, maxBytes };
-      const result = await operate(
-        job,
-        'readTableFile',
-        (op) => session.call('readCollectionDocument', [request, op]),
-        (value) => validateTableFileResult(value, name),
-      );
-      if (result.kind !== 'ready') {
-        const retryAfter = result.kind === 'error' ? result.retryAfterMs : null;
-        const reported = result.diagnostic;
-        throw new JobFailure(reported.code, job.redact(reported.message), 'rejected', retryAfter, reported.retryable);
-      }
-      if (
-        result.bytes.length > maxBytes ||
-        result.revision === null ||
-        job.secrets.leaks(result.revision) ||
-        (scan.consistency === 'immutable-revision' && result.revision !== scan.revision)
-      ) {
-        throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document has invalid bytes or revision');
-      }
-      rootBytes += result.bytes.length;
+      const acquired = await readCollectionInput(job, session, scan, name, maxBytes);
+      rootBytes += acquired.length;
       const relative = name.slice(root.length + 1);
-      const document = decodeDocument(result.bytes, relative);
+      const document = decodeDocument(acquired, relative);
       if (job.secrets.leaks(document.markdown))
         throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document contains a credential value');
       input.push(document);
-      const digest = digestBytes(result.bytes);
+      const digest = digestBytes(acquired);
       digests[relative] = digest;
       if (!written.has(digest)) {
         await mkdir(path.join(tmp, DOCUMENTS_DIR), { recursive: true });
-        await writeFile(documentFile(tmp, digest), result.bytes);
+        await writeFile(documentFile(tmp, digest), acquired);
         written.add(digest);
-        bytes += result.bytes.length;
+        bytes += acquired.length;
       }
     }
     files[root] = digests;
@@ -183,4 +164,35 @@ export async function acquireDocuments(
     }
   }
   return { files, diagnostics, bytes };
+}
+
+/** The exact bytes of one listed document, after checking its result against the scan. */
+async function readCollectionInput(
+  job: JobContext,
+  session: CheckedSession,
+  scan: ScanHandle,
+  name: string,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const request = { scanId: scan.scanId, path: name, maxBytes };
+  const result = await operate(
+    job,
+    'readTableFile',
+    (op) => session.call('readCollectionDocument', [request, op]),
+    (value) => validateTableFileResult(value, name),
+  );
+  if (result.kind !== 'ready') {
+    const retryAfter = result.kind === 'error' ? result.retryAfterMs : null;
+    const reported = result.diagnostic;
+    throw new JobFailure(reported.code, job.redact(reported.message), 'rejected', retryAfter, reported.retryable);
+  }
+  if (
+    result.bytes.length > maxBytes ||
+    result.revision === null ||
+    job.secrets.leaks(result.revision) ||
+    (scan.consistency === 'immutable-revision' && result.revision !== scan.revision)
+  ) {
+    throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document has invalid bytes or revision');
+  }
+  return result.bytes;
 }

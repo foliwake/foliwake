@@ -1,3 +1,4 @@
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -11,6 +12,8 @@ import {
   createCollectionReleaseReader,
   createLiveCollectionLookup,
 } from '../../dist/collections/release-delivery.js';
+import { withCollectionReleaseWrite } from '../../dist/collections/release-lease.js';
+import { writeStateBinding } from '../../dist/sites/binding.js';
 import { folderTables } from '../../dist/collections/table-source.js';
 
 const SITE = 'test-collection-release';
@@ -228,5 +231,23 @@ test('a lost CAS response is confirmed without a second Live advance', async (t)
   await assert.rejects(
     () => publisher.rollback({ release: first.release, expectedLive: first.release }),
     hasCode('conflict'),
+  );
+});
+
+test('the configured collection writer refuses the old storage after a binding move', async (t) => {
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), 'collection-release-lease-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const site = {
+    id: 'test',
+    stateDir,
+    dbPath: path.join(stateDir, 'state.sqlite'),
+    storageTarget: 'file:///fixture/old',
+  };
+  await writeStateBinding({ ...site, storageTarget: 'file:///fixture/new' }, { createdAt: new Date().toISOString() });
+  await assert.rejects(
+    withCollectionReleaseWrite(site, async () => assert.fail('stale writer ran')),
+    {
+      code: 'SITE_STATE_CONFLICT',
+    },
   );
 });

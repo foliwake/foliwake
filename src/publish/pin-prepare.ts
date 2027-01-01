@@ -251,9 +251,27 @@ function removedCollections(site: CollectionSite | null, names: Iterable<string>
   return [...names].filter((name) => site?.collections.has(name) !== true).sort();
 }
 
+/** Pins collection references and reserves collection inputs together for the chosen code. */
+async function collectionInputs(
+  core: PublisherCore,
+  settings: Pick<PinSettings, 'collections' | 'data' | 'mapper' | 'sourceRoots'>,
+  steps: PinPrepareSteps,
+  intent: PublishIntent,
+  mode: EntityMode,
+) {
+  const { compilation } = mode;
+  const { collections, data, mapper, sourceRoots } = settings;
+  const site = collections || data ? await readCodeCollections(core.store, compilation, core.readStoredRecord) : null;
+  const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
+  const reserved = await reservedData(settings, site, documentRoots, compilation, steps);
+  const entities = await compiledEntities(core, site, collections, intent, mode);
+  const files = { ...reserved, mapper: reserveDocumentPages(mapper ?? null, documentRoots) };
+  return { files, entities };
+}
+
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
 export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
-  const { db, store, readStoredRecord } = core;
+  const { db, store } = core;
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, policyOf, externalLinksOf, referencesOf } = steps;
   const { dbPath, collections, assets, deliveryCeiling = null, ...pinOptions } = settings;
@@ -296,15 +314,10 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     const [policy, externalLinks] = await Promise.all([policyOf(compilation), externalLinksOf(compilation)]);
     intent.compilation_policy = policy;
     const references = await referencesOf(compilation);
-    const site =
-      collections || pinOptions.data ? await readCodeCollections(store, compilation, readStoredRecord) : null;
-    const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
-    const data = await reservedData(pinOptions, site, documentRoots, compilation, steps);
-    const entities = await compiledEntities(core, site, collections, intent, mode);
+    const { files, entities } = await collectionInputs(core, { ...pinOptions, collections }, steps, intent, mode);
     const snapshot = await pinSnapshot({
       ...pinOptions,
-      ...data,
-      mapper: reserveDocumentPages(pinOptions.mapper ?? null, documentRoots),
+      ...files,
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),

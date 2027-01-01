@@ -987,6 +987,28 @@ foliwake collection diff events
 foliwake collection diff events --from cv_9f2c… --to cv_11ab…
 ```
 
+### `foliwake collection release`
+
+Review, publish, roll back or serve opt-in keyed collection releases
+
+```text
+foliwake collection release [ACTION] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--collection <value>` | name of the collection to inspect |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--expected-live <value>` | the expected Live release ID, or "none" for first publish |
+| `--json` | Format output as json. |
+| `--key <value>` | key to inspect, in request order |
+| `--language <value>` | the projected language to inspect |
+| `--port <value>` | loopback lookup port for serve |
+| `--release <value>` | the reviewed Preview or historical Live collection release ID |
+| `--scope <value>` | the record scope to inspect |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+
 ### `foliwake collection show`
 
 Show one collection: its model, its mapping and the version its table gives

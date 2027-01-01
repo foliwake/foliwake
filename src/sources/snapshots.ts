@@ -17,8 +17,7 @@
 // touches preview/live refs, buckets or branch selections.
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { documentRootsBelow, reserveDocumentPages } from '../collections/document-roots.js';
-
+import { reservePlacedDocumentPages } from '../collections/document-roots.js';
 import { createPin } from '../shared/pins.js';
 import { type SourceConfig, SourceError } from './config.js';
 import {
@@ -118,8 +117,7 @@ export async function resolveContentRoot(site: SourceSite, options: ContentRootO
       ({ included, notReread } = placed);
       const rows = await bindPinnedPages(site, pinned, { state, verified, persistIdentity, now });
       // Ownership, isolation and published paths over the combined pages (front matter and image references, lexically).
-      const roots = documentRootsBelow(options.documentRoots ?? new Map(), included.map((source) => source.id));
-      mapper = reserveDocumentPages(pageMapperOf(placed.mapped), roots);
+      mapper = reservePlacedDocumentPages(pageMapperOf(placed.mapped), options.documentRoots, included);
       const scanned = { included, files: pinned.markdown, digests: pinned.digests };
       const paths = await scanCombinedPages(site, dir, mapper, scanned);
       known = readInPlace ? pinned.knownBelow(root) : null;
