@@ -110,8 +110,8 @@ export function checkWhole(
   return pool.check({ ext: format.ext, label, source, signal, whenBusy, before, deadlineMs });
 }
 
-// What changes when the open file is written to. Not its ctime: a preview that pins the folder with hard links changes
-// that, and not a byte.
+// What changes when the open file is written to. Not its ctime: a hard link to the file, as a sync makes one for a
+// file it keeps, changes that, and not a byte.
 async function stateOf(handle: FileHandle): Promise<string> {
   const { size, mtimeNs } = await handle.stat({ bigint: true });
   return `${size}:${mtimeNs}`;

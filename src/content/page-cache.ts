@@ -3,7 +3,10 @@
 // site-level check (duplicate IDs and paths, link targets) over all pages: only processPage is skipped.
 //
 // What a cached result depends on, and how each is checked:
-// - the page file: the digest of its bytes is part of the key (the file is read; parsing is the cost);
+// - the page file: the digest of its bytes is part of the key. The file is read for it, unless the caller knows the
+//   digest already (CachedPageInput `digest`: a file of a snapshot, by its manifest): then an unchanged page is not
+//   opened at all. A result is only ever stored under the digest of the bytes it was made from: when such a file is
+//   parsed, its bytes are hashed, and a file that does not have the told digest is told and not kept;
 // - its path (`file`, `source`) and its source path mapping: part of the key;
 // - the engine build and the compile context (code release, dialect, soft checks…): `context`;
 // - a rendered page's images: the digest of each (PageCache.digestOf) must equal the recorded one;
@@ -16,19 +19,20 @@
 //   must be the recorded ones. A page with a problem of one is never stored.
 // Entries are plain files under `<stateDir>/cache/pages` (a cache: losing them costs time only), named
 // by their key, written atomically; old ones are swept by age. Nothing durable, no locks (Cloud-ready).
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
-import { digestBytes, sha256Hex } from '../shared/canonical.js';
+import { type Digest, digestBytes, sha256Hex } from '../shared/canonical.js';
 import { engineIdentity } from '../shared/engine-identity.js';
 import { DATA_NOT_ALLOWED } from './data-not-allowed.js';
 import { pageDataDependencies } from './page-data-inputs.js';
 import type { PageAssets } from './page-assets.js';
 import type { PageMapping } from './page-mapping.js';
 import type { ProcessedPage, RenderPagesFilter } from './page.js';
+import { type SourceRead, readSourceHashed } from './page-source.js';
 
 const SCHEMA = 'page-cache/1';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,6 +81,8 @@ export interface CachedPageInput {
   renderPages: RenderPagesFilter | undefined;
   /** Where the page's art keys resolve (page.ts `artRoot`), content-root-relative; '' or absent: the content root. */
   artRoot?: string | undefined;
+  /** The digest of the file's bytes when it is known without reading it; absent: the file is read. */
+  digest?: Digest | undefined;
 }
 
 /**
@@ -105,31 +111,60 @@ export function pageCacheIn(
   return { dir, context, rendered: rendered !== null, digestOf: rendered?.digestOf, assets: rendered?.assets };
 }
 
+/** Makes the page: from its file, or from a reading of it that the cache made to know its bytes. */
+export type ComputePage = (read?: SourceRead) => Promise<ProcessedPage>;
+
 /** The page from the cache when its inputs are unchanged, else `compute()` (stored when cacheable). */
 export async function cachedPage(
   cache: PageCache,
   input: CachedPageInput,
-  compute: () => Promise<ProcessedPage>,
+  compute: ComputePage,
 ): Promise<ProcessedPage> {
-  let bytes: Buffer;
-  try {
-    bytes = await readFile(input.absoluteFile);
-  } catch {
-    return compute(); // processPage reports why it cannot be read
-  }
-  const key = entryKey(cache, input, bytes);
+  const digest = input.digest ?? (await digestOfFile(input.absoluteFile));
+  if (digest === null) return compute(); // processPage reports why it cannot be read
+  const key = entryKey(cache, input, digest);
   const entry = await readEntry(cache, key);
   if (entry && isFresh(cache, input, entry) && (await hasSameAssets(cache, entry))) {
     if (Date.now() - entry.at > REFRESH_AFTER_MS) await touch(cache, key);
     return entry.page;
   }
+  if (input.digest !== undefined) return parsedAsRead(cache, key, { ...input, digest: input.digest }, compute);
   const page = await compute();
   await storeEntry(cache, key, input, page);
   return page;
 }
 
-function entryKey(cache: PageCache, input: CachedPageInput, bytes: Buffer): string {
-  const parts = [SCHEMA, cache.context, input.file, input.source, input.mapping, digestBytes(bytes)];
+/**
+ * A page whose digest was told, not read: it is parsed from its bytes, and its result is kept only when they are the
+ * bytes of that digest. A file that somebody changed is parsed as it is, as before the digest was known, and told.
+ */
+async function parsedAsRead(
+  cache: PageCache,
+  key: string,
+  input: CachedPageInput & { digest: Digest },
+  compute: ComputePage,
+): Promise<ProcessedPage> {
+  const { read, digest } = await readSourceHashed(input.absoluteFile);
+  const page = await compute(read);
+  if (digest === input.digest) await storeEntry(cache, key, input, page);
+  else if (digest !== null) await tellChanged(input.absoluteFile);
+  return page;
+}
+
+/** One line for the log of the server: which file of which snapshot, by its real place. */
+async function tellChanged(file: string): Promise<void> {
+  const place = await realpath(file).catch(() => file);
+  const what = 'this file of a synced source was changed by hand on the server and does not fit its snapshot';
+  console.error(`[content] ${place}: ${what}. It is read as it is, and nothing of it is kept in the page cache.`);
+}
+
+/** The digest of the file as it is now; null when it cannot be read. */
+function digestOfFile(file: string): Promise<Digest | null> {
+  return readFile(file).then(digestBytes, () => null);
+}
+
+function entryKey(cache: PageCache, input: CachedPageInput, digest: Digest): string {
+  const parts = [SCHEMA, cache.context, input.file, input.source, input.mapping, digest];
   // Only a page below a source folder of a combined root adds its art root: the other keys stay as they were.
   if (input.artRoot) parts.push(input.artRoot);
   return sha256Hex(JSON.stringify(parts));

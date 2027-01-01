@@ -17,10 +17,8 @@
 // touches preview/live refs, buckets or branch selections.
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
 
 import { createPin } from '../shared/pins.js';
-import { createStateLock } from '../shared/state-lock.js';
 import { type SourceConfig, SourceError } from './config.js';
 import {
   type IdentityState,
@@ -32,26 +30,23 @@ import {
   verifyIdentity,
 } from './identity.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
-import { setBusyTimeout } from './state-db.js';
-import { documentPageIds } from './snapshot-manifest.js';
-import { type NotReread, notRereadItems } from './scoped.js';
+import { singleSourceRoot } from './single-source.js';
+import { withStateLease } from './state-lease.js';
+import type { KnownFiles } from '../content/known-files.js';
+import type { NotReread } from './scoped.js';
 import { phase } from '../observability/timings.js';
 import type { PageMapper } from '../content/page-mapping.js';
-import { type MappedRoot, pageMapperOf } from './mappings.js';
+import { pageMapperOf } from './mappings.js';
 import {
   type ContentRootOptions,
   type ResolvedContentRoot,
   scanCombinedPages,
-  checkFolderOwnership,
-  linkTree,
-  noDispose,
-  notSynced,
   readPublishedPages,
 } from './content-root.js';
 import { PinnedPages, bindPinnedPages } from './pinned-pages.js';
-import { openWorkingFolder } from './working-folder.js';
-import { type SourceSite, compare, isWorkingFolder, readManifest, readSelection, snapshotDir, snapshotFilesDir } from './snapshot-records.js';
-import { type StaleSource, staleSources } from './snapshot-status.js';
+import { placeSources } from './placed-sources.js';
+import { type SourceSite, compare } from './snapshot-records.js';
+import { staleSources } from './snapshot-status.js';
 
 export type { SnapshotItem, SnapshotManifest } from './snapshot-manifest.js';
 export type { SelectOutcome, Selection, SnapshotId, SourceSite } from './snapshot-records.js';
@@ -71,23 +66,9 @@ export {
 } from './snapshot-records.js';
 export type { SourceSummary, StaleSource } from './snapshot-status.js';
 export { refuseStalePages, staleSources, summarizeSources } from './snapshot-status.js';
+export { withStateLease } from './state-lease.js';
 export type { ContentRootOptions, ResolvedContentRoot } from './content-root.js';
 export { markdownFiles, readPublishedPages, refusePublishedPathClashes, sourceRelativeImage } from './content-root.js';
-
-/** Opens the state database and runs `fn` under the state lease. */
-export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockWaitMs'>, command: string, now: () => Date, fn: (db: DatabaseSync) => Promise<T>): Promise<T> {
-  await mkdir(path.dirname(site.dbPath), { recursive: true });
-  // Loaded here, like the publisher: importing node:sqlite warns on Node 22.
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(site.dbPath);
-  try {
-    setBusyTimeout(db);
-    const lock = createStateLock(db, { waitMs: site.lockWaitMs ?? 60000, label: 'sources', now });
-    return await lock.run(command, () => fn(db)).finally(() => lock.dispose());
-  } finally {
-    db.close();
-  }
-}
 
 /**
  * The content root for dev/check/drafts/preview/publish (§7):
@@ -105,54 +86,41 @@ export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockW
  * their source's ownership, images of another source and paths claimed by two
  * sources fail before anything is prepared. Call dispose() when done.
  */
-export async function resolveContentRoot(site: SourceSite, { registry, persistIdentity, publishedPages: reader, now = () => new Date() }: ContentRootOptions): Promise<ResolvedContentRoot> {
+export async function resolveContentRoot(site: SourceSite, options: ContentRootOptions): Promise<ResolvedContentRoot> {
+  const { registry, persistIdentity, publishedPages: reader, now = () => new Date() } = options;
   const sources = site.sources;
+  const readInPlace = options.readInPlace ?? persistIdentity;
   const before = await readIdentityFile(site.dbPath, site.id);
   refuseBoundProblems(before, sources);
   const stale = await staleSources(site);
   if (sources.length === 1) {
-    const single = await singleSourceRoot(site, sources[0], { registry, persistIdentity, reader, now, before, stale });
+    const opened = { registry, persistIdentity, reader, now, before, stale, readInPlace };
+    const single = await singleSourceRoot(site, sources[0], opened);
     if (single) return single;
   }
 
-  const { dir, remove: dispose } = await createPin(path.join(site.stateDir, 'tmp'), 'combined-'); // F2: links
+  const { dir, remove: dispose } = await createPin(path.join(site.stateDir, 'tmp'), 'combined-');
   const root = path.join(dir, 'content');
   try {
     await mkdir(root, { recursive: true });
-    const included: SourceConfig[] = [];
+    let included: SourceConfig[] = [];
     let notReread: NotReread[] = [];
     let mapper: PageMapper | null = null;
+    let known: KnownFiles | null = null;
     // The store is read before the lease (network); it is applied under the lease.
     const read = await readPublishedPages(site, reader);
 
     // Pins the folders and snapshots, decides identities and checks everything; returns the new bindings.
     const build = async (state: IdentityState, verified: boolean) => {
       const pinned = new PinnedPages();
-      notReread = [];
-      const mapped: MappedRoot[] = [];
-      for (const source of [...sources].sort((a, b) => compare(a.id, b.id))) {
-        const target = path.join(root, source.id);
-        if (isWorkingFolder(source)) {
-          mapped.push({ prefix: `${source.id}/`, source: source.id, rules: source.mappings ?? [] });
-          await pinned.addFolder(source, target);
-          included.push(source);
-          continue;
-        }
-        const selection = await readSelection(site, source.id);
-        if (!selection) {
-          if (source.enabled) throw notSynced(source);
-          continue;
-        }
-        const manifest = await readManifest(site, source.id, selection.snapshot);
-        pinned.addTree(target, await linkTree(snapshotFilesDir(site, source.id, selection.snapshot), target));
-        mapped.push({ prefix: `${source.id}/`, source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) });
-        notReread.push(...(await notRereadItems(source.id, snapshotDir(site, source.id, selection.snapshot), manifest, selection)));
-        included.push(source);
-      }
+      const placed = await placeSources(site, { root, pinned, readInPlace });
+      ({ included, notReread } = placed);
       const rows = await bindPinnedPages(site, pinned, { state, verified, persistIdentity, now });
       // Ownership, isolation and published paths over the combined pages (front matter and image references, lexically).
-      mapper = pageMapperOf(mapped);
-      const paths = await scanCombinedPages(site, dir, mapper, { included, files: pinned.markdown });
+      mapper = pageMapperOf(placed.mapped);
+      const scanned = { included, files: pinned.markdown, digests: pinned.digests };
+      const paths = await scanCombinedPages(site, dir, mapper, scanned);
+      known = readInPlace ? pinned.knownBelow(root) : null;
       return { rows, paths, bound: pinned.folders.filter((p) => p.files.length).map((p) => p.source.id) };
     };
 
@@ -175,42 +143,11 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
       identity = { ...before, bindings: [...before.bindings, ...built.rows] };
       pages = built.paths;
     }
-    return { root, sourceRoots: included.map((s) => s.id).sort(compare), layout: 'combined', pinWithLinks: path.dirname(dir), stale, notReread, identity, provisional, pages, mapper, dispose };
+    const sourceRoots = included.map((s) => s.id).sort(compare);
+    const place = { root, sourceRoots, layout: 'combined' as const, pinWithLinks: path.dirname(dir), known };
+    return { ...place, stale, notReread, identity, provisional, pages, mapper, dispose };
   } catch (error) {
     await dispose();
     throw error;
   }
-}
-
-/** The content root of a single source that preserves its layout (its folder or its selected snapshot), or null. */
-async function singleSourceRoot(
-  site: SourceSite,
-  source: SourceConfig,
-  { registry, persistIdentity, reader, now, before, stale }: { registry: ContentRootOptions['registry']; persistIdentity: boolean; reader: ContentRootOptions['publishedPages']; now: () => Date; before: IdentityState; stale: StaleSource[] },
-): Promise<ResolvedContentRoot | null> {
-  const preserves = isWorkingFolder(source) || registry?.get(source.plugin)?.descriptor.capabilities.preservesLayout === true;
-  if (preserves && isWorkingFolder(source)) {
-    const root = await openWorkingFolder(source);
-    const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
-    if (!source.ownership.some((o) => o.kind === 'prefix' && o.path === '/')) await checkFolderOwnership(source, root, mapper);
-    return { root, sourceRoots: null, layout: 'folder', stale, notReread: [], identity: before, provisional: false, pages: null, mapper, dispose: noDispose };
-  }
-  if (preserves) {
-    const selection = await readSelection(site, source.id);
-    if (!selection) throw notSynced(source);
-    // A single remote source binds at sync, but its pin still verifies (lost database, provenance, stale backup).
-    let identity = before;
-    if (persistIdentity) {
-      const read = await readPublishedPages(site, reader);
-      await withStateLease(site, 'verify content sources', now, async (db) => {
-        identity = verifyIdentity(db, site.id, read, now, site.sources).state;
-      });
-    }
-    const manifest = await readManifest(site, source.id, selection.snapshot);
-    const notReread = await notRereadItems(source.id, snapshotDir(site, source.id, selection.snapshot), manifest, selection);
-    const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) }]);
-    const pages = new Map(manifest.items.map((i) => [i.page_id, i.path]));
-    return { root: snapshotFilesDir(site, source.id, selection.snapshot), sourceRoots: null, layout: 'snapshot', pinWithLinks: path.join(site.stateDir, 'tmp'), stale, notReread, identity, provisional: false, pages, mapper, dispose: noDispose };
-  }
-  return null;
 }

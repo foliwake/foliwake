@@ -19,7 +19,7 @@ import type { CredentialedSite } from '../sites/config.js';
 import { refusePublishedPathClashes, refuseStalePages } from '../sources/snapshots.js';
 import { retryBusy } from './busy.js';
 import { toldError } from '../observability/hidden-errors.js';
-import { openSiteContentRoot, openSitePublisher } from './site-content.js';
+import { openSiteContentRoot, openSitePublisher, publisherRoot } from './site-content.js';
 import { type SourceInputs, pinWithInputs } from './source-inputs.js';
 import { type PublishResync, openResynced } from './publish-resync.js';
 import { refuseWhilePaused } from './storage-move/publishing-hold.js';
@@ -155,7 +155,10 @@ export async function runContentOperation(config: CredentialedSite, request: Con
     const { warnings } = refuseStalePages({ stale: content.stale, requested, state: content.identity, useSelected: request.useSelected ?? [], channel: request.kind === 'publish' ? 'live' : 'preview', notReread: content.notReread });
     refusePublishedPathClashes(content, requested, request.kind === 'publish' ? 'live' : 'preview');
     endGuards();
-    const { publisher } = await phase('publisher.open', () => retryBusy(() => openSitePublisher({ config, contentRoot: content.root, sourceRoots: content.sourceRoots, pinWithLinks: content.pinWithLinks ?? null, mapper: content.mapper, onProgress: request.onProgress, intent: 'use', records, ...(request.linkIntent ? { linkIntent: request.linkIntent } : {}) })));
+    const linked = request.linkIntent ? { linkIntent: request.linkIntent } : {};
+    const use = { onProgress: request.onProgress, intent: 'use' as const, records, ...linked };
+    const opening = { config, ...publisherRoot(content), ...use };
+    const { publisher } = await phase('publisher.open', () => retryBusy(() => openSitePublisher(opening)));
     try {
       const result = await publishContent(publisher, request, inputs, pinnedBase);
       timingLabel('operation', result.operationId);

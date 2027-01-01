@@ -171,3 +171,12 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
 export function documentPageIds(manifest: Pick<SnapshotManifest, 'items'>): Map<string, string> {
   return new Map(manifest.items.map((item) => [item.document, item.page_id]));
 }
+
+/** Whether a listing of content shows the file: no folder on its way and not the file itself begins with `.`. */
+const isShown = (file: string): boolean => !file.split('/').some((name) => name.startsWith('.'));
+
+/** The pages of a snapshot as a listing of its files would find them, sorted, each with the digest of its bytes. */
+export function manifestPages(manifest: Pick<SnapshotManifest, 'files'>): Array<[string, Digest]> {
+  const pages = Object.entries(manifest.files).filter(([file]) => file.endsWith('.md') && isShown(file));
+  return pages.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}

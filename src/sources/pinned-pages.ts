@@ -3,10 +3,14 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { KnownFiles } from '../content/known-files.js';
+import type { Digest } from '../shared/canonical.js';
+import { mountFolder } from '../shared/mounts.js';
 import { type SourceConfig, SourceError } from './config.js';
 import { type BindingRow, type IdentityState, bindKey, bindPageIds, newBindingRows } from './identity.js';
 import { pageMapperOf } from './mappings.js';
 import { frontMatterId, isValidPageId, substituteFrontMatterId } from './plugin-helpers.js';
+import { type SnapshotManifest, manifestPages } from './snapshot-manifest.js';
 import { type SourceSite, compare } from './snapshot-records.js';
 import { copyWorkingFolder } from './working-folder.js';
 
@@ -29,6 +33,25 @@ export class PinnedPages {
   readonly folders: PinnedFolder[] = [];
   /** Every Markdown file of the root, absolute. */
   readonly markdown: string[] = [];
+  /** The digest of each page of a snapshot, by its absolute file: what its manifest says, nothing is read. */
+  readonly digests = new Map<string, Digest>();
+
+  /** The files of a snapshot at `target`, read where they are (shared/mounts.ts): no link for each file. */
+  async mountSnapshot(filesDir: string, target: string, manifest: Pick<SnapshotManifest, 'files'>): Promise<void> {
+    await mountFolder(filesDir, target);
+    for (const [file, digest] of manifestPages(manifest)) {
+      const absolute = path.join(target, ...file.split('/'));
+      this.markdown.push(absolute);
+      this.digests.set(absolute, digest);
+    }
+  }
+
+  /** What is known of the root without looking at it (content/known-files.ts), by names relative to `root`. */
+  knownBelow(root: string): KnownFiles {
+    const relative = (absolute: string): string => path.relative(root, absolute).split(path.sep).join('/');
+    const digests = new Map([...this.digests].map(([file, digest]) => [relative(file), digest]));
+    return { pages: this.markdown.map(relative), digests };
+  }
 
   /** Notes the files of a tree placed at `target`; gives back its Markdown files, sorted. */
   addTree(target: string, placed: readonly string[]): string[] {

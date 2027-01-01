@@ -6,6 +6,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { FolderNames } from '../shared/folder-names.js';
+import { realRootOf } from '../shared/mounts.js';
 
 export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 /** C0 and C1 control characters and DEL: never in a file path (HTML parsing turns a CR in a name into a LF). */
@@ -83,7 +84,8 @@ export async function findExactFile(
   segments: readonly string[],
   names: FolderNames = new FolderNames(),
 ): Promise<ExactFile> {
-  const realRoot = await realpath(contentRoot).catch(() => null);
+  // A folder of the content that is a snapshot read where it is (shared/mounts.ts) is the root of its own files.
+  const realRoot = await realRootOf(contentRoot, segments);
   if (realRoot === null) return { ok: false, problem: 'root' };
   const realTarget = await realpath(path.join(contentRoot, ...segments)).catch(() => null);
   if (realTarget === null) return await missingTarget(contentRoot, segments, names);

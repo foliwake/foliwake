@@ -6,6 +6,7 @@ import { SourceError } from '../sources/config.js';
 import { needsLedger, readIdentityFile } from '../sources/identity.js';
 import type { BlockPack } from '../content/pack.js';
 import { type PageReferences, UNDECLARED_REFERENCES } from '../content/reference-resolve.js';
+import type { KnownFiles } from '../content/known-files.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { Publisher, PublisherOptions, PublishProgress } from '../publish/index.js';
 import type { OperationRecords } from '../publish/records.js';
@@ -32,8 +33,10 @@ import { cachePurger } from '../cdn/purger.js';
 export interface ContentRoot {
   root: string;
   sourceRoots: string[] | null;
-  /** F2: where a publication pins this root with hard links (immutable roots only); absent: copied. */
+  /** F2: the folder of pins where a publication mounts this root (immutable roots only); absent: copied. */
   pinWithLinks?: string | null;
+  /** What the manifests of its snapshots say of its files (src/content/known-files.ts); absent: it is listed. */
+  known?: KnownFiles | null;
   /** Snapshot-mode sources whose latest sync was not accepted. */
   stale: StaleSource[];
   /** Pages of the pinned snapshots not read by the selecting sync (W5): refused for live publication. */
@@ -47,6 +50,12 @@ export interface ContentRoot {
   /** The path mappings of its sources (buildSite `mapper`); null: none. */
   mapper: PageMapper | null;
   dispose(): Promise<void>;
+}
+
+/** What a publisher is told of a content root: where it is, what it is made of and what is known of its files. */
+export function publisherRoot(content: ContentRoot) {
+  const { root, sourceRoots, pinWithLinks = null, known = null, mapper } = content;
+  return { contentRoot: root, sourceRoots, pinWithLinks, known, mapper };
 }
 
 export const fixedRoot = (root: string): ContentRoot => ({
@@ -320,8 +329,10 @@ export interface OpenSitePublisherOptions {
   config: CredentialedSite;
   contentRoot: string;
   sourceRoots: string[] | null;
-  /** ContentRoot `pinWithLinks` (F2): where a pin of an immutable content root is linked; absent: copied. */
+  /** ContentRoot `pinWithLinks` (F2): where a pin of an immutable content root is made; absent: copied. */
   pinWithLinks?: string | null;
+  /** ContentRoot `known`: what is known of the root's files without listing it (absent: listed). */
+  known?: KnownFiles | null;
   /** ContentRoot `mapper`: the path mappings the pages are compiled with (absent: none). */
   mapper?: PageMapper | null;
   onProgress: ProgressHandler | undefined;
@@ -338,6 +349,7 @@ export async function openSitePublisher({
   contentRoot,
   sourceRoots,
   pinWithLinks = null,
+  known = null,
   mapper = null,
   onProgress,
   intent,
@@ -365,6 +377,7 @@ export async function openSitePublisher({
       ...(binding ? { checkedBinding: binding } : {}),
       ...(sourceRoots ? { sourceRoots } : {}),
       ...(pinWithLinks ? { pinWithLinks } : {}),
+      ...(known ? { known } : {}),
       ...(mapper ? { mapper } : {}),
       ...(records ? { records } : {}),
       ...(linkIntent ? { linkIntent } : {}),

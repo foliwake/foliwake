@@ -453,10 +453,23 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Page previews of one site wait for each other for 2 minutes, then are refused (`PREVIEW_BUSY`). Try again.
 - A site has at most about 18,800 pages: a release record over 12 MiB is refused (`RELEASE_RECORD_TOO_LARGE`), without
   an early warning.
-- **Large sites take seconds for each preview or publication, also of one page:** every operation copies the content of
-  project folders (a synced source is linked) and reads every page. With 5,000 pages and 10,000 pictures in project
-  folders that is about 6 seconds on one laptop, and about 8 for the first preview and the first publication after a
-  release of code. The time grows with the number of files.
+- **Large sites with project folders take seconds for each preview or publication, also of one page:** every
+  operation copies the content of project folders and reads every page. With 5,000 pages and 10,000 pictures in
+  project folders that is about 6 seconds on one laptop, and about 8 for the first preview and the first publication
+  after a release of code. The time grows with the number of files.
+- A synced source (Git, Drive, Docs, a sent project folder) is not copied: a preview or publication reads its snapshot
+  where it is and opens only the pages it builds. The same 5,000 pages from snapshots take 1 to 1.5 seconds for one
+  page on that laptop. It still grows with the site, slowly: the list of the snapshot's files is read whole, and one
+  small cache file is opened for each page, two on a site with several sources. The first preview and the first
+  publication after a release of code or an update of Foliwake read every page once: about 4 seconds there.
+- `foliwake dev`, `page check` and `page changes` on a site with several sources still link every file of the synced
+  ones for each run.
+- A file of a synced source that somebody changes or removes by hand on the server is noticed only when its page is
+  built: the page is then read as it is, and the log of the server names the file. No command repairs it. A sync with
+  nothing new keeps the snapshot as it is. A removed file comes back with the next sync after any change in the
+  source. A file that was written over stays damaged in every later snapshot, until that very page changes in the
+  source. To repair it by hand, stop the server, remove `sources/<source>` and `objects` in the site's state folder,
+  start it and sync the source: both, or the damaged bytes come back. Tried on a site with one source.
 - The website history shows pictures, but no data files, videos or downloads.
 
 ## Releasing code {#code}
