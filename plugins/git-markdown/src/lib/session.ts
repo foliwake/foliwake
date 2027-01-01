@@ -218,12 +218,16 @@ export function createSession(
       assertOpen();
       const pre = tools.precheck(op);
       if (pre) throw codedError(pre.code, pre.message, { retryable: pre.retryable });
-      if (tools.collectionDocumentRoot(root) !== root) throw codedError('SOURCE_INVALID_OUTPUT', 'unknown collection root');
+      if (tools.collectionDocumentRoot(root) !== root)
+        throw codedError('SOURCE_INVALID_OUTPUT', 'unknown collection root');
       const entries = tools.scanOf(scanId).index.collectionDocuments;
       const rootEntry = entries.get(root);
       const paths = [...entries].filter(([name]) => tools.collectionDocumentRoot(name) === root);
       if (rootEntry?.type !== 'tree' || paths.some(([name]) => name !== root && !name.startsWith(`${root}/`))) {
-        throw codedError('SOURCE_UNSUPPORTED', 'a collection root must be a folder and its spelling must match exactly');
+        throw codedError(
+          'SOURCE_UNSUPPORTED',
+          'a collection root must be a folder and its spelling must match exactly',
+        );
       }
       return paths.filter(([, entry]) => entry.type !== 'tree').map(([name]) => name);
     },

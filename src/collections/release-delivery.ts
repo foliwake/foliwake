@@ -3,8 +3,17 @@ import { KEY, type Projected } from '@foliwake/tabular-core';
 import type { Store } from '../store/types.js';
 import { buildPublicRelease, type CollectionPreviewInput, indexedProjection, rowId } from './release-projection.js';
 import {
-  COLLECTION_NAME, type CollectionChannel, CollectionLookupError, type CollectionReleaseId, isScope, LOOKUP_LANGUAGE, LOOKUP_RELEASE,
-  objectOf, type PublicVersion, releaseStorage, type ReleasedCollections,
+  COLLECTION_NAME,
+  type CollectionChannel,
+  CollectionLookupError,
+  type CollectionReleaseId,
+  isScope,
+  LOOKUP_LANGUAGE,
+  LOOKUP_RELEASE,
+  objectOf,
+  type PublicVersion,
+  releaseStorage,
+  type ReleasedCollections,
 } from './release-storage.js';
 
 export { CollectionLookupError } from './release-storage.js';
@@ -16,7 +25,10 @@ const REQUEST_BYTES = 16 * 1024;
 const RESPONSE_BYTES = 2 * 1024 * 1024;
 const LOOKUP_PATH = '/v1/collections/lookup';
 
-export interface SiteCollectionStore { store: Store; site: string }
+export interface SiteCollectionStore {
+  store: Store;
+  site: string;
+}
 export interface CollectionLookup {
   collection: string;
   scope?: string;
@@ -31,24 +43,34 @@ export interface CollectionLookupResult {
 }
 
 function lookupOf(input: unknown) {
-  if (!objectOf(input) || Object.keys(input).some((field) => !['collection', 'scope', 'keys', 'language'].includes(field))) {
+  if (
+    !objectOf(input) ||
+    Object.keys(input).some((field) => !['collection', 'scope', 'keys', 'language'].includes(field))
+  ) {
     throw new CollectionLookupError('invalid', 'Invalid collection lookup request.');
   }
   const { collection, scope = '', keys, language } = input;
-  if (typeof collection !== 'string' || !COLLECTION_NAME.test(collection) || !isScope(scope) ||
-    !Array.isArray(keys) || keys.length < 1 || keys.length > MAX_KEYS ||
+  if (
+    typeof collection !== 'string' ||
+    !COLLECTION_NAME.test(collection) ||
+    !isScope(scope) ||
+    !Array.isArray(keys) ||
+    keys.length < 1 ||
+    keys.length > MAX_KEYS ||
     !keys.every((key) => typeof key === 'string' && KEY.test(key)) ||
-    (language !== undefined && (typeof language !== 'string' || !LOOKUP_LANGUAGE.test(language)))) {
+    (language !== undefined && (typeof language !== 'string' || !LOOKUP_LANGUAGE.test(language)))
+  ) {
     throw new CollectionLookupError('invalid', 'Invalid collection, language, scope, or keys.');
   }
   return { collection, scope, keys: keys as string[], language };
 }
 
-function reader({store, site}: SiteCollectionStore, channel: CollectionChannel) {
+function reader({ store, site }: SiteCollectionStore, channel: CollectionChannel) {
   const storage = releaseStorage(store, site);
   return {
     async pin(options: { release?: string; signal?: AbortSignal } = {}) {
-      if (Object.hasOwn(options, 'channel')) throw new CollectionLookupError('invalid', 'Channel is assigned by the reader.');
+      if (Object.hasOwn(options, 'channel'))
+        throw new CollectionLookupError('invalid', 'Channel is assigned by the reader.');
       const { release, record } = await storage.pin(channel, options.release, options.signal);
       return {
         release,
@@ -104,9 +126,11 @@ export function createCollectionReleasePublisher({ store, site }: SiteCollection
       return storage.commit('preview', base, collections);
     },
     async publish({ preview, expectedLive }: { preview: string; expectedLive?: string | null }) {
-      if (!LOOKUP_RELEASE.test(preview)) throw new CollectionLookupError('invalid', 'A reviewed Preview release is required.');
+      if (!LOOKUP_RELEASE.test(preview))
+        throw new CollectionLookupError('invalid', 'A reviewed Preview release is required.');
       const [selected, base] = await Promise.all([storage.pin('preview'), storage.head('live')]);
-      if (selected.release !== preview) throw new CollectionLookupError('conflict', 'Review the current collection preview before publishing.');
+      if (selected.release !== preview)
+        throw new CollectionLookupError('conflict', 'Review the current collection preview before publishing.');
       requireExpectedLive(expectedLive, base?.value.release ?? null);
       const { collections } = selected.record;
       await verify(collections);
@@ -141,14 +165,20 @@ async function lookupBody(request: Request): Promise<unknown> {
     void reader.cancel().catch(() => {});
     if (error instanceof CollectionLookupError) throw error;
     throw new CollectionLookupError('invalid', 'Expected a JSON lookup request.');
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function reply(body: unknown, status: number, extra?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff', ...extra },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...extra,
+    },
   });
 }
 

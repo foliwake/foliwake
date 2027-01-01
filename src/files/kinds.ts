@@ -214,5 +214,10 @@ export function dataCacheContext(settings: DataSettings | null | undefined) {
   const limits = changedLimits(settings);
   const reserved = settings.reserved && settings.reserved.length > 0 ? { reserved: [...settings.reserved].sort() } : {};
   const reservedRoots = settings.reservedRoots?.length ? { reservedRoots: [...settings.reservedRoots].sort() } : {};
-  return { data: dataExtensionsOf(settings), ...(Object.keys(limits).length > 0 ? { limits } : {}), ...reserved, ...reservedRoots };
+  return {
+    data: dataExtensionsOf(settings),
+    ...(Object.keys(limits).length > 0 ? { limits } : {}),
+    ...reserved,
+    ...reservedRoots,
+  };
 }

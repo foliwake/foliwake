@@ -64,7 +64,11 @@ export class PinnedPages {
   /** Copies a working folder to `target` and reads its pages. */
   async addFolder(source: SourceConfig, target: string, reserved: readonly string[] = []): Promise<void> {
     const privateMapper = reserveDocumentPages(null, reserved);
-    const markdown = this.addTree(target, await copyWorkingFolder(source, target), (file) => privateMapper?.(file)?.kind !== 'ignore');
+    const markdown = this.addTree(
+      target,
+      await copyWorkingFolder(source, target),
+      (file) => privateMapper?.(file)?.kind !== 'ignore',
+    );
     const own = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
     const pages = markdown.filter((file) => own?.(file)?.kind !== 'ignore'); // an ignored file has no identity
     this.folders.push({ source, files: await readPages(target, pages) });

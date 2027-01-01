@@ -94,12 +94,21 @@ function sourceOf(site: Site, collection: TableSource): SourceConfig {
 
 type SnapshotId = `ss_${string}`;
 
-async function snapshotDocumentTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: Collection, model: Model) {
+async function snapshotDocumentTable(
+  site: Site,
+  source: SourceConfig,
+  snapshot: SnapshotId,
+  collection: Collection,
+  model: Model,
+) {
   const manifest = await readManifest(site, source.id, snapshot);
   const records = manifest.collection_documents;
   const root = collection.from.path;
   if (!records || !Object.hasOwn(records, root)) {
-    throw new CollectionProblem('COLLECTION_NEEDS_SYNC', `the selected snapshot of "${source.id}" holds no document collection at ${root}; sync the source`);
+    throw new CollectionProblem(
+      'COLLECTION_NEEDS_SYNC',
+      `the selected snapshot of "${source.id}" holds no document collection at ${root}; sync the source`,
+    );
   }
   return readSnapshotDocuments(snapshotDir(site, source.id, snapshot), records[root]!, collection, model);
 }
@@ -181,18 +190,20 @@ export function siteTables(
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
     raw: (from, columns) => safely({ from }, () => read({ from }, () => columns, true)),
-    read: (collection, model) => safely(collection, async () => {
-      if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
-      const source = sourceOf(site, collection);
-      const table = isWorkingFolder(source)
-        ? await readFolderDocuments(await openWorkingFolder(source), collection, model)
-        : await selected(source).then((snapshot) => {
-          if (snapshot === null) throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
-          return snapshotDocumentTable(site, source, snapshot, collection, model);
-        });
-      observe?.(tableDigest(table));
-      return table;
-    }),
+    read: (collection, model) =>
+      safely(collection, async () => {
+        if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
+        const source = sourceOf(site, collection);
+        const table = isWorkingFolder(source)
+          ? await readFolderDocuments(await openWorkingFolder(source), collection, model)
+          : await selected(source).then((snapshot) => {
+              if (snapshot === null)
+                throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+              return snapshotDocumentTable(site, source, snapshot, collection, model);
+            });
+        observe?.(tableDigest(table));
+        return table;
+      }),
   };
 }
 
@@ -214,8 +225,9 @@ export function folderTables(root: string, sourceRoots: readonly string[] | null
   return {
     from: () => 'folder',
     raw,
-    read: (collection, model) => collection.from.documents
-      ? safely(collection, () => readFolderDocuments(folderOf(collection.from.source), collection, model))
-      : raw(collection.from, columnRequests(model, collection), false),
+    read: (collection, model) =>
+      collection.from.documents
+        ? safely(collection, () => readFolderDocuments(folderOf(collection.from.source), collection, model))
+        : raw(collection.from, columnRequests(model, collection), false),
   };
 }

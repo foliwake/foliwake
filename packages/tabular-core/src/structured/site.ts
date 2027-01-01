@@ -31,7 +31,11 @@ function checkDocumentMapping(collection: Collection, model: Model): void {
   const docs = collection.from.documents;
   if (!docs) return;
   if (model.key === null) throw invalid('$.from.documents', 'the model needs a key for the record folder name');
-  for (const [mapping, names] of Object.entries({ metadata: docs.metadata, sections: docs.sections, defaults: docs.defaults })) {
+  for (const [mapping, names] of Object.entries({
+    metadata: docs.metadata,
+    sections: docs.sections,
+    defaults: docs.defaults,
+  })) {
     for (const name of Object.keys(names)) {
       const at = member(`$.from.documents.${mapping}`, name);
       const field = fieldAtPath(model, name, at);
@@ -40,7 +44,10 @@ function checkDocumentMapping(collection: Collection, model: Model): void {
       if (mapping !== 'sections' && field.localized) throw invalid(at, 'a shared field cannot be localized');
       const source = mapping === 'metadata' ? docs.metadata[name] : undefined;
       if (source && field.public && looksPersonal(source) && !model.acknowledgePersonal.includes(name)) {
-        throw notPublic(at, `this source field looks like personal data (P4); list "${name}" in the model's acknowledgePersonal`);
+        throw notPublic(
+          at,
+          `this source field looks like personal data (P4); list "${name}" in the model's acknowledgePersonal`,
+        );
       }
     }
   }
@@ -172,9 +179,17 @@ export function checkCollectionSite(models: Model[], collections: Collection[]):
     if (collection.from.documents) {
       const { source } = collection.from;
       const path = collection.from.path.toLowerCase();
-      if (collections.some((other) => other !== collection && other.from.source === source &&
-        (other.from.path.toLowerCase() === path || other.from.path.toLowerCase().startsWith(`${path}/`)))) {
-        inFile(`collections/${collection.name}.json`, () => { throw invalid('$.from.path', 'overlaps another collection input'); });
+      if (
+        collections.some(
+          (other) =>
+            other !== collection &&
+            other.from.source === source &&
+            (other.from.path.toLowerCase() === path || other.from.path.toLowerCase().startsWith(`${path}/`)),
+        )
+      ) {
+        inFile(`collections/${collection.name}.json`, () => {
+          throw invalid('$.from.path', 'overlaps another collection input');
+        });
       }
     }
   }

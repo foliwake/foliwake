@@ -84,7 +84,12 @@ function walkRow(
 }
 
 function walkCollectionRow(
-  ctx: TreeContext, folder: Folder, row: RowView, root: string, state: WalkState, names: Map<string, string[]>,
+  ctx: TreeContext,
+  folder: Folder,
+  row: RowView,
+  root: string,
+  state: WalkState,
+  names: Map<string, string[]>,
 ) {
   const { rel, name, kind, raw } = row;
   const file = kind === 'doc' ? docPath(folder.rel, name) : rel;
@@ -95,8 +100,9 @@ function walkCollectionRow(
     throw new SourceFailure('SOURCE_UNSUPPORTED', 'a collection document path must match the declared root exactly');
   }
   if (isExtraCopy(row, ctx.leaks, names, state.duplicates)) return null;
-  const entries = state.collectionDocuments ??= new Map();
-  if (entries.has(file)) throw new SourceFailure('SOURCE_UNSUPPORTED', `${row.shown}: ambiguous collection document path`);
+  const entries = (state.collectionDocuments ??= new Map());
+  if (entries.has(file))
+    throw new SourceFailure('SOURCE_UNSUPPORTED', `${row.shown}: ambiguous collection document path`);
   addEntry(entries, entryOf(raw, file, kind, false, ctx.leaks));
   return kind === 'folder' ? subfolderOf(folder, row) : null;
 }

@@ -25,7 +25,12 @@ export function documentTable(input: readonly CollectionDocument[], model: Model
   return readDocumentRows(collectDocumentRows(input, model, collection), model, collection);
 }
 
-export async function readSnapshotDocuments(folder: string, files: Record<string, Digest>, collection: Collection, model: Model) {
+export async function readSnapshotDocuments(
+  folder: string,
+  files: Record<string, Digest>,
+  collection: Collection,
+  model: Model,
+) {
   let remaining = TABLE_LIMITS.maxBytes;
   const input: CollectionDocument[] = [];
   for (const [relative, digest] of Object.entries(files)) {

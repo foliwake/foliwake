@@ -144,8 +144,18 @@ export async function listTree(
   }
   const { sheets, tableFiles } = state;
   const hidden = state.counts.hidden;
-  return { byPath, warnings, hidden, folders, mode, collisions, sheets, tableFiles, root: root.id,
-    ...(state.collectionDocuments ? { collectionDocuments: state.collectionDocuments } : {}) };
+  return {
+    byPath,
+    warnings,
+    hidden,
+    folders,
+    mode,
+    collisions,
+    sheets,
+    tableFiles,
+    root: root.id,
+    ...(state.collectionDocuments ? { collectionDocuments: state.collectionDocuments } : {}),
+  };
 }
 
 /** Adds the non-trashed files of one listed page to the children of their parents in `found`. */

@@ -50,10 +50,17 @@ export function reserveDocumentPages(mapper: PageMapper | null, roots: readonly 
 }
 
 /** A snapshot older than a newly reserved root must be synced before any of its files are mounted. */
-export function checkSnapshotDocumentRoots(source: string, files: Readonly<Record<string, unknown>>, roots: readonly string[]): void {
+export function checkSnapshotDocumentRoots(
+  source: string,
+  files: Readonly<Record<string, unknown>>,
+  roots: readonly string[],
+): void {
   if (!roots.length) return;
   const privateRoot = documentRootOf(roots);
   if (Object.keys(files).some(privateRoot)) {
-    throw new SourceError('SOURCE_NOT_SYNCED', `source "${source}" has page files within a document collection root; sync it before opening the snapshot`);
+    throw new SourceError(
+      'SOURCE_NOT_SYNCED',
+      `source "${source}" has page files within a document collection root; sync it before opening the snapshot`,
+    );
   }
 }

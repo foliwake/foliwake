@@ -109,8 +109,17 @@ async function indexTree(session: Session, op: OperationContext) {
   const { leaks, shownPath, shownMeta } = safe;
   const readDocs = session.settings.docs === 'read';
   const { sheetPaths, tableFilePaths } = session;
-  const context = { drive, leaks, shownPath, shownMeta, mediaTypes: MEDIA_TYPES, readDocs, sheetPaths, tableFilePaths,
-    ...(session.collectionDocumentRoot ? { collectionDocumentRoot: session.collectionDocumentRoot } : {}) };
+  const context = {
+    drive,
+    leaks,
+    shownPath,
+    shownMeta,
+    mediaTypes: MEDIA_TYPES,
+    readDocs,
+    sheetPaths,
+    tableFilePaths,
+    ...(session.collectionDocumentRoot ? { collectionDocumentRoot: session.collectionDocumentRoot } : {}),
+  };
   const tree = await listTree(context, op, root, known);
   const { byPath } = tree;
   const log = safe.logTo(op.logger);
@@ -130,8 +139,14 @@ async function indexTree(session: Session, op: OperationContext) {
   items.push(...collidedItems(session, tree.collisions));
   const images = [...byPath.values()].filter((e) => e.kind === 'image').length;
   log.info(summary(session, tree, { pages: pages.length, docs: docs.length, images, stats }));
-  return { byPath, items, sheets: tree.sheets, tableFiles: tree.tableFiles, root: tree.root as string | null,
-    ...(tree.collectionDocuments ? { collectionDocuments: tree.collectionDocuments } : {}) };
+  return {
+    byPath,
+    items,
+    sheets: tree.sheets,
+    tableFiles: tree.tableFiles,
+    root: tree.root as string | null,
+    ...(tree.collectionDocuments ? { collectionDocuments: tree.collectionDocuments } : {}),
+  };
 }
 
 /** The pages of a scan by native ID; with an items scope listed by ID, only the wanted ones. */
@@ -160,7 +175,8 @@ export async function discover(
     throw session.safe.redactedFailure(error);
   };
   const byId = scope.kind === 'items' ? await listedById(session, scope.nativeIds, op).catch(redacted) : null;
-  const indexed = byId === null ? await indexTree(session, op).catch(redacted) : { ...byId, collectionDocuments: undefined };
+  const indexed =
+    byId === null ? await indexTree(session, op).catch(redacted) : { ...byId, collectionDocuments: undefined };
   const { byPath, items: pages, sheets, tableFiles, root } = indexed;
   const collection = indexed.collectionDocuments ? { collectionDocuments: indexed.collectionDocuments } : {};
   const wanted = byId === null ? null : new Set(scope.kind === 'items' ? scope.nativeIds : []);
@@ -182,7 +198,18 @@ export async function discover(
   const listing = { sheets, tableFiles, root };
   return {
     scanId,
-    scan: { byPath, items, byNativeId, handles: new Map(), media, docMedia, fingerprints, listedScope, ...listing, ...collection },
+    scan: {
+      byPath,
+      items,
+      byNativeId,
+      handles: new Map(),
+      media,
+      docMedia,
+      fingerprints,
+      listedScope,
+      ...listing,
+      ...collection,
+    },
   };
 }
 

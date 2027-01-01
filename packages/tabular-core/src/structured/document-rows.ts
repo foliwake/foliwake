@@ -13,7 +13,12 @@ export interface DocumentRow {
 }
 
 /** Uses the same private cell representation as a JSON table, preserving source order and model validation. */
-export function readDocumentRows(rows: readonly DocumentRow[], model: Model, collection: Collection, options: WorkOptions = {}): RawTable {
+export function readDocumentRows(
+  rows: readonly DocumentRow[],
+  model: Model,
+  collection: Collection,
+  options: WorkOptions = {},
+): RawTable {
   const byColumn = new Map<string, string[]>();
   const modelFields = new Set<string>();
   for (const field of model.fields) {
@@ -30,7 +35,8 @@ export function readDocumentRows(rows: readonly DocumentRow[], model: Model, col
   for (const [index, row] of rows.entries()) {
     sink.checkRoom(index + 1);
     const unknown = Object.keys(row.fields).find((name) => !modelFields.has(name));
-    if (unknown !== undefined) throw new TabularError('ROW_INVALID', `${row.path}: an unmapped model field was supplied`);
+    if (unknown !== undefined)
+      throw new TabularError('ROW_INVALID', `${row.path}: an unmapped model field was supplied`);
     const cells = columns.map((column) => {
       const values = byColumn.get(column)!.map((field) => {
         const value = Object.hasOwn(row.fields, field) ? row.fields[field] : null;
@@ -45,7 +51,10 @@ export function readDocumentRows(rows: readonly DocumentRow[], model: Model, col
   }
   const table: RawTable = { schema: TABLE_SCHEMA, format: 'json', headers: null, columns, rows: sink.rows };
   if (tableBytes(table).byteLength > TABLE_LIMITS.maxTableBytes) {
-    throw new TabularError('COLLECTION_TOO_LARGE', `the columns read hold more than ${TABLE_LIMITS.maxTableBytes} bytes`);
+    throw new TabularError(
+      'COLLECTION_TOO_LARGE',
+      `the columns read hold more than ${TABLE_LIMITS.maxTableBytes} bytes`,
+    );
   }
   return table;
 }

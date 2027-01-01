@@ -24,12 +24,16 @@ export default class CollectionRelease extends DirectCommand {
   };
 
   async run(): Promise<unknown> {
-    const { args: { action }, flags } = await this.parse(CollectionRelease);
+    const {
+      args: { action },
+      flags,
+    } = await this.parse(CollectionRelease);
     const { loadProject } = await import('../../config-file.js');
     const { selectSite } = await import('../../../sites/config.js');
     const { openStore } = await import('../../../store/index.js');
     const site = selectSite(await loadProject(flags.config), flags.site);
-    if (!site.collections) throw new UsageError('Set "collections": {} for this site before using collection releases.');
+    if (!site.collections)
+      throw new UsageError('Set "collections": {} for this site before using collection releases.');
     const options = { store: openStore(site.store), site: site.id };
     if (action === 'serve') {
       const { startCollectionLookup } = await import('../../../collections/release-listener.js');
@@ -38,7 +42,8 @@ export default class CollectionRelease extends DirectCommand {
       this.log(`Collection lookup for ${site.id}: http://127.0.0.1:${listener.port}/v1/collections/lookup`);
       return;
     }
-    const { createCollectionReleasePublisher, createCollectionPreviewReader } = await import('../../../collections/release-delivery.js');
+    const { createCollectionReleasePublisher, createCollectionPreviewReader } =
+      await import('../../../collections/release-delivery.js');
     const publisher = createCollectionReleasePublisher(options);
     const releaseOf = () => {
       if (!flags.release) throw new UsageError(`Name the release to ${action} with --release.`);
@@ -58,7 +63,12 @@ export default class CollectionRelease extends DirectCommand {
     if (action === 'inspect') {
       if (!flags.collection || !flags.key?.length) throw new UsageError('Use --collection and at least one --key.');
       const preview = await createCollectionPreviewReader(options).pin({ release: releaseOf() });
-      const result = await preview.read({ collection: flags.collection, keys: flags.key, scope: flags.scope, language: flags.language });
+      const result = await preview.read({
+        collection: flags.collection,
+        keys: flags.key,
+        scope: flags.scope,
+        language: flags.language,
+      });
       this.log(JSON.stringify(result, null, 2));
       return result;
     }
@@ -67,7 +77,11 @@ export default class CollectionRelease extends DirectCommand {
     const config = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
     if (!config) throw new UsageError('No collection definitions were found in the site code folder.');
     const reading = siteReading(site);
-    const result = await publisher.preview({ config, tables: reading.tables(null), leaksSecret: await reading.secrets() });
+    const result = await publisher.preview({
+      config,
+      tables: reading.tables(null),
+      leaksSecret: await reading.secrets(),
+    });
     this.log(result.release);
     return result;
   }

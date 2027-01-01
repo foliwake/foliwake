@@ -158,9 +158,11 @@ function deliveryAt(value: Json | undefined): CollectionDelivery {
   const at = '$.delivery';
   const object = objectAt(value, at, ['fields', 'languages', 'defaultLanguage'], []);
   const fields = listAt(object.fields, `${at}.fields`, 1, 64).map((value, i) =>
-    matchAt(value, item(`${at}.fields`, i), FIELD_NAME, FIELD_NAME_RULE));
+    matchAt(value, item(`${at}.fields`, i), FIELD_NAME, FIELD_NAME_RULE),
+  );
   const languages = listAt(object.languages, `${at}.languages`, 1, 32).map((value, i) =>
-    matchAt(value, item(`${at}.languages`, i), LANGUAGE, 'a language tag'));
+    matchAt(value, item(`${at}.languages`, i), LANGUAGE, 'a language tag'),
+  );
   uniqueAt(fields, `${at}.fields`);
   uniqueAt(languages, `${at}.languages`);
   const languagePath = `${at}.defaultLanguage`;
@@ -170,7 +172,12 @@ function deliveryAt(value: Json | undefined): CollectionDelivery {
 }
 
 function collectionAt(name: string, value: Json): Collection {
-  const object = objectAt(value, '$', ['schema', 'model', 'from', 'rows'], ['fields', 'scope', 'outputs', 'pages', 'delivery']);
+  const object = objectAt(
+    value,
+    '$',
+    ['schema', 'model', 'from', 'rows'],
+    ['fields', 'scope', 'outputs', 'pages', 'delivery'],
+  );
   if (object.schema !== COLLECTION_SCHEMA) throw invalid('$.schema', `must be "${COLLECTION_SCHEMA}"`);
   refuseLater(object);
   return {

@@ -15,12 +15,21 @@ export async function startCollectionLookup(options: SiteCollectionStore, port: 
       for (const [name, value] of Object.entries(incoming.headers)) {
         if (value !== undefined) headers.set(name, typeof value === 'string' ? value : value.join(', '));
       }
-      const body = method === 'POST' ? {
-        body: Readable.toWeb(incoming) as ReadableStream<Uint8Array>,
-        duplex: 'half' as const,
-      } : {};
-      const response = await lookup(new Request(new URL(incoming.url ?? '/', 'http://127.0.0.1'),
-        { method, headers, signal: controller.signal, ...body }));
+      const body =
+        method === 'POST'
+          ? {
+              body: Readable.toWeb(incoming) as ReadableStream<Uint8Array>,
+              duplex: 'half' as const,
+            }
+          : {};
+      const response = await lookup(
+        new Request(new URL(incoming.url ?? '/', 'http://127.0.0.1'), {
+          method,
+          headers,
+          signal: controller.signal,
+          ...body,
+        }),
+      );
       const bytes = Buffer.from(await response.arrayBuffer());
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(bytes);
@@ -42,8 +51,9 @@ export async function startCollectionLookup(options: SiteCollectionStore, port: 
   if (!address || typeof address === 'string') throw new Error('Collection lookup did not bind a TCP listener.');
   return {
     port: address.port,
-    close: () => new Promise<void>((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    }),
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
   };
 }

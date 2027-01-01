@@ -113,7 +113,12 @@ export function collectionFilesProblem(files: CollectionFiles): string | null {
 export async function collectionTablePaths(codeRoot: string, sourceId: string): Promise<string[]> {
   const site = collectionSiteOf(await workingTreeCollectionFiles(codeRoot));
   const paths = [...(site?.collections.values() ?? [])]
-    .filter((collection) => !collection.from.documents && collection.from.source === sourceId && tableFormatOf(collection.from.path) !== null)
+    .filter(
+      (collection) =>
+        !collection.from.documents &&
+        collection.from.source === sourceId &&
+        tableFormatOf(collection.from.path) !== null,
+    )
     .map((collection) => collection.from.path);
   return [...new Set(paths)].sort();
 }

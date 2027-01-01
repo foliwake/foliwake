@@ -12,7 +12,11 @@ import { entityBinder } from '../collections/entity-binder.js';
 import { loadPageEntities, type PageEntities, withRemoved } from '../collections/page-entities.js';
 import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
-import { documentRootsBelow, documentRoots as rootsOfDocuments, reserveDocumentPages } from '../collections/document-roots.js';
+import {
+  documentRootsBelow,
+  documentRoots as rootsOfDocuments,
+  reserveDocumentPages,
+} from '../collections/document-roots.js';
 import type { CollectionReading } from '../collections/reading.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
@@ -292,7 +296,8 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     const [policy, externalLinks] = await Promise.all([policyOf(compilation), externalLinksOf(compilation)]);
     intent.compilation_policy = policy;
     const references = await referencesOf(compilation);
-    const site = collections || pinOptions.data ? await readCodeCollections(store, compilation, readStoredRecord) : null;
+    const site =
+      collections || pinOptions.data ? await readCodeCollections(store, compilation, readStoredRecord) : null;
     const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
     const data = await reservedData(pinOptions, site, documentRoots, compilation, steps);
     const entities = await compiledEntities(core, site, collections, intent, mode);

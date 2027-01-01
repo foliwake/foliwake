@@ -9,17 +9,18 @@ import type { CollectionSite } from '@foliwake/tabular-core';
  * is one source, so every collection's path is reserved there (a collection of another source reads nothing from
  * it anyway, and reserving more never publishes more).
  */
-export function reservedInputs(
-  site: CollectionSite | null,
-  sourceRoots: readonly string[] | null,
-): string[] {
+export function reservedInputs(site: CollectionSite | null, sourceRoots: readonly string[] | null): string[] {
   const collections = [...(site?.collections.values() ?? [])];
   if (sourceRoots === null) return collections.map((c) => c.from.path);
   return collections.filter((c) => sourceRoots.includes(c.from.source)).map((c) => `${c.from.source}/${c.from.path}`);
 }
 
 /** The data setting of a build with its reserved paths; unchanged when there are none. */
-export function withReserved(data: DataSettings, reserved: readonly string[], roots: readonly string[] = []): DataSettings {
+export function withReserved(
+  data: DataSettings,
+  reserved: readonly string[],
+  roots: readonly string[] = [],
+): DataSettings {
   if (!reserved.length && !roots.length) return data;
   return {
     ...data,

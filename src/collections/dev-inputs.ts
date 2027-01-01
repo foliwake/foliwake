@@ -51,7 +51,12 @@ export function devCollections(site: Site, contentFolder: string | null = null):
     return [...configs, ...absolute, ...found.tables];
   };
   const inputs = async (): Promise<string[]> => [...(await files()), ...selectionFiles(site)];
-  return { entities: () => workingTreeEntities(site, contentFolder), documentRoots: () => workingDocumentRoots(site.codeRoot), files, inputs };
+  return {
+    entities: () => workingTreeEntities(site, contentFolder),
+    documentRoots: () => workingDocumentRoots(site.codeRoot),
+    files,
+    inputs,
+  };
 }
 
 /** The collections and the tables they read, as of the model and collection files with this signature. */

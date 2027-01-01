@@ -53,9 +53,15 @@ const ownsAll = (source: SourceConfig): boolean =>
   source.ownership.some((owned) => owned.kind === 'prefix' && owned.path === '/');
 
 /** The folder of a working-folder source, read where it is. */
-async function folderRoot(source: SourceConfig, { before, stale, documentRoots }: SingleSource): Promise<ResolvedContentRoot> {
+async function folderRoot(
+  source: SourceConfig,
+  { before, stale, documentRoots }: SingleSource,
+): Promise<ResolvedContentRoot> {
   const root = await openWorkingFolder(source);
-  const mapper = reserveDocumentPages(pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]), documentRoots?.get(source.id) ?? []);
+  const mapper = reserveDocumentPages(
+    pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]),
+    documentRoots?.get(source.id) ?? [],
+  );
   if (!ownsAll(source)) await checkFolderOwnership(source, root, mapper);
   const place = { root, sourceRoots: null, layout: 'folder' as const, stale, notReread: [] };
   return { ...place, identity: before, provisional: false, pages: null, mapper, dispose: noDispose };

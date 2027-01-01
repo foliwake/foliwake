@@ -1,4 +1,12 @@
-import { type DocumentHeading, type DocumentRow, type Collection, KEY, type Model, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
+import {
+  type DocumentHeading,
+  type DocumentRow,
+  type Collection,
+  KEY,
+  type Model,
+  TabularError,
+  TABLE_LIMITS,
+} from '@foliwake/tabular-core';
 import { parseYaml, nodeOffset } from '@foliwake/release-formats/yaml';
 import type { JsonValue } from '@foliwake/indexed-file';
 import type { Heading } from 'mdast';
@@ -40,15 +48,23 @@ function frontMatterOf(file: string, value: string, line: number): Record<string
     if (isScalar(node)) {
       const { value } = node;
       if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
-      if (typeof value === 'number' && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value))) return value;
+      if (
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        (!Number.isInteger(value) || Number.isSafeInteger(value))
+      )
+        return value;
     }
     if (isSeq(node)) return node.items.map((item) => read(item, depth + 1));
-    if (isMap(node)) return Object.fromEntries(node.items.map((pair) => {
-      if (!isPair(pair) || !isScalar(pair.key) || typeof pair.key.value !== 'string') {
-        documentError(file, at, 'front matter keys must be text');
-      }
-      return [pair.key.value, read(pair.value, depth + 1)];
-    }));
+    if (isMap(node))
+      return Object.fromEntries(
+        node.items.map((pair) => {
+          if (!isPair(pair) || !isScalar(pair.key) || typeof pair.key.value !== 'string') {
+            documentError(file, at, 'front matter keys must be text');
+          }
+          return [pair.key.value, read(pair.value, depth + 1)];
+        }),
+      );
     return documentError(file, at, 'front matter values must be JSON-compatible');
   }
   return read(yaml.contents) as Record<string, JsonValue>;
@@ -60,8 +76,14 @@ export function parseCollectionMarkdown(text: string, file: string, headingStyle
   const head = tree.children[0];
   const yaml = head?.type === 'yaml' ? head : null;
   const frontMatter = yaml ? frontMatterOf(file, yaml.value, yaml.position!.start.line + 1) : {};
-  const headings = tree.children.filter((node): node is Heading => node.type === 'heading' &&
-    (headingStyle !== 'atx' || /^ {0,3}#{1,6}(?:[ \t\r\n]|$)/.test(text.slice(node.position!.start.offset, (node.position!.start.offset ?? 0) + 11))));
+  const headings = tree.children.filter(
+    (node): node is Heading =>
+      node.type === 'heading' &&
+      (headingStyle !== 'atx' ||
+        /^ {0,3}#{1,6}(?:[ \t\r\n]|$)/.test(
+          text.slice(node.position!.start.offset, (node.position!.start.offset ?? 0) + 11),
+        )),
+  );
   const preamble = text.slice(yaml?.position?.end.offset ?? 0, headings[0]?.position?.start.offset).trim();
   const sections = headings.map((node, index) => ({
     heading: plainText(node.children).trim().normalize('NFC'),
@@ -82,9 +104,14 @@ const matches = (selector: DocumentHeading, section: DocumentSection) =>
   selector.heading === section.heading && (selector.depth === undefined || selector.depth === section.depth);
 
 /** Groups one Markdown document per language into typed model fields, in record-folder order. */
-export function collectDocumentRows(input: readonly CollectionDocument[], model: Model, collection: Collection): DocumentRow[] {
+export function collectDocumentRows(
+  input: readonly CollectionDocument[],
+  model: Model,
+  collection: Collection,
+): DocumentRow[] {
   const docs = collection.from.documents;
-  if (!docs || model.key === null) throw new TabularError('COLLECTION_CONFIG_INVALID', 'a document collection needs a mapping and a model key');
+  if (!docs || model.key === null)
+    throw new TabularError('COLLECTION_CONFIG_INVALID', 'a document collection needs a mapping and a model key');
   const groups = new Map<string, Map<string, CollectionDocument>>();
   let bytes = 0;
   for (const document of input) {
@@ -102,7 +129,8 @@ export function collectDocumentRows(input: readonly CollectionDocument[], model:
       throw new TabularError('COLLECTION_TOO_LARGE', 'document input exceeds the collection row or byte limit');
     }
   }
-  if (!groups.size) throw new TabularError('INPUT_INVALID', `${collection.from.path}: no collection documents were found`);
+  if (!groups.size)
+    throw new TabularError('INPUT_INVALID', `${collection.from.path}: no collection documents were found`);
 
   const seen = new Set<string>();
   return [...groups.keys()].sort().map((key) => {
@@ -116,7 +144,11 @@ export function collectDocumentRows(input: readonly CollectionDocument[], model:
       const expected = `${key}/${language}.md`;
       const document = group.get(language);
       if (!document) documentError(expected, 1, 'a configured language document is missing');
-      const { frontMatter, preamble, sections } = parseCollectionMarkdown(document.markdown, document.path, docs.headingStyle);
+      const { frontMatter, preamble, sections } = parseCollectionMarkdown(
+        document.markdown,
+        document.path,
+        docs.headingStyle,
+      );
       if (preamble) documentError(document.path, 1, 'text appears before a mapped heading');
       const primary = language === docs.primaryLanguage;
       for (const name of Object.keys(frontMatter)) {
@@ -134,22 +166,28 @@ export function collectDocumentRows(input: readonly CollectionDocument[], model:
         if (!target) {
           const ignored = docs.ignoreHeadings[language]?.find((selector) => matches(selector, section));
           if (ignored) {
-            if (section.body && !ignored.allowContent) documentError(document.path, section.line, 'ignored heading contains unmapped content');
+            if (section.body && !ignored.allowContent)
+              documentError(document.path, section.line, 'ignored heading contains unmapped content');
             continue;
           }
           documentError(document.path, section.line, 'heading does not match a configured field');
         }
-        if (found.has(target)) documentError(document.path, section.line, `more than one heading maps to field ${target}`);
+        if (found.has(target))
+          documentError(document.path, section.line, `more than one heading maps to field ${target}`);
         found.add(target);
         if (section.body) {
-          const values = (fields[target] ??= Object.create(null) as Record<string, JsonValue>) as Record<string, JsonValue>;
+          const values = (fields[target] ??= Object.create(null) as Record<string, JsonValue>) as Record<
+            string,
+            JsonValue
+          >;
           values[language] = section.body;
         }
       }
       for (const field of model.fields) {
         if (!field.localized || !field.required) continue;
         const translations = fields[field.name] as Record<string, JsonValue> | undefined;
-        if (!translations?.[language]) documentError(document.path, 1, `required field ${field.name} is missing for this language`);
+        if (!translations?.[language])
+          documentError(document.path, 1, `required field ${field.name} is missing for this language`);
       }
     }
     return { path: key, fields };

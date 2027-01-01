@@ -1,7 +1,14 @@
 // Private document acquisition runs before snapshot selection and uses the same scan as the pages.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type Collection, type Model, derive, isRelativeFilePath, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
+import {
+  type Collection,
+  type Model,
+  derive,
+  isRelativeFilePath,
+  TabularError,
+  TABLE_LIMITS,
+} from '@foliwake/tabular-core';
 
 import { type Digest, digestBytes } from '../shared/canonical.js';
 import type { CheckedSession } from '../sources/checked-session.js';
@@ -12,7 +19,13 @@ import type { Checked } from '../sources/validate.js';
 import { validateTableFileResult } from '../sources/validate-table.js';
 import type { CollectionDocument } from './document-markdown.js';
 import { documentRootOf } from './document-roots.js';
-import { decodeDocument, documentFile, DOCUMENTS_DIR, type DocumentSnapshot, documentTable } from './document-snapshot.js';
+import {
+  decodeDocument,
+  documentFile,
+  DOCUMENTS_DIR,
+  type DocumentSnapshot,
+  documentTable,
+} from './document-snapshot.js';
 import type { CollectionConfigs } from './requests.js';
 import type { SnapshotBudget } from './table-read.js';
 
@@ -48,17 +61,28 @@ export function planDocumentSync(configs: CollectionConfigs, source: string): Do
   const rootOf = documentRootOf(paths);
   for (const root of paths) {
     if (documentRootOf(paths.filter((other) => other !== root))(root) !== null) {
-      throw new JobFailure('COLLECTION_CONFIG_INVALID', 'document collection roots overlap or differ only by case', 'rejected');
+      throw new JobFailure(
+        'COLLECTION_CONFIG_INVALID',
+        'document collection roots overlap or differ only by case',
+        'rejected',
+      );
     }
   }
   return roots.size ? { roots, rootOf } : undefined;
 }
 
 function listing(value: unknown, root: string, max: number): Checked<string[]> {
-  if (!Array.isArray(value) || value.length > max) return { ok: false, problem: 'invalid or oversized collection document listing' };
+  if (!Array.isArray(value) || value.length > max)
+    return { ok: false, problem: 'invalid or oversized collection document listing' };
   const seen = new Set<string>();
   for (const name of value) {
-    if (typeof name !== 'string' || !name.startsWith(`${root}/`) || !isRelativeFilePath(name) || name.split('/').some((part) => part.startsWith('.')) || seen.has(name)) {
+    if (
+      typeof name !== 'string' ||
+      !name.startsWith(`${root}/`) ||
+      !isRelativeFilePath(name) ||
+      name.split('/').some((part) => part.startsWith('.')) ||
+      seen.has(name)
+    ) {
       return { ok: false, problem: 'collection document listing has an invalid, repeated or outside path' };
     }
     seen.add(name);
@@ -88,32 +112,51 @@ export async function acquireDocuments(
   let bytes = 0;
   let count = pages.length;
   for (const [root, definitions] of plan.roots) {
-    const names = await operate(job, 'list', (op) => session.call('listCollectionDocuments', [scan.scanId, root, op]),
-      (value) => listing(value, root, job.limits.maxItems - count));
+    const names = await operate(
+      job,
+      'list',
+      (op) => session.call('listCollectionDocuments', [scan.scanId, root, op]),
+      (value) => listing(value, root, job.limits.maxItems - count),
+    );
     count += names.length;
     let rootBytes = 0;
     const input: CollectionDocument[] = [];
     const digests: Record<string, Digest> = Object.create(null);
     for (const name of names) {
-      if (job.secrets.leaks(name)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document path contains a credential value');
-      const maxBytes = Math.min(job.limits.maxPageBytes, TABLE_LIMITS.maxBytes - rootBytes, budget.max - budget.used() - bytes);
-      if (maxBytes <= 0) throw new JobFailure('SOURCE_LIMIT_EXCEEDED', 'the collection documents exceed the sync budget');
+      if (job.secrets.leaks(name))
+        throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document path contains a credential value');
+      const maxBytes = Math.min(
+        job.limits.maxPageBytes,
+        TABLE_LIMITS.maxBytes - rootBytes,
+        budget.max - budget.used() - bytes,
+      );
+      if (maxBytes <= 0)
+        throw new JobFailure('SOURCE_LIMIT_EXCEEDED', 'the collection documents exceed the sync budget');
       const request = { scanId: scan.scanId, path: name, maxBytes };
-      const result = await operate(job, 'readTableFile', (op) => session.call('readCollectionDocument', [request, op]),
-        (value) => validateTableFileResult(value, name));
+      const result = await operate(
+        job,
+        'readTableFile',
+        (op) => session.call('readCollectionDocument', [request, op]),
+        (value) => validateTableFileResult(value, name),
+      );
       if (result.kind !== 'ready') {
         const retryAfter = result.kind === 'error' ? result.retryAfterMs : null;
         const reported = result.diagnostic;
         throw new JobFailure(reported.code, job.redact(reported.message), 'rejected', retryAfter, reported.retryable);
       }
-      if (result.bytes.length > maxBytes || result.revision === null || job.secrets.leaks(result.revision) ||
-          (scan.consistency === 'immutable-revision' && result.revision !== scan.revision)) {
+      if (
+        result.bytes.length > maxBytes ||
+        result.revision === null ||
+        job.secrets.leaks(result.revision) ||
+        (scan.consistency === 'immutable-revision' && result.revision !== scan.revision)
+      ) {
         throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document has invalid bytes or revision');
       }
       rootBytes += result.bytes.length;
       const relative = name.slice(root.length + 1);
       const document = decodeDocument(result.bytes, relative);
-      if (job.secrets.leaks(document.markdown)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document contains a credential value');
+      if (job.secrets.leaks(document.markdown))
+        throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a collection document contains a credential value');
       input.push(document);
       const digest = digestBytes(result.bytes);
       digests[relative] = digest;

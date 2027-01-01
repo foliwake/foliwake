@@ -92,17 +92,19 @@ export const docOrigin = (item: { doc?: { id: string } | null; nativeId: string 
 });
 
 /** A listed native document without page metadata or media, at its exact Drive version. */
-export async function readDocCollection(
-  session: Session, item: PageItem, maxBytes: number, op: OperationContext,
-) {
+export async function readDocCollection(session: Session, item: PageItem, maxBytes: number, op: OperationContext) {
   const revision = item.revision;
   if (revision === null) throw docErrors.docWithoutVersion(item.label);
   const { id, tab, tabId } = await readTab(session, item, revision, op);
   await checkVersion(session, item, revision, op, true);
   const converted = convertCollectionDocument({ documentId: id, tabId, tab, images: new Map(), blocks: null });
   const [problem] = converted.errors;
-  if (problem) throw new SourceFailure(problem.code, docErrors.docConversion(item.label, problem.message, converted.errors.length - 1),
-    { fix: problem.fix, origin: problem.origin });
+  if (problem)
+    throw new SourceFailure(
+      problem.code,
+      docErrors.docConversion(item.label, problem.message, converted.errors.length - 1),
+      { fix: problem.fix, origin: problem.origin },
+    );
   const bytes = new TextEncoder().encode(converted.markdown);
   if (bytes.length > maxBytes) throw docErrors.docTooLarge(item.label, bytes.length, maxBytes);
   if (session.safe.markdownLeaks(converted.markdown)) throw docErrors.docCredential(item.label);

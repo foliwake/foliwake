@@ -1,13 +1,27 @@
 import {
-  checkCollectionSite, COLLECTION_ENTITIES, type CollectionSite, fieldOf, KEY, type LeaksSecret, type Projected, project, type RefTarget,
+  checkCollectionSite,
+  COLLECTION_ENTITIES,
+  type CollectionSite,
+  fieldOf,
+  KEY,
+  type LeaksSecret,
+  type Projected,
+  project,
+  type RefTarget,
 } from '@foliwake/tabular-core';
 import type { JsonValue } from '@foliwake/indexed-file';
 
 import { entityAt } from './entity-rows.js';
 import { type BoundCollection, loadPageEntities, type PageEntities } from './page-entities.js';
 import {
-  type Artifact, CollectionLookupError, isScope, objectOf, type PublicCollection, projectionVersion,
-  type ReleasedCollections, type releaseStorage,
+  type Artifact,
+  CollectionLookupError,
+  isScope,
+  objectOf,
+  type PublicCollection,
+  projectionVersion,
+  type ReleasedCollections,
+  type releaseStorage,
 } from './release-storage.js';
 import type { CollectionTables } from './table-source.js';
 
@@ -23,7 +37,8 @@ export interface CollectionPreviewInput {
 
 function targetOf(bound: BoundCollection, entities: PageEntities, scope: string, name: string, key: string): RefTarget {
   const target = entities.collections.get(name);
-  if (target?.kind !== 'derived') throw new CollectionLookupError('invalid', 'A public lookup reference target is unavailable.');
+  if (target?.kind !== 'derived')
+    throw new CollectionLookupError('invalid', 'A public lookup reference target is unavailable.');
   const theirScope = target.collection.scope;
   if (theirScope !== null && theirScope.page !== bound.collection.scope?.page) {
     throw new CollectionLookupError('invalid', 'A public lookup reference needs a compatible scope.');
@@ -46,7 +61,10 @@ export async function buildPublicRelease(storage: Storage, { config, tables, lea
       if (field.type === 'ref') names.add(field.collection!);
     }
   }
-  const needed: CollectionSite = { ...checked, collections: new Map([...checked.collections].filter(([name]) => names.has(name))) };
+  const needed: CollectionSite = {
+    ...checked,
+    collections: new Map([...checked.collections].filter(([name]) => names.has(name))),
+  };
   const entities = await loadPageEntities(needed, tables, 'en', leaksSecret ?? null);
   const output: ReleasedCollections = Object.create(null);
   let bytes = 0;
@@ -62,10 +80,15 @@ export async function buildPublicRelease(storage: Storage, { config, tables, lea
     for (const language of languages) {
       const rows: JsonValue[][] = [];
       for (const [scope, entries] of bound.entities) {
-        if (!isScope(scope)) throw new CollectionLookupError('invalid', 'A public lookup scope is too long or contains a control character.');
+        if (!isScope(scope))
+          throw new CollectionLookupError(
+            'invalid',
+            'A public lookup scope is too long or contains a control character.',
+          );
         for (const [key, row] of entries) {
           const publicFields = project(bound.model, row, fields, {
-            language, defaultLanguage,
+            language,
+            defaultLanguage,
             target: (field, targetKey) => targetOf(bound, entities!, scope, field.collection!, targetKey),
           });
           rows.push([scope, key, publicFields]);
@@ -73,7 +96,8 @@ export async function buildPublicRelease(storage: Storage, { config, tables, lea
       }
       const artifact = await storage.writeArtifact(rows);
       bytes += artifact.bytes;
-      if (bytes > RELEASE_BYTES) throw new CollectionLookupError('limit', 'Public lookup release exceeds its byte limit.');
+      if (bytes > RELEASE_BYTES)
+        throw new CollectionLookupError('limit', 'Public lookup release exceeds its byte limit.');
       artifacts[language] = artifact;
     }
     const manifest = { fields, defaultLanguage, scoped, artifacts };
@@ -92,9 +116,16 @@ export function indexedProjection(value: unknown, collection: PublicCollection):
   for (const entry of value as unknown[]) {
     if (!Array.isArray(entry) || entry.length !== 3) throw bad();
     const [scope, key, fields] = entry as unknown[];
-    if (!isScope(scope) || collection.scoped !== (scope !== '') || typeof key !== 'string' || !KEY.test(key) ||
-      !objectOf(fields) || Object.keys(fields).length !== collection.fields.length ||
-      !collection.fields.every((name) => Object.hasOwn(fields, name))) throw bad();
+    if (
+      !isScope(scope) ||
+      collection.scoped !== (scope !== '') ||
+      typeof key !== 'string' ||
+      !KEY.test(key) ||
+      !objectOf(fields) ||
+      Object.keys(fields).length !== collection.fields.length ||
+      !collection.fields.every((name) => Object.hasOwn(fields, name))
+    )
+      throw bad();
     const id = rowId(scope, key);
     if (result.has(id)) throw bad();
     result.set(id, fields as Projected);

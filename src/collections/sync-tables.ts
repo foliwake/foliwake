@@ -226,7 +226,8 @@ export async function checkFinalSnapshot(job: JobContext, final: FinalSnapshot):
   }
   let bytes = 0;
   for (const file of Object.keys(final.files)) bytes += await sizeOf(path.join(final.tmp, 'files', ...file.split('/')));
-  for (const digest of new Set(Object.values(final.tables?.tables ?? {}))) bytes += await sizeOf(tableFile(final.tmp, digest));
+  for (const digest of new Set(Object.values(final.tables?.tables ?? {})))
+    bytes += await sizeOf(tableFile(final.tmp, digest));
   if (bytes > final.max) {
     throw new JobFailure('SOURCE_LIMIT_EXCEEDED', `the snapshot with its tables has ${bytes} bytes, over ${final.max}`);
   }

@@ -59,7 +59,13 @@ export function metaKindOf(rows: any[]): string | null {
  *   - `section`: the metadata of the next slide, written as `:::section-metadata` (`key: value` lines). It
  *     stands right before the slide's Heading 2 (convert-document.ts checks that).
  */
-export function readMetaTable(ctx: ReadContext, kind: 'page' | 'section', rows: any[], rowAt: RowAt, collection = false): MetaTable | null {
+export function readMetaTable(
+  ctx: ReadContext,
+  kind: 'page' | 'section',
+  rows: any[],
+  rowAt: RowAt,
+  collection = false,
+): MetaTable | null {
   const state = { ok: true, seen: new Map<string, number>() };
   const named: NamedRow[] = [];
   for (let r = 1; r < rows.length; r += 1) {

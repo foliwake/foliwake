@@ -136,7 +136,11 @@ function metaChunks(ctx: ReadContext, part: TablePart, state: BodyState): Chunk[
   const rows = part.table.tableRows ?? [];
   const kind = metaKindOf(rows) as 'page' | 'section';
   if (state.collection && kind === 'section') {
-    ctx.issues.error(part.at, 'Collection documents do not support section tables.', 'Use a field heading and its content.');
+    ctx.issues.error(
+      part.at,
+      'Collection documents do not support section tables.',
+      'Use a field heading and its content.',
+    );
     return [];
   }
   const where = part.at.kind === 'element' ? part.at.element : 'table';

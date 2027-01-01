@@ -144,12 +144,25 @@ export async function indexFolder(
 ): Promise<Index> {
   const pin = await repository.pin();
   const entries = await repository.entries();
-  const walk: Walk = { byPath: new Map(), collectionDocuments: new Map(), submodules: [], pages: [], committedArt: [], hiddenPages: 0 };
+  const walk: Walk = {
+    byPath: new Map(),
+    collectionDocuments: new Map(),
+    submodules: [],
+    pages: [],
+    committedArt: [],
+    hiddenPages: 0,
+  };
   const context = { repository, op, tools, driveArt };
   for (const [index, entry] of entries.entries()) {
     await addEntry(walk, entry, index, context);
   }
-  const indexed = { pin, byPath: walk.byPath, collectionDocuments: walk.collectionDocuments, submodules: walk.submodules, pages: walk.pages };
+  const indexed = {
+    pin,
+    byPath: walk.byPath,
+    collectionDocuments: walk.collectionDocuments,
+    submodules: walk.submodules,
+    pages: walk.pages,
+  };
   logIndex(walk, indexed, op, tools, driveArt);
   return indexed;
 }

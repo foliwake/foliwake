@@ -1,7 +1,13 @@
 // Collection lookup releases have their own heads. They do not add routes to page releases or use page bindings.
 import { canonicalJsonBytes, type JsonValue } from '@foliwake/indexed-file';
 import { type Digest, bytesDigest, COLLECTION_ROWS_BYTES, digestOf } from '@foliwake/tabular-core';
-import { putImmutable, readBounded, type Store, StoreError, type StoreToken } from '@foliwake/versioned-repository/store';
+import {
+  putImmutable,
+  readBounded,
+  type Store,
+  StoreError,
+  type StoreToken,
+} from '@foliwake/versioned-repository/store';
 import { SITE_ID } from '../sites/config-types.js';
 
 export const COLLECTION_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -55,7 +61,12 @@ interface RefRecord {
 type LookupProblem = 'invalid' | 'missing' | 'conflict' | 'damaged' | 'limit';
 
 export class CollectionLookupError extends Error {
-  constructor(readonly code: LookupProblem, message: string) { super(message); }
+  constructor(
+    readonly code: LookupProblem,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 export function objectOf(value: unknown): value is Record<string, unknown> {
@@ -78,10 +89,14 @@ function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function damaged(): never { throw new CollectionLookupError('damaged', 'A collection release could not be verified.'); }
+function damaged(): never {
+  throw new CollectionLookupError('damaged', 'A collection release could not be verified.');
+}
 
 function artifactOf(value: unknown): value is Artifact {
-  return objectOf(value) && matches(value.digest, SHA256) && positive(value.bytes) && value.bytes <= COLLECTION_ROWS_BYTES;
+  return (
+    objectOf(value) && matches(value.digest, SHA256) && positive(value.bytes) && value.bytes <= COLLECTION_ROWS_BYTES
+  );
 }
 
 export function projectionVersion(fields: Omit<PublicCollection, 'version'>): PublicVersion {
@@ -89,13 +104,26 @@ export function projectionVersion(fields: Omit<PublicCollection, 'version'>): Pu
 }
 
 function publicCollection(value: unknown): value is PublicCollection {
-  if (!objectOf(value) || !matches(value.version, PROJECTION_VERSION) || typeof value.scoped !== 'boolean' ||
-    !Array.isArray(value.fields) || value.fields.length === 0 || value.fields.length > 64 ||
-    !value.fields.every((field) => matches(field, LOOKUP_FIELD)) || new Set(value.fields).size !== value.fields.length ||
-    !objectOf(value.artifacts) || !matches(value.defaultLanguage, LOOKUP_LANGUAGE) ||
-    !Object.hasOwn(value.artifacts, value.defaultLanguage)) return false;
+  if (
+    !objectOf(value) ||
+    !matches(value.version, PROJECTION_VERSION) ||
+    typeof value.scoped !== 'boolean' ||
+    !Array.isArray(value.fields) ||
+    value.fields.length === 0 ||
+    value.fields.length > 64 ||
+    !value.fields.every((field) => matches(field, LOOKUP_FIELD)) ||
+    new Set(value.fields).size !== value.fields.length ||
+    !objectOf(value.artifacts) ||
+    !matches(value.defaultLanguage, LOOKUP_LANGUAGE) ||
+    !Object.hasOwn(value.artifacts, value.defaultLanguage)
+  )
+    return false;
   const entries = Object.entries(value.artifacts);
-  if (entries.length > 32 || entries.some(([language, artifact]) => !matches(language, LOOKUP_LANGUAGE) || !artifactOf(artifact))) return false;
+  if (
+    entries.length > 32 ||
+    entries.some(([language, artifact]) => !matches(language, LOOKUP_LANGUAGE) || !artifactOf(artifact))
+  )
+    return false;
   const { version, ...fields } = value as unknown as PublicCollection;
   return projectionVersion(fields) === version;
 }
@@ -108,7 +136,9 @@ async function jsonAt(store: Store, key: string, maxBytes: number, signal: Abort
   if (result.status !== 'ok') damaged();
   try {
     return { value: JSON.parse(result.body.toString('utf8')) as unknown, bytes: result.body, token: result.token };
-  } catch { return damaged(); }
+  } catch {
+    return damaged();
+  }
 }
 
 /** Ties all keys and channel records to one configured site. No request string becomes a bucket or path. */
@@ -123,8 +153,15 @@ export function releaseStorage(store: Store, site: string) {
     const stored = await jsonAt(store, refKey(channel), RECORD_BYTES, signal);
     if (!stored) return null;
     const { value, token } = stored;
-    if (!objectOf(value) || value.schema !== 'collection-ref/1' || value.site !== site || value.channel !== channel ||
-      !positive(value.generation) || !isReleaseId(value.release)) damaged();
+    if (
+      !objectOf(value) ||
+      value.schema !== 'collection-ref/1' ||
+      value.site !== site ||
+      value.channel !== channel ||
+      !positive(value.generation) ||
+      !isReleaseId(value.release)
+    )
+      damaged();
     return { value: value as unknown as RefRecord, token };
   }
 
@@ -132,16 +169,28 @@ export function releaseStorage(store: Store, site: string) {
     const stored = await jsonAt(store, releaseKey(channel, id), RECORD_BYTES, signal);
     if (!stored) damaged();
     const { value, bytes } = stored;
-    if (`clr_${bytesDigest(bytes).slice(7)}` !== id || !objectOf(value) || value.schema !== 'collection-release/1' ||
-      value.site !== site || value.channel !== channel || !positive(value.generation) ||
-      !(value.parent === null || isReleaseId(value.parent)) || (value.generation === 1) !== (value.parent === null) ||
-      !objectOf(value.collections) || Object.keys(value.collections).length > 50 ||
-      !Object.entries(value.collections).every(([name, collection]) => matches(name, COLLECTION_NAME) && publicCollection(collection))) damaged();
+    if (
+      `clr_${bytesDigest(bytes).slice(7)}` !== id ||
+      !objectOf(value) ||
+      value.schema !== 'collection-release/1' ||
+      value.site !== site ||
+      value.channel !== channel ||
+      !positive(value.generation) ||
+      !(value.parent === null || isReleaseId(value.parent)) ||
+      (value.generation === 1) !== (value.parent === null) ||
+      !objectOf(value.collections) ||
+      Object.keys(value.collections).length > 50 ||
+      !Object.entries(value.collections).every(
+        ([name, collection]) => matches(name, COLLECTION_NAME) && publicCollection(collection),
+      )
+    )
+      damaged();
     return value as unknown as ReleaseRecord;
   }
 
   async function pin(channel: CollectionChannel, requested?: string, signal = AbortSignal.timeout(10_000)) {
-    if (requested !== undefined && !isReleaseId(requested)) throw new CollectionLookupError('invalid', 'Invalid collection release ID.');
+    if (requested !== undefined && !isReleaseId(requested))
+      throw new CollectionLookupError('invalid', 'Invalid collection release ID.');
     const current = await head(channel, signal);
     if (!current) throw new CollectionLookupError('missing', 'No collection release on this channel.');
     let id: CollectionReleaseId | null = current.value.release;
@@ -158,13 +207,15 @@ export function releaseStorage(store: Store, site: string) {
 
   async function loadArtifact(artifact: Artifact, signal = AbortSignal.timeout(10_000)) {
     const stored = await jsonAt(store, artifactKey(artifact.digest), artifact.bytes, signal);
-    if (!stored || stored.bytes.byteLength !== artifact.bytes || bytesDigest(stored.bytes) !== artifact.digest) damaged();
+    if (!stored || stored.bytes.byteLength !== artifact.bytes || bytesDigest(stored.bytes) !== artifact.digest)
+      damaged();
     return stored.value;
   }
 
   async function writeArtifact(value: JsonValue): Promise<Artifact> {
     const bytes = canonicalJsonBytes(value);
-    if (bytes.byteLength > COLLECTION_ROWS_BYTES) throw new CollectionLookupError('limit', 'Public lookup artifact exceeds the collection byte limit.');
+    if (bytes.byteLength > COLLECTION_ROWS_BYTES)
+      throw new CollectionLookupError('limit', 'Public lookup artifact exceeds the collection byte limit.');
     const digest = bytesDigest(bytes);
     await putImmutable(store, artifactKey(digest), bytes, JSON_TYPE);
     return { digest, bytes: bytes.byteLength };
@@ -172,14 +223,25 @@ export function releaseStorage(store: Store, site: string) {
 
   type Head = Awaited<ReturnType<typeof head>>;
 
-  async function commit(channel: CollectionChannel, current: Head, collections: ReleasedCollections,
-    evidence: Pick<ReleaseRecord, 'reviewed' | 'rollbackTo'> = {}) {
+  async function commit(
+    channel: CollectionChannel,
+    current: Head,
+    collections: ReleasedCollections,
+    evidence: Pick<ReleaseRecord, 'reviewed' | 'rollbackTo'> = {},
+  ) {
     const generation = (current?.value.generation ?? 0) + 1;
     const record: ReleaseRecord = {
-      schema: 'collection-release/1', site, channel, generation, parent: current?.value.release ?? null, collections, ...evidence,
+      schema: 'collection-release/1',
+      site,
+      channel,
+      generation,
+      parent: current?.value.release ?? null,
+      collections,
+      ...evidence,
     };
     const bytes = canonicalJsonBytes(jsonValue(record));
-    if (bytes.byteLength > RECORD_BYTES) throw new CollectionLookupError('limit', 'Collection release record exceeds its byte limit.');
+    if (bytes.byteLength > RECORD_BYTES)
+      throw new CollectionLookupError('limit', 'Collection release record exceeds its byte limit.');
     const release: CollectionReleaseId = `clr_${bytesDigest(bytes).slice(7)}`;
     await putImmutable(store, releaseKey(channel, release), bytes, JSON_TYPE);
     const ref: RefRecord = { schema: 'collection-ref/1', site, channel, generation, release };
