@@ -231,12 +231,12 @@ async function pattern(width, height) {
   return sharp(pixels, { raw }).png().toBuffer();
 }
 
-test('keep a heavier width if skipping it would more than quadruple the pixels decoded', async () => {
+test('keep a heavier width if the next one is more than twice as wide', async () => {
   const relativePath = 'wide.png';
   await writeFile(path.join(root, relativePath), await pattern(1921, 256));
   const media = createPublishMediaProvider({ contentRoot: root });
   const image = await media.describe(relativePath);
-  // The 1600 px file drops out. At 960 × 128 the next offer is now just over four times as many pixels.
+  // The 1600 px file drops out. For 960 px the next offer is now just over twice as wide.
   assert.deepEqual(
     image.srcset.map(({ width }) => width),
     [480, 960, 1921],
@@ -245,7 +245,7 @@ test('keep a heavier width if skipping it would more than quadruple the pixels d
   assert.ok(small.bytes.length < medium.bytes.length && medium.bytes.length > full.bytes.length);
 });
 
-test('skip consecutive heavier PNGs up to exactly four times the pixels on both sources', async () => {
+test('skip consecutive heavier PNGs up to exactly twice the width on both sources', async () => {
   const bytes = await pattern(1920, 256);
   const relativePath = 'pattern.png';
   await writeFile(path.join(root, relativePath), bytes);

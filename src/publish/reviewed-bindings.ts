@@ -11,7 +11,7 @@ import { checkReviewedEntities, type ReviewProblem } from '../collections/review
 import type { PinnedVersions } from '../collections/stored-versions.js';
 import { PublishError } from './errors.js';
 import type { ExpectedVersion } from './db.js';
-import { type ReviewedPreview, changedPage, notPreviewed } from './expected-version.js';
+import { REVIEW_AGAIN, type ReviewedPreview, notPreviewed } from './expected-version.js';
 import type { EntityMode } from './pin-prepare.js';
 import type { ReviewedAssetUses } from './pinned-assets.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -35,6 +35,14 @@ const unrecorded = (pageId: string, expect: ExpectedVersion) =>
     `The record of the pictures that page "${pageId}" shows in preview ${expect.preview} is no longer stored. ` +
       'Preview the page again, review it, then publish. Nothing was published.',
   );
+
+/** A page has a file of the media catalog in a place where the reviewed preview had none or another one. */
+function newPicture(pageId: string, expect: ExpectedVersion): PublishError {
+  return new PublishError(
+    'PUBLISH_PREVIEW_CHANGED',
+    `Page "${pageId}" has a file from Media that the reviewed preview ${expect.preview} does not have there. ${REVIEW_AGAIN}`,
+  );
+}
 
 /** The versions each selected, bound page of a reviewed preview is built from. */
 export function reviewedBindings(
@@ -72,7 +80,7 @@ export function reviewedBindings(
       pages.set(pageId, uses);
     });
     const verified = entries.flatMap(({ metadata }) => metadata.assets?.uses ?? []);
-    const missing = (pageId: string) => (pages.has(pageId) ? changedPage : notPreviewed)(pageId, expect);
+    const missing = (pageId: string) => (pages.has(pageId) ? newPicture : notPreviewed)(pageId, expect);
     return { pages, verified, missing: ({ pageId, source }) => missing(pageId ?? source) };
   }
 

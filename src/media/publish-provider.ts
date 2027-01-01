@@ -25,18 +25,16 @@ interface VariantWork {
 
 interface Candidate {
   width: number;
-  pixels: number;
   artifact: MediaArtifact;
 }
 
-/** Drop a width only when the next offer saves or ties on bytes and costs at most four times the pixels. */
+/** Drop a width only when the next offer takes no more bytes and is at most twice as wide, so no costly decode. */
 function offeredWidths(candidates: Candidate[]): Candidate[] {
   const kept: Candidate[] = [];
   for (const candidate of candidates.toReversed()) {
     const next = kept.at(-1);
-    if (next && next.artifact.bytes.length <= candidate.artifact.bytes.length && next.pixels <= 4 * candidate.pixels) {
-      continue;
-    }
+    const isLighter = next && next.artifact.bytes.length <= candidate.artifact.bytes.length;
+    if (isLighter && next.width <= 2 * candidate.width) continue;
     kept.push(candidate);
   }
   return kept.reverse();
@@ -67,9 +65,8 @@ async function variantsOf(
     count(variant.cached ? 'media.variants.cached' : 'media.variants.encoded');
     count('media.variants.bytes', variant.bytes.byteLength);
     const key = `media/${variant.sha256}${source.ext}`;
-    const height = Math.max(1, Math.round((source.height * width) / source.width));
     const artifact = { key, bytes: variant.bytes, contentType: source.contentType };
-    candidates.push({ width, pixels: width * height, artifact });
+    candidates.push({ width, artifact });
   }
   const srcset: ImageVariant[] = [];
   for (const { width, artifact } of offeredWidths(candidates)) {

@@ -304,8 +304,8 @@ width, plus that width itself. A GIF has only its own width. The engine never up
 attributes give the dimensions after EXIF orientation.
 
 In engine previews and publications, `src` is always the full-width re-encode. Starting there, consider smaller
-encodes in descending width order. Omit a size if the last size kept takes no more bytes and has at most four
-times as many pixels (width × height). Otherwise keep it. This applies to every format and to both page files
+encodes in descending width order. Omit a size if the last size kept takes no more bytes and is at most twice as
+wide. Otherwise keep it. This applies to every format and to both page files
 and Media originals. Only retained files enter `srcset` (ascending width), the page's media list and the upload
 list. The encoder cache can keep every width. Local development still offers all candidate widths on demand.
 
