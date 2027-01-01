@@ -44,6 +44,7 @@ import {
   SearchX,
   Server,
   Settings2,
+  Signpost,
   Tag,
   Terminal,
   TriangleAlert,
@@ -73,6 +74,8 @@ export const ICON = {
   cache: Zap,
   addresses: Link,
   media: Image,
+  /** An old address that leads to a page. */
+  redirects: Signpost,
   credentials: KeyRound,
   access: Lock,
   /** Installation-wide: sites, shared services, hosting domains. */

@@ -3,8 +3,9 @@
 Suppose a story moved from `/news/bridge.html` to `/news/new-bridge`. Put the old address and the new page in a
 table in a content source. Authors edit that table in the source. Foliwake keeps a reviewed copy with each release.
 
-The `foliwake` command checks the table, puts it into the preview and publishes it. The dashboard has no controls
-for it yet. A program can use [the server's API](#api) for the same steps. If a Worker or reserve serves your site,
+The `foliwake` command checks the table, puts it into the preview and publishes it. The dashboard
+[shows the tables and rows](#in-the-dashboard) and does not publish them yet. A program can use
+[the server's API](#api) for the same steps. If a Worker or reserve serves your site,
 [include it in the checks](#delivery-setup).
 
 ## Choose the table
@@ -22,9 +23,20 @@ redirects:
       tab: Moves
 ```
 
-Release changes to this setting as site code. Once the table is configured, authors can change addresses without
-a code release. The server reads the table only when the code with the setting is live. In a project folder, run
-`foliwake preview` once more after that release: the preview before it did not send the table.
+Commit changes to this setting and release them as site code. After that, authors can edit the rows without a
+code release. When adding a table for the first time, choose the steps for its source.
+
+- **Project CSV.** Put `moves.csv` in `content/`. With the npm CLI newer than 0.33.0, run `foliwake preview` in
+  the linked folder. It sends the CSV, syncs the project source against the new code and rebuilds the preview
+  if the snapshot changes. If it cannot verify the table, retry before publishing. The preview still shows
+  redirects from live code. Check the proposed redirects when `foliwake publish --with-code` asks for confirmation.
+- **Connected Google Sheet.** The project preview does not sync `news`. To include the sheet in the code release,
+  run `foliwake source sync --source news --code cd_…` with the prepared code ID, then rebuild the preview.
+  If the setting is already live, run `foliwake source sync --source news`, then `foliwake preview --redirects`,
+  check the changes and run `foliwake publish --redirects`.
+
+A standalone `foliwake code release` can keep the previous redirects without reporting a refused table.
+Check the live rules with `foliwake redirects list --channel live` after the release.
 
 Give the first row the following headings. The same headings work in a Sheet.
 
@@ -140,7 +152,32 @@ Source,Destination,Status
    `foliwake redirects test /news/bridge.html --channel live` asks the live release.
 8. To take it back, [roll back](#undo).
 
-These commands use the live code. Release new code first, then review the table again.
+The redirect checks and `preview --redirects` use live code. After releasing a new setting, check the table again.
+
+## In the dashboard
+
+Open **Redirects** in the rail of a site. The screen reads and changes nothing. Rows are still edited in the table.
+
+- The first lines say how many rows live and the preview have, how many differ, and which tables the site names.
+  Closed addresses stay hidden. The screen counts visible rows and reports how many rows and changes
+  the access rules hide when the server provides those counts.
+- **Try an address** takes an old address or a pasted URL. It answers for live and for the preview: the page,
+  the new address with its status, gone, or no answer, and the row or folder rule that gives the answer.
+- **The table in the source** checks the table as it is now against the pages of the preview, or of live
+  when there is no preview. A refused table and every row that is left out are listed with the table, the row,
+  the column and what to do. Notes are folded away. The text of a cell is never shown.
+- **Rows** lists the rows of the preview or of live, or the changes between them: added, replaced and removed.
+  Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
+  100 rows at a time.
+
+When you open Redirects, the rows, counts and source check appear as they arrive. The comparison waits
+until the releases agree. If one part fails, the others keep working. Changing the view or search clears
+the previous rows while the new list loads.
+
+Press **Read again** after editing a table or publishing elsewhere. The previous lists and source check
+stay until their replacements agree on the releases. **Try an address** answers independently, so it can
+show a newer release first. **Read again** repeats the last address you submitted and leaves your typing alone.
+Publish and roll back with the command.
 
 ## Check the source and try addresses
 
@@ -253,10 +290,11 @@ The commands above use these calls of the server's core API.
   the prior table. The `redirects` field of the operation result gives counts and examples with file or tab and
   row numbers.
 - **Check and list.** `redirects.check` takes `{ "site": "paper", "channel": "preview", "limit": 50 }`. Read
-  `problems` and `skipped`. For this call and `redirects.list`, repeat the request with the returned `cursor`
+  `problems` and `skipped`; `tables` names the configured inputs. For this call and `redirects.list`, repeat the request with the returned `cursor`
   until it is null. Start over if the server reports a stale cursor. `redirects.list` takes `channel: "preview"`
   or `"live"` for one stored table, `"changes"` for the rows that differ from live, and `find: "bridge"` to
-  search either end of a rule. Save the `live` and `preview` release IDs in the answer.
+  search either end of a rule. Save the `live` and `preview` release IDs in the answer. `withheld` counts
+  the rows or changes that the access rules keep out of it.
 - **Test.** `redirects.test` takes `{ "site": "paper", "channel": "live", "address": "/news/today?lang=en" }`.
   For a list, send JSON by POST to `/api/rpc/redirects.testBatch` with `addresses`. Keep each request within
   1,000 addresses and 1,000,000 bytes, including the JSON around the paths. The server does not save or log the
