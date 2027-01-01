@@ -14,7 +14,7 @@ import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
 import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
-import { perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
+import { perReaderHeaders, refuseUndeclaredRight, selectVersion, versionAdded } from './reader-access.js';
 import {
   readChannelRef,
   readCodeRelease,
@@ -59,7 +59,10 @@ const AMBIGUOUS_TEXT =
 interface PlainParts {
   /** The body sent: the public one, or the full one of a page with closed blocks. */
   body: Digest;
-  etag: string;
+  /** Which version that is; null on a page that has one. */
+  version: 'public' | 'full' | null;
+  /** Its validator; null on an answer that depends on the reader, which gets no cache tags either. */
+  etag: string | null;
   htmlContract: number;
   lang: string | null;
   codeRelease: string;
@@ -71,7 +74,7 @@ interface PlainParts {
 function plainEtag(
   state: HandlerState,
   entry: ContentEntry,
-  { body, htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
+  { body, version, htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
 ): string {
   // The authored language is part of the validator: it is sent as Content-Language, and a
   // 304 cannot remove a header a cache stored with the earlier 200 (RFC 9111 §4.3.4).
@@ -84,21 +87,27 @@ function plainEtag(
     code_release: codeRelease,
     compose: PLAIN_VERSION,
     env: state.layout.env,
+    // Two versions can have the same bytes: blocks for members and for everybody else that say the same.
+    ...versionAdded({ name: version }),
   };
   return `"p2-${sha256Hex(canonicalBytes(validator))}"`;
 }
 
+const plainTags = (state: HandlerState, pagePath: string, ...named: string[]) =>
+  cacheTagHeader(state.site, `${pagePath}.plain.html`, ...named);
+
 function plainHeaders(
   state: HandlerState,
-  entry: ContentEntry,
+  { entry, pagePath }: { entry: ContentEntry; pagePath: string },
   { etag, htmlContract, lang, codeRelease, releaseHeaders, codeHeaders }: PlainParts,
 ): Record<string, string> {
+  const caching =
+    etag === null ? {} : { ETag: etag, ...plainTags(state, pagePath, pageTag(state.site, entry.page_id)) };
   return {
     ...HTML_HEADERS,
-    ETag: etag,
+    ...caching,
     ...releaseHeaders,
     ...codeHeaders,
-    'Cache-Tag': `${releaseHeaders['Cache-Tag']},${pageTag(state.site, entry.page_id)}`,
     ...(lang !== null ? { 'Content-Language': lang } : {}),
     'X-Code-Release': codeRelease,
     'X-Html-Contract': String(htmlContract),
@@ -152,17 +161,20 @@ async function servePlain(
   const namesRelease = isPreview && branch === null;
   const releaseHeaders: Record<string, string> = {
     ...extraHeaders,
-    ...cacheTagHeader(state.site, `${pagePath}.plain.html`),
     'X-Site-Generation': String(siteRef.generation),
     ...(namesRelease ? { 'X-Preview-Release': siteRef.site_release } : {}),
   };
   const entryPath = entryPathOf(contentRelease.entries, pagePath);
   if (entryPath === null) {
-    const headers = { ...NO_STORE_TEXT_HEADERS, ...releaseHeaders, 'X-Plain-Unavailable': 'ambiguous' };
+    const tags = plainTags(state, pagePath);
+    const headers = { ...NO_STORE_TEXT_HEADERS, ...releaseHeaders, ...tags, 'X-Plain-Unavailable': 'ambiguous' };
     return send(state, exchange, 409, headers, AMBIGUOUS_TEXT);
   }
   const entry = entryAt(contentRelease.entries, entryPath);
-  if (!entry) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...releaseHeaders }, NOT_FOUND_PAGE);
+  if (!entry) {
+    const headers = { ...HTML_404_HEADERS, ...releaseHeaders, ...plainTags(state, pagePath) };
+    return send(state, exchange, 404, headers, NOT_FOUND_PAGE);
+  }
   const versions = new Set([
     siteRelease.html_contract,
     contentRelease.html_contract,
@@ -181,12 +193,12 @@ async function servePlain(
   const body = await readPageBody(state, entry, version.body);
   const htmlContract = contentRelease.html_contract;
   const lang = authoredLanguage(entry);
-  const parts = { body: version.body, htmlContract, lang, codeRelease: codeReleaseId };
-  const etag = plainEtag(state, entry, parts);
+  const parts = { body: version.body, version: version.name, htmlContract, lang, codeRelease: codeReleaseId };
+  const etag = version.perReader ? null : plainEtag(state, entry, parts);
   const codeHeaders = await codeReleaseHeaders(state, codeReleaseId, codeRelease);
-  const pageHeaders = plainHeaders(state, entry, { ...parts, etag, releaseHeaders, codeHeaders });
+  const pageHeaders = plainHeaders(state, { entry, pagePath }, { ...parts, etag, releaseHeaders, codeHeaders });
   const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
-  if (!version.perReader && ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) {
+  if (etag !== null && ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }
   send(state, exchange, 200, { ...headers, 'Content-Length': body.length }, body);

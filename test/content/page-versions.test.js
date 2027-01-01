@@ -251,6 +251,19 @@ test('a link to a place in an invitation is told for the readers who do not get 
   assert.deepEqual(found(open), []);
 });
 
+test('a query does not hide a link to a lost place of the same page; another page is not looked at', async () => {
+  const lost = ['/p?from=index#why', '?from=index#why', '?#why', '/p?a=1&b=2#why'];
+  const fine = ['/p?from=index#here', '?from=index', '/other?from=index#why', 'https://example.com/p?x=1#why'];
+  const links = [...lost, ...fine].map((url) => `[x](${url})`).join(' and ');
+  const text = [`See ${links}.`, '### Here {#here}', closed('### Why {#why}', 'More light.')].join('\n\n');
+  const { diagnostics } = await versions(text);
+  const told = diagnostics.filter(({ code }) => code === 'ACCESS_LINK_LOST');
+  assert.deepEqual(
+    told.map(({ message }) => /`([^`]*)`/.exec(message)[1]),
+    lost,
+  );
+});
+
 /** Counts how often `file` is read while `run` works. */
 async function readsOf(file, run) {
   const { readFile } = fsPromises;
