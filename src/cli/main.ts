@@ -30,8 +30,17 @@ async function forOclif(argv: string[]): Promise<string[]> {
   // Words first already (or no flag among the first two arguments): nothing to look up.
   if (!argv.slice(0, 2).some((arg) => arg.startsWith('-'))) return argv;
   const config = await Config.load(import.meta.url);
-  const valueFlags = new Set(config.commands.flatMap((command) => Object.entries(command.flags).filter(([, flag]) => flag.type === 'option').map(([name]) => name)));
-  return commandWordsFirst(argv, (name) => valueFlags.has(name), new Set(config.commands.map((command) => command.id))) ?? argv;
+  const valueFlags = new Set(
+    config.commands.flatMap((command) =>
+      Object.entries(command.flags)
+        .filter(([, flag]) => flag.type === 'option')
+        .map(([name]) => name),
+    ),
+  );
+  return (
+    commandWordsFirst(argv, (name) => valueFlags.has(name), new Set(config.commands.map((command) => command.id))) ??
+    argv
+  );
 }
 
 /**
