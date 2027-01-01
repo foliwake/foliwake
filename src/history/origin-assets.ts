@@ -5,6 +5,7 @@ import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:
 import path from 'node:path';
 
 import { digestBytes, sha256Hex } from '../shared/canonical.js';
+import { publicCodeFile } from '@foliwake/origin/asset-urls';
 import { codeFileHeaders } from '@foliwake/release-formats/code-files';
 import { TEXT_NO_STORE } from './headers.js';
 import { CONTENT_TYPES, type ReleaseView, type SiteState, mediaMatches } from './origin-types.js';
@@ -89,11 +90,7 @@ export function historyAssetSteps({
     const [, cdId, ...rest] = segments;
     const file = rest.join('/');
     // Only the release's own recorded code release, only its declared files.
-    if (
-      cdId !== view.sr.code_release ||
-      !Object.hasOwn(view.cd.files, file) ||
-      rest.some((s) => s === '' || s.startsWith('.'))
-    ) {
+    if (cdId !== view.sr.code_release || !Object.hasOwn(view.cd.files, file) || !publicCodeFile(file)) {
       return send(req, res, 404, { ...TEXT_NO_STORE, ...headers }, 'Not found in this version\n');
     }
     const digest = view.cd.files[file];

@@ -16,9 +16,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   first file in the trash of [Media](#media-catalog), [removing a source](#remove-a-source) and the first file over 4
   MiB in a storage on the server's disk all write what an older engine refuses. Update every engine of the site first,
   and keep a backup from before.
-- **Update what delivers the site before you use something new**: the server, and the Worker with its read broker. An
-  older Worker answers `503` for live pages when `site.yaml` has a setting it does not know, such as `chrome` or `head`.
-  An older one also does not send indexed files, or files that are only downloaded, as it should.
+- **Update every server, Worker, read broker and reserve origin before using new settings.** Older versions
+  still parse `site.yaml` and can answer `503` for every live page on an unknown key. Updated readers ignore
+  optional additions to saved settings. They refuse a release that requires a newer reader. Promotion does
+  not yet check each listener's reader level. Check all replicas before changing live or preview.
+  Older Workers can also mishandle indexed files and files that are only downloaded.
 - **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
   previews as missing.
 - **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know which of
@@ -595,9 +597,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   does not show it.
 - The sitemap knows only `access.yaml`. Pages that your app or proxy protects are listed unless they are closed there.
 - While an emergency deny is in force on a Worker, the whole sitemap answers `403`.
-- A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
-  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
-  it.
+- A code-only rollback needs the live release's settings to compare compilation policies. If those settings
+  are damaged, roll back the whole version (`release rollback`). Only older releases read the captured
+  `site.yaml` for that comparison. Full verification still checks every file of the target release.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}

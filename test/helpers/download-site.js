@@ -1,6 +1,7 @@
 // A site whose store holds files that are only downloaded (docs/contracts/media-catalog.md §8.1), each with content a
 // browser would show or run if it were let to. As records and objects in a memory store: live and its preview with a
 // history of two releases each, and one branch. What an answer with such a file must be, and what a refusal must be.
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
@@ -50,7 +51,8 @@ export const ELSEWHERE = {
   uploaded: marked('an upload nobody published'),
 };
 
-export const CODE_RELEASE = `cd_${'3'.repeat(32)}`;
+export const EMPTY_CODE = { schema: 'code-release/1', files: {} };
+export const CODE_RELEASE = codeReleaseId(EMPTY_CODE);
 const BRANCH = branchLabel('feature');
 export const PREVIEW_HOST = 'preview.files.localhost';
 export const BRANCH_HOST = `${BRANCH}.${PREVIEW_HOST}`;
@@ -93,7 +95,7 @@ export async function downloadStore() {
   await putRecords(store, {
     ...chainRecords('', 'refs/live.json', [[liveBefore.key], published]),
     ...chainRecords('preview/', 'refs/preview.json', [[previewBefore.key], [...published, preview.key]]),
-    [`code-releases/${CODE_RELEASE}.json`]: { files: {} },
+    [`code-releases/${CODE_RELEASE}.json`]: EMPTY_CODE,
     ...branchRecords,
   });
   for (const { key, bytes } of [...Object.values(PUBLISHED), LISTED_VIDEO, ...Object.values(ELSEWHERE)]) {

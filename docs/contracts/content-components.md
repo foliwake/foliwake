@@ -654,7 +654,10 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 
 A page is a list of sections, on pages with the dialect `blocks-v3`. It inherits blocks-v2 block fields and heading anchors, and is allowed on a page with no site blocks. Older dialects are unchanged: there `---` is a rule. Full design and the migration: the spec "sections of a page".
 
-**Default dialect.** `site.yaml` at the root of the site code (`version: 1`, optional `authoring`, `pageImage` (§2.2), `delivery` and `links` — see [site settings](../../website/reference/site-settings.md); any other key or an invalid value refuses the code release) sets the default for the site's pages; front matter overrides it, and an empty or unknown `authoring` in front matter is an error, not the default. It is captured in the code release like `access.yaml` and not served. `page check` and `dev` read the working directory's file; preview, publish and sync read the code release's.
+**Default dialect.** The `authoring` key in [site settings](../../website/reference/site-settings.md) sets
+the default for the site's pages. Front matter overrides it. An empty or unknown dialect is an error.
+`page check` and `dev` read the working directory's `site.yaml`. Preview, publish and sync use the checked
+settings of the code release, reading the captured file only for older releases (releases-delivery.md §3.2).
 
 - The effective dialect is recorded in the entry metadata as `authoring`, and so covered by `entryDigest`: on every entry of a site with a default, and on pages naming `blocks-v3`. A site with no default keeps its entries as they were.
 - Kept preview entries are compared with the code's default before they are kept. Code changing the default on a site with live pages is refused (`AUTHORING_DEFAULT_CHANGED`).

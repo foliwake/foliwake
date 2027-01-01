@@ -14,7 +14,7 @@ import { readCodeSiteConfig } from '../../dist/publish/code.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { siteSettingsOf } from '../../packages/origin/dist/live-delivery.js';
 import { cleanupAll, commitCode, git, live, makeWorkspace, open, readJson } from './helpers.js';
-import { codeReleaseKey } from '../../dist/publish/records.js';
+import { codeFileKey, codeReleaseKey } from '../../dist/publish/records.js';
 import { storeCode } from './sitemap-site.js';
 
 after(cleanupAll);
@@ -140,15 +140,22 @@ test('code with the lines is read and prepared, as the first release of a site t
   assert.deepEqual([prepared.state, prepared.warnings], ['done', undefined]);
 });
 
-test('a stored code release that has the lines is read, by the publisher and by a delivery', async (t) => {
-  const ws = await makeWorkspace();
-  const store = createMemoryStore();
-  const publisher = await open(ws, store);
-  t.after(() => publisher.close());
-  await publisher.init({ requestedBy: 'test' });
-  const id = await storeCode(store, (await live(store)).sr.code_release, { [SITE_FILE]: `version: 1\n${THREE}` });
-  assert.deepEqual(tagsOf((await readCodeSiteConfig(store, id)).languages).length, 3);
-  const state = { siteConfigs: new Map(), reader: { readObjectRaw: (key) => store.get(key) } };
-  const settings = await siteSettingsOf(state, id, await readJson(store, codeReleaseKey(id)));
-  assert.equal(settings.languages.default, 'en');
-});
+for (const prepared of [false, true]) {
+  const kind = prepared ? 'prepared' : 'legacy';
+  test(`the publisher and delivery read languages from a ${kind} release`, async (t) => {
+    const ws = await makeWorkspace();
+    const store = createMemoryStore();
+    const publisher = await open(ws, store);
+    t.after(() => publisher.close());
+    await publisher.init({ requestedBy: 'test' });
+    const base = (await live(store)).sr.code_release;
+    const id = await storeCode(store, base, { [SITE_FILE]: `version: 1\n${THREE}` }, { prepared });
+    const from = store.log.length;
+    assert.deepEqual(tagsOf((await readCodeSiteConfig(store, id)).languages).length, 3);
+    const state = { siteConfigs: new Map(), reader: { readObjectRaw: (key) => store.get(key) } };
+    const settings = await siteSettingsOf(state, id, await readJson(store, codeReleaseKey(id)));
+    assert.equal(settings.languages.default, 'en');
+    const reads = store.log.slice(from).filter(([, key]) => key === codeFileKey(id, SITE_FILE));
+    assert.equal(reads.length, prepared ? 0 : 2);
+  });
+}

@@ -14,7 +14,7 @@ import {
 } from '@foliwake/release-formats/site-config';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
-import { readObject } from './release-reads.js';
+import { checkedSettings, readObject } from './release-reads.js';
 
 /** What a page response is composed with besides its release. */
 export interface PageDelivery {
@@ -58,20 +58,17 @@ async function readSiteFile(state: HandlerState, codeReleaseId: string, digest: 
   return config;
 }
 
-/**
- * The site settings of a code release, read once per handler. A release without site.yaml has the
- * defaults; a damaged or invalid file is a 503, never a page delivered under the wrong settings.
- */
+// Compiled settings were checked on the record read. Only legacy releases need a separate file read.
 export async function siteSettingsOf(
   state: HandlerState,
   codeReleaseId: string,
   codeRelease: { files: Record<string, string> },
 ): Promise<SiteConfig> {
-  const known = state.siteConfigs.get(codeReleaseId);
+  const known = checkedSettings(state, codeReleaseId, codeRelease);
   if (known) return known;
   const digest = Object.hasOwn(codeRelease.files, SITE_FILE) ? codeRelease.files[SITE_FILE] : null;
   const config = digest === null ? DEFAULT_SITE_CONFIG : await readSiteFile(state, codeReleaseId, digest);
-  state.siteConfigs.set(codeReleaseId, config);
+  state.siteConfigs.set(codeRelease, { id: codeReleaseId, settings: config });
   return config;
 }
 

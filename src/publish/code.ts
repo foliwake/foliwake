@@ -11,7 +11,7 @@ import { withEngineFiles } from '../blocks/site-kit.js';
 import { type Digest, canonicalBytes, digestBytes } from '../shared/canonical.js';
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import { type ComponentDescriptor, DESCRIPTOR_PATH, validateDescriptor } from '@foliwake/release-formats/descriptor';
-import type { Store } from '../store/types.js';
+import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import { addBlockCatalog } from './block-catalog.js';
 import { checkCodeReferences } from './code-references.js';
 import { PublishError } from './errors.js';
@@ -23,14 +23,21 @@ import {
   type CodeReleaseRecord,
   type ContentEntry,
   type ContentReleaseRecord,
-  codeFileKey,
-  codeReleaseId,
-  codeReleaseKey,
-  trustRecord,
 } from './records.js';
 
-// Reading a prepared release back (verification, blocks, templates, site.yaml): ./code-artifact.ts.
-export { BLOCKS_FILE, type CodeArtifact, forgetVerifiedArtifacts, readCodeAuthoring, readCodeBlocks, readCodeSiteConfig, readCodeTemplates, rememberStoredArtifact, storeIntegrityGeneration, verifyCodeArtifact } from './code-artifact.js';
+export {
+  BLOCKS_FILE,
+  type CodeArtifact,
+  forgetVerifiedArtifacts,
+  readCodeAuthoring,
+  readCodeBlocks,
+  readCodeDescriptor,
+  readCodeSiteConfig,
+  readCodeTemplates,
+  rememberStoredArtifact,
+  storeIntegrityGeneration,
+  verifyCodeArtifact,
+} from './code-artifact.js';
 import { BLOCKS_FILE, type CodeArtifact } from './code-artifact.js';
 
 const REQUIRED = ['scripts/components.js', 'styles/styles.css'];
@@ -53,7 +60,14 @@ import { shellRecord } from './page-shell.js';
  * Warnings (CODE_ASSET_UNDECLARED) do not block.
  */
 export type CodeReleaseBuild =
-  | { record: CodeReleaseRecord; files: Map<string, Buffer>; warnings: Diagnostic[]; diagnostics: Diagnostic[]; authoring: string | null; problems?: undefined }
+  | {
+      record: CodeReleaseRecord;
+      files: Map<string, Buffer>;
+      warnings: Diagnostic[];
+      diagnostics: Diagnostic[];
+      settings: SiteConfig;
+      problems?: undefined;
+    }
   | { problems: string[]; warnings: Diagnostic[]; diagnostics: Diagnostic[] };
 
 export async function buildCodeRelease({ inputs, htmlContract }: { inputs: ReadonlyMap<string, Buffer>; htmlContract: number }): Promise<CodeReleaseBuild> {
@@ -112,8 +126,9 @@ export async function buildCodeRelease({ inputs, htmlContract }: { inputs: Reado
     shell: 'shell.json',
     component_assets: 'components/components.json',
     files: digests,
+    site_settings: { version: 1, min_reader: 1, config: site.settings },
   };
-  return { record, files, warnings, diagnostics: descriptorDiagnostics, authoring: site.authoringDefault };
+  return { record, files, warnings, diagnostics: descriptorDiagnostics, settings: site.settings };
 }
 
 export const CODE_RELEASE_ID = /^cd_[0-9a-f]{64}$/;
@@ -189,25 +204,6 @@ export function assertTemplateRules(entries: Readonly<Record<string, ContentEntr
   if (diagnostics.length === 0) return;
   const listed = diagnostics.map((d) => `${d.code} ${d.file}: ${d.message}`).join('; ');
   throw new PublishError(diagnostics[0].code as TemplateCode, `The page set breaks the template rules of code release ${cdId}: ${listed}. Live is unchanged.`, { diagnostics });
-}
-
-/**
- * The component descriptor of a stored code release: two reads (record and
- * descriptor file, digest-checked) instead of verifying every file. Used by
- * content publication, whose code release was fully verified when it was
- * promoted.
- */
-export async function readCodeDescriptor(store: Pick<Store, 'get'>, cdId: CodeReleaseId): Promise<ComponentDescriptor> {
-  const recordObject = await store.get(codeReleaseKey(cdId));
-  if (recordObject.status !== 'ok') throw new PublishError('CODE_RELEASE_NOT_PREPARED', `Code release ${cdId} is not in this store.`);
-  const record = trustRecord('code-release', JSON.parse(recordObject.body.toString('utf8')));
-  const file = record.component_assets;
-  const object = await store.get(codeFileKey(cdId, file));
-  if (object.status !== 'ok' || digestBytes(object.body) !== record.files?.[file]) {
-    throw new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${file} is missing or does not match its digest`);
-  }
-  // Digest-checked against the record; validated by the descriptor rules when the release was built (trusted, as before).
-  return JSON.parse(object.body.toString('utf8')) as ComponentDescriptor;
 }
 
 /**

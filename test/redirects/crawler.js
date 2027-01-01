@@ -1,4 +1,5 @@
 // Bundle as ESM with node:* and cloudflare:* external. Run with workerd test crawler.wd-test.
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import { httpServerHandler } from 'cloudflare:node';
 import { Buffer } from 'node:buffer';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
@@ -13,20 +14,21 @@ const count = 20000;
 
 async function fixture(store) {
   const site = 'sr_' + 'a'.repeat(32);
-  const code = 'cd_' + 'b'.repeat(64);
+  const access = Buffer.from('version: 1\nallow: ["/**"]\n');
+  const record = { schema: 'code-release/1', files: { 'access.yaml': digestBytes(access) }, shell: 'shell.json' };
+  const code = codeReleaseId(record);
   const content = 'cr_' + 'c'.repeat(64);
   const tables = [{ source: 'content', path: 'moves.csv', tab: null }];
   const rows = Array.from({ length: count }, (_, i) => [source(i), '/today', 301, false, 0, i + 2]);
   const bytes = Buffer.from(JSON.stringify({ rows, schema: REDIRECT_SCHEMA, tables }));
   const redirects = { format: REDIRECT_SCHEMA, digest: digestBytes(bytes), rows: count, bytes: bytes.length };
   const put = (key, data) => store.putCreateOnly(key, Buffer.from(JSON.stringify(data)));
-  const access = Buffer.from('version: 1\nallow: ["/**"]\n');
   await store.putCreateOnly(redirectKey(redirects.digest), bytes);
   await store.putCreateOnly('code/' + code + '/access.yaml', access);
   await put('refs/live.json', { site_release: site, generation: 1 });
   await put('site-releases/' + site + '.json', { code_release: code, content_release: content, redirects });
   await put('content-releases/' + content + '.json', { entries: { '/today': {} } });
-  await put('code-releases/' + code + '.json', { files: { 'access.yaml': digestBytes(access) } });
+  await put('code-releases/' + code + '.json', record);
   store.log.length = 0;
   return redirects;
 }

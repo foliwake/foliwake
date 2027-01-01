@@ -58,6 +58,17 @@ async function assertRobots({ ask, cache }, text) {
 }
 
 for (const [name, start] of BOTH) {
+  test(`${name} serves robots and the prepared sitemap without reading site.yaml`, async (t) => {
+    const { store, release } = await sitemapSite(t);
+    const { codeRelease } = committed(await release(withSitemap(), { prepared: true }));
+    const from = store.log.length;
+    const origin = await start(t, store);
+    await assertRobots(origin, ROBOTS + NAMED);
+    assert.equal((await origin.ask('/sitemap.xml')).status, 200);
+    assert.equal((await origin.ask('/a')).status, 200);
+    assert.ok(store.log.slice(from).every(([, key]) => key !== codeFileKey(codeRelease, SITE_FILE)));
+  });
+
   test(`${name}: only a page with robots: noindex says so, on GET, HEAD and 304, once it is published`, async (t) => {
     const purged = [];
     const hooks = { beforeCas: (intent) => purged.push(...(intent.invalidation?.urls ?? [])) };

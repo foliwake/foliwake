@@ -1,6 +1,7 @@
 // A restarted preview origin proves code of the release live now, and media of the current preview, from those
 // releases alone; everything else from the walks, as before.
 import '../isolate-ledger.js';
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
@@ -12,13 +13,16 @@ after(() => servers.forEach((server) => server.close()));
 
 const RELEASES = 30;
 const LABEL = branchLabel('main');
-const idOf = (prefix, index) => `${prefix}_${String(index).padStart(32, '0')}`;
+const recordOf = (index) => ({ schema: 'code-release/1', index, files: { 'app.js': `sha256:${'a'.repeat(64)}` } });
+const idOf = (prefix, index) =>
+  prefix === 'cd' ? codeReleaseId(recordOf(index)) : `${prefix}_${String(index).padStart(32, '0')}`;
 const selectionOf = (index) => `sel_${String(index).padStart(32, '0')}`;
 const codeFileOf = (codeId) => `/code/${codeId}/app.js`;
 const PREVIEW_MEDIA = `media/${'e'.repeat(64)}.png`;
 
-function putCodeRelease(put, codeId) {
-  put(`code-releases/${codeId}.json`, { files: { 'app.js': `sha256:${'a'.repeat(64)}` } });
+function putCodeRelease(put, index) {
+  const codeId = idOf('cd', index);
+  put(`code-releases/${codeId}.json`, recordOf(index));
   put(`code/${codeId}/app.js`, 'code');
 }
 
@@ -35,7 +39,7 @@ function putChains(put) {
       code_release: codeId,
       parent,
     });
-    putCodeRelease(put, codeId);
+    putCodeRelease(put, index);
   }
   put(`content-releases/${idOf('cr', 0)}.json`, { entries: {} });
   put(`preview/content-releases/${idOf('cr', 0)}.json`, { entries: { '/page': { media: [PREVIEW_MEDIA] } } });
@@ -53,7 +57,7 @@ function putBranch(put) {
   for (let index = 0; index <= 3; index++) {
     const parent = index > 0 ? selectionOf(index - 1) : null;
     put(`branches/${LABEL}/selections/${selectionOf(index)}.json`, { code_release: idOf('cd', 100 + index), parent });
-    putCodeRelease(put, idOf('cd', 100 + index));
+    putCodeRelease(put, 100 + index);
   }
 }
 
