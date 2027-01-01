@@ -179,7 +179,10 @@ function answersAfter(removeLists, least) {
     const again = run('source', 'sync', '--input', JSON.stringify(requests.sync));
     // The lists are gone: the number comes from `removedCounts`, and the text says since when.
     assert.match(again, new RegExp(`Source content: .*\\(${COUNT} page\\(s\\)\\)`));
-    assert.match(again, /The lists of this sync were removed from the server on \d{4}-\d\d-\d\dT[\d:.]+Z; its counts stay\./);
+    assert.match(
+      again,
+      /The lists of this sync were removed from the server on \d{4}-\d\d-\d\dT[\d:.]+Z; its counts stay\./,
+    );
     const rows = JSON.parse(run('site', 'status', '--site', s.site, '--json')).operations;
     assert.ok(rows.some((row) => row.details_removed_at !== undefined));
     assert.ok(rows.every((row) => row.details_removed_at === removedAt.get(row.operation_id)));
