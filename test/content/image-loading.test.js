@@ -12,12 +12,7 @@ import { buildSite } from '../../dist/content/index.js';
 import { parsePack } from '../../dist/content/pack.js';
 import { mediaSettingProblems, resolveImageLoading } from '../../dist/media/resize.js';
 
-const PACK = parsePack(
-  JSON.stringify({
-    schema: 'foliwake-blocks/1',
-    blocks: { card: { label: { en: 'Card' }, fields: [{ name: 'title', type: 'heading', level: 3 }] } },
-  }),
-).pack;
+const PACK = parsePack(JSON.stringify({ schema: 'foliwake-blocks/1', blocks: { card: { label: { ru: 'Карточка' }, fields: [{ name: 'title', type: 'heading', level: 3 }] } } })).pack;
 
 const temps = [];
 after(async () => {
@@ -39,22 +34,14 @@ async function render(body, { front = 'authoring: blocks-v3\n', ...options } = {
   await picture(cwd, 'short.png', 800, 179);
   await writeFile(path.join(cwd, 'content', 'p.md'), `---\nid: p\npath: /p\ntitle: P\n${front}---\n${body}\n`);
   const built = await buildSite({ cwd, siteBlocks: { pack: PACK }, ...options });
-  assert.deepEqual(
-    built.diagnostics.filter((d) => d.severity === 'error'),
-    [],
-  );
+  assert.deepEqual(built.diagnostics.filter((d) => d.severity === 'error'), []);
   return built.pages[0].body;
 }
 
 // The loading attributes of each <img>, in document order ('' when it has none).
-const loadingOf = (html) =>
-  [...html.matchAll(/<img [^>]*?alt="([^"]*)"([^>]*)>/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+const loadingOf = (html) => [...html.matchAll(/<img [^>]*?alt="([^"]*)"([^>]*)>/g)].map((m) => `${m[1]}:${m[2].trim()}`);
 
-const SECTIONED = [
-  '# Slides\n\n![one](a.png)\n\n![two](a.png)',
-  '## Second\n\n![three](a.png)',
-  '## Third\n\n![four](a.png)',
-].join('\n\n---\n\n');
+const SECTIONED = '# Slides\n\n![one](a.png)\n\n![two](a.png)\n\n---\n\n## Second\n\n![three](a.png)\n\n---\n\n## Third\n\n![four](a.png)';
 
 test('sections: the first section stays eager, the first image gets fetchpriority, the rest are lazy', async () => {
   const body = await render(SECTIONED);
@@ -119,15 +106,9 @@ test('without sections, keep the first image eager and find the lead picture in 
 });
 
 test('a page without sections keeps only its first image eager when it qualifies', async () => {
-  const body = await render('# Plain\n\n![one](a.png)\n\nText.\n\n![two](a.png)\n\n***\n\n![three](a.png)', {
-    front: '',
-  });
+  const body = await render('# Plain\n\n![one](a.png)\n\nText.\n\n![two](a.png)\n\n***\n\n![three](a.png)', { front: '' });
   assert.doesNotMatch(body, /data-section/);
-  assert.deepEqual(loadingOf(body), [
-    'one:fetchpriority="high"',
-    'two:loading="lazy" decoding="async"',
-    'three:loading="lazy" decoding="async"',
-  ]);
+  assert.deepEqual(loadingOf(body), ['one:fetchpriority="high"', 'two:loading="lazy" decoding="async"', 'three:loading="lazy" decoding="async"']);
 });
 
 test('`eager` renders no loading attribute; `lazy` is the default and is deterministic', async () => {

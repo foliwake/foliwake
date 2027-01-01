@@ -22,6 +22,8 @@ const result = z.object({
   live: siteReleaseId.nullable(),
   preview: siteReleaseId.nullable(),
   rows: z.array(z.union([rowSchema, changeSchema])),
+  // Rows or changes that the access rules keep out of this list, before any search. Never an address.
+  withheld: z.number(),
   ...totals,
 });
 
@@ -44,6 +46,7 @@ export const list = procedure
       const live = channel === 'preview' ? null : await left?.load();
       const preview = channel === 'live' ? null : await right?.load();
       const { entry, add } = visibleRows();
+      let withheld = 0;
       const facts: CodeFacts[] = [];
       if (live) facts.push(await readCodeFacts(store, live.sr.code_release));
       const sharedCode = channel === 'changes' && live?.sr.code_release === preview?.sr.code_release;
@@ -54,17 +57,20 @@ export const list = procedure
       const inspect = coverageFor(access, site.privateValues);
       if (channel !== 'changes') {
         const release = channel === 'live' ? live : preview;
-        if (!release) return { ...entry, summary: null };
+        if (!release) return { ...entry, summary: { withheld } };
         const prefix = channel === 'live' ? '' : PREVIEW_PREFIX;
         const table = await readReleaseRedirects(store, prefix, release.sr);
         const inspected = await inspect(table?.rules, release.cr.entries, facts[0], release.sr.content_release);
         for (const rule of inspected.values()) {
           await access.pause();
-          if (!(await access.visible(rule))) continue;
+          if (!(await access.visible(rule))) {
+            withheld++;
+            continue;
+          }
           const row = rowOf(rule, scrub);
           if (matches(row)) add(row);
         }
-        return { ...entry, summary: null };
+        return { ...entry, summary: { withheld } };
       }
       const before = live && (await readReleaseRedirects(store, '', live.sr));
       const after = preview && (await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr));
@@ -78,10 +84,11 @@ export const list = procedure
       for (const change of differences(old, next)) {
         await access.pause();
         const row = await showChange(change, access, scrub);
+        if (row.withheld) withheld++;
         if (matches(row.before) || matches(row.after)) add(row);
       }
-      return { ...entry, summary: null };
+      return { ...entry, summary: { withheld } };
     });
     const { page, ...counts } = windowOf(items, input, pin);
-    return { ...ids, ...counts, rows: page };
+    return { ...ids, ...counts, rows: page, withheld: items.summary.withheld };
   });

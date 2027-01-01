@@ -25,18 +25,19 @@ interface VariantWork {
 
 interface Candidate {
   width: number;
+  pixels: number;
   artifact: MediaArtifact;
 }
 
-/** Candidates arrive in ascending width. A skipped file must never become the next comparison. */
-function lighterWidths(candidates: Candidate[]): Candidate[] {
+/** Drop a width only when the next offer saves or ties on bytes and costs at most four times the pixels. */
+function offeredWidths(candidates: Candidate[]): Candidate[] {
   const kept: Candidate[] = [];
-  let limit = Infinity;
   for (const candidate of candidates.toReversed()) {
-    const size = candidate.artifact.bytes.byteLength;
-    if (size >= limit) continue;
+    const next = kept.at(-1);
+    if (next && next.artifact.bytes.length <= candidate.artifact.bytes.length && next.pixels <= 4 * candidate.pixels) {
+      continue;
+    }
     kept.push(candidate);
-    limit = size;
   }
   return kept.reverse();
 }
@@ -66,10 +67,12 @@ async function variantsOf(
     count(variant.cached ? 'media.variants.cached' : 'media.variants.encoded');
     count('media.variants.bytes', variant.bytes.byteLength);
     const key = `media/${variant.sha256}${source.ext}`;
-    candidates.push({ width, artifact: { key, bytes: variant.bytes, contentType: source.contentType } });
+    const height = Math.max(1, Math.round((source.height * width) / source.width));
+    const artifact = { key, bytes: variant.bytes, contentType: source.contentType };
+    candidates.push({ width, pixels: width * height, artifact });
   }
   const srcset: ImageVariant[] = [];
-  for (const { width, artifact } of lighterWidths(candidates)) {
+  for (const { width, artifact } of offeredWidths(candidates)) {
     if (!artifacts.has(artifact.key)) artifacts.set(artifact.key, artifact);
     srcset.push({ width, url: `/${artifact.key}` });
   }

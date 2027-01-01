@@ -80,8 +80,10 @@ The optional local Varnish cache runs with `pnpm cache:up -- --config <file>` an
 ### Picture sizes and loading
 
 By default, Foliwake saves a fresh copy at the picture's own width. It tries 480, 960 and 1600 px where smaller
-and keeps each size only if it saves bytes over the next larger size offered. For example, a 960 px copy may cost
-more than the 1440 px copy. In that case the browser can choose 1440 px instead. A GIF keeps just its own size.
+and skips a size if the next larger one offered takes no more bytes and has at most four times as many pixels.
+For example, a 960 px copy may cost more bytes than the 1440 px copy. In that case the browser can use 1440 px
+instead. The pixel limit keeps a small screen from having to decode a much larger picture just to save a few
+bytes. A GIF keeps just its own size.
 `foliwake dev` makes sizes on demand, so use a preview to check which sizes will go live.
 
 With an image CDN, choose **Resized by a CDN** under Settings › Images or set

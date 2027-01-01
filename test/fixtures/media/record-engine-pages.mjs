@@ -13,8 +13,5 @@ import { engineScenario } from './engine-pages-scenario.js';
 
 if (!process.argv[2]) throw new Error('usage: record-engine-pages.mjs <built engine tree>');
 const recorded = await engineScenario(path.resolve(process.argv[2]));
-await writeFile(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), 'engine-pages.json'),
-  `${JSON.stringify(recorded, null, 1)}\n`,
-);
+await writeFile(path.join(path.dirname(fileURLToPath(import.meta.url)), 'engine-pages.json'), `${JSON.stringify(recorded, null, 1)}\n`);
 process.exit(0);

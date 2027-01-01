@@ -36,8 +36,7 @@ try {
   const described = {};
   for (const name of images.keys()) described[name] = await media.describe(name);
   const out = path.join(path.dirname(fileURLToPath(import.meta.url)), 'main-variants.json');
-  const recorded = { platform: `${process.platform}-${process.arch}`, versions, sources, described };
-  await writeFile(out, `${JSON.stringify(recorded, null, 1)}\n`);
+  await writeFile(out, `${JSON.stringify({ platform: `${process.platform}-${process.arch}`, versions, sources, described }, null, 1)}\n`);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

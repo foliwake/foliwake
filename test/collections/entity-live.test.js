@@ -52,13 +52,14 @@ test('a mapping change and an unrelated row edit: the old binding is kept and pu
 test('without pending code, changed HTML under equal source and bindings is refused', T, async () => {
   const site = await entitySite({ pages: { history: `${QLD}\n\n![A map](map.png)` } });
   try {
-    const png = { create: { width: 40, height: 20, channels: 3, background: { r: 1, g: 2, b: 3 } } };
+    const png = { create: { width: 480, height: 180, channels: 3, background: { r: 1, g: 2, b: 3 } } };
     await site.workspace.write('content/map.png', await sharp(png).png().toBuffer());
     const reviewed = await previewed(site);
     const entry = await site.preview('history');
     await site.reopen({ imageLoading: 'eager' }); // the same source and tables; other HTML
     const refused = await publishReviewed(site, ['history'], reviewed);
     assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
+    assert.match(refused.message, /Its source did not change.*built differently.*Review the preview again/);
     assert.equal(await site.live('history'), null);
     await site.reopen({});
     done(await publishReviewed(site, ['history'], reviewed));
