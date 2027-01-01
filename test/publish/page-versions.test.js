@@ -128,7 +128,10 @@ test('the last closed block taken out leaves an ordinary page; a rollback closes
   assert.equal(Object.hasOwn(open, 'full'), false);
   assert.ok(!canonicalJson(open).includes(closed.full.body));
   done(await site.publisher.rollback({ to: before }));
-  assert.deepEqual(await entryOf(site), closed);
+  const again = await entryOf(site);
+  assert.deepEqual(again, closed);
+  assert.match(await html(site, again.full.body), /SecretOne/, 'the text itself is back');
+  assert.doesNotMatch(await html(site, again.body), /SecretOne/);
 });
 
 test('no public or preview address, index, sitemap or code file has a closed phrase', async (t) => {
@@ -138,22 +141,45 @@ test('no public or preview address, index, sitemap or code file has a closed phr
   await reviewed(site, await preview(site));
   const { sr } = await live(store);
   const code = Object.keys((await readJson(store, `code-releases/${sr.code_release}.json`)).files);
-  const routes = ['/quiz', '/quiz.plain.html', '/quiz.md', '/quizzes.json', '/sitemap.xml', '/nowhere'];
-  const files = code.map((file) => `/code/${sr.code_release}/${file}`);
-  const answered = { live: 0, preview: 0 };
-  for (const options of [{ channel: 'live' }, { channel: 'preview', liveUrl: null }]) {
+  // Each address with its status on live and on preview, and what shows that it answered with the page.
+  const ROUTES = [
+    ['/quiz', 200, 200, /Members see why/],
+    ['/quiz.plain.html', 200, 200, /Members see why/],
+    ['/quiz.md', 404, 404, /^/],
+    ['/quizzes.json', 200, 200, /"Camera quiz"/],
+    ['/sitemap.xml', 200, 404, /^<\?xml|Not found/],
+    ['/nowhere', 404, 404, /Not found/],
+  ];
+  const isServed = (file) => !file.startsWith('site.yaml');
+  const files = code.map((file) => [
+    `/code/${sr.code_release}/${file}`,
+    ...Array(2).fill(isServed(file) ? 200 : 404),
+    /^/,
+  ]);
+  assert.ok(files.length > 5);
+  const liveUrl = 'https://club.example.com';
+  for (const [at, options] of [
+    { channel: 'live', liveUrl },
+    { channel: 'preview', liveUrl: null },
+  ].entries()) {
     const { ask } = await nodeOrigin(t, store, options);
-    for (const route of [...routes, ...files]) {
+    for (const [route, ...expected] of [...ROUTES, ...files]) {
       for (const method of ['GET', 'HEAD']) {
         const { status, text, headers } = await ask(route, { method });
+        const label = `${options.channel} ${method} ${route}`;
+        assert.equal(status, expected[at], label);
+        if (method === 'GET') assert.match(text, expected[2], label);
         const said = `${text}\n${JSON.stringify([...headers])}`;
-        for (const secret of SECRETS) assert.ok(!said.includes(secret), `${options.channel} ${route}: ${secret}`);
-        if (status === 200) answered[options.channel] += 1;
+        for (const secret of SECRETS) assert.ok(!said.includes(secret), `${label}: ${secret}`);
       }
     }
-    assert.match((await ask('/quiz')).text, /Members see why/);
   }
-  assert.ok(answered.live > 10 && answered.preview > 10, JSON.stringify(answered));
+  // The sitemap names its parts, and a part has the page.
+  const { ask } = await nodeOrigin(t, store, { channel: 'live', liveUrl });
+  const named = [...(await ask('/sitemap.xml')).text.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, at]) => new URL(at));
+  const parts = await Promise.all(named.map(async ({ pathname }) => (await ask(pathname)).text));
+  assert.match(parts.join('\n'), /<loc>https:\/\/club\.example\.com\/quiz<\/loc>/);
+  for (const secret of SECRETS) assert.ok(!parts.join('\n').includes(secret), secret);
   // What a release record says of the page is public too.
   const record = (await store.get(`content-releases/${sr.content_release}.json`)).body.toString('utf8');
   for (const secret of SECRETS) assert.ok(!record.includes(secret), secret);
@@ -264,7 +290,7 @@ test('code without the right that goes live meanwhile stops the publication', as
   assert.equal(await entryOf(site), undefined);
 });
 
-test('a sync and the list of changes compile a closed page with the right of live code', async (t) => {
+test('the list of changes compiles a closed page with the right of live code', async (t) => {
   const site = await clubSite(t);
   const { ws, store } = site;
   assert.deepEqual((await readLiveSiteBlocks(store)).readers, { right: CLUB });

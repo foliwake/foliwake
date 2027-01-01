@@ -15,8 +15,8 @@ import { blockMarkerOf, sourceOf } from './site-blocks.js';
 const LINE_BREAK = /\r\n|\n|\r/;
 const MARK = /^\{access=(!?)([^{}!\s]+)\}$/;
 const NAME = /^:+[ \t]*([a-z][a-z0-9-]*)/;
-/** What a mark begins with on every site. */
-const RESERVED = /\{access/;
+/** A mark on every site: a last word that begins with `{access`, or one glued to the block's name. */
+const RESERVED = /[ \t]\{access\S*[ \t]*$|^:+[ \t]*[a-z][a-z0-9-]*\{access/;
 /** On a site with `readers`: any brace, and a mark without its braces. */
 const LIKE_MARK = /\{|\baccess[ \t]*=/i;
 const ACCESS_KEY = /^[ \t]*access[ \t]*:/m;
@@ -59,13 +59,15 @@ function literalLines(tree: Root): Set<number> {
 
 /** The lines that begin with `:::` and have such a sign, except where the page shows them as text. */
 function markLines(tree: Root, text: string, sign: RegExp): MarkLine[] {
-  if (!sign.test(text)) return [];
-  const literal = literalLines(tree);
-  return text.split(LINE_BREAK).flatMap((source, index) => {
-    const marker = literal.has(index + 1) ? null : markerTextOf(source);
+  if (!/\{|access/i.test(text)) return [];
+  const found = text.split(LINE_BREAK).flatMap((source, index) => {
+    const marker = markerTextOf(source);
     if (marker === null || !sign.test(marker.text)) return [];
     return [{ text: marker.text, position: { line: index + 1, column: marker.column } }];
   });
+  if (found.length === 0) return [];
+  const literal = literalLines(tree);
+  return found.filter(({ position }) => !literal.has(position.line));
 }
 
 /** The lines of a page with a mark, for whoever cannot carry one. */

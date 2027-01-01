@@ -245,6 +245,8 @@ export function verifiedCodeSettings(
   try {
     const minReader = requiredSettingsReader(record, supported);
     const settings = Object.hasOwn(record, 'site_settings') ? decode(record.site_settings) : null;
+    // A lower level would let a reader answer that does not know closed blocks.
+    requireField(!settings?.readers || minReader >= READERS_LEVEL, 'min_reader');
     return { record, settings, minReader };
   } catch (error) {
     if (error instanceof UnsupportedReader) throw invalid(error.message, 'unsupported');

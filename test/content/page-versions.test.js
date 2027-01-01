@@ -2,7 +2,8 @@
 // closed, and the whole body for the holders of the right. Marks that are refused: test/content/access-marks.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import fsPromises, { writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -11,6 +12,7 @@ import sharp from 'sharp';
 import { buildSite } from '../../dist/content/index.js';
 import { pageCacheIn } from '../../dist/content/page-cache.js';
 import { digestBytes } from '../../dist/shared/canonical.js';
+import { pageMapperOf } from '../../dist/sources/mappings.js';
 import { CLUB_PACK, READERS, V3, block, compiled, found, withPage } from './closed-blocks-pack.js';
 
 const closed = (...content) => block(':::explanation {access=club.read}', ...content);
@@ -213,31 +215,134 @@ test('a page with closed blocks takes nothing of the media catalog, data files o
   }
 });
 
-test('the file is read once, and the page cache keeps both bodies until a closed picture changes', async () => {
+test('a link to a place that only one version has is told, with the two ways out', async () => {
+  const links = 'See [why](#why), [the answers](/p#answers), [again][w], [the quiz](#quiz) and [nothing](#gone).';
+  const text = [
+    `${links}\n\n[w]: #why`,
+    block(':::note', '### Quiz {#quiz}', 'A.'),
+    closed('### Why {#why}', 'More light.'),
+    invite('Join.'),
+    '---',
+    metadata('id: answers'),
+    closed('B.'),
+  ].join('\n\n');
+  const page = await versions(text);
+  const told = page.diagnostics.filter(({ code }) => code === 'ACCESS_LINK_LOST');
+  assert.deepEqual(
+    told.map(({ severity, message }) => [severity, /`([^`]*)`/.exec(message)[1]]),
+    [
+      ['warning', '#why'],
+      ['warning', '/p#answers'],
+      ['warning', '#why'],
+    ],
+  );
+  assert.deepEqual(found(page).slice(0, 2), ['ACCESS_LINK_LOST @1:5', 'ACCESS_LINK_LOST @1:18']);
+  assert.match(told[0].message, /readers without `club\.read`/);
+  assert.match(told[0].fix, /Move the anchor `why`.*or take the link out/);
+  assert.match(page.body, /<a href="#why">why<\/a>/, 'nothing is rewritten');
+});
+
+test('a link to a place in an invitation is told for the readers who do not get it', async () => {
+  const marked = block(':::note {access=!club.read}', '### Join {#join}', 'How to join.');
+  const page = await versions([marked, closed('A.'), 'See [how](#join).'].join('\n\n'));
+  const [told] = page.diagnostics.filter(({ code }) => code === 'ACCESS_LINK_LOST');
+  assert.match(told.message, /readers with `club\.read`/);
+  const open = await versions([closed('A.'), block(':::note', '### Here {#here}', 'B.'), '[x](#here)'].join('\n\n'));
+  assert.deepEqual(found(open), []);
+});
+
+/** Counts how often `file` is read while `run` works. */
+async function readsOf(file, run) {
+  const { readFile } = fsPromises;
+  let reads = 0;
+  fsPromises.readFile = (name, ...rest) => {
+    if (name === file) reads += 1;
+    return readFile(name, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    return { result: await run(), reads };
+  } finally {
+    fsPromises.readFile = readFile;
+    syncBuiltinESMExports();
+  }
+}
+
+test('both versions come from one reading of the file', async () => {
+  await withPage(closed('Secret.'), {}, async (cwd) => {
+    const file = path.join(cwd, 'content', 'p.md');
+    const build = (options) => buildSite({ cwd, siteBlocks: { pack: CLUB_PACK }, readers: READERS, ...options });
+    const { result, reads } = await readsOf(file, () => build({}));
+    assert.match(result.pages[0].full.body, /Secret\./);
+    assert.equal(reads, 1);
+    // A cache that is told the digest of the file, as a sync and a publication tell it, reads it once too.
+    const pageCache = pageCacheIn(path.join(cwd, 'state'), 'test', {}, { digestOf: () => undefined });
+    assert.ok(pageCache, 'the built engine has a build id');
+    const digest = digestBytes(await fsPromises.readFile(file));
+    const missed = await readsOf(file, () => build({ pageCache, digestOf: () => digest }));
+    assert.deepEqual([missed.reads, missed.result.pages[0].full.right], [1, 'club.read']);
+    const hit = await readsOf(file, () => build({ pageCache, digestOf: () => digest }));
+    assert.equal(hit.reads, 0, 'the second build has the page from the cache');
+    assert.deepEqual(hit.result, missed.result);
+  });
+});
+
+/** Every entry of the page cache below `stateDir`, changed by `edit`; how many there are. */
+async function editCached(stateDir, edit) {
+  const dir = path.join(stateDir, 'cache', 'pages');
+  const files = (await fsPromises.readdir(dir, { recursive: true })).filter((name) => name.endsWith('.json'));
+  for (const name of files) {
+    const entry = JSON.parse(await fsPromises.readFile(path.join(dir, name), 'utf8'));
+    edit(entry.page.result);
+    await writeFile(path.join(dir, name), JSON.stringify(entry));
+  }
+  return files.length;
+}
+
+test('the page cache keeps both bodies, until a closed picture changes', async () => {
   const files = { 'hidden.png': await png(200) };
   await withPage(closed('Secret.', '![Hidden](hidden.png)'), { files }, async (cwd) => {
     const digests = new Map([['hidden.png', digestBytes(files['hidden.png'])]]);
-    const cache = pageCacheIn(path.join(cwd, 'state'), 'test', {}, { digestOf: (file) => digests.get(file) });
+    const stateDir = path.join(cwd, 'state');
+    const cache = pageCacheIn(stateDir, 'test', {}, { digestOf: (file) => digests.get(file) });
+    assert.ok(cache, 'the built engine has a build id');
     const build = () => buildSite({ cwd, siteBlocks: { pack: CLUB_PACK }, readers: READERS, pageCache: cache });
     const [first] = (await build()).pages;
     assert.match(first.full.body, /Secret\./);
+    assert.deepEqual((await build()).pages[0], first);
 
-    const file = path.join(cwd, 'content', 'p.md');
-    const again = (await build()).pages[0];
-    assert.deepEqual(again, first);
+    const edited = await editCached(stateDir, (result) => Object.assign(result.full, { body: 'from the cache' }));
+    assert.equal(edited, 1);
+    assert.equal((await build()).pages[0].full.body, 'from the cache');
 
     const wider = await png(200, 6);
     await writeFile(path.join(cwd, 'content', 'hidden.png'), wider);
     digests.set('hidden.png', digestBytes(wider));
     const [changed] = (await build()).pages;
+    assert.match(changed.full.body, /Secret\./);
     assert.notEqual(changed.full.body, first.full.body);
     assert.equal(changed.body, first.body);
+  });
+});
 
-    // Both versions come from the one reading that is given for the file, whatever the file has become.
-    const text = `---\nid: p\npath: /p\ntitle: P\n${V3}---\n# T\n\nGiven.\n\n${closed('Given too.')}\n`;
-    const reading = new Map([[file, { text }]]);
-    const [given] = (await buildSite({ cwd, siteBlocks: { pack: CLUB_PACK }, readers: READERS, reading })).pages;
-    assert.match(given.body, /Given\./);
-    assert.match(given.full.body, /Given too\./);
+test('a page that gets its path from the mapping of its source has both bodies', async () => {
+  const body = `${closed('### Why {#why}', 'More light.')}\n\nSee [why](/lessons/mapped#why).`;
+  await withPage(body, {}, async (cwd) => {
+    await writeFile(path.join(cwd, 'content', 'mapped.md'), `---\nid: m\ntitle: M\n${V3}---\n# M\n\n${body}\n`);
+    const rules = [
+      { match: 'p.md', ignore: true },
+      { match: '{name}.md', path: '/lessons/{name}', metadata: { topic: '{name}' } },
+    ];
+    const mapper = pageMapperOf([{ prefix: '', source: 'content', rules }]);
+    const { pages } = await buildSite({ cwd, siteBlocks: { pack: CLUB_PACK }, readers: READERS, mapper });
+    const [page] = pages.filter(({ id }) => id === 'm');
+    assert.equal(page.path, '/lessons/mapped');
+    assert.deepEqual(page.fields, { topic: 'mapped' });
+    assert.doesNotMatch(page.body, /More light/);
+    assert.match(page.full.body, /More light/);
+    assert.ok(
+      page.diagnostics.some(({ code }) => code === 'ACCESS_LINK_LOST'),
+      'its own path is the mapped one',
+    );
   });
 });

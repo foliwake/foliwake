@@ -140,7 +140,7 @@ describe('a stop is seen inside one entry, also in the work before anything of i
 });
 
 describe('the walks themselves', async () => {
-  const { publicObjects } = await import('../../dist/inspect/entry-objects.js');
+  const { storedObjects } = await import('../../dist/inspect/entry-objects.js');
   const { renderingOf } = await import('../../dist/inspect/entry-rendering.js');
   const { sortedMembers } = await import('../../dist/inspect/record-members.js');
 
@@ -152,7 +152,7 @@ describe('the walks themselves', async () => {
 
   test('twice the record is at most twice the units', () => {
     for (const shape of Object.keys(SHAPES).filter((one) => one !== 'fields of its own')) {
-      const [one, two] = [2000, 4000].map((n) => unitsOf(publicObjects(bigPage('big', shape, n), 'live')));
+      const [one, two] = [2000, 4000].map((n) => unitsOf(storedObjects(bigPage('big', shape, n), 'live')));
       assert.ok(one >= 1000, `${shape}: ${one} units say how much was walked`);
       assert.ok(two <= one * 2.1, `${shape}: ${one} units, then ${two}`);
     }
