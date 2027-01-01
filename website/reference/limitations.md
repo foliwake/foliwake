@@ -173,6 +173,37 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - An author can give an element any ID (`{#id}`), also one that your script looks for. Site code must not trust IDs.
 - Foliwake renders plain JavaScript and CSS. It runs no React components on the server and no bundler.
 
+### Blocks for members only {#closed-blocks}
+
+[Closed blocks](/guide/closed-blocks) are for Foliwake's own server (`foliwake server`, the Docker image).
+
+- **Pictures of closed blocks open for whoever has their address.** Only the text of a block is closed. Show nothing in
+  such a picture that a guest must not see.
+- **A member can read a closed block before opening it**, in the source of the page. It is no exam with hidden answers.
+- **A copy of a page from before its first closed block can stay in a cache that Foliwake does not know**, such as a CDN
+  in front of your server. Clear it yourself after the publication.
+- Only blocks can be closed: no whole page, no section, and no page that is the header or footer of others.
+- A site has one right. Two memberships with different content are not possible.
+- They work on `blocks-v3` pages in Markdown. A Google Docs document, Drupal and components in YAML cannot have them, and
+  the page review in Drupal refuses a page that does.
+- A page with closed blocks cannot use files of the [media catalog](/guide/media), data files, collections or reference
+  links (`ACCESS_UNSUPPORTED`). Take pictures from the content folder, or put the closed blocks on another page.
+- `foliwake dev` on your own files, the author extension and website history show the public version only. Look at a
+  preview with its password for the full one; `foliwake dev --remote preview` shows that too.
+- The Cloudflare Worker and other listeners with a shared cache refuse code with `readers`. `foliwake serve` has no
+  provider, so everybody gets the public version there.
+- A provider cannot send a reader to a sign-in page or set a cookie: link to your own sign-in from an invitation. Changing
+  the module needs a restart.
+- An app that embeds your pages gets the public version, unless it sends the reader's own cookie on. Then it must not
+  cache the answer.
+- Your provider is asked for each request of such a page. While it does not answer, the page waits up to 2 seconds.
+- In a synced source, marks that come before the code with `readers`, or before code with another right, stop the sync of
+  the whole source. Sync with the new code: [use another right](/guide/closed-blocks#change-right).
+- `foliwake page check` does not notice a closed page that is a header or footer. The preview refuses it.
+- A link to a place of the same page that only one version has gets a warning (`ACCESS_LINK_LOST`). A link from another
+  page is not checked for the place it names.
+- The names of a page's blocks are public, because the page loads their styles.
+
 ## Content sources {#sources}
 
 - **Check a new address of a source before you save it.** The first request already sends the source's credential there;

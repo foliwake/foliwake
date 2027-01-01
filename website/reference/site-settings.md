@@ -55,6 +55,7 @@ sitemap: true
 | `head.siteName` | none | The site's name in link previews (`og:site_name`): one line of at most 100 characters. |
 | `head.image` | none | The link preview image of a page without its own `image`: a `.png`, `.jpg` or `.jpeg` file of the site code. |
 | `sitemap` | none | `true`: a [sitemap](/guide/sitemap) of the pages that anybody may read, at `/sitemap.xml`. `target` names another path: it ends in `.xml`, is lower case, has at most 194 characters and is outside the reserved prefixes. It needs the site's `liveUrl`. |
+| `readers.right` | none | The one right that blocks of the site can be closed with, such as `club.read`: see [blocks for members only](/guide/closed-blocks). Lower-case words with dots, at most 64 characters. Code with it needs `foliwake server`; a Cloudflare Worker refuses it. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
 The site check and code preparation reject unknown keys in the source file. Preparation saves the checked
