@@ -11,7 +11,8 @@ import { withLeftOutLines } from './language-lines.js';
 export { withLeftOutLines };
 import { type PreviewChanges, mergeChanges } from './preview-changes.js';
 import { abortableStore } from './checks.js';
-import { type Channel, channel, sameEntry } from './release.js';
+import { sameEntry } from './release-entry.js';
+import { type Channel, channel } from './release.js';
 
 type Entries = Channel['entries'];
 

@@ -4,7 +4,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
-import { channel, sameEntry } from '../../dist/admin/release.js';
+import { sameEntry } from '../../dist/admin/release-entry.js';
+import { channel } from '../../dist/admin/release.js';
 import { readSide } from '../../dist/core/pages/release-sides.js';
 import { HistoryService } from '../../dist/history/origin.js';
 import { storedObjects, readEntry } from '../../dist/inspect/entry-objects.js';
