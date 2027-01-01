@@ -181,7 +181,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   such a picture that a guest must not see.
 - **A member can read a closed block before opening it**, in the source of the page. It is no exam with hidden answers.
 - **A copy of a page from before its first closed block can stay in a cache that Foliwake does not know**, such as a CDN
-  in front of your server. Clear it yourself after the publication.
+  in front of your server. Clear it yourself after the publication. In a cache that Foliwake clears, the copy is gone when
+  the purge of the publication is done.
+- **A rollback to a release from before the marks opens the old text again**, without a question.
+- On a site with `readers` the text of a page cannot hold a mark as it is: write `\{access=…}`, inline code or a closed
+  code fence. In a Google Docs document a line with a mark is refused; only a lesson of a
+  Drive folder can show one, in a monospaced font.
 - Only blocks can be closed: no whole page, no section, and no page that is the header or footer of others.
 - A site has one right. Two memberships with different content are not possible.
 - They work on `blocks-v3` pages in Markdown. A Google Docs document, Drupal and components in YAML cannot have them, and
@@ -196,7 +201,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   the module needs a restart.
 - An app that embeds your pages gets the public version, unless it sends the reader's own cookie on. Then it must not
   cache the answer.
-- Your provider is asked for each request of such a page. While it does not answer, the page waits up to 2 seconds.
+- Your provider is asked for each request of such a page. While it does not answer, the page waits up to 2 seconds. At
+  most 500 requests wait at once; any more get the public version.
+- The right is checked for the last time when the body has been read. One that ends after that does not stop the answer.
 - In a synced source, marks that come before the code with `readers`, or before code with another right, stop the sync of
   the whole source. Sync with the new code: [use another right](/guide/closed-blocks#change-right).
 - `foliwake page check` does not notice a closed page that is a header or footer. The preview refuses it.

@@ -79,6 +79,7 @@ Things to know:
 
 - The module is trusted code. It runs inside the server and can see whatever the server sees.
 - Take the rights from your own records, never from something a browser can write, such as a role in a cookie.
+- At most 500 requests wait for it at once. Any more get the public page, and the log says so once.
 - It only decides. Your sign-in page sets the cookie, on the host of the site.
 - The server reads the module when it starts, and does not start when it cannot use it. Restart it after a change.
 - When an answer cannot be used, the log of the server says so, with the page and the reason:
@@ -94,8 +95,8 @@ readers:
   right: club.read
 ```
 
-Commit it and release this code before you mark the first block. A site has one right; its name is yours to choose: lower-case words
-with dots, at most 64 characters.
+Commit it and release this code before you mark the first block. A site has one right; its name is yours to choose:
+lower-case words with dots, at most 64 characters.
 
 ### 3. Mark the blocks {#marks}
 
@@ -107,8 +108,20 @@ on pages with `authoring: blocks-v3`.
 | `{access=club.read}` | readers with the right |
 | `{access=!club.read}` | everybody else, for an invitation that members do not need |
 
-A mark that cannot be understood stops the page, in a preview too. Otherwise a typing error would publish the block for
-everybody. The error shows the line as it should be. To show such a line as text, begin it with `\:::`.
+A mark that closes nothing stops the page, in a preview too. Otherwise a typing error would publish the block for
+everybody. On a site with `readers` this holds for a mark anywhere in the source: in a sentence, on a heading or a list
+item, in a line that is indented, or below a code fence that was never closed. It also holds for what only looks like a
+mark, such as `access:club.read` behind the name of a block, or a letter of another alphabet. The error shows the place
+and the line as it should be.
+
+To write about a mark, as this page does, show it as text in one of these ways:
+
+- with a backslash before the brace: `\{access=club.read}`; a whole line also needs one before its colons, `\:::note`;
+- in `inline code`;
+- in a code fence with its closing line. One fence without an end on the page takes this away from all of them.
+
+The name of the right alone is an ordinary word in your text. Behind the name of a block it is refused, so do not give
+the right the name of a variant or an argument of your blocks.
 
 A word that begins with `{access` at the end of an opening line is reserved on every site, also without `readers`.
 
@@ -122,6 +135,11 @@ change in a closed block before you publish it.
 
 Publishing and rolling back always move both versions and the right together. A membership that begins or ends needs no
 publication.
+
+::: warning A rollback opens what was open
+A release from before you closed a block has its text for everybody. Going back to that release publishes the text again,
+without a question. Close the block in the pages you go back to, or publish a correction instead of a rollback.
+:::
 
 ## Blocks that open on a click {#disclosure}
 
@@ -179,5 +197,8 @@ Live answers with two versions are `Cache-Control: private, no-store`, for guest
 Varnish and other proxies that follow these headers keep no copy. All other pages are cached as before, and your provider
 is never asked for them.
 
-When you close a block of a page that is live already, publishing clears the copies in the caches that Foliwake knows.
-Clear any other cache yourself.
+When you close a block of a page that is live already, its old public copy stays in a cache until the publication has
+cleared it there. Foliwake clears the page and its `.plain.html` in the caches you connected to the site (Varnish,
+Cloudflare), right after the release went live; for that moment, or while a cache cannot be reached, it can still answer
+with the old page. It does not reach browsers that hold a copy, search engines, or any cache that it does not know: clear
+those yourself, and treat a text that was public as known.
