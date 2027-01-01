@@ -118,6 +118,12 @@ test('without `readers` every other word keeps its meaning; `{access…}` at the
   assert.deepEqual(found(other), []);
   assert.match(other.body, /data-argument="\{scene=a\}"/);
   await refused(block(':::anything {accessory}', 'Text.'), 'ACCESS_NOT_CONFIGURED', '1:1', { readers: null });
+  // Only a word that begins with it: an argument that has it inside is the word it always was.
+  const inside = await compiled(block(':::anything scene{accessory}', 'Text.'), { readers: null });
+  assert.deepEqual(found(inside), []);
+  assert.match(inside.body, /data-argument="scene\{accessory\}"/);
+  // With `readers` nothing that looks like a mark passes as a word.
+  await refused(block(':::anything scene{accessory}', 'Text.'), 'ACCESS_MARK_INVALID', '1:1');
 });
 
 test('only blocks of blocks-v3 pages are closed', async () => {
@@ -181,4 +187,6 @@ test('a page with a mark does not move to Google Docs, and a block there takes n
   assert.equal(errors.length, 2);
   assert.match(errors[0].fix, /keep the page in Markdown/);
   assert.equal(variantOf(ctx, definition, 'shore', {}), 'shore');
+  assert.equal(variantOf(ctx, definition, 'scene{accessory}', {}), 'scene{accessory}');
+  assert.equal(errors.length, 2);
 });
