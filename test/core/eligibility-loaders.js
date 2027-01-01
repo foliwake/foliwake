@@ -2,7 +2,8 @@
 // §18.4). Each exception matches exactly one call, by its file and its specifier expression, and states why it
 // loads by a computed name and what it may load. The restriction is enforced by the loader before it imports
 // anything, and checked here by running it, or, for a fixed name, by resolving the one literal the call's
-// identifier is bound to. None of them can reach `packages/eligibility`. A new computed import anywhere fails.
+// identifier is bound to. None of them can reach `packages/eligibility`, except that the operator of a server names
+// the readers module, and what it is stays with the operator. A new computed import anywhere fails.
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -33,6 +34,12 @@ export const COMPUTED_IMPORT_EXCEPTIONS = [
     expression: 'pathToFileURL(target.entry).href',
     why: 'a content-source plugin package named in the plugin registry',
     restriction: { kind: 'plugin-entry' },
+  },
+  {
+    file: 'src/server/one-port/readers.ts',
+    expression: 'pathToFileURL(file).href',
+    why: "the operator's own readers module: a file named by FOLIWAKE_READERS, loaded once when the server starts",
+    restriction: { kind: 'operator-file' },
   },
   fixedConnector('src/sources/art-pull.ts', '@foliwake/git-markdown/art-tree', 'the art tree of git-markdown'),
   fixedConnector(
@@ -93,7 +100,21 @@ async function checkPluginEntry() {
   }
 }
 
-const RESTRICTIONS = { 'engine-dist': checkEngineDist, 'plugin-entry': checkPluginEntry };
+/** Only the operator's setting names the file, by its absolute path; nothing is loaded without the setting. */
+async function checkOperatorFile() {
+  const { serverSettings } = await import('../../dist/server/one-port/settings.js');
+  const { loadReaders } = await import('../../dist/server/one-port/readers.js');
+  for (const name of ['@foliwake/eligibility', './provider.mjs', 'file:///provider.mjs', 'data:text/javascript,']) {
+    assert.throws(() => serverSettings({ FOLIWAKE_READERS: name }), /must be the absolute path/, name);
+  }
+  assert.equal((await loadReaders(serverSettings({}).readersFile))('a-site'), null);
+}
+
+const RESTRICTIONS = {
+  'engine-dist': checkEngineDist,
+  'plugin-entry': checkPluginEntry,
+  'operator-file': checkOperatorFile,
+};
 
 /** Checks what an exception can load: the one call it matched, and its loader's refusals. */
 export async function checkExceptionTarget(exception, matched) {
