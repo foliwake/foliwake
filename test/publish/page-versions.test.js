@@ -160,7 +160,7 @@ test('no public or preview address, index, sitemap or code file has a closed phr
   const ROUTES = [
     ['/quiz', 200, 200, /Members see why/],
     ['/quiz.plain.html', 200, 200, /Members see why/],
-    ['/quiz.md', 404, 404, /Not found|served by a preview with a password only/],
+    ['/quiz.md', 404, 404, /Not found|so its Markdown is /],
     ['/quizzes.json', 200, 200, /"Camera quiz"/],
     ['/sitemap.xml', 200, 404, /^<\?xml|Not found/],
     ['/nowhere', 404, 404, /Not found/],
