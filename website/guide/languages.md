@@ -25,7 +25,7 @@ in two languages, and so are `/` and `/de`. The setting is part of a code releas
 ([all of it](/reference/site-settings#languages)). Update the server, and a Cloudflare Worker with its broker, before
 you release such code: see [updates that need your hand](/guide/versions-and-updates#by-hand).
 
-## 2. Write `lang` on every page
+## 2. Write `lang` on every page {#lang}
 
 Foliwake does not guess the language of a text. Every page says it, in its front matter:
 
@@ -49,8 +49,17 @@ write it for a whole folder, so that no author has to:
 ```
 
 A page without `lang`, or with the `lang` of another language, is left out, and the pages in the other languages do
-not name it. `foliwake dev` warns on each such page (`CONTENT_LANGUAGE_LEFT_OUT`), with what to write. The dashboard
-names them after a preview, a publication, a code release and a rollback.
+not name it. `foliwake dev` warns on each such page (`CONTENT_LANGUAGE_LEFT_OUT`), with what to write. The `foliwake`
+command prints them after `preview`, `publish`, `code release`, `code rollback` and `release rollback`, one line for
+each folder or ending and reason:
+
+```text
+1 page in /de (/de/odd): no `lang`; write `lang: de`.
+```
+
+A last line says once what to write. With `--json` the report is in `leftOutLanguages`. The dashboard names the
+pages after a preview, a publication, a code release and a rollback. Nothing is printed when no page is left out, or
+when the server is from before 1 January 2027.
 
 ## 3. Keep an unfinished translation out of search engines
 

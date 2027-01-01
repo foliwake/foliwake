@@ -15,7 +15,8 @@ the pages that anybody may read, and keeps the list right with each publication.
    sitemap: true
    ```
 
-3. Release the code. The result says how many addresses the sitemap has, or why there is none.
+3. Release the code. The result says how many addresses the sitemap has, or why there is none:
+   `Sitemap /sitemap.xml: 12 addresses.`, or `No sitemap:` and the reason.
 4. Open `https://www.example.com/sitemap.xml`. It names one or more parts, such as `/sitemap-1.xml`, and the parts name
    your pages.
 5. Tell the search engines once: add the address in their webmaster tools, or give the site a
@@ -95,16 +96,28 @@ file is enough to get the line.
 A page that comes, goes, moves or closes changes the sitemap with the same publication or release. New text does not.
 There are no dates in it. No cache keeps it, so what search engines get is always what is live.
 
-A preview says what would come and go, in the `sitemap` field of its result. The preview host itself answers 404 at the
-address: a preview may run without a password.
+`foliwake preview` says what would come and go:
+
+```text
+Sitemap /sitemap.xml: 12 addresses. Against live: 1 would come, 2 would go.
+```
+
+Every command that changes live prints the first sentence too: `publish`, `page unpublish`, a code release, a
+rollback and `migration commit`. A program reads the same in the `sitemap` field of the operation's result. The
+preview host itself answers 404 at the address: a preview may run without a password.
 
 **After you change `liveUrl`**, publish any page again. Until then the sitemap answers 404, because its addresses are
 the old ones.
 
 ## There is no sitemap: why?
 
-The dashboard says it on the page Code, under Live. `site status` has it in `live.sitemap.none`, and each
-release in the `sitemap` field of its result.
+`foliwake site status` has a row `Sitemap` for live, with the reason when there is none, and a row `Note` for each
+note of the server. The dashboard says it on the page Code, under Live. With `--json` the reason is one of the words
+below, in `live.sitemap.none`, and each release has it in the `sitemap` field of its result.
+
+```text
+Sitemap    none at /sitemap.xml: the site has no live address (liveUrl); set it and publish any page
+```
 
 | Reason | What it means | What to do |
 |---|---|---|
@@ -159,7 +172,8 @@ So have the new code ready before you update:
    `pnpm cache:up` wrote, run that again.
 7. Open the sitemap. It is an index now, and names its parts. Nothing has to change in the webmaster tools when the
    address is the same.
-8. Remove `sitemap` from the site's entry of `foliwake.config.json`.
+8. Remove `sitemap` from the site's entry of `foliwake.config.json`. `foliwake connect --create` and
+   `foliwake site create` no longer send it to a new site, and say so.
 
 ### Go back to an older server {#go-back}
 

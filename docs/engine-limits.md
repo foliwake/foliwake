@@ -23,7 +23,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.31.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.33.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package does not write the GitHub workflows of a frontend repository: add `code deploy` with a CI key
   yourself ([release code from CI](https://docs.foliwake.org/guide/docker-installation#release-code-from-ci)).
@@ -1168,7 +1168,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   identity needs a preview or live origin.
 - CI keys (`account keys create`) are managed from the CLI against a server (`--server`), not in the dashboard, and
   not with `foliwake` inside the container. A key expires 365 days after it is made (at most 730 days with
-  `expiresInDays`); `@foliwake/cli` 0.31.0 has no `--expires-in` flag and its plain `account keys list` does not show the
+  `expiresInDays`); `@foliwake/cli` 0.33.0 has no `--expires-in` flag and its plain `account keys list` does not show the
   expiry (`--json` does). A key made before keys had an expiry has none and works until it is revoked: rotate it
   ([CI key expiry and rotation](https://docs.foliwake.org/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.
@@ -1305,8 +1305,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   process. SQLite may make an empty `-wal` and a `-shm` file beside a database that nobody has open.
 - An operation can say `detailsRemovedAt` (`details_removed_at` in the rows of `sites.status`): since then its long
   lists are gone, and everything else is as it was. A sync then has empty lists, with how many entries each had in
-  `removedCounts`. The command line up to 0.31 does not know `removedCounts`: when a retry gets such an old sync, it
-  prints "0 page(s)".
+  `removedCounts`. A command line older than 0.32 does not know `removedCounts`: when a retry gets such an old sync, it
+  prints "0 page(s)"; from 0.32 on it prints the counts and says since when the lists are gone.
 - `foliwake operation gc --apply` removes the lists in batches of at most 20 operations and 8 MB of stored records; a
   larger record goes alone. Each batch is one transaction with its entry in the journal (`operation_cleanings`). It
   takes the state lease without waiting, holds the configuration still, and checks the setting, the approval
