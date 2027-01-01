@@ -18,8 +18,6 @@ import { isInstalled, type ReleaseView, type SiteView, type SourceView } from '.
 import { SiteSavedNotice } from '../../components/save';
 import { useOperations } from '../../operations';
 import { siteHash } from '../../routes';
-import { refsOf } from '../path/site-refs';
-import { useSiteRefs } from '../path/use-site-refs';
 import { ProblemNotice, SiteDiagnostics } from '../shared';
 import { SourceDrawer } from './SourceDrawer';
 import { SourceList } from './SourceList';
@@ -45,20 +43,18 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
   const app = useApp();
   const { plugins, api, reloadSite, sourcesAvailable, sourcesReason } = app;
   const [release, setRelease] = useState<ReleaseView | null>(null);
-  const [isRead, setIsRead] = useState(false);
-  const loadRelease = useCallback(async (): Promise<boolean> => {
-    const read = await api.release(site.id).catch(() => null);
-    setRelease(read);
-    setIsRead(true);
-    return read !== null;
+  const loadRelease = useCallback(async (): Promise<void> => {
+    try {
+      setRelease(await api.release(site.id));
+    } catch {
+      setRelease(null);
+    }
   }, [api, site.id]);
-  // Explicit updates of a source; the source states and the preview are re-read when one finishes, and when pages
-  // were sent or fetched elsewhere.
+  // Explicit updates of a source; the source states and the preview are re-read when one finishes.
   const ops = useOperations(site.id, () => {
     void reloadSite();
     void loadRelease();
   });
-  useSiteRefs(site.id, !site.problem, { shown: isRead ? refsOf(release) : undefined, reread: loadRelease });
   useEffect(() => {
     if (!site.problem) void loadRelease();
   }, [loadRelease, site.problem]);

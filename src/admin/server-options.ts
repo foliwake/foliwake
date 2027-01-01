@@ -55,8 +55,6 @@ export interface AdminOptions {
   localStorageRoot?: string | null;
   /** The data folder of `foliwake server`: the code checkouts in it are its own, and it cleans them. */
   dataDir?: string;
-  /** The previews are behind the sign-in of this server (`foliwake server`): a signed-in reader needs no password. */
-  previewSignIn?: boolean;
   /** The check for a newer engine; absent: this process has none. Whoever passes it stops it. */
   engineUpdates?: EngineUpdates;
 }

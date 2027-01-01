@@ -5,8 +5,7 @@
 // It is kept as said for as long as the preview it was said about is the one under review: also a page that cannot be
 // published just now (another operator put it live, the site has a problem) keeps its tick or its exclusion, because
 // it may be publishable again in the same preview. What can be published now is computed from it (publishableNow) and
-// never written back. Only another preview starts it anew, and while the screen is open that is shown only to a person
-// who has chosen nothing, or who asks for it (newer-preview.tsx).
+// never written back. Only another preview starts it anew.
 //
 // Pure: test/admin-ui/page-selection.test.js runs it in node.
 import { type Selection, everything, isEverything } from './select-rules';
@@ -28,16 +27,11 @@ export interface KeptSelection {
 export interface Decision {
   site: string;
   preview: string | null;
-  /** The live release that the person saw: the publication replaces that one and no other. */
-  live: string | null;
   revision: number;
 }
 
 export const sameDecision = (one: Decision, other: Decision): boolean =>
-  one.site === other.site &&
-  one.preview === other.preview &&
-  one.live === other.live &&
-  one.revision === other.revision;
+  one.site === other.site && one.preview === other.preview && one.revision === other.revision;
 
 const keptBySite = new Map<string, KeptSelection>();
 let lastRevision = 0;
@@ -54,9 +48,6 @@ export function keep(site: string, state: KeptSelection): KeptSelection {
 
 /** The selection of a site: the kept one, else every page to publish. The same object until it changes. */
 export const keptSelection = (site: string): KeptSelection => keptBySite.get(site) ?? keep(site, fresh(null, false));
-
-/** Every page to publish again, at the person's word. */
-export const startedAnew = (state: KeptSelection): KeptSelection => fresh(state.release, false);
 
 /**
  * The selection once `release` is the preview under review. Null (not read yet, or none) says nothing about it.

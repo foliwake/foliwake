@@ -21,10 +21,8 @@ function useRolloutView(siteId: string) {
     try {
       setView(await app.api.codeRollout(siteId));
       setProblem(null);
-      return true;
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
-      return false;
     }
   }, [app.api, siteId]);
   useEffect(() => {

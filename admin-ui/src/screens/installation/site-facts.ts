@@ -1,13 +1,12 @@
 // What Installation › Sites says about each site: live (version and pages), what waits to be published,
-// and when live last changed, read from each site's release view (one request per site).
+// and when it was last published, read from each site's release view (one request per site).
 import { useEffect, useState } from 'react';
 
 import type { AdminApi } from '../../api/client';
 import type { ReleaseView } from '../../api/types';
 
 export interface SiteFacts {
-  /** `pages`: 0 when nothing is live with it, null when not known. Null: the site has no version at all. */
-  live: { generation: number; pages: number | null; at: string } | null;
+  live: { generation: number; pages: number; at: string } | null;
   /** Pages that differ between preview and live. */
   waiting: number;
 }

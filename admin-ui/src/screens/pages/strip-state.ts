@@ -45,8 +45,6 @@ export function liveSegment(facts: StripFacts): Segment {
 }
 
 export type StripAction =
-  /** Nothing to press here: the pages come from a project folder, and the list below says how. */
-  | { kind: 'send' }
   | { kind: 'first' }
   | { kind: 'update'; count: number }
   | { kind: 'updating' }
@@ -55,8 +53,6 @@ export type StripAction =
 
 export interface ActionFacts {
   hasPreview: boolean;
-  /** A source waits for its first pages from a project folder. */
-  awaitsPages: boolean;
   previewRunning: boolean;
   publishRunning: boolean;
   /** Pages that differ from live in the preview. */
@@ -74,7 +70,7 @@ export interface ActionFacts {
 export function stripAction(facts: ActionFacts): StripAction | null {
   if (facts.publishRunning) return { kind: 'publishing', count: facts.publishing };
   if (facts.previewRunning) return { kind: 'updating' };
-  if (!facts.hasPreview) return { kind: facts.awaitsPages ? 'send' : 'first' };
+  if (!facts.hasPreview) return { kind: 'first' };
   if (facts.differing > 0) return { kind: 'publish', count: facts.selected };
   if (facts.updateOffered) return { kind: 'update', count: facts.waiting };
   return null;
@@ -89,7 +85,6 @@ export function actionNote(action: StripAction | null, firstSource: string | nul
   if (action.kind === 'publish' && choosingForGraph) {
     return 'You are choosing pages for the storage graph. Cancel that to publish.';
   }
-  if (action.kind === 'send') return 'Waiting for your pages.';
   if (action.kind === 'first') return firstSource ? `Builds from ${firstSource}.` : 'Builds from your sources.';
   if (action.kind === 'publishing') return 'Live changes at the commit.';
   return 'Live changes only when you publish.';

@@ -24,11 +24,12 @@ const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
  */
 function answerOf(page, folderPaths) {
   const shared = page.shared?.slot ?? null;
+  const folder = shared ? ROOT : folderPaths.has(page.path) ? page.path : parentOf(page.path);
   return {
     id: page.pageId,
     path: page.path,
     title: page.title ?? null,
-    folder: folderOf(page.path, folderPaths),
+    folder,
     status: page.state,
     publishable: Boolean(page.selectable),
     edited: Boolean(page.edited),
@@ -44,18 +45,10 @@ function answerOf(page, folderPaths) {
 function folderPathsOf(/** @type {any[]} */ pages) {
   const paths = new Set([ROOT]);
   for (const page of pages) {
+    if (page.shared) continue;
     for (let folder = parentOf(page.path); folder !== ROOT; folder = parentOf(folder)) paths.add(folder);
   }
   return paths;
-}
-
-/** @param {string} path @param {Set<string>} folderPaths */
-const folderOf = (path, folderPaths) => (folderPaths.has(path) && path !== ROOT ? path : parentOf(path));
-
-/** Pages of the release view with the folder each is listed in. @param {any[]} pages */
-export function withFolders(pages) {
-  const paths = folderPathsOf(pages);
-  return pages.map((page) => ({ ...page, folder: folderOf(page.path, paths) }));
 }
 
 /** @param {any[]} answers @param {Set<string>} paths */

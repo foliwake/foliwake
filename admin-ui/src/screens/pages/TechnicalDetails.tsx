@@ -103,7 +103,7 @@ export function TechnicalDetails({ view, site }: { view: View | null; site: Site
       <Row label="Live" testId="live-panel">
         {view.live ? (
           <>
-            Release <span className="font-mono" data-testid="live-release-id">{view.live.release}</span> · generation {view.live.generation} · {view.live.pages ?? 'unknown number of'} page(s) · code{' '}
+            Release <span className="font-mono" data-testid="live-release-id">{view.live.release}</span> · generation {view.live.generation} · {view.live.pages} page(s) · code{' '}
             <span className="font-mono" data-testid="live-code-release">
               {view.live.code ?? 'unknown'}
             </span>{' '}

@@ -98,10 +98,9 @@ describe('admin Code screen states (SeaweedFS, browser)', { skip }, () => {
     for (const stale of [/Unknown/, /does not read CI/, /foliwake branch list/, /Publishing is refused/, /Differs from live/]) assert.doesNotMatch(text, stale);
     // Make previous code live… is confirmed and names where it goes.
     await live.getByTestId('rollback').click();
-    const dialog = page.getByTestId('make-live-dialog');
+    const dialog = page.getByTestId('rollback-dialog');
     await dialog.waitFor();
     assert.match(await dialog.innerText(), /goes back to the version before: commit [0-9a-f]{7}/);
-    await dialog.getByTestId('rollback-changes').waitFor();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await context.close();
     await shoot('nothing-waiting');

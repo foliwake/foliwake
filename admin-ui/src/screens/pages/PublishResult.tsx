@@ -11,7 +11,6 @@ import type { Job, PublishDelivery, ReleasePage, ReleaseView } from '../../api/t
 import { useApp } from '../../app-context';
 import { Elapsed, REFUSAL } from '../../operations';
 import { clock, overdueLine, publicationPhase, settledNote } from '../../publication-state';
-import { liveAddress } from '../path/live-pages';
 import { SiteAddress } from '../path/SiteLink';
 import { plural } from '../shared';
 import { CacheNotUpdated, CommitNotKnown } from './PublishUnfinished';
@@ -72,7 +71,7 @@ export function PublishResult({
   const phase = publicationPhase(job);
   const delivery = job.delivery ?? null;
   const one = pages.length === 1 ? (view?.pages.find((p) => p.pageId === pages[0]?.pageId)?.links.live ?? null) : null;
-  const live = one ?? liveAddress(view);
+  const live = one ?? (view?.links.live.base ? `${view.links.live.base}/` : null);
   const openLive = live ? (
     <>
       <a className={link} href={live} target="_blank" rel="noopener noreferrer" data-link="publish-live">

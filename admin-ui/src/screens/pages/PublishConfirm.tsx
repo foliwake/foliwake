@@ -26,7 +26,7 @@ export function PublishConfirm({
   label,
   ops,
   setFollowed,
-  showNewest,
+  showNewer,
 }: {
   site: SiteView;
   view: SitePath['view'];
@@ -35,8 +35,8 @@ export function PublishConfirm({
   one: SitePath['one'];
   label: { short: string; long: string };
   ops: SitePath['ops'];
-  /** Shows a later preview, which is ready; null: there is none. This one can not be published any more then. */
-  showNewest: (() => void) | null;
+  /** Shows a later preview, and this one cannot be published any more; null: there is none. */
+  showNewer: (() => void) | null;
   setFollowed: Dispatch<SetStateAction<{ publish: { id: string; pages: ReleasePage[] } | null }>>;
 }) {
   const { api } = useApp();
@@ -45,8 +45,8 @@ export function PublishConfirm({
     return site.addresses?.liveHosts[0] ?? site.raw.liveHosts?.[0] ?? 'live';
   })();
   return (
-    <Dialog open={confirm !== null && !confirm.isSent} onOpenChange={(open) => !open && setConfirm(null)}>
-      {confirm && !confirm.isSent ? (
+    <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
+      {confirm ? (
         <DialogContent className="sm:max-w-xl" data-testid="confirm-dialog" initialFocus="[data-cancel]">
           <DialogHeader>
             <DialogTitle>Publish {plural(confirm.pages.length, 'page')}?</DialogTitle>
@@ -110,7 +110,7 @@ export function PublishConfirm({
               are not included. If the preview or live changes before you confirm, nothing is published.
             </p>
             <ConfirmTechnical confirm={confirm} />
-            {showNewest ? <NewerPreview onShow={showNewest} /> : null}
+            {showNewer ? <NewerPreview onShow={showNewer} /> : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" data-cancel onClick={() => setConfirm(null)}>
@@ -118,10 +118,10 @@ export function PublishConfirm({
             </Button>
             <Button
               type="button"
-              disabled={showNewest !== null}
+              disabled={showNewer !== null}
               onClick={() => {
                 const request = confirm;
-                setConfirm({ ...request, isSent: true });
+                setConfirm(null);
                 void ops
                   .start(() =>
                     api.publish(
@@ -132,7 +132,6 @@ export function PublishConfirm({
                     ),
                   )
                   .then((job) => {
-                    setConfirm(null);
                     if (job) setFollowed((f) => ({ ...f, publish: { id: job.id, pages: request.pages } }));
                   });
               }}

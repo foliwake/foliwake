@@ -2,7 +2,7 @@
 import type { HistoryAvailability, HistoryEntry, HistoryPage, NamedVersion } from '../../api/types';
 import { shortWhen } from './format';
 import type { Names, View } from './useVersions';
-import { type Generations, isLive } from './version-text';
+import type { Generations } from './version-text';
 import { VersionThread } from './VersionThread';
 
 import { ICON } from '@/components/icons';
@@ -84,18 +84,17 @@ export function ViewTabs({ view, chooseView, names }: { view: View; chooseView: 
 
 export function NamedList({
   namedVersions,
-  entries,
   selectedId,
   select,
+  page,
   chooseView,
   names,
   loadNames,
 }: {
   namedVersions: NamedVersion[];
-  /** The publications read so far, for which of them is live. */
-  entries: HistoryEntry[];
   selectedId: string | null;
   select: (release: string) => void;
+  page: HistoryPage | null;
   chooseView: (next: View) => void;
   names: Names;
   loadNames: (cursor: string | null) => Promise<NamedVersion[] | null>;
@@ -118,7 +117,7 @@ export function NamedList({
                 </strong>
                 <span>Published {shortWhen(v.liveFrom)}</span>
                 <span className="mt-1 flex flex-wrap gap-1.5">
-                  {entries.some((entry) => entry.release === v.release && isLive(entry)) ? (
+                  {page?.head === v.release ? (
                     <Badge variant="good">
                       <ICON.live aria-hidden="true" />
                       Live now

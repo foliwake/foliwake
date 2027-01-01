@@ -103,13 +103,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)). «Needs attention» is on Pages.
 - Pages reads its rows a part at a time (`pages.tree`, `pages.list`, `pages.search`), but the strip, the page
   drawer and the blocked reasons still read the release view, which lists every page of the site.
-- An open dashboard asks `GET /api/sites/<id>/refs` every 4 seconds while its tab is visible: two reads of the bucket
-  and one small file per source, kept for 2 seconds for all tabs (`src/admin/site-refs.ts`). Pages, Sources, Code and
-  History read again only when something is not what they show. It is a poll, not a push: on a bucket billed by request,
-  one tab that stays open all day costs about 43,000 reads, and many tabs of one site at most about 86,000. Each request
-  also checks the session in the accounts database. Another storage of a site is noticed after up to 30 seconds.
-- How many pages a version has is counted from its whole page list, once per version and server process. History counts
-  only the live version, the one before, the first and returns to an earlier one; of the others it says nothing.
+- An open Pages screen asks `GET /api/sites/<id>/refs` every 4 seconds while its tab is visible: two reads of the
+  bucket, kept for 2 seconds for all tabs (`src/admin/site-refs.ts`). It is a poll, not a push: on a bucket billed by
+  request, one tab that stays visible all day costs about 43,000 reads, and many tabs of one site at most about 86,000.
+  Only Pages asks; the other screens of a site do not follow by themselves.
 - Pages resolves a selection of folders with `channels.changes` and publishes the resolved pages through the
   dashboard's own publish job (progress, Undo, the reviewed source snapshots); it does not call `channels.publish`
   with `select`.

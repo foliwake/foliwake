@@ -42,15 +42,15 @@ in [who may do what](#who-may).
    press **Select none** and tick the ones you want. The filter **To publish** hides the rest.
 5. **Press Publish N pages…**, read the list and confirm. Only the pages in the list go live.
 
-The result says **published**, with a link to the live page. To take it back, press
-[**Undo…**](#undo-a-publication-take-a-page-off-live) under **Live**.
+The result says **published**, with a link to the live page. [**Undo**](#undo-a-publication-take-a-page-off-live) stands
+under **Live**.
 
-::: tip An open dashboard follows by itself
-A preview or publication made in a terminal, in another tab or from CI shows up within a few seconds, while the tab is
-visible. Once you have ticked, searched or opened something, **Pages** stays on the preview you look at and says
-"A newer preview is ready. **Show it**". The older one can no longer be published. The new one comes with every page
-ticked again. When somebody else changes live, an open question closes and the screen says so. Edits waiting in Git,
-Google Drive or Drupal are looked up once a minute.
+::: tip Pages notices a new preview
+A preview or publication made in a terminal, in another tab or from CI normally shows up within a few seconds, while the
+tab is visible. If you have changed a tick, searched, chosen a source, or opened a page or the confirmation, the screen
+stays as it is and says "A newer preview is ready. **Show it**". The older preview can no longer be published, and the
+newer one comes with every page to publish ticked. If you have done none of these, the newer one shows by itself: look
+at the list again before you publish.
 :::
 
 ## With the command line {#commands}
@@ -169,9 +169,10 @@ edit again.
 
 Every publication makes a new version of the site, and the earlier ones stay in **History**.
 
-- **In the dashboard**: **Undo…** under **Live** on **Pages** takes back the last publication, right away or days later.
-  For any other version open **History**, choose it and press **Make live again…**. The confirmation lists each page
-  that changes and says whether the code and the redirects change too.
+- **In the dashboard**: **Undo** under **Live** on **Pages**, as long as a publication of pages is the last change of
+  live and the version before it has pages. Otherwise open **History**, choose a version and press **Make live again…**.
+  The confirmation lists each page that changes and says whether the code changes too. It is called **Take the site
+  offline** when that version has no pages, as the first version of every site.
 - **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes, the
   [redirects](/guide/redirects#undo) too, and asks.
 
@@ -180,9 +181,6 @@ file and publish the page.
 
 The return is a new version too. So a second `release rollback` undoes the first one. In a script, add `--yes`; with
 `--json` and without `--yes` it only prints the plan.
-
-The first publication has no **Undo**: before it the site had no page. In **History** a version without pages has the
-button **Take the site offline…** instead. Every address then answers "not found" until you publish again.
 
 To go further back, name the version, and the live one that you saw. It asks first, but shows no plan. In a script it needs
 `--yes`.
@@ -196,8 +194,8 @@ the dashboard.
 
 ### Take a page off live {#take-off-live}
 
-- **In the dashboard**: open the page's details and press **Take off live…**. For the only live page the button is
-  called **Take the site offline…**.
+- **In the dashboard**: open the page's details and press **Take off live…**. For the only live page the confirmation is
+  called **Take the site offline**.
 - **In a project folder**: `foliwake project unpublish content/old.md`. It asks first.
 - **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`. It asks first; add `--yes` in a script.
 

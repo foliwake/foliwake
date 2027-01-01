@@ -9,7 +9,6 @@ import { cacheOf } from '../../recovery/target';
 import { useRecovery } from '../../recovery/use-recovery';
 import { isCommitUnknown } from '../../publication-state';
 import { SiteDiagnostics, whenPrepared } from '../shared';
-import { liveAddress } from '../path/live-pages';
 import { PreviewProgress } from '../path/PreviewProgress';
 import { STEP_LABEL } from '../path/step-labels';
 import { TakeOutcome } from '../path/TakeOutcome';
@@ -72,8 +71,8 @@ function resultTimes(
 
 /**
  * One result slot (the newest of a publication, a preview update, a change to live made here and a
- * cleared selection replaces the others), then the durable cache-update state of live. A publication's
- * Undo is not among them: it stays in the strip (LiveStation.tsx).
+ * cleared selection replaces the others), then the durable cache-update state of live. The Undo of a
+ * publication is not here: it stays in the strip, under Live.
  */
 export function PublishBanners({
   site,
@@ -118,7 +117,7 @@ export function PublishBanners({
       {shown === 'change' && change ? (
         <LiveChangeResult
           change={change}
-          liveUrl={liveAddress(view)}
+          liveUrl={view?.links.live.base && !path.strip.isLiveEmpty ? `${view.links.live.base}/` : null}
           onDismiss={changes.live.dismiss}
           onSettled={() => void changes.live.reread()}
         />

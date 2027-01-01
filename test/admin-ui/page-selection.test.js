@@ -9,8 +9,7 @@ import { importSource } from './ts-source.js';
 
 const rules = await importSource('screens/pages/select-rules.ts');
 const { previewChanged } = await importSource('screens/pages/selection.ts');
-const kept = await importSource('screens/pages/kept-selection.ts');
-const { keep, keptSelection, said, sameDecision, startedAnew, withPreview } = kept;
+const { keep, keptSelection, said, sameDecision, withPreview } = await importSource('screens/pages/kept-selection.ts');
 const {
   everything,
   nothing,
@@ -129,12 +128,6 @@ describe('the kept selection', () => {
     assert.equal(opened('b', 'sr_2').cleared, true, 'until someone answers it');
     opened('c', 'sr_1');
     assert.equal(opened('c', 'sr_2').cleared, false, 'nothing was changed by hand');
-  });
-
-  test('asked to show the later preview: a fresh choice, and no word that one was lost', () => {
-    const shown = startedAnew(keep('k', without(opened('k', 'sr_1'))));
-    assert.equal(isEverything(shown.selection), true);
-    assert.equal(withPreview(shown, 'sr_2', false).cleared, false);
   });
 
   test('sites do not share it', () => {

@@ -75,12 +75,15 @@ export function BlockedReasonList({
       aria-live="polite"
     >
       {reasons
-        // Said already: by the selection summary, and by the strip and the empty list before the first preview.
-        .filter((r) => r.code !== 'NOTHING_SELECTED' && r.code !== 'NO_PREVIEW')
+        // «Nothing is selected» is the selection summary's own line; it is not said twice.
+        .filter((r) => r.code !== 'NOTHING_SELECTED')
         .map((r) => (
           <li key={`${r.code}-${r.evidence.source ?? ''}`} data-code={r.code}>
             {r.message} {r.action}{' '}
-            {r.code === 'SNAPSHOT_CHANGED' || r.code === 'CODE_CHANGED' || r.code === 'PREVIEW_UNVERIFIED' ? (
+            {r.code === 'SNAPSHOT_CHANGED' ||
+            r.code === 'CODE_CHANGED' ||
+            r.code === 'PREVIEW_UNVERIFIED' ||
+            r.code === 'NO_PREVIEW' ? (
               <button
                 type="button"
                 className={textButton}

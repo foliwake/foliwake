@@ -18,7 +18,6 @@ const facts = (over = {}) => ({
 });
 const action = (over = {}) => ({
   hasPreview: true,
-  awaitsPages: false,
   previewRunning: false,
   publishRunning: false,
   differing: 0,
@@ -51,12 +50,6 @@ describe('Pages strip', () => {
 
   test('one action, changing with the state', () => {
     assert.deepEqual(stripAction(action({ hasPreview: false })), { kind: 'first' });
-    assert.deepEqual(
-      stripAction(action({ hasPreview: false, awaitsPages: true })),
-      { kind: 'send' },
-      'not pressed here',
-    );
-    assert.equal(actionNote({ kind: 'send' }, 'Project pages'), 'Waiting for your pages.');
     assert.deepEqual(stripAction(action({ waiting: 4, updateOffered: true })), { kind: 'update', count: 4 });
     assert.deepEqual(stripAction(action({ differing: 3, selected: 2, waiting: 4, updateOffered: true })), {
       kind: 'publish',

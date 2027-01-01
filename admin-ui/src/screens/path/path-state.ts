@@ -8,15 +8,7 @@
 // source («Update preview (N)», the one verb for it everywhere). Card 2 is the
 // prepared preview, card 3 live. Publish rules are not decided here: the footer's blocked reasons
 // and the confirmation stay as they were.
-import type {
-  BlockedReason,
-  Job,
-  PendingChange,
-  PendingView,
-  ReleaseView,
-  SourcePendingView,
-  SourceView,
-} from '../../api/types';
+import type { BlockedReason, Job, PendingChange, PendingView, ReleaseView, SourcePendingView, SourceView } from '../../api/types';
 import type { Tone } from '../../components/icons';
 import { step1Button } from './update-button';
 
@@ -343,10 +335,7 @@ export function pendingByPage(pending: PendingView | null): Map<string, PendingC
   return out;
 }
 
-// ---- self-refresh timing (use-pending.ts, §6; use-site-refs.ts)
-
-/** How often an open screen asks whether the preview or live moved. */
-export const REFS_MS = 4_000;
+// ---- self-refresh timing (use-pending.ts, §6)
 
 export const POLL_MS = 60_000;
 export const RETURN_AFTER_MS = 30_000;
@@ -357,3 +346,11 @@ export function nextDelay(failures: number, retryAfterMs: number): number {
   const base = failures > 0 ? Math.min(POLL_MS * 2 ** failures, MAX_BACKOFF_MS) : POLL_MS;
   return Math.max(base, retryAfterMs);
 }
+
+/** Whether two answers name the same preview, live and selected snapshots. */
+export function sameRefs(a: PendingView['refs'] | null, b: PendingView['refs'] | null): boolean {
+  if (!a || !b) return a === b;
+  const keys = (r: PendingView['refs']) => JSON.stringify([r.preview, r.live, Object.entries(r.selected).sort()]);
+  return keys(a) === keys(b);
+}
+

@@ -4,7 +4,7 @@
 import type { HistoryEntry } from '../../api/types';
 import { ZONE } from './format';
 
-type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current' | 'livePages'>;
+type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current'>;
 
 const DAY_MS = 86_400_000;
 
@@ -53,12 +53,6 @@ export function zoneLabel(now: Date = new Date()): string {
 /** Release → its version number, from the versions loaded so far. */
 export type Generations = ReadonlyMap<string, number | null>;
 
-/** Whether a version has no page, by the server's count: nothing is live with it, whatever its number. */
-export const isEmpty = ({ livePages }: Pick<HistoryEntry, 'livePages'>): boolean => livePages === 0;
-
-/** Whether `entry` is what visitors see now. */
-export const isLive = (entry: Pick<HistoryEntry, 'current' | 'livePages'>): boolean => entry.current && !isEmpty(entry);
-
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** «version 4», or «an earlier version» when its number is not loaded. */
@@ -82,7 +76,6 @@ export function versionTitle(entry: Entry, generations: Generations): string {
     case 'site_migration':
       return 'Released code';
     case 'rollback_full':
-      if (isEmpty(entry)) return 'Took the site offline';
       return `Made ${versionOf(entry.rollbackTo, generations)} live again`;
     case 'rollback_code':
       return 'Rolled the code back';
@@ -99,7 +92,6 @@ export function pageList(pages: readonly string[]): string {
 
 /** The line under the title: the pages, the rebuilt site, or the version it undid. */
 export function versionSubtitle(entry: Entry, generations: Generations): string {
-  if (entry.event === 'init' && isEmpty(entry)) return 'No pages yet';
   if (entry.event === 'code_release') return 'Content unchanged';
   if (entry.event === 'site_migration') return 'Every page rebuilt';
   if (entry.event === 'rollback_full' || entry.event === 'rollback_code') {

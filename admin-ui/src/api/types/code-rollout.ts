@@ -38,25 +38,18 @@ export interface CodeRolloutReady {
     sourceRevision: string | null;
     committedAt: string;
     kind?: string | null;
-    generation: number;
-    /** Pages of their own; with none, every address answers «not found». Null: not known. */
-    pages: number | null;
     /** The sitemap the site code asks for; `none`: why there is none. Null: it asks for none. */
     sitemap?: { target: string; urls: number; none: string | null } | null;
   } | null;
   /** Settings of the site that mean nothing any more, and what to do instead. */
   notes?: string[];
-  /** The preview that this was read with. */
-  preview?: string | null;
-  /** The version before live, when it has other code: that code and the commit it came from. */
+  /** Where Roll back one step goes: that release's code and the commit it came from. */
   rollbackTarget?: {
     siteRelease: string;
     codeRelease: string | null;
     sourceRevision: string | null;
     createdAt: string | null;
     kind: string | null;
-    /** Pages of their own, as of `live`: going back to a version without any takes the site offline. */
-    pages: number | null;
   } | null;
   /** The content preview was prepared with other code than live (not new code waiting: that is `pending`). */
   previewOnOtherCode?: boolean;
@@ -170,11 +163,6 @@ export interface PendingView {
   site: string;
   checkedAt: string;
   sources: SourcePendingView[];
-}
-
-/** Where a site's preview and live are, and the selected snapshots of its sources. */
-export interface SiteRefs {
-  /** Null while the storage cannot be read. */
-  refs: { preview: string | null; live: string | null } | null;
-  selected: Record<string, string>;
+  refs: { preview: string | null; live: string | null; selected: Record<string, string> };
+  refsError: string | null;
 }

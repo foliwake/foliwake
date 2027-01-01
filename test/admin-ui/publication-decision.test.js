@@ -232,8 +232,7 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     late.release();
     await pause(700);
     assert.equal(await page.getByRole('dialog').count(), 0);
-    await showNewer();
-    await says(pages, 'the new preview');
+    await says(pages, 'the new preview: nothing is asked about the old one any more');
     await button().click();
     assert.equal((await confirmed()).length, pages);
     await page.context().close();

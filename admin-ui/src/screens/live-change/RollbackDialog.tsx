@@ -1,15 +1,15 @@
 // The confirmation of making an earlier version live again (History's «Make live again…», the Undo of a
 // publication), on the pattern of the publish dialog: which version and what happens (the lead), whether
 // every page changes (a shared header or footer, or the code), each page and the code (RollbackPlan.tsx),
-// and the guard: a version without pages is never «made live» here, it takes the site offline, and the question and
-// the button say so; the live version the screen showed. The server refuses the rollback when live is another
+// and the guard: the live version the screen showed. The server refuses the rollback when live is another
 // version by then (`expect.live`, as for the CLI), and this dialog already says so when live moved before
-// it opened. The button names the version, and confirms exactly the release the plan was read for.
+// it opened. A return to a version without pages is called what it does: it takes the site offline.
+// The button names the version, and confirms exactly the release the plan was read for.
 import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
 import { PlanChanges } from './RollbackPlan';
-import { TAKE_OFFLINE, changesNothing, offlineText, redirectsText, takesOffline } from './texts';
+import { TAKE_OFFLINE, changesNothing, takesOffline } from './texts';
 import { useCore } from './use-live-change';
 
 import { Spinner } from '@/components/spinner';
@@ -35,8 +35,7 @@ export interface RollbackRequest {
   what: string;
 }
 
-/** `live`: the live release it is compared with; with another one the plan is read again. */
-export function usePlan(siteId: string, target: RollbackTarget, live: string | null): Plan {
+export function usePlan(siteId: string, target: RollbackTarget): Plan {
   const core = useCore();
   const [plan, setPlan] = useState<Plan>({ state: 'loading' });
   const key = JSON.stringify(target);
@@ -49,7 +48,7 @@ export function usePlan(siteId: string, target: RollbackTarget, live: string | n
     return () => {
       active = false;
     };
-  }, [core, siteId, key, live]);
+  }, [core, siteId, key]);
   return plan;
 }
 
@@ -69,20 +68,20 @@ export function RollbackDialog({
   request: RollbackRequest;
   liveHost: string;
   onClose: () => void;
-  /** Runs the rollback to `to`, expecting `expectLive` on live; `kind`: whether it takes the site offline. */
-  onConfirm: (to: string, expectLive: string, kind: 'rollback' | 'offline') => void;
+  /** Runs the rollback to `to`, expecting `expectLive` on live. */
+  onConfirm: (to: string, expectLive: string) => void;
 }) {
-  const plan = usePlan(siteId, request.target, request.expectLive);
+  const plan = usePlan(siteId, request.target);
   const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
   const moved = ready !== null && ready.live !== request.expectLive;
   const allowed = ready !== null && !moved && !changesNothing(ready);
-  const isOffline = ready !== null && allowed && takesOffline(ready);
+  const isOffline = allowed && takesOffline(ready);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-xl" data-testid="make-live-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
           <DialogTitle>{isOffline ? `${TAKE_OFFLINE}?` : request.title}</DialogTitle>
-          {request.lead && !isOffline ? (
+          {request.lead ? (
             <p className="text-muted-foreground" data-testid="rollback-lead">
               {request.lead}
             </p>
@@ -98,10 +97,9 @@ export function RollbackDialog({
           </Button>
           <Button
             type="button"
-            variant={isOffline ? 'destructive' : 'default'}
             disabled={!allowed}
             data-testid="make-live-confirm"
-            onClick={() => ready && onConfirm(ready.to, request.expectLive, isOffline ? 'offline' : 'rollback')}
+            onClick={() => ready && onConfirm(ready.to, request.expectLive)}
           >
             {isOffline ? TAKE_OFFLINE : request.confirmLabel}
           </Button>
@@ -140,14 +138,6 @@ function PlanBody({ plan, liveHost, moved }: { plan: Plan; liveHost: string; mov
   if (changesNothing(plan.plan)) {
     return (
       <p data-testid="rollback-nothing">Live already shows exactly this version: nothing would change on {liveHost}.</p>
-    );
-  }
-  if (takesOffline(plan.plan)) {
-    const redirects = redirectsText(plan.plan);
-    return (
-      <p data-testid="rollback-offline">
-        {offlineText(plan.plan)} {redirects}
-      </p>
     );
   }
   return <PlanChanges plan={plan.plan} liveHost={liveHost} />;

@@ -153,8 +153,6 @@ export interface ReleasePage {
   previewed: boolean | null;
   /** Review links built by the server (null: none — see `ReleaseLinks.*.missing`). */
   links: { preview: string | null; live: string | null };
-  /** The folder it is listed in, as the Pages API lists it. */
-  folder: string;
   /** A problem from the last preview attempt (shown next to the status, never instead of it). */
   problem: string | null;
   /** A shared part (the site's header or footer): not a page of its own (absent from older servers). */
@@ -167,8 +165,8 @@ export interface ReleasePage {
   } | null;
 }
 
-/** How the review links are presented (§4.3); `signed-in`: whoever is signed in here opens the preview. */
-export type LinkMode = 'signed-in' | 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
+/** How the review links are presented (§4.3). */
+export type LinkMode = 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
 
 export interface ReleaseLinks {
   mode: LinkMode;
@@ -217,13 +215,12 @@ export type ReleaseView =
         generation: number;
         at: string;
         code: string | null;
-        /** Pages of their own; with none, every address answers «not found». Null: not known. */
-        pages: number | null;
-        /** The ID of the only page of its own, without which the site is offline; null: there is no such page. */
-        lastPage?: string | null;
+        pages: number;
+        /** Without the header and footer; 0: every page address answers «not found». Null: not known. */
+        ownPages?: number | null;
+        /** A publication of pages made it, over a version that has pages. */
+        undoable?: boolean;
         /** Absent from older servers. */ delivery?: LiveDelivery | null;
-        /** The version before the last publication; null: that was not the last change, or it had no page. */
-        undo?: { generation: number } | null;
       } | null;
       preview: {
         release: string;
@@ -259,3 +256,9 @@ export type ReleaseView =
       dataUpdated?: string[] | null;
       links: ReleaseLinks;
     };
+
+/** The site releases of the preview and live now; null: there is none. */
+export interface SiteRefs {
+  preview: string | null;
+  live: string | null;
+}

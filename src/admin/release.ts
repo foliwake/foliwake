@@ -31,8 +31,8 @@ import { storedFacts } from '../publish/intent-facts.js';
 import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
-import { type MadeBy, liveView, madeByOf } from './release-live.js';
-import { listedIn } from '../core/pages/folders.js';
+import { type LiveDelivery, liveDelivery } from './release-delivery.js';
+import { livePageFacts, publishedOver } from './release-live.js';
 import { samePageInputs } from '../bindings/review.js';
 import { waitingPages } from './release-waiting.js';
 import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
@@ -54,8 +54,8 @@ export interface Channel {
   code: string | null;
   /** The operation that committed the ref (live: its cache refresh is looked up in the state database). */
   operation: string | null;
-  /** What made the channel's site release, and the one before it. */
-  madeBy: MadeBy;
+  /** The release that a publication of pages replaced with this one; null: something else made it. */
+  publishedOver: string | null;
   entries: Map<string, { path: string; entry: Entry }>;
   /** Preview: `migration` when every page was rebuilt against its code (new code waiting while that code is not live). */
   update?: 'selected' | 'migration' | null;
@@ -87,7 +87,7 @@ export async function channel(store: Store, name: 'live' | 'preview'): Promise<C
   }
   const code = isObject(sr) && typeof sr.code_release === 'string' ? sr.code_release : null;
   const update = isObject(sr) && (sr.preview_update === 'selected' || sr.preview_update === 'migration') ? sr.preview_update : null;
-  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, madeBy: madeByOf(sr), entries, update };
+  return { release: ref.site_release, generation: typeof ref.generation === 'number' ? ref.generation : 0, at: typeof ref.committed_at === 'string' ? ref.committed_at : '', code, operation: typeof ref.operation === 'string' ? ref.operation : null, publishedOver: publishedOver(sr), entries, update };
 }
 
 export const sameEntry = (a: Entry, b: Entry): boolean => a.body === b.body && JSON.stringify(a.metadata) === JSON.stringify(b.metadata) && JSON.stringify(a.media) === JSON.stringify(b.media);
@@ -155,23 +155,8 @@ export interface ReleasePageView {
   previewed: boolean | null;
   links: { preview: string | null; live: string | null };
   problem: string | null;
-  /** The folder it is listed in, as `pages.tree` lists it. */
-  folder: string;
   /** The page is a shared part (the site's header or footer), not a page of its own; null otherwise. */
   shared: SharedPart | null;
-}
-
-/** What a publication of this preview names, as the person saw it: the preview, its snapshots and live. */
-function expectOf(preview: string, live: string | null, inputs: SourceInputs) {
-  const sources = Object.fromEntries(Object.entries(inputs).map(([source, { snapshot }]) => [source, snapshot]));
-  return { preview, live, sources };
-}
-
-type Unlisted = Omit<ReleasePageView, 'folder'>;
-
-function withFolders(pages: readonly Unlisted[]): ReleasePageView[] {
-  const folderOf = listedIn(pages);
-  return pages.map((page) => ({ ...page, folder: folderOf(page.path) }));
 }
 
 /** The last attempt to prepare the preview (§2.2): never presented as the current preview unless it produced it. */
@@ -259,6 +244,26 @@ function lastAttempt(jobs: readonly Job[], recorded: Awaited<ReturnType<typeof l
   };
 }
 
+/** The recorded cache refresh of live; a state database that cannot be read says nothing about it. */
+function deliveryOf(site: Site, { operation, release }: Channel): Promise<LiveDelivery> {
+  const notRead = { pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 };
+  return liveDelivery(site.dbPath, operation, site, release).catch(
+    (): LiveDelivery => ({ operation, state: 'unknown', ...notRead }),
+  );
+}
+
+async function liveView(site: Site, store: Store, live: Channel) {
+  const { release, generation, at, code, entries } = live;
+  const [delivery, facts] = await Promise.all([deliveryOf(site, live), livePageFacts(site, store, live)]);
+  return { release, generation, at, code, pages: entries.size, delivery, ...facts };
+}
+
+/** What a publication of this preview names, as the person saw it: the preview, its snapshots and live. */
+function expectOf(preview: string, live: string | null, inputs: SourceInputs) {
+  const sources = Object.fromEntries(Object.entries(inputs).map(([source, { snapshot }]) => [source, snapshot]));
+  return { preview, live, sources };
+}
+
 export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: { signal: AbortSignal; timeoutMs: number; jobs?: readonly Job[] }) {
   const selections = await readSourceInputs(site).catch(() => ({}) as SourceInputs);
   const identity = await readIdentityFile(site.dbPath, site.id).catch(() => null);
@@ -297,7 +302,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     const shown = reviewPaths(shared.get(pageId) ?? null, paths, livePaths);
     return { preview: pageLink(links.preview.base, shown.preview), live: pageLink(links.live.base, shown.live) };
   };
-  const pages: Unlisted[] = [];
+  const pages: ReleasePageView[] = [];
   for (const { path, entry } of preview?.entries.values() ?? []) {
     const current = live?.entries.get(entry.page_id) ?? null;
     const state: PageStatus = !current ? 'new' : current.path !== path ? 'moved' : (pendingCode ? samePageInputs(current.entry, entry) : sameEntry(current.entry, entry)) ? 'same' : 'changed';
@@ -345,7 +350,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   const blocked = blockedReasons({ jobs, preview, live, inputs, selections, codeCurrent, pendingCode });
   return {
     available: true as const,
-    live: await liveView(site, store, live),
+    live: live && (await liveView(site, store, live)),
     preview: preview
       ? {
           release: preview.release,
@@ -370,7 +375,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
           liveChangedSince: live !== null && live.at !== '' && preview.at !== '' && live.at > preview.at,
         }
       : null,
-    pages: withFolders(pages),
+    pages,
     /** Pages the latest preview update omitted that are not listed above (never published). */
     leftOut: [...skipped].filter((id) => !listed.has(id)).map((id) => withoutPaths(id, site)),
     /**
@@ -381,7 +386,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     /** Selected snapshots now (snapshot-mode sources). */
     selections,
     /** What a publication of this preview sends (the reviewed version). */
-    expect: preview ? expectOf(preview.release, live?.release ?? null, inputs ?? {}) : null,
+    expect: preview && expectOf(preview.release, live?.release ?? null, inputs ?? {}),
     lastAttempt: attempt,
     blocked,
     /** Pages fetched from the sources but not in the preview yet (null: cannot be told). */

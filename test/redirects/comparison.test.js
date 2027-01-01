@@ -33,7 +33,6 @@ for (const file of ['shell', 'access.yaml']) {
     assert.deepEqual(plan, {
       ...healthy,
       redirects: { changes: true, complete: false, rows: [], total: 0, cursor: null },
-      pagesNow: file === 'shell' ? null : healthy.pagesNow, // the shell names the header and footer
     });
     await wait(await admin.channels.rollback({ site, to: plan.to, expect: { live: plan.live } }));
     assert.equal((await get('/old')).status, 301);

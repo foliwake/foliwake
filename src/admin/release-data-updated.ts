@@ -15,7 +15,6 @@ import type { CoreRuntime } from '../core/runtime.js';
 import { recordedPreview } from '../operations/recorded-preview.js';
 import { type CredentialedSite, type Site, assertCredentials } from '../sites/config.js';
 import { DEFAULT_ORG } from '../sites/org.js';
-import { isOwnPreview } from '../sites/urls.js';
 import { placeFields } from '../store/place-fields.js';
 import type { Store } from '../store/types.js';
 import { abortableStore } from './checks.js';
@@ -113,22 +112,12 @@ interface Asked {
   /** For the whole answer: the reads of the bucket stop at it. */
   timeoutMs: number;
   operations: Pick<Operations, 'list'>;
-  /** The previews are behind this server's own sign-in (server-options.ts). */
-  previewSignIn: boolean;
-}
-
-/** The release view, with what it says of the preview's password where this server lets its own readers in. */
-async function signedInRelease(site: Site, previewSignIn: boolean, options: Parameters<typeof siteRelease>[1]) {
-  const view = await siteRelease(site, options);
-  const isOpen = previewSignIn && isOwnPreview(site, view.links.preview.base);
-  return isOpen ? { ...view, links: { ...view.links, mode: 'signed-in' as const } } : view;
 }
 
 /** `GET /api/sites/:id/release`: the release view (release.ts) with `dataUpdated`, which never fails it. */
-export async function releaseView(site: Site, { runtime, timeoutMs, operations, previewSignIn }: Asked) {
+export async function releaseView(site: Site, { runtime, timeoutMs, operations }: Asked) {
   const time = { signal: AbortSignal.timeout(timeoutMs), endsAt: performance.now() + timeoutMs };
-  const options = { signal: time.signal, timeoutMs, jobs: operations.list(site.id) };
-  const view = await signedInRelease(site, previewSignIn, options);
+  const view = await siteRelease(site, { signal: time.signal, timeoutMs, jobs: operations.list(site.id) });
   if (!view.available || view.preview === null) return view;
   assertCredentials({ file: '' }, site);
   const store = abortableStore(site.store, time.signal, timeoutMs);

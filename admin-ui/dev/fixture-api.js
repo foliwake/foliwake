@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FIXTURE_MEDIA_PROCEDURES } from './fixture-media.js';
-import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages, withFolders } from './fixture-pages.js';
+import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
 import {
   fixtureCheckStorage,
   fixtureCheckTarget,
@@ -687,8 +687,8 @@ export function createFixtureApi(options = {}) {
       throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Browsing a published version needs a real `foliwake admin` with website history.');
     }
     // Pages path strip: FIXTURE pending edits (no source is read). `?force=1` answers the same with a new time.
-    if (rest === '/refs' && method === 'GET') return [200, fixtureRefs(siteId)];
     if (rest === '/pending' && method === 'GET') return [200, fixturePending(siteId, rawSources(site))];
+    if (rest === '/refs' && method === 'GET') return [200, { refs: fixturePending(siteId, []).refs }];
     // The fixture API has no engine — no operations, no release state, sync/preview/publish refused.
     if (rest === '/operations' && method === 'GET') return [200, { operations: [] }];
     if (rest === '/operation-details' && method === 'GET') {
@@ -946,18 +946,7 @@ function fixturePending(siteId, sources) {
     }
     return { ...base, status: 'ok' };
   };
-  return { site: siteId, checkedAt: now, sources: sources.filter((s) => s.enabled !== false).map(answer) };
-}
-
-/**
- * Where the fixture's preview and live are (GET …/refs, src/admin/site-refs.ts): they never move.
- * @param {string} siteId
- */
-function fixtureRefs(siteId) {
-  const isLearn = siteId === 'learn';
-  const preview = isLearn ? 'sr_fixture_preview_0007' : null;
-  const live = isLearn ? 'sr_fixture_live_0002' : null;
-  return { refs: { preview, live }, selected: {} };
+  return { site: siteId, checkedAt: now, sources: sources.filter((s) => s.enabled !== false).map(answer), refs: { preview: siteId === 'learn' ? 'sr_fixture_preview_0007' : null, live: siteId === 'learn' ? 'sr_fixture_live_0002' : null, selected: {} }, refsError: null };
 }
 
 // ---- Worker A (pending Worker C): FIXTURE sample release of the fixture site "learn" (UI development and
@@ -987,7 +976,7 @@ function fixtureRelease(siteId) {
   ];
   /** @type {Record<string, any>} */
   const content = {};
-  const listed = rows.map(([pageId, source, previewPath, livePath, state, preview, live, sourceUrl]) => {
+  const pages = rows.map(([pageId, source, previewPath, livePath, state, preview, live, sourceUrl]) => {
     content[pageId] = { preview: preview && { ...preview, path: previewPath }, live: live && { ...live, path: livePath }, sourceUrl, provider: source === 'help' ? 'example-headless-cms' : 'local-markdown' };
     const path = previewPath ?? livePath ?? '/';
     return {
@@ -1004,7 +993,6 @@ function fixtureRelease(siteId) {
       problem: null,
     };
   });
-  const pages = withFolders(listed);
   const links = { mode: 'public-not-verified', preview: { base: previewBase, origin: 'explicit', missing: null }, live: { base: liveBase, origin: 'explicit', missing: null }, previewPasswordConfigured: true };
   const view = {
     available: true,

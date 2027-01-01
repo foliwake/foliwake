@@ -10,8 +10,7 @@ import { importSource } from './ts-source.js';
 
 const run = await importSource('screens/storage/run/run-texts.ts');
 const plan = await importSource('screens/storage/move/plan-texts.ts');
-const { latestReads } = await importSource('screens/storage/run/latest-read.ts');
-const { pollDelay, MAX_BACKOFF_MS } = await importSource('lib/poll-delay.ts');
+const { latestReads, pollDelay, MAX_BACKOFF_MS } = await importSource('screens/storage/run/latest-read.ts');
 
 /** Reads whose answers the test gives, one by one and in any order. */
 function manualReads() {

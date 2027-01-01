@@ -34,7 +34,7 @@ import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
 import { SourceChecks, pluginsView, registryOf } from './sources.js';
 import { PendingChecks } from './pending.js';
-import { SiteRefs } from './site-refs.js';
+import { SiteRefs, readRefs } from './site-refs.js';
 import { siteStatus } from './status.js';
 import { projectView, readProject, siteView } from './views.js';
 import { cdnView } from './cdn.js';
@@ -102,7 +102,7 @@ function decode(value: string | undefined, what: string): string {
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
   const configFile = await resolveConfigPath(path.resolve(options.configFile));
   const env = options.env ?? process.env;
-  const { create = false, engineUpdates = NO_UPDATES, previewSignIn = false } = options;
+  const { create = false, engineUpdates = NO_UPDATES } = options;
   const uiDir = path.resolve(options.uiDir ?? DEFAULT_UI_DIR);
   const checkTimeoutMs = options.checkTimeoutMs ?? 10_000;
   if (!existsSync(configFile)) {
@@ -118,6 +118,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const lock = new WriteLock(configFile, { waitMs: Number(env.FOLIWAKE_ADMIN_LOCK_WAIT_MS ?? 5000) || 5000 });
   const sourceChecks = new SourceChecks();
   const pendingChecks = new PendingChecks();
+  const siteRefs = new SiteRefs();
   const writeCtx = { file: configFile, env, create };
   let port = 0;
   let history: AdminHistory | null = null;
@@ -143,9 +144,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     return { state, entry };
   };
   // Core in this process: the configuration's sites, the accounts once auth is open. Each call carries the session's grant.
-  const sites = async () => usableSites(await project());
-  const coreRuntime = adminRuntime(sites, runtimeOptionsOf(options, configFile));
-  const siteRefs = new SiteRefs({ sites, timeoutMs: checkTimeoutMs });
+  const coreRuntime = adminRuntime(async () => usableSites(await project()), runtimeOptionsOf(options, configFile));
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });
@@ -252,10 +251,12 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        const asked = { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations, previewSignIn };
-        return send(res, 200, await releaseView(site, asked));
+        return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations }));
       }
-      if (rest === '/refs' && method === 'GET') return send(res, 200, await siteRefs.run(siteId));
+      if (rest === '/refs' && method === 'GET') {
+        const read = async () => readRefs((await resolvedSite(siteId)).site, checkTimeoutMs);
+        return send(res, 200, { refs: await siteRefs.of(siteId, read) });
+      }
       // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
       if (rest === '/pending' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
@@ -360,6 +361,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = await openedPeople(serverAuth, publicOrigin, server);
   coreRuntime.people = people;
+  const sites = async () => usableSites(await project());
   const background = startBackgroundWork({ configFile, dataDir: options.dataDir ?? null, sites, details });
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});

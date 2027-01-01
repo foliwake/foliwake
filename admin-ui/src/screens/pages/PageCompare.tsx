@@ -28,9 +28,9 @@ function CompareProblem({
     return (
       <div className="bg-warning-surface rounded-lg p-3 text-sm" role="alert" data-testid="compare-preview-changed">
         <p>
-          A newer preview is ready, so the version of this one cannot be compared any more.{' '}
+          The preview changed after this list was read, so the version shown here is no longer current.{' '}
           <button type="button" className={textButtonClass} onClick={onRefresh}>
-            Show it
+            Refresh the page list
           </button>
         </p>
       </div>

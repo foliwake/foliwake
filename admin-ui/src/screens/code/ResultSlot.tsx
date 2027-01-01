@@ -12,8 +12,6 @@ import { Spinner } from '@/components/spinner';
 import { when } from '@/lib/time';
 import { RecoverAction } from '../../recovery/RecoverAction';
 import type { CommitTarget } from '../../recovery/target';
-import type { CodeRolloutReady } from '../../api/types';
-import { takesOffline } from '../live-change/texts';
 import type { CodeRollout, Run } from './use-code-rollout';
 
 const OK_STATES = ['done', 'committed', 'invalidation_pending', 'noop'];
@@ -27,19 +25,17 @@ function failure(run: Run, what: string): string | null {
   return null;
 }
 
-/** `pages`: of live now. */
-function success(run: Run, liveSha: string | null, pages: number | null | undefined): string {
+function success(run: Run, liveSha: string | null): string {
   const cache =
     run.result?.delivery?.state === 'pending'
       ? ' The cache is still updating; visitors may see the previous code for a moment.'
       : '';
   const sha = liveSha ?? 'The new code';
   if (run.kind === 'release') return `${sha} is live: every page was rebuilt with it.${cache}`;
-  if (pages === 0) return `The site is offline: that version has no pages.${cache}`;
   return `The previous code is live again${liveSha ? ` (${liveSha})` : ''}.${cache}`;
 }
 
-function outcomeOf(run: Run, liveSha: string | null, pages?: number | null): Outcome | null {
+function outcomeOf(run: Run, liveSha: string | null): Outcome | null {
   const what = run.kind === 'release' ? 'Release' : 'Rollback';
   if (!run.finishedAt) return { tone: 'running', text: `${what} running since ${when(run.startedAt)}…` };
   if (isUnknown(run)) {
@@ -51,7 +47,7 @@ function outcomeOf(run: Run, liveSha: string | null, pages?: number | null): Out
   const failed = failure(run, what);
   if (failed) return { tone: 'failed', text: failed };
   if (!run.result) return null;
-  return { tone: 'ok', text: success(run, liveSha, pages) };
+  return { tone: 'ok', text: success(run, liveSha) };
 }
 
 /** The commit was sent and its answer never came. */
@@ -63,10 +59,6 @@ const commitOfRun = (run: Run): CommitTarget => ({
   operation: run.result?.operationId ?? null,
   of: 'live',
 });
-
-/** Whether the step back takes the site offline. */
-export const goesOffline = ({ live, rollbackTarget }: CodeRolloutReady): boolean =>
-  takesOffline({ pagesNow: live?.pages ?? null, pagesAfter: rollbackTarget?.pages ?? null });
 
 /** The commit live runs now, short. */
 export function liveSha(rollout: CodeRollout): string | null {
@@ -123,19 +115,12 @@ export function RunWarnings({ rollout }: { rollout: CodeRollout }) {
   );
 }
 
-interface SlotProps {
-  siteId: string;
-  rollout: CodeRollout;
-  /** Back to the version before a release; null: not offered. */
-  onUndo: (() => void) | null;
-}
-
-export function ResultSlot({ siteId, rollout, onUndo }: SlotProps) {
+export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollout: CodeRollout; onUndo: () => void }) {
   const run = rollout.run;
+  const outcome = run ? outcomeOf(run, liveSha(rollout)) : null;
   const ready = rollout.view?.available ? rollout.view : null;
-  const outcome = run ? outcomeOf(run, liveSha(rollout), ready?.live?.pages) : null;
-  const back = shortSha(ready?.rollbackTarget?.sourceRevision) ?? 'the previous code';
-  const isUndoable = onUndo !== null && outcome?.tone === 'ok' && run?.kind === 'release';
+  const back = shortSha(ready?.rollbackTarget?.sourceRevision);
+  const undo = outcome?.tone === 'ok' && run?.kind === 'release' && ready?.rollbackTarget;
   return (
     <div className="code-slot" role="status" data-tone={outcome?.tone}>
       {outcome && outcome.tone !== 'unknown' ? (
@@ -146,9 +131,9 @@ export function ResultSlot({ siteId, rollout, onUndo }: SlotProps) {
             <CircleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
           ) : null}
           <p data-testid={outcome.tone === 'running' ? 'rollout-running' : 'rollout-result'}>{outcome.text}</p>
-          {isUndoable ? (
+          {undo ? (
             <Button type="button" variant="outline" className="ml-auto" data-testid="rollout-undo" onClick={onUndo}>
-              Undo: {ready && goesOffline(ready) ? 'take the site offline' : `make ${back} live again`}
+              Undo: make {back ?? 'the previous code'} live again
             </Button>
           ) : null}
         </>

@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
-const { dayTime, isLive, liveAgainAs, pageList, versionSubtitle, versionTitle, zoneLabel } = await importSource(
+const { dayTime, liveAgainAs, pageList, versionSubtitle, versionTitle, zoneLabel } = await importSource(
   'screens/history/version-text.ts',
 );
 
@@ -47,17 +47,6 @@ describe('History thread texts', () => {
     assert.equal(versionSubtitle(entry({ event: 'rollback_full', generation: 6 }), generations), 'Undid version 5');
     assert.equal(versionSubtitle(entry({ event: 'site_migration' }), generations), 'Every page rebuilt');
     assert.equal(pageList(['a', 'b', 'c', 'd', 'e']), 'a, b, c and 2 more');
-  });
-
-  test('a version without pages is not called live, whatever made it; an uncounted one is', () => {
-    const empty = (over) => entry({ livePages: 0, current: true, ...over });
-    assert.equal(
-      versionTitle(empty({ event: 'rollback_full', rollbackTo: 'sr_1' }), new Map()),
-      'Took the site offline',
-    );
-    assert.equal(versionSubtitle(empty({ event: 'init' }), new Map()), 'No pages yet');
-    for (const event of ['init', 'site_migration', 'unpublish']) assert.equal(isLive(empty({ event })), false, event);
-    for (const livePages of [3, null, undefined]) assert.equal(isLive(empty({ livePages })), true, String(livePages));
   });
 
   test('a version a later rollback made live again', () => {

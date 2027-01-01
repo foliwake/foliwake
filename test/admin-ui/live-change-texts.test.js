@@ -1,6 +1,5 @@
 // The words of the dashboard's changes to live (admin-ui/src/screens/live-change/texts.ts): one noun
-// ("version"), a rollback that takes the site offline, what a rollback changes, which
-// role may, and why a change was refused.
+// ("version"), the Undo label, what a rollback changes, which role may, and why a change was refused.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,8 +7,9 @@ import { test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/live-change/texts.ts');
-const { changesNothing, codeChangeText, liveHostOf, offlineText, pageChangeText, refusalText } = texts;
-const { emptinessText, redirectsText, roleReason, takesOffline, versionName } = texts;
+const { changesNothing, codeChangeText, liveHostOf, pageChangeText, refusalText, roleReason, undoLabel, versionName } =
+  texts;
+const { noPagesText, takesOffline } = texts;
 
 const plan = (pages, changes = false) => ({
   live: 'sr_a',
@@ -21,29 +21,21 @@ const plan = (pages, changes = false) => ({
 test('one noun: a site release is a "version"', () => {
   assert.equal(versionName(4), 'version 4');
   assert.equal(versionName(null), 'the earlier version');
+  assert.equal(undoLabel(5), 'Undo (make version 4 live)');
+  assert.equal(undoLabel(1), 'Undo (make the previous version live)');
+  assert.equal(undoLabel(null), 'Undo (make the previous version live)');
 });
 
-test('a rollback to a version without pages takes the site offline, and says so', () => {
-  const to = (pagesNow, pagesAfter) => ({ ...plan([]), pagesNow, pagesAfter });
-  assert.equal(takesOffline(to(2, 0)), true);
-  assert.match(offlineText(to(2, 0)), /^All 2 pages go off live, and every address answers “not found”/);
-  assert.match(offlineText(to(1, 0)), /^The only live page goes off live/);
-  assert.equal(takesOffline(to(2, 1)), false);
-  assert.equal(takesOffline(to(0, 0)), false, 'nothing is live already');
-  assert.match(emptinessText(to(0, 0)), /^No page is live now, and none is after this/);
-  assert.equal(takesOffline(to(2, null)), false);
-  assert.match(emptinessText(to(2, null)), /is not known/);
-  assert.equal(emptinessText(to(2, 1)), null);
-});
-
-test('a rollback that changes only redirects changes something, and says so', () => {
-  const to = (redirects) => ({ ...plan([]), redirects });
-  const changed = to({ changes: true, complete: true, total: 2 });
-  assert.equal(changesNothing(changed), false);
-  assert.match(redirectsText(changed), /^The redirects go back to those of that version too \(2\)/);
-  assert.equal(changesNothing(to({ changes: false, complete: true, total: 0 })), true);
-  assert.match(redirectsText(to({ changes: false, complete: false, total: 0 })), /could not be read/);
-  assert.equal(redirectsText(plan([])), null);
+test('a rollback to a version without pages: the site goes offline, or stays offline', () => {
+  const gone = { change: 'removed', shared: null };
+  const to = (pagesAfter, pages) => ({ pagesAfter, pages });
+  assert.equal(takesOffline(to(0, [gone])), true);
+  assert.match(noPagesText(to(0, [gone])), /^That version has no page: visitors find none/);
+  for (const pages of [[], [{ ...gone, shared: 'header' }]]) {
+    assert.equal(takesOffline(to(0, pages)), false, 'no page is live now either');
+    assert.match(noPagesText(to(0, pages)), /stays offline/);
+  }
+  assert.deepEqual([takesOffline(to(1, [gone])), noPagesText(to(1, [gone]))], [false, null]);
 });
 
 test('what a rollback changes, page by page and in the code', () => {

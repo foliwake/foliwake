@@ -193,6 +193,7 @@ function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
         (error: unknown) => {
           if (mine !== generation.current) return;
           mark(path, false);
+          // Said also when it is stale: the preview on the screen may stay (path/site-refs.ts).
           setError(path, failure(error));
           if (stale(error)) onStale();
         },
@@ -265,7 +266,7 @@ const noSearch = (): SearchState => ({ query: '', answer: null, loading: false, 
 /** The search, debounced, on the server: the matches and the folders above them. */
 function useSearch(core: CoreClient, releases: Releases, query: string, source: string, onStale: () => void) {
   const [search, setSearch] = useStateOf<SearchState>(readOf(releases), noSearch);
-  const { site, preview, live } = releases;
+  const { site, preview } = releases;
   const q = query.trim();
   useEffect(() => {
     if (q === '') {
@@ -288,8 +289,7 @@ function useSearch(core: CoreClient, releases: Releases, query: string, source: 
       current = false;
       window.clearTimeout(timer);
     };
-    // `live`: after each change of it, other pages differ from it.
-  }, [core, site, preview, live, q, source, onStale, setSearch]);
+  }, [core, site, preview, q, source, onStale, setSearch]);
   return search;
 }
 

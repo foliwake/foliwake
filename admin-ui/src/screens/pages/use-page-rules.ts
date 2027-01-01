@@ -5,15 +5,13 @@
 // it lists.
 //
 // The rows on screen, the kept selection, its resolution on the server and the confirmation are one decision (the
-// site, the reviewed preview, live as it was seen, the revision of what was said). When somebody else changes live, a
-// confirmation closes and the screen says why. What was said about rows of another preview is not
+// site, the reviewed preview, the revision of what was said). What was said about rows of another preview is not
 // taken, and a resolution or a confirmation of another decision counts for nothing, however late it comes.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { PageAnswer } from '../../api/pages-types';
 import type { ExpectedVersion, ReleasePage, SiteView } from '../../api/types';
-import { LIVE_MOVED } from '../live-change/texts';
 import type { SitePath } from '../path/use-site-path';
 import {
   type Decision,
@@ -22,17 +20,18 @@ import {
   keptSelection,
   said,
   sameDecision,
-  startedAnew,
   withPreview,
 } from './kept-selection';
 import {
   type PageRef,
   type Selection,
+  ROOT,
   everything,
   folderState,
   isEverything,
   isPageSelected,
   nothing,
+  parentOf,
   publishableNow,
   selectedCount,
   setFolder,
@@ -50,12 +49,18 @@ export interface PublishRequest {
   previewAt: string;
   /** Changed pages not selected: they stay unpublished. */
   others: number;
-  /** It was confirmed, and its publication is not followed yet. */
-  isSent?: boolean;
+}
+
+/** The folder each page of the release view is listed in, as the Pages API files it. */
+export function releaseFolders(pages: readonly ReleasePage[]): Map<string, string> {
+  const folders = new Set<string>();
+  for (const page of pages)
+    if (!page.shared) for (let f = parentOf(page.path); f !== ROOT; f = parentOf(f)) folders.add(f);
+  const own = (page: ReleasePage) => (folders.has(page.path) ? page.path : parentOf(page.path));
+  return new Map(pages.map((page) => [page.pageId, page.shared ? ROOT : own(page)]));
 }
 
 const refOf = (page: Pick<PageAnswer, 'id' | 'folder'>): PageRef => ({ id: page.id, folder: page.folder });
-const refOfListed = (page: ReleasePage): PageRef => ({ id: page.pageId, folder: page.folder });
 
 type Change = (state: KeptSelection) => KeptSelection;
 
@@ -76,7 +81,7 @@ function useKeptSelection(site: string): [KeptSelection, (change: Change) => voi
 function useConfirmation(now: Decision) {
   const [pending, setPending] = useState<Decision | null>(null);
   const [confirm, setConfirm] = useState<PublishRequest | null>(null);
-  const [failed, setFailed] = useState<{ decision: Decision; message: string | null } | null>(null);
+  const [failed, setFailed] = useState<{ decision: Decision; message: string } | null>(null);
   const onScreen = useRef(now);
   onScreen.current = now;
 
@@ -91,15 +96,7 @@ function useConfirmation(now: Decision) {
     setPending((current) => (current !== null && sameDecision(current, decision) ? null : current));
     if (isNow(decision)) take();
   };
-  /** `message` null: the server has a newer preview, and the line that offers it says enough. */
-  const fail = (message: string | null) => setFailed({ decision: onScreen.current, message });
-  const asked = confirm?.isSent ? null : (confirm?.decision ?? pending);
-  useEffect(() => {
-    if (asked === null || asked.live === now.live) return;
-    setConfirm(null);
-    setPending(null);
-    fail(LIVE_MOVED);
-  }, [asked, now.live]);
+  const fail = (message: string) => setFailed({ decision: onScreen.current, message });
   const ofNow = <T extends { decision: Decision }>(one: T | null) =>
     one !== null && sameDecision(one.decision, now) ? one : null;
   return {
@@ -112,23 +109,20 @@ function useConfirmation(now: Decision) {
     confirm: ofNow(confirm),
     resolving: pending !== null && sameDecision(pending, now),
     resolveError: ofNow(failed)?.message ?? null,
-    /** Something was asked about what is on screen, and is not over. */
-    isAsking: [confirm?.decision, pending, failed?.decision].some((one) => one && sameDecision(one, now)),
   };
 }
 
-/** `rowsOf`: the preview the rows on screen are of; null while they are read. `live`: the live release now. */
+/** `rowsOf`: the preview the rows on screen are of; null while they are read. */
 export function usePageRules(
   site: SiteView,
   view: SitePath['view'],
   toPublish: (folder: string) => number | undefined,
   rowsOf: string | null,
-  live: string | null,
 ) {
   const [kept, update] = useKeptSelection(site.id);
   const { cleared, useSelected } = kept;
   const previewRelease = view?.preview?.release ?? null;
-  const confirmation = useConfirmation({ site: site.id, preview: previewRelease, live, revision: kept.revision });
+  const confirmation = useConfirmation({ site: site.id, preview: previewRelease, revision: kept.revision });
   const { setConfirm } = confirmation;
   const confirming = useRef(false);
   confirming.current = confirmation.wasOpen;
@@ -137,6 +131,7 @@ export function usePageRules(
     setConfirm(null);
   }, [previewRelease, update, setConfirm]);
 
+  const folders = useMemo(() => releaseFolders(view?.pages ?? []), [view]);
   /** What of the selection can be published now. A page that is live already, say, is not in it, and not forgotten. */
   const selection = useMemo(() => {
     if (view === null) return kept.selection;
@@ -146,9 +141,10 @@ export function usePageRules(
 
   /** The release view's pages the selection publishes (for the blocked reasons and the stale-source opt-in). */
   const selectedPages = useMemo(() => {
-    const isOn = (page: ReleasePage) => isPageSelected(selection, refOfListed(page));
+    const isOn = (page: ReleasePage) =>
+      isPageSelected(selection, { id: page.pageId, folder: folders.get(page.pageId) ?? ROOT });
     return (view?.pages ?? []).filter((page) => page.selectable && isOn(page));
-  }, [view, selection]);
+  }, [view, folders, selection]);
 
   const setCleared = useCallback((on: boolean) => update((state) => ({ ...state, cleared: on })), [update]);
   /** Takes what was said about pages as the preview `of` shows them. */
@@ -172,18 +168,15 @@ export function usePageRules(
     setUseSelected,
     cleared,
     setCleared,
-    /** A tick was changed, or something was asked with the ticks as they are. */
-    isChosen: !isEverything(kept.selection) || useSelected.length > 0 || confirmation.isAsking,
-    startAnew: () => {
-      setConfirm(null);
-      update(startedAnew);
-    },
+    /** A tick was changed, or the ticks as they are were asked to be published. */
+    isChosen: !isEverything(kept.selection) || useSelected.length > 0 || confirmation.wasOpen || confirmation.resolving,
     /** The rows, the selection and the release view are of one preview: only then can it be published. */
     isOne: previewRelease !== null && kept.release === previewRelease && rowsOf === previewRelease,
     isChecked: (page: PageAnswer) => isPageSelected(selection, refOf(page)),
     setPages: (pages: readonly PageAnswer[], on: boolean) => editRows((s) => setPages(s, pages.map(refOf), on)),
     /** The drawer's tick of one page of the release view. */
-    toggle: (page: ReleasePage, on: boolean) => edit(previewRelease, (s) => setPages(s, [refOfListed(page)], on)),
+    toggle: (pageId: string, on: boolean) =>
+      edit(previewRelease, (s) => setPages(s, [{ id: pageId, folder: folders.get(pageId) ?? ROOT }], on)),
     folderState: (path: string) => folderState(selection, path),
     setFolder: (path: string, on: boolean) => editRows((s) => setFolder(s, path, on)),
     selectAll: () => editRows(() => everything()),
@@ -225,6 +218,5 @@ function releasePageOf(page: PageAnswer): ReleasePage {
     previewed: null,
     links: page.links,
     problem: null,
-    folder: page.folder,
   };
 }

@@ -1,14 +1,14 @@
-// The edits waiting in the sources, asked without «Reload» (design 2026-11-13 §6): the pending check (GET …/pending)
-// every 60 s while the tab is visible, again on return to the tab after more than 30 s, and on demand («Check now»).
-// Whether the preview or live moved is asked apart, more often (use-site-refs.ts): a check of the sources reaches
-// other hosts, and so it is rare. A failed read keeps the previous answer and backs off
+// Self-refresh of the path screens (Pages, Overview) without «Reload» (design 2026-11-13 §6): the
+// cheap pending check (GET …/pending) every 60 s while the tab is visible, again on return to the tab after more than
+// 30 s, and on demand («Check now»). Its `refs` (preview, live, selected snapshots) tell the screen
+// when to read the full release view again. A failed read keeps the previous answer and backs off
 // ×2 up to 10 min; a rate-limited source's retryAfter is respected. Nothing runs while the tab is hidden.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { PendingView } from '../../api/types';
 import { useApp } from '../../app-context';
 
-import { RETURN_AFTER_MS, nextDelay } from './path-state';
+import { RETURN_AFTER_MS, nextDelay, sameRefs } from './path-state';
 
 export { POLL_MS } from './path-state';
 
@@ -23,8 +23,11 @@ export interface PendingState {
   check: (force?: boolean) => Promise<void>;
 }
 
-/** `onTick` runs after every check, whether it succeeded or failed: the screen re-reads what it needs then. */
-export function usePending(siteId: string, enabled: boolean, onTick: () => void): PendingState {
+/**
+ * `onTick` runs after every check (success or failure) with whether the refs moved since the
+ * previous successful one (never on the first): the screen re-reads what it needs then.
+ */
+export function usePending(siteId: string, enabled: boolean, onTick: (moved: boolean) => void): PendingState {
   const { api } = useApp();
   const [data, setData] = useState<PendingView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +35,7 @@ export function usePending(siteId: string, enabled: boolean, onTick: () => void)
   const [readAt, setReadAt] = useState<number | null>(null);
   const tick = useRef(onTick);
   tick.current = onTick;
-  const state = useRef({ failures: 0, retryAfter: 0, last: 0, timer: undefined as number | undefined, inflight: null as Promise<void> | null, alive: true, epoch: 0, hidden: false });
+  const state = useRef({ refs: null as PendingView['refs'] | null, failures: 0, retryAfter: 0, last: 0, timer: undefined as number | undefined, inflight: null as Promise<void> | null, alive: true, epoch: 0, hidden: false });
   const runRef = useRef<(force: boolean) => Promise<void>>(() => Promise.resolve());
 
   const schedule = useCallback((delay: number) => {
@@ -55,18 +58,20 @@ export function usePending(siteId: string, enabled: boolean, onTick: () => void)
         .then(
           (answer) => {
             if (!current()) return;
+            const moved = s.refs !== null && !sameRefs(s.refs, answer.refs);
+            s.refs = answer.refs;
             s.failures = 0;
             s.retryAfter = Math.max(0, ...answer.sources.map((x) => x.retryAfterMs ?? 0));
             setData(answer);
             setError(null);
             setReadAt(Date.now());
-            tick.current();
+            tick.current(moved);
           },
           (e: unknown) => {
             if (!current()) return;
             s.failures += 1;
             setError(e instanceof Error ? e.message : 'The pending edits could not be read.');
-            tick.current();
+            tick.current(false);
           },
         )
         .finally(() => {
@@ -88,6 +93,7 @@ export function usePending(siteId: string, enabled: boolean, onTick: () => void)
   useEffect(() => {
     const s = state.current;
     s.alive = true;
+    s.refs = null;
     s.failures = 0;
     setData(null);
     setError(null);

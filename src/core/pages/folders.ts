@@ -62,14 +62,11 @@ function emptyNode(path: string): FolderNode {
   return { summary, folders: [], pages: [] };
 }
 
-/**
- * The folder that each of these pages is listed in, by its path. Every proper prefix of a page path is a folder, and a
- * page at the path of a folder is in it.
- */
-export function listedIn(pages: readonly { path: string }[]): (path: string) => string {
-  const folders = new Set<string>();
-  for (const page of pages) for (let at = parentOf(page.path); at !== ROOT; at = parentOf(at)) folders.add(at);
-  return (path) => (folders.has(path) ? path : parentOf(path));
+/** Every path that is a folder: each proper prefix of a page path. */
+function folderPaths(rows: readonly PageRow[]): Set<string> {
+  const paths = new Set<string>();
+  for (const row of rows) for (let path = parentOf(row.path); path !== ROOT; path = parentOf(path)) paths.add(path);
+  return paths;
 }
 
 function nodeAt(index: Map<string, FolderNode>, path: string): FolderNode {
@@ -99,10 +96,10 @@ function finish(node: FolderNode): void {
  * first: its path is a prefix of every other path in the folder.
  */
 export function buildFolders(rows: readonly PageRow[]): FolderIndex {
-  const folderOf = listedIn(rows);
+  const prefixes = folderPaths(rows);
   const index = new Map<string, FolderNode>([[ROOT, emptyNode(ROOT)]]);
   for (const row of rows) {
-    row.folder = folderOf(row.path);
+    row.folder = prefixes.has(row.path) ? row.path : parentOf(row.path);
     nodeAt(index, row.folder).pages.push(row);
     count(index.get(ROOT)!.summary, row);
     for (const path of ancestorsOf(row.folder)) count(index.get(path)!.summary, row);

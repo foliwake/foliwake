@@ -178,9 +178,10 @@ export class AdminApi {
     return this.request('GET', `/api/sites/${enc(siteId)}/release`);
   }
 
-  /** Where preview and live are now. */
-  refs(siteId: string, signal: AbortSignal): Promise<SiteRefs> {
-    return this.request('GET', `/api/sites/${enc(siteId)}/refs`, undefined, signal);
+  /** Where preview and live are now; null while the storage cannot be read. */
+  async refs(siteId: string, signal: AbortSignal): Promise<SiteRefs | null> {
+    const path = `/api/sites/${enc(siteId)}/refs`;
+    return (await this.request<{ refs: SiteRefs | null }>('GET', path, undefined, signal)).refs;
   }
 
   /** Edits waiting in the sources (read-only; the server coalesces and caches it). `force`: «Check now». */

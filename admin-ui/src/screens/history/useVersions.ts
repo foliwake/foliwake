@@ -13,7 +13,6 @@ import type {
 } from '../../api/types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
-import { useSiteRefs } from '../path/use-site-refs';
 import { NAME_MAX } from './format';
 
 export type Names =
@@ -52,20 +51,7 @@ function useEntries(site: SiteView) {
     },
     [api, site.id],
   );
-  /** Reads the newest versions again; the older ones that were read stay below them. */
-  const refresh = useCallback(async () => {
-    const newest = await api.history(site.id, null).catch(() => null);
-    if (newest === null) return false;
-    const known = new Set(entries.map((entry) => entry.release));
-    const isJoined = newest.entries.some((entry) => known.has(entry.release));
-    const listed = new Set(newest.entries.map((entry) => entry.release));
-    const older = isJoined ? entries.filter((entry) => !listed.has(entry.release)) : [];
-    setEntries([...newest.entries, ...older]);
-    setPage((old) => (old && older.length > 0 ? { ...newest, next: old.next } : newest));
-    setError(null);
-    return true;
-  }, [api, site.id, entries]);
-  return { page, entries, setEntries, error, setError, loading, load, refresh };
+  return { page, entries, setEntries, error, setError, loading, load };
 }
 
 /** The named versions of the site. */
@@ -157,11 +143,7 @@ function useSelected(
 
 /** Everything History shows; a new site starts over (the views, checks, names and notices). */
 export function useVersions(site: SiteView, routeRelease: string | null) {
-  const { page, entries, setEntries, error, setError, loading, load, refresh } = useEntries(site);
-  useSiteRefs(site.id, !site.problem, {
-    shown: loading ? undefined : page && { live: page.head },
-    reread: refresh,
-  });
+  const { page, entries, setEntries, error, setError, loading, load } = useEntries(site);
   const { names, setNames, loadNames } = useNames(site);
   const [checks, setChecks] = useState<Record<string, HistoryAvailability | 'checking' | { error: string }>>({});
   const [when, setWhen] = useState('');
@@ -193,7 +175,6 @@ export function useVersions(site: SiteView, routeRelease: string | null) {
     setError,
     loading,
     load,
-    refresh,
     names,
     loadNames,
     checks,

@@ -1,5 +1,5 @@
 // The dashboard's changes to live in a real browser against a real `foliwake admin`, engine and local
-// SeaweedFS: Undo of the last publication, also after a reload, «Make live again…» on History, the live-version guard
+// SeaweedFS: Undo of the last publication (also after a reload), «Make live again…» on History, the live guard
 // (live changed while the dialog was open: refused, nothing changed), «Take off live…» in the page drawer,
 // and the actions shown disabled with the reason to a role that may not.
 // FOLIWAKE_SCREENSHOT_DIR: a screenshot of each dialog and result.
@@ -92,6 +92,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     // One Undo, in the Live station, and it is still there after a reload.
     const undo = page.getByTestId('step-live').getByTestId('undo-button');
     await undo.waitFor();
+    assert.equal(await undo.innerText(), `Undo (make version ${before.generation} live)`);
     assert.equal(await page.getByRole('button', { name: /Undo/ }).count(), 1);
     await page.reload();
     await undo.waitFor();
@@ -101,7 +102,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     await dialog.getByTestId('rollback-changes').waitFor();
     assert.match(
       await dialog.innerText(),
-      new RegExp(`Undo the last publication: make version ${before.generation} live again\\?`),
+      new RegExp(`Undo this publication: make version ${before.generation} live again\\?`),
     );
     // Only Help changes (no shared part, same code): so, and only so, the other pages stay as they are.
     assert.match(
@@ -165,8 +166,6 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
 
   test('the guard: live changed while the dialog was open, so the rollback is refused and nothing changes', async () => {
     const { page, context } = await open(`#/sites/a/history/${live().parent}`);
-    // The screen does not learn it in time; once it does, the question closes by itself (first-steps.test.js).
-    await page.route('**/api/sites/a/refs', (route) => route.fulfill({ json: { refs: null, selected: {} } }));
     await page.getByTestId('make-live-button').click();
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();

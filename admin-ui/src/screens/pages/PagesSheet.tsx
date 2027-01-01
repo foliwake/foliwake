@@ -43,30 +43,23 @@ export interface PagesSheetProps {
   onOpen: (id: string) => void;
 }
 
-/**
- * Whether the rows are a part of the site: the matches of a search, of a source or of «To publish», as far as they were
- * read. A folder's tick then covers the rows beneath it that are shown, and nothing else.
- */
-const isNarrowed = ({ query, source, filter }: PagesQuery): boolean =>
-  query.trim() !== '' || source !== '' || filter !== 'all';
-
-/** The pages to publish that a folder row's tick covers in such a part. */
+/** The pages to publish a folder row's tick covers in a search: the matches beneath it. */
 const matchesIn = (rows: readonly Row[], path: string): PageAnswer[] =>
   rows.flatMap((row) =>
     row.kind === 'page' && row.page.publishable && isWithin(row.page.folder, path) ? [row.page] : [],
   );
 
-function shownState(selection: SheetSelection, pages: readonly PageAnswer[]): 'all' | 'some' | 'none' {
+function searchFolderState(selection: SheetSelection, pages: readonly PageAnswer[]): 'all' | 'some' | 'none' {
   const on = pages.filter((page) => selection.isChecked(page)).length;
   return on === 0 ? 'none' : on === pages.length ? 'all' : 'some';
 }
 
-function rowActions(props: PagesSheetProps, rows: readonly Row[], narrowed: boolean): RowActions {
+function rowActions(props: PagesSheetProps, rows: readonly Row[], searching: boolean): RowActions {
   const { data, selection } = props;
   const tickFolder = (path: string) => {
-    if (narrowed) {
+    if (searching) {
       const pages = matchesIn(rows, path);
-      selection.setPages(pages, shownState(selection, pages) !== 'all');
+      selection.setPages(pages, searchFolderState(selection, pages) !== 'all');
     } else selection.setFolder(path, selection.folderState(path) !== 'all');
   };
   return {
@@ -116,13 +109,12 @@ export function PagesSheet(props: PagesSheetProps) {
     search: data.search,
     root,
   });
-  const narrowed = isNarrowed(query);
-  const actions = rowActions(props, rows, narrowed);
+  const actions = rowActions(props, rows, searching);
   const keys = useRowsKeys(rows, actions);
   const columns = columnsOf(props, root);
   const span = 2 + Number(columns.pick) + Number(columns.mark) + Number(columns.source);
   const sourceName = (id: string | null) => props.sources.find((s) => s.id === id)?.name ?? id;
-  const showTools = inTree && !narrowed;
+  const showTools = inTree && !searching && query.filter === 'all' && query.source === '';
 
   const renderRow = (row: Row) => {
     const treeAttrs = inTree ? { 'aria-level': row.depth + 1 } : {};
@@ -145,10 +137,10 @@ export function PagesSheet(props: PagesSheetProps) {
       );
     }
     if (row.kind === 'folder') {
-      const matches = narrowed ? matchesIn(rows, row.path) : [];
-      const state = narrowed ? shownState(selection, matches) : selection.folderState(row.path);
+      const matches = searching ? matchesIn(rows, row.path) : [];
+      const state = searching ? searchFolderState(selection, matches) : selection.folderState(row.path);
       const pickable =
-        columns.pick && !props.graphPick?.on && (narrowed ? matches.length > 0 : row.summary.toPublish > 0);
+        columns.pick && !props.graphPick?.on && (searching ? matches.length > 0 : row.summary.toPublish > 0);
       return (
         <FolderRowView
           key={row.key}

@@ -28,7 +28,7 @@ Change the setting in the dashboard (**Code › Code release**), with `foliwake 
    The pages are rebuilt from their **current** sources, not from the text that is live. If someone edited a live page since it was published, that edit goes live with the release. Pages that were never published stay out, unless you add them with `migration prepare --add`.
 2. **Review the preview** (when the code waits). In the dashboard, open **Code**. **Next release** shows the commit, when the pages were rebuilt, why an automatic release was held, and a link to the preview; the code release is under **Details**. It also says what the release changes: whether every page built without problems, how many pages' text, collection data or pictures changed since live, pages new on the site and pages leaving it.
 3. **Release.** **Release…** (confirmed) makes the reviewed code and pages live as one site release. It is refused if live or the preview changed since you looked, or if a page still has problems.
-4. **Roll back if needed.** **Make previous code live…** (or **Undo** right after a release) makes the release before live again: code and pages as they were. It is offered while that release has other code. If it has no pages, the button is called **Take the site offline…**.
+4. **Roll back if needed.** **Make previous code live…** (or **Undo** right after a release) makes the release before live again: code and pages as they were.
 
 The same steps from the CLI:
 

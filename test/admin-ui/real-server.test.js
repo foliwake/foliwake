@@ -627,10 +627,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     /** The tab does not learn by itself where the preview is, as when its look comes a moment later. */
     const unnoticed = async (tab) => {
       const url = '**/api/sites/a/refs';
-      await tab.route(url, async (route) => {
-        const answer = await (await route.fetch()).json();
-        await route.fulfill({ json: { ...answer, refs: null } });
-      });
+      await tab.route(url, (route) => route.fulfill({ json: { refs: null } }));
       return () => tab.unroute(url);
     };
     const previewRelease = async (tab) => {
@@ -763,6 +760,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await publishButton(tab1, 1).isDisabled(), true, 'it cannot be published any more');
       const mine = JSON.parse(await bytes('refs/preview.json')).site_release;
       await showNewer(tab1, mine);
+      await tab1.getByTestId('selection-cleared').filter({ hasText: 'Your selection was reset: every page to publish is ticked again. Review them before you publish.' }).waitFor();
 
       // Another tab's preview while this tab's confirmation is open. This tab learns about it when it
       // reloads the release view: when a job it follows ends. Its sync's progress responses are held
@@ -805,7 +803,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
         assert.equal(await confirmButton(tab1, 1).isDisabled(), true);
         await dialog.getByRole('button', { name: 'Show it' }).click();
         await tab1.getByTestId('preview-release').filter({ hasText: theirs }).waitFor();
-        assert.equal(await tab1.getByTestId('selection-cleared').count(), 0, 'asked for: no word that a choice was lost');
+        await tab1.getByTestId('selection-cleared').waitFor();
       } finally {
         release();
         await tab1.unroute('**/api/sites/a/operations', held);
@@ -952,8 +950,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       }
     });
 
-    test('every page by default, To publish narrows; links from the configuration without a word about a password there is none of; the confirmation text; dialog keyboard (focus trap, Escape, Enter on the primary action); the result with a pending CDN refresh; no sync/snapshot/pinned wording', async () => {
-      assert.equal(await page.getByTestId('link-note').count(), 0);
+    test('every page by default, To publish narrows; links from the configuration with "Local preview, no password"; the confirmation text; dialog keyboard (focus trap, Escape, Enter on the primary action); the result with a pending CDN refresh; no sync/snapshot/pinned wording', async () => {
+      assert.equal(await page.getByTestId('link-note').innerText(), 'Local preview, no password.');
       await previewOk();
       // Sorted by path; every page differs from live (new).
       assert.equal(await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed'), 'true');
@@ -1099,6 +1097,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       assert.equal(await summary(), '1 selected', 'the screen stays as it was');
       await page.getByTestId('newer-preview').getByRole('button', { name: 'Show it' }).click();
       await row('/support').waitFor();
+      await page.getByTestId('selection-cleared').filter({ hasText: 'Your selection was reset: every page to publish is ticked again. Review them before you publish.' }).waitFor();
       await page.locator('tr[data-path="/questions"]').getByRole('checkbox').and(page.locator(':checked')).waitFor();
       assert.notEqual(await summary(), '1 selected', 'reset to every page to publish');
       const moved = row('/support');

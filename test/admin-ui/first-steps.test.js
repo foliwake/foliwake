@@ -1,6 +1,6 @@
 // The first ten minutes with the dashboard, in Chrome against a real `foliwake server` with a new data folder. One
-// dashboard stays open from the empty server to the site that is taken offline, while the commands run in a terminal.
-// Nothing is reloaded unless the test says so. The tests follow each other.
+// Pages screen stays open from the first preview to the site that is taken offline, while the commands run in a
+// terminal. Nothing is reloaded unless the test says so. The tests follow each other.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -31,6 +31,13 @@ describe('the first steps', { timeout: 300_000 }, () => {
   const open = (screen) => page.evaluate((hash) => (window.location.hash = hash), `#/sites/${SITE}/${screen}`);
   const row = (address) => page.locator(`tr[data-path="${address}"]`);
   const tick = (address) => row(address).getByRole('checkbox');
+  const until = async (isSo, what) => {
+    const end = Date.now() + 40_000;
+    while (!isSo()) {
+      assert.ok(Date.now() < end, what);
+      await page.waitForTimeout(100);
+    }
+  };
   const write = async (name, text) => {
     const file = path.join(folder, 'content', name);
     await mkdir(path.dirname(file), { recursive: true });
@@ -43,11 +50,6 @@ describe('the first steps', { timeout: 300_000 }, () => {
     return (await answer.json())[channel].release;
   };
   const liveNow = () => releaseNow('live');
-  /** The preview that was made last is on the screen of `tab`. */
-  const showsPreview = async (tab) => {
-    const shown = tab.getByTestId('preview-release').filter({ hasText: await releaseNow('preview') });
-    await shown.waitFor({ ...soon, state: 'attached' });
-  };
   const shoot = async (name) => SHOTS && page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   const confirmPublish = (tab) =>
     tab
@@ -56,17 +58,8 @@ describe('the first steps', { timeout: 300_000 }, () => {
       .click();
   /** The tab does not learn by itself where the site is now, as when its look comes a moment later. */
   async function late(tab) {
-    const { selected } = await (await tab.request.get(`${server.origin}/api/sites/${SITE}/refs`)).json();
-    await tab.route(REFS, (route) => route.fulfill({ json: { refs: null, selected } }));
+    await tab.route(REFS, (route) => route.fulfill({ json: { refs: null } }));
     return () => tab.unroute(REFS);
-  }
-  async function takeOffline(button) {
-    await button.filter({ hasText: /[Tt]ake the site offline/ }).click();
-    const dialog = at('make-live-dialog');
-    await dialog.getByTestId('rollback-offline').waitFor();
-    assert.equal(await dialog.getByRole('heading').first().innerText(), 'Take the site offline?');
-    assert.equal(await dialog.getByTestId('make-live-confirm').innerText(), 'Take the site offline');
-    await dialog.getByTestId('make-live-confirm').click();
   }
   async function publish() {
     await at('publish-button').click();
@@ -93,62 +86,40 @@ describe('the first steps', { timeout: 300_000 }, () => {
     );
   });
 
-  test('a site made in a terminal opens by itself: nothing is live, nothing leads to a 404', async () => {
+  test('a new site: nothing is live, nothing leads to a 404', async () => {
     await server.run(['create', SITE, '--no-interactive']);
     folder = path.join(server.home, SITE);
     await server.run(['connect', '--create', SITE, '--server', server.origin, '--no-interactive'], folder);
-    await at('step-live').waitFor(soon);
+    await page.reload();
     await at('step-live').filter({ hasText: 'Nothing is live yet' }).waitFor();
     assert.equal(await at('step-live').locator('a').count(), 0);
     assert.doesNotMatch(await at('step-live').innerText(), /\d/, 'no version number');
   });
 
-  test('connected and nothing sent: said once, as the next step and not as a problem', async () => {
-    const empty = at('pages-empty');
-    assert.match(await empty.innerText(), /still in your project folder[\s\S]*foliwake preview/);
-    assert.equal(await at('needs-attention').count(), 0);
-    assert.equal(await at('take-into-preview').count(), 0, 'no button that cannot work');
-    assert.equal(await at('blocked-reasons').locator('li').count(), 0);
-  });
-
-  test('History and the list of sites do not call the empty version live', async () => {
-    await open('history');
-    await at('all-list').filter({ hasText: 'No pages yet' }).waitFor();
-    assert.equal(await page.locator('li[data-live], [data-testid="version-stamp"]').count(), 0);
-    assert.match(await at('version-event').innerText(), /nothing is live$/);
-    await page.evaluate(() => (window.location.hash = '#/installation/sites'));
-    await at('installation-sites').getByText('Never').waitFor();
-    await open('pages');
-  });
-
-  test('the first preview shows up by itself; no word about a password, since nobody is asked for one', async () => {
+  test('the first preview shows up by itself', async () => {
     await write('garden/roses.md', 'Water them in the evening.');
     await write('garden/trees.md', 'Cut them in winter.');
     await write('kitchen/soup.md', 'Lemon at the end.');
     await server.run(['preview'], folder);
     await at('publish-button').filter({ hasText: 'Publish 4 pages…' }).waitFor(soon);
-    assert.equal(await at('link-note').count(), 0);
-    assert.doesNotMatch(await page.locator('main').innerText(), /password/i);
-    const preview = await page.context().newPage();
-    const answer = await preview.goto(await page.locator('a[data-link="site-preview"]').getAttribute('href'));
-    assert.equal(answer.status(), 200, 'the signed-in reader is let in');
-    await preview.close();
+    assert.equal(await at('newer-preview').count(), 0);
   });
 
-  test('nothing chosen: a new preview shows by itself; its first look failed, and it is looked for again', async () => {
+  test('nothing chosen: a new preview shows by itself, also when its first reading failed', async () => {
     const release = `**/api/sites/${SITE}/release`;
-    let failed = 0;
+    const url = `${server.origin}/api/sites/${SITE}/release`;
+    const { selections, links } = await (await page.request.get(url)).json();
+    const unavailable = { available: false, reason: 'The bucket did not answer.', selections, links };
+    let asked = 0;
     await page.route(release, (route) => {
-      failed += 1;
-      return route.fulfill({ status: 503, json: { error: { code: 'BUSY', message: 'Not now.' } } });
+      asked += 1;
+      return route.fulfill({ json: unavailable });
     });
     await write('garden/herbs.md', 'A sunny window is enough.');
     await server.run(['preview'], folder);
-    while (failed === 0) await page.waitForTimeout(100);
+    await until(() => asked > 1, 'the same answer about the preview is followed again');
     await page.unroute(release);
-    await at('publish-button').filter({ hasText: 'Publish 5 pages…' }).waitFor(soon);
-    assert.equal(await at('newer-preview').count(), 0);
-    refusedWith(503);
+    await at('publish-button').filter({ hasText: 'Publish 5 pages…' }).waitFor({ timeout: 40_000 });
   });
 
   test('something chosen: the screen stays on that preview, and one line offers the later one', async () => {
@@ -161,6 +132,15 @@ describe('the first steps', { timeout: 300_000 }, () => {
     assert.equal(await tick('/garden/trees').isChecked(), false);
     assert.equal(await at('publish-button').isDisabled(), true);
     await shoot('newer-preview');
+    const release = `**/api/sites/${SITE}/release`;
+    await page.route(release, (route) =>
+      route.fulfill({ status: 503, json: { error: { code: 'BUSY', message: 'No' } } }),
+    );
+    await at('newer-preview').getByRole('button', { name: 'Show it' }).click();
+    await at('read-error').waitFor();
+    assert.equal(await tick('/garden/trees').isChecked(), false, 'the newer one was not read: the choice stays');
+    await page.unroute(release);
+    refusedWith(503);
     await at('newer-preview').getByRole('button', { name: 'Show it' }).click();
     await row('/garden/moss').waitFor(soon);
     assert.equal(await tick('/garden/trees').isChecked(), true, 'a fresh choice');
@@ -168,21 +148,17 @@ describe('the first steps', { timeout: 300_000 }, () => {
     assert.equal(await at('newer-preview').count(), 0);
   });
 
-  test('a page changed between the look and the click: nothing is published, and the same line is shown', async () => {
-    const unnoticed = await late(page);
-    const before = await liveNow();
+  test('a newer preview while the confirmation is open: it cannot be confirmed any more', async () => {
     await at('publish-button').click();
     await at('confirm-publish').waitFor();
     await write('garden/moss.md', 'Somebody wrote something else.');
     await server.run(['preview'], folder);
-    await confirmPublish(page);
-    await at('newer-preview').waitFor({ timeout: 60_000 });
-    assert.equal(await liveNow(), before);
-    await shoot('refused-newer-preview');
-    await unnoticed();
-    await at('newer-preview').getByRole('button', { name: 'Show it' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByTestId('newer-preview').waitFor(soon);
+    assert.equal(await dialog.getByRole('button', { name: /^Publish/ }).isDisabled(), true);
+    await dialog.getByRole('button', { name: 'Show it' }).click();
+    await dialog.waitFor({ state: 'detached' });
     await at('publish-button').and(page.locator(':enabled')).waitFor(soon);
-    assert.equal(await at('publish-result').count(), 0, 'the refusal went with it');
   });
 
   test('the first publication has no Undo: the version before it is empty', async () => {
@@ -206,29 +182,9 @@ describe('the first steps', { timeout: 300_000 }, () => {
     const dialog = at('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();
     assert.match(await dialog.innerText(), /make version 2 live again\?/);
+    assert.doesNotMatch(await dialog.innerText(), /offline/);
     await dialog.getByTestId('make-live-confirm').click();
     await page.locator('[data-testid="live-change-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
-  });
-
-  test('two people: live changed by one closes the question of the other, and is not undone', async () => {
-    const other = await dashboardPage(browser, server, errors);
-    await other.getByTestId('step-live').waitFor();
-    await write('kitchen/soup.md', 'No lemon.');
-    await server.run(['preview'], folder);
-    for (const tab of [page, other]) await showsPreview(tab);
-    await at('publish-button').click();
-    await at('confirm-publish').waitFor();
-    await other.getByTestId('publish-button').click();
-    await confirmPublish(other);
-    await at('selection-error').filter({ hasText: 'The site was changed meanwhile' }).waitFor({ timeout: 60_000 });
-    assert.equal(await page.getByRole('dialog').count(), 0);
-    await shoot('live-moved');
-    await at('step-live').getByTestId('undo-button').click();
-    await at('make-live-dialog').getByTestId('rollback-changes').waitFor();
-    await server.run(['release', 'rollback', '--yes'], folder);
-    await at('live-moved').waitFor(soon);
-    assert.equal(await at('make-live-dialog').count(), 0);
-    await other.context().close();
   });
 
   test('live changed unnoticed: the server refuses what was confirmed for the version before', async () => {
@@ -244,49 +200,51 @@ describe('the first steps', { timeout: 300_000 }, () => {
     await unnoticed();
   });
 
-  test('going back to the empty version is called what it is, and so is the Undo of coming back', async () => {
-    await open('history');
-    await at('all-list').locator('li button').last().click();
-    await at('make-live-offline').waitFor();
-    await takeOffline(at('make-live-button'));
-    await at('live-change-version').filter({ hasText: 'The site went offline' }).waitFor({ timeout: 60_000 });
-    await at('all-list').filter({ hasText: 'Took the site offline' }).waitFor();
-    await at('history-undo')
-      .filter({ hasText: /^Undo: make version \d+ live$/ })
-      .click();
-    await at('make-live-confirm').and(page.locator(':enabled')).click();
-    await at('history-undo').filter({ hasText: 'Undo: take the site offline' }).waitFor({ timeout: 60_000 });
-    await shoot('undo-offline');
-    await takeOffline(at('history-undo'));
-    await open('pages');
-    await at('step-live').filter({ hasText: 'Nothing is live now' }).waitFor({ timeout: 60_000 });
-    assert.equal(await page.locator('a[data-link="site-live"]').count(), 0);
+  test('an open page: when a newer preview is ready, it is taken off live only after that was shown', async () => {
+    const button = page.locator('[data-action="drawer-unpublish"]');
+    const moved = '---\nid: roses\npath: /garden/old-roses\ntitle: roses\n---\n\n# roses\n';
+    await page.locator('[data-open-page="roses"]').click();
+    await button.and(page.locator(':enabled')).waitFor(soon);
+    await writeFile(path.join(folder, 'content/garden/roses.md'), moved);
+    await server.run(['preview'], folder);
+    await at('take-off-live-reason').filter({ hasText: 'A newer preview is ready' }).waitFor(soon);
+    assert.equal(await button.isDisabled(), true);
+    await page.getByRole('button', { name: 'Close page details' }).click();
+    await at('newer-preview').getByRole('button', { name: 'Show it' }).click();
+    await row('/garden/old-roses').waitFor(soon);
   });
 
-  test('taking the last page off live is called the same', async () => {
+  test('going back to the empty version is called what it is', async () => {
+    await open('history');
+    await at('all-list').locator('li button').last().click();
+    await at('make-live-button').click();
+    const dialog = at('make-live-dialog');
+    await dialog.getByTestId('rollback-no-pages').filter({ hasText: 'visitors find none' }).waitFor();
+    assert.equal(await dialog.getByRole('heading').first().innerText(), 'Take the site offline?');
+    const confirm = dialog.getByTestId('make-live-confirm');
+    assert.equal(await confirm.innerText(), 'Take the site offline');
+    await shoot('offline-question');
+    await confirm.click();
+    await at('live-change-version').waitFor({ timeout: 60_000 });
+    await open('pages');
+    await at('step-live').filter({ hasText: 'Nothing is live now' }).waitFor(soon);
+    assert.equal(await page.locator('a[data-link="site-live"]').count(), 0);
+    assert.equal(await at('undo-button').count(), 0);
+  });
+
+  test('so is taking the only page off live', async () => {
     await page.getByRole('button', { name: 'Select none' }).click();
     await tick('/kitchen/soup').check();
     await publish();
     await page.locator('[data-open-page="soup"]').click();
-    const button = page.locator('[data-action="drawer-unpublish"]').filter({ hasText: 'Take the site offline…' });
-    await button.waitFor(soon);
-    await button.click();
+    await page.locator('[data-action="drawer-unpublish"]').and(page.locator(':enabled')).click();
     const dialog = at('unpublish-dialog');
+    await dialog.getByTestId('unpublish-last').waitFor();
     assert.equal(await dialog.getByRole('heading').first().innerText(), 'Take the site offline?');
-    assert.match(await dialog.getByTestId('unpublish-last').innerText(), /is the only live page/);
     await shoot('last-page');
     await dialog.getByTestId('unpublish-confirm').click();
     await page.getByRole('button', { name: 'Close page details' }).click();
     await at('step-live').filter({ hasText: 'Nothing is live now' }).waitFor({ timeout: 60_000 });
-    await at('live-change-result').filter({ hasText: 'The site is offline.' }).waitFor();
-    await open('code');
-    await at('live-count').filter({ hasText: 'Nothing is live now' }).waitFor();
-    assert.equal(await at('live-card').getByRole('link', { name: 'Open live' }).count(), 0);
-    await shoot('code-offline');
-    await page.evaluate(() => (window.location.hash = '#/installation/sites'));
-    await at('installation-sites').getByText('Nothing', { exact: true }).first().waitFor();
-    assert.equal(await at('installation-sites').getByText('Never').count(), 0, 'live was changed');
-    await open('pages');
   });
 
   test('a slow answer: one question at a time', async () => {
@@ -298,7 +256,7 @@ describe('the first steps', { timeout: 300_000 }, () => {
       await route.continue();
     });
     await page.waitForTimeout(14_000);
-    await page.unroute(REFS);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     assert.equal(most, 1);
   });
 
@@ -307,10 +265,13 @@ describe('the first steps', { timeout: 300_000 }, () => {
     const asked = [];
     page.on('request', (request) => request.url().includes('/api/') && asked.push(new URL(request.url()).pathname));
     await page.waitForTimeout(9_000);
-    assert.ok(asked.length >= 1 && asked.length <= 4, asked.join());
-    assert.deepEqual([...new Set(asked)], [`/api/sites/${SITE}/refs`]);
+    const small = asked.filter((url) => url === `/api/sites/${SITE}/refs`);
+    const others = asked.filter((url) => !small.includes(url));
+    assert.ok(small.length >= 1 && small.length <= 4, asked.join());
+    assert.equal(new Set(others).size, others.length, `the check of the sources, once a minute: ${others.join()}`);
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     });
     asked.length = 0;

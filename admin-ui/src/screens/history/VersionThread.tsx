@@ -2,7 +2,7 @@
 // has its mark (the live one inked done green with a double-ruled LIVE tag, code releases in process cyan),
 // its serif number, what it did and when. A row is a button: it selects the version for the panel.
 import type { HistoryEntry, NamedVersion } from '../../api/types';
-import { type Generations, dayTime, isCodeVersion, isLive, versionSubtitle, versionTitle } from './version-text';
+import { type Generations, dayTime, isCodeVersion, versionSubtitle, versionTitle } from './version-text';
 
 import { ICON } from '@/components/icons';
 import { RegisterMark } from '@/components/proof-marks';
@@ -46,8 +46,8 @@ const threadLine = cn(
 );
 
 function Thread({ entry }: { entry: HistoryEntry }) {
-  const tone = isLive(entry) ? 'text-success' : isCodeVersion(entry) ? 'text-process' : 'text-muted-foreground';
-  const fill = isLive(entry) ? 'var(--info-surface)' : 'var(--card)';
+  const tone = entry.current ? 'text-success' : isCodeVersion(entry) ? 'text-process' : 'text-muted-foreground';
+  const fill = entry.current ? 'var(--info-surface)' : 'var(--card)';
   return (
     <span className="relative w-7 self-stretch" aria-hidden="true" data-slot="thread">
       <span className={threadLine} />
@@ -116,7 +116,7 @@ export function VersionThread({
           key={entry.release}
           data-release={entry.release}
           className="group/row not-first:border-t"
-          data-live={isLive(entry) || undefined}
+          data-live={entry.current || undefined}
         >
           <button
             type="button"
@@ -128,8 +128,8 @@ export function VersionThread({
             <VersionNumber entry={entry} />
             <What entry={entry} generations={generations} named={nameOf.get(entry.release)} />
             <span className={whenClass}>
-              {isLive(entry) ? <LiveTag /> : null}
-              {isLive(entry) ? <span className="sr-only">, live now,</span> : null}
+              {entry.current ? <LiveTag /> : null}
+              {entry.current ? <span className="sr-only">, live now,</span> : null}
               <span>{dayTime(entry.liveFrom)}</span>
             </span>
           </button>

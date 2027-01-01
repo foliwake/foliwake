@@ -24,11 +24,6 @@ export interface HistoryEntry {
   requestedBy: string | null;
   generation: number | null;
   current: boolean;
-  /**
-   * Pages of their own, counted for the live version, the first one and returns to an earlier one. 0: nothing is live
-   * with it; null: not known.
-   */
-  livePages?: number | null;
 }
 
 export interface HistoryPage {
