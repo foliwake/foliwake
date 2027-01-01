@@ -152,11 +152,13 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const codeBase = codeBaseOf(delivery, code.id);
   const robots = pageRobotsHeaders(entry);
   const languages = parts.languages ?? NO_LANGUAGES;
-  const etag = pageEtag(state, parts, chrome, { ...robots, ...languagesAdded(languages) });
+  const added = { ...robots, ...languagesAdded(languages) };
+  const etag = version.perReader ? null : pageEtag(state, parts, chrome, added);
+  const tags = version.perReader ? {} : cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id));
   const pageHeaders = {
     ...HTML_HEADERS,
-    ETag: etag,
-    ...cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id)),
+    ...(etag === null ? {} : { ETag: etag }),
+    ...tags,
     ...pageCspHeader(delivery, codeBase, [entry, ...fragmentEntries(chrome)]),
     'X-Site-Generation': String(siteRef.generation),
     // The entry digest of the ETag covers page_id and metadata.lang, so a 304 carries the same identity.
@@ -165,7 +167,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     ...extraHeaders,
   };
   const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
-  if (!version.perReader && ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
+  if (etag !== null && ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }
   const { env } = state.layout;
