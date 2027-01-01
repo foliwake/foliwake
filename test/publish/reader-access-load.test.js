@@ -87,7 +87,8 @@ test('a right that ends while the body is read gives the public version', async 
 test('above the limit of waiting requests a provider is not asked, and the log is told once', async () => {
   const answers = [];
   const provider = { read: () => new Promise((resolve) => answers.push(resolve)) };
-  const ask = () => readerHolds(provider, CLUB, { site: 'club', method: 'GET', url: '/quiz', headers: {} });
+  const askOf = (site) => readerHolds(provider, CLUB, { site, method: 'GET', url: '/quiz', headers: {} });
+  const ask = () => askOf('club');
   const waiting = Array.from({ length: MAX_WAITING_READERS }, ask);
   const more = await Promise.all([ask(), ask(), ask()]);
   assert.equal(answers.length, MAX_WAITING_READERS);
@@ -97,7 +98,10 @@ test('above the limit of waiting requests a provider is not asked, and the log i
     [true, false, false],
   );
   assert.match(more[0].problem, /500 requests wait for the provider already/);
+  const another = askOf('another');
+  assert.equal(answers.length, MAX_WAITING_READERS + 1, 'another site of the same provider has a limit of its own');
   for (const resolve of answers.splice(0)) resolve(session());
+  assert.equal((await another).granted, true);
   assert.ok(
     (await Promise.all(waiting)).every(({ granted }) => granted),
     'those that waited are answered',

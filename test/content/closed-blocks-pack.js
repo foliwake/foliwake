@@ -39,11 +39,23 @@ export async function withPage(body, { front = V3, files = {} }, run) {
   }
 }
 
-/** The page compiled with the club's blocks; `readers` null: by a site without them. `options`: of buildSite. */
-export async function compiled(body, { front, files, readers = READERS, soft = false, ...options } = {}) {
+/** How a sync maps the page `p` that its source made of a document. */
+const OF_A_DOCUMENT = { kind: 'assigned', pageId: 'p', isConverted: true };
+
+/**
+ * The page compiled with the club's blocks; `readers` null: by a site without them; `ofDocument`: as its source made it
+ * of a document. `options`: of buildSite.
+ */
+export async function compiled(body, { front, files, readers = READERS, soft = false, ofDocument, ...options } = {}) {
   const siteBlocks = { pack: CLUB_PACK, soft };
   return withPage(body, { front, files }, async (cwd) => {
-    const { pages } = await buildSite({ cwd, siteBlocks, ...(readers ? { readers } : {}), ...options });
+    const { pages } = await buildSite({
+      cwd,
+      siteBlocks,
+      ...(readers ? { readers } : {}),
+      ...(ofDocument ? { mapper: () => OF_A_DOCUMENT } : {}),
+      ...options,
+    });
     return pages[0];
   });
 }

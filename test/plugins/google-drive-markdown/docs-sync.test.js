@@ -172,4 +172,31 @@ describe('google-drive-markdown: a lesson moves from Markdown to a Google Docs d
     assert.deepEqual(page.fields.exam, ['garden_tools', 'garden_scenes']);
     assert.match(page.body, /href="\/lessons\/garden_scenes\/ru"/);
   });
+
+  test('a mark typed in a document is refused by a sync, and by a build of a snapshot with newer code', async () => {
+    const docId = tree.idOf(`${FOLDER}/ru`);
+    const doc = new DocBuilder().title('Садовые инструменты').text('Answer {acces=club.read}: dig.');
+    tree.files[docId] = { ...tree.files[docId], version: '8', doc: doc.json() };
+    const readers = { right: 'club.read' };
+    const options = { registry, publishedPages, minFreeBytes: 0, hostLedger: ledger, network: loopbackNetwork, env };
+    const withReaders = async () => ({ ...(await siteBlocks()), readers });
+    const refused = await syncSource(site, 'lessons', { ...options, siteBlocks: withReaders });
+    assert.equal(refused.status, 'rejected');
+    const { code, origin } = refused.diagnostics.find(({ severity }) => severity === 'error');
+    assert.deepEqual([code, origin.kind], ['ACCESS_UNSUPPORTED', 'element']);
+
+    // Without the setting the same words are text. The snapshot remembers that the page comes from a document.
+    assert.equal((await sync()).status, 'selected');
+    const content = await resolveContentRoot(site, { registry, persistIdentity: true, publishedPages });
+    try {
+      const { root, mapper } = content;
+      const compile = { siteBlocks: { pack }, authoringDefault: 'blocks-v3', readers };
+      const { pages } = await buildSite({ cwd: root, contentRoot: root, mapper, ...compile });
+      const page = pages.find((p) => p.path === '/lessons/garden_tools/ru');
+      assert.equal(page.body, null);
+      assert.ok(page.diagnostics.some((d) => d.code === 'ACCESS_UNSUPPORTED'));
+    } finally {
+      await content.dispose();
+    }
+  });
 });
