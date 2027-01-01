@@ -9,7 +9,7 @@ import { notSynced } from './content-root.js';
 import type { MappedRoot } from './mappings.js';
 import type { PinnedPages } from './pinned-pages.js';
 import { type NotReread, notRereadItems } from './scoped.js';
-import { documentPageIds } from './snapshot-manifest.js';
+import { documentsOf } from './snapshot-manifest.js';
 import {
   type Selection,
   type SourceSite,
@@ -48,7 +48,7 @@ async function placeSnapshot(
   if (readInPlace) await pinned.mountSnapshot(files, target, manifest);
   else pinned.addTree(target, await linkTree(files, target));
   const rules = manifest.mappings ?? [];
-  const mapped = { prefix: `${source.id}/`, source: source.id, rules, pageIds: documentPageIds(manifest) };
+  const mapped = { prefix: `${source.id}/`, source: source.id, rules, ...documentsOf(manifest) };
   const folder = snapshotDir(site, source.id, selection.snapshot);
   return { mapped, notReread: await notRereadItems(source.id, folder, manifest, selection) };
 }

@@ -11,6 +11,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
+
 import type { BlockPack } from '../../content/pack.js';
 import type { PageMapping } from '../../content/page-mapping.js';
 import type { PageReferences } from '../../content/reference-resolve.js';
@@ -42,6 +44,8 @@ export interface Compilation {
   mapping?: PageMapping | null;
   /** the `links.external` globs of site.yaml, as a sync compiles with them; absent: none */
   externalLinks?: string[];
+  /** the `readers` of site.yaml, as a sync compiles with it; absent: none */
+  readers?: ReadersSetting;
 }
 
 /** Files of one compiled version: the page at `lesson/<name>.md` and other files by content-root path. */
@@ -107,6 +111,7 @@ export async function compilePage(
       authoringDefault: compilation.authoringDefault,
       references: compilation.references,
       ...(compilation.externalLinks ? { externalLinks: compilation.externalLinks } : {}),
+      ...(compilation.readers ? { readers: compilation.readers } : {}),
       mapper: mapperOf(compilation.mapping ?? null, place.file),
     });
     const page = built.pages[0];

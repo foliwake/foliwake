@@ -41,6 +41,8 @@ const WARNING_CODES = new Set([
   'COMPONENT_FENCE_CASE',
   // A block marker that the page shows as text (unread-blocks.ts).
   'MARKDOWN_BLOCK_AS_TEXT',
+  // What looks like the mark of a closed block, in code (access-signs.ts).
+  'ACCESS_MARK_AS_TEXT',
   'CODE_ASSET_UNDECLARED',
   'SECTION_SETEXT_HEADING',
   'SECTION_RULE_NOT_SEPARATOR',
