@@ -197,9 +197,27 @@ async function boundEntities(context: SnapshotContext, page: PageResult, pageId:
   return binder.bind(pageId, page.entities);
 }
 
+/** The full version of a page with closed blocks: its field of the entry, and its body; nothing on any other page. */
+function fullVersionOf(
+  { full }: PageResult,
+  keyPrefix: KeyPrefix,
+): { entry: Pick<ContentEntry, 'full'>; uploads: Upload[] } {
+  if (full === undefined) return { entry: {}, uploads: [] };
+  const upload = bodyUpload(full.body, keyPrefix);
+  return { entry: { full: { right: full.right, body: upload.digest } }, uploads: [upload.item] };
+}
+
+/** A body to store at its address. */
+function bodyUpload(html: string, keyPrefix: KeyPrefix): { digest: Digest; item: Upload } {
+  const bytes = Buffer.from(html, 'utf8');
+  const digest = digestBytes(bytes);
+  return { digest, item: { key: `${keyPrefix}${blobKey(digest)}`, bytes, contentType: HTML_TYPE } };
+}
+
 /**
  * Prepared entry for one page result (must be error-free) plus the
- * uploads it needs: its body blob, every image variant and every data file it lists.
+ * uploads it needs: its body blob (both of a page with closed blocks), every image variant and every data
+ * file it lists.
  * Bytes come from the snapshot only.
  */
 export async function prepareEntry(context: SnapshotContext, page: PageResult): Promise<PreparedEntry> {
@@ -211,19 +229,20 @@ export async function prepareEntry(context: SnapshotContext, page: PageResult): 
   }
   const { snapshotRoot, keyPrefix } = context;
   const sourceBytes = await readFile(path.join(snapshotRoot, ...page.source.split('/')));
-  const bodyBytes = Buffer.from(pageBody, 'utf8');
-  const body = digestBytes(bodyBytes);
+  const body = bodyUpload(pageBody, keyPrefix);
+  const full = fullVersionOf(page, keyPrefix);
   const images = await mediaUploadsOf(context, page);
   const data = filesOfPage(context, page);
   const bound = await bindingsOfPage(context, page, id);
-  const uploads: Upload[] = [{ key: `${keyPrefix}${blobKey(body)}`, bytes: bodyBytes, contentType: HTML_TYPE }];
+  const uploads: Upload[] = [body.item, ...full.uploads];
   uploads.push(...images.uploads, ...data.uploads.filter((item) => !images.mediaKeys.includes(item.key)));
   uploads.push(...bound.uploads);
   const markdown = previewMarkdownOf(keyPrefix, sourceBytes);
   if (markdown !== null) uploads.push({ key: markdownKey(markdown), bytes: sourceBytes, contentType: MARKDOWN_TYPE });
   const entry: ContentEntry = {
     page_id: id,
-    body,
+    body: body.digest,
+    ...full.entry,
     metadata: { ...entryMetadataOf(context, page), ...data.metadata, ...bound.metadata },
     media: withDataKeys(images.mediaKeys, data.keys),
     source_digest: await sourceDigestOf(context, page, sourceBytes),

@@ -321,6 +321,15 @@ async function pagesOf(
   return entries.map((entry, at) => again.get(files[at]!) ?? entry);
 }
 
+/** A page after the checks of the whole site; one with errors has no body, in any version. */
+function checkedPage(result: PageResult): PageResult {
+  result.diagnostics = sortDiagnostics(result.diagnostics);
+  if (!hasErrors(result.diagnostics)) return result;
+  result.body = null;
+  delete result.full;
+  return result;
+}
+
 const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.source, b.result.source);
 
 export async function buildSite({
@@ -370,11 +379,7 @@ export async function buildSite({
 
   addUnknownLinks(entries, externalLinks);
 
-  const pages = entries.map(({ result }) => {
-    result.diagnostics = sortDiagnostics(result.diagnostics);
-    if (hasErrors(result.diagnostics)) result.body = null;
-    return result;
-  });
+  const pages = entries.map(({ result }) => checkedPage(result));
   const diagnostics = sortDiagnostics(pages.flatMap((page) => page.diagnostics));
   return { pages, diagnostics };
 }
