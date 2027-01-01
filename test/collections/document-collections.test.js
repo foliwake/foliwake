@@ -14,7 +14,8 @@ import {
   readTable,
 } from '@foliwake/tabular-core';
 import { startOrigin } from '@foliwake/origin/server';
-import { collectDocumentRows, parseCollectionMarkdown } from '../../dist/collections/document-markdown.js';
+import { parseCollectionMarkdown } from '../../dist/collections/document-markdown.js';
+import { collectDocumentRows } from '../../dist/collections/document-records.js';
 import { documentRoots } from '../../dist/collections/document-roots.js';
 import { folderTables } from '../../dist/collections/table-source.js';
 import { resolveContentRoot } from '../../dist/sources/snapshots.js';

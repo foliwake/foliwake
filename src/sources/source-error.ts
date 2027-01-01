@@ -52,7 +52,13 @@ export type EngineSourceCode =
    * `--content` on a site whose sources need the page ledger (reservation, ownership, published-path and
    * stale-source checks).
    */
-  | 'SOURCE_CONTENT_OVERRIDE_REFUSED';
+  | 'SOURCE_CONTENT_OVERRIDE_REFUSED'
+  /** Site code that reads collections from documents, which this site cannot keep private (document-roots.ts). */
+  | 'COLLECTION_CONFIG_INVALID'
+  | 'COLLECTION_DOCUMENTS_OFF'
+  | 'COLLECTION_DOCUMENTS_MISSING'
+  | 'COLLECTION_NEEDS_SYNC'
+  | 'COLLECTION_SOURCE_UNKNOWN';
 
 /** `message` may name folders of this computer; `shown` is the text for answers that leave it (src/core/errors.ts). */
 export class SourceError extends Error {

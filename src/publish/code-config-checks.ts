@@ -8,7 +8,7 @@ import { ROBOTS_FILE, robotsFileProblem } from '@foliwake/release-formats/robots
 import { codePictureOf, collectionFilesProblem, isCollectionFile } from '../collections/site-code.js';
 
 /** The model and collection files among a release's files, as text. */
-function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, string> {
+export function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, string> {
   const listed = [...files].filter(([file]) => isCollectionFile(file));
   return new Map(listed.map(([file, bytes]) => [file, bytes.toString('utf8')]));
 }

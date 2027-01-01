@@ -73,7 +73,8 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 }
 ```
 
-- `from` names the source and a [table file](#table), a [Google Sheet and its tab](#google-sheets), or a [folder of documents](#document-collections).
+- `from` names the source and a [table file](#table) in it, a [Google Sheet and its tab](#google-sheets), or a
+  [folder of documents](#document-collections).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
   `"rows": { "when": { "field": "ready", "equals": true } }`. A row whose `ready` is `false` (or another value) is
   left out and not checked. A row that has values but no value in `ready` fails the sync, in CSV, JSON and Sheets
@@ -84,11 +85,14 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 
 `models/` and `collections/` hold only these files. Both folders travel with each code release and are never served.
 
-## Document collections {#document-collections}
+## Documents instead of a table {#document-collections}
 
-Set `from.documents` to read Markdown documents in a working folder. The model, row rules, public projection and page references are the same as for a table. Choose a dedicated root for the collection. Foliwake reserves the entire root before it finds pages or assigns page IDs, including documents with valid page front matter.
+Long texts are hard to write in a table. A collection can read a folder of Markdown documents instead: a folder for
+each entity, and in it one document for each language. Everything else stays: the model, the rules about public rows,
+and the references on pages.
 
-The example uses a model of places with a string key, a localized text field `name`, an integer `elevation` and a private boolean `open`.
+The example has a model of places with the key `id`, a localized text `name`, a number `elevation` and a private
+`open`.
 
 ```json
 {
@@ -109,7 +113,7 @@ The example uses a model of places with a string key, a localized text field `na
 }
 ```
 
-For `content/place-records/stone-bridge/en.md`, `stone-bridge` becomes the record key. `fr.md` in the same folder provides the French fields.
+The document `content/place-records/stone-bridge/en.md` belongs to the place `stone-bridge`:
 
 ```markdown
 ---
@@ -121,13 +125,32 @@ meters: 304
 Stone Bridge
 ```
 
-- Put one `<language>.md` per configured language in each record folder. The primary language supplies the shared YAML front matter. A translation with shared front matter is refused. Defaults apply once per record.
-- A section maps to a localized string or Markdown field. Its direct body ends at the next heading. A selector can be a heading title or an object such as `{ "heading": "Name", "depth": 1 }`. Use `headingStyle: "atx"` to delimit fields only with `#` headings.
-- List structural headings under `ignoreHeadings` by language. The body of an ignored heading must be empty unless its object selector includes `"allowContent": true`. Unknown headings, two headings for the same field, and missing required translations fail before preview. Optional sections can be absent.
-- Records use the sorted folder keys as row order. Matching the typed values, row order and model rules of a table gives the same collection version. Folder and table mappings still have separate derivation records.
-- Preview and publish read working folders directly. Git Markdown and Google Drive Markdown sources read the declared root during a full `foliwake source sync`. Google Drive Markdown also accepts native Google Docs when the source sets `docs: read` with `identity: file-id`. One native Doc supplies one language, named e.g. `en` or `en.md`. Use a single tab, heading styles for section names and the converter’s `page` metadata table when the primary document needs shared metadata. Collection content uses text fields and leaves inline media out.
-- A source snapshot keeps verified collection Markdown beside its page files. Preview and publish use the same snapshot for pages and collection input. Collection roots are excluded from page identity, routes and media. If a selected snapshot previously contained pages below a newly declared root, sync before opening it. Scoped and incremental sync read the full source for collections with document roots.
-- A reviewed publication keeps the collection version it previewed, and rollback restores the stored page binding.
+Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
+
+- **Every language has its document.** Front matter stands only in the one of the `primaryLanguage`, since its values
+  are the same in every language. `defaults` gives a value to entities that do not name one.
+- **A heading names a localized field.** The text up to the next heading is its value. Where a title occurs on several
+  levels, write `{ "heading": "Name", "depth": 1 }`. With `"headingStyle": "atx"` only `#` headings count, so a line of
+  dashes below a text makes no heading.
+- **Nothing is skipped silently.** An unknown heading or front matter name, a heading twice and a missing required text
+  stop the sync with the file and line. Name headings that only structure the document in `ignoreHeadings`, by language.
+  With `{ "heading": "Sources", "depth": 2, "allowContent": true }` their text is left out too.
+- **A required text is required in every language.** A missing translation stops the sync, so no page shows another
+  language in its place. Leave `required` out for texts that may be missing. (In a table, one language is enough.)
+- Front matter can hold lists and nested objects for a `json` field. Lists keep their order.
+- Entities are in the order of their folders' names.
+
+**The folder is private.** No document in it becomes a page, also one with the front matter of a page. So that this can
+never fail silently, Foliwake refuses previews, publications and code releases when the site does not have the setting
+[`collections`](#turn-it-on) (`COLLECTION_DOCUMENTS_OFF`), or when the folder is not there, spelled exactly as in `path`
+(`COLLECTION_DOCUMENTS_MISSING`). Use the folder for these documents only: a picture in it is refused.
+
+Documents are read from Markdown folders, Git and Google Drive. In a Drive folder whose source has `"docs": "read"`, a
+Google Docs document named `en` can take the place of `en.md`. Use heading styles for the headings and a
+[`page` table](/guide/connect-google-drive) for the front matter.
+
+With a connected source, [sync against the new code](#adopt) before you preview it. Later syncs read only the documents
+that changed, and `foliwake source pending` names them.
 
 ## The table {#table}
 

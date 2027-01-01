@@ -254,6 +254,10 @@ known fields and ignore unknown optional fields. They refuse malformed settings,
 and unsupported reader levels. Only an absent `site_settings` selects the legacy reader, which checks and
 parses a listed `site.yaml` or uses defaults if none is listed.
 
+Code with a collection that reads private documents ([structured-content.md](structured-content.md) §5.7) has one more
+member, `"collection_documents": true`. A publisher without the site setting `collections` refuses such a release
+without reading its collection files. Other code has no such member, so its record and ID are unchanged.
+
 Level 1 readers must keep accepting every stored value they already accept, including on rollback.
 Source checks may get stricter. If a shared check would reject an existing record, keep the old rule
 for stored values and apply the stricter check only to source. The fixed level 1 record in

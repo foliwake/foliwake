@@ -1,3 +1,4 @@
+// How a collection reads a folder of documents (docs/contracts/structured-content.md §5.7): `from.documents`, checked.
 import {
   type Json,
   type JsonObject,
@@ -14,6 +15,7 @@ import {
 } from './json-reader.js';
 import { FIELD_NAME, FIELD_NAME_RULE, LANGUAGE } from './names.js';
 
+/** A heading by its text, and its level when that text occurs on several. */
 export interface DocumentHeading {
   heading: string;
   depth?: number;
@@ -62,81 +64,81 @@ function ignoredHeadingAt(value: Json, path: string): IgnoredHeading {
   return object.allowContent === true ? { ...heading, allowContent: true } : heading;
 }
 
-export function documentMappingAt(value: Json | undefined, path: string): DocumentMapping {
-  const object = objectAt(
-    value,
-    path,
-    ['primaryLanguage', 'languages'],
-    ['metadata', 'sections', 'ignoreHeadings', 'defaults', 'headingStyle'],
-  );
-  if (object.headingStyle !== undefined && object.headingStyle !== 'atx') {
-    throw invalid(member(path, 'headingStyle'), 'must be "atx" when present');
-  }
-  const primaryLanguage = languageAt(object.primaryLanguage, member(path, 'primaryLanguage'));
+type Headings = Pick<DocumentMapping, 'sections' | 'ignoreHeadings'>;
+
+/** The languages, and the one of them that holds the shared fields. */
+function languagesAt(object: JsonObject, path: string): Pick<DocumentMapping, 'primaryLanguage' | 'languages'> {
+  const primaryPath = member(path, 'primaryLanguage');
+  const primaryLanguage = languageAt(object.primaryLanguage, primaryPath);
   const listPath = member(path, 'languages');
   const languages = listAt(object.languages, listPath, 1, 32).map((each, i) => languageAt(each, item(listPath, i)));
   uniqueAt(languages, listPath);
-  if (!languages.includes(primaryLanguage))
-    throw invalid(member(path, 'primaryLanguage'), 'must be listed in languages');
+  if (!languages.includes(primaryLanguage)) throw invalid(primaryPath, 'must be listed in languages');
+  return { primaryLanguage, languages };
+}
 
-  function fields<T>(key: string, read: (value: Json, path: string) => T) {
-    return mapping(object[key], member(path, key), (value, at, name) => {
-      matchAt(name, at, FIELD_NAME, FIELD_NAME_RULE);
-      return read(value, at);
+/** An object whose members are model fields. */
+function fieldsAt<T>(value: Json | undefined, path: string, read: (value: Json, path: string) => T) {
+  return mapping(value, path, (each, at, name) => {
+    matchAt(name, at, FIELD_NAME, FIELD_NAME_RULE);
+    return read(each, at);
+  });
+}
+
+function headingsAt(object: JsonObject, path: string, languages: readonly string[]): Headings {
+  const byLanguage = <T>(value: Json | undefined, at: string, read: (value: Json, path: string) => T) =>
+    mapping(value, at, (each, position, language) => {
+      if (!languages.includes(language)) throw invalid(position, 'must name a configured language');
+      return read(each, position);
     });
-  }
-  const locale = (key: string, at: string) => {
-    if (!languages.includes(key)) throw invalid(at, 'must name a configured language');
+  return {
+    sections: fieldsAt(object.sections, member(path, 'sections'), (value, at) => byLanguage(value, at, headingAt)),
+    ignoreHeadings: byLanguage(object.ignoreHeadings, member(path, 'ignoreHeadings'), (value, at) =>
+      listAt(value, at, 0, 128).map((heading, index) => ignoredHeadingAt(heading, item(at, index))),
+    ),
   };
-  const metadata = fields('metadata', (value, at) => textAt(value, at, 128));
-  uniqueAt(Object.values(metadata), member(path, 'metadata'));
-  const sections = fields('sections', (value, at) =>
-    mapping(value, at, (heading, position, language) => {
-      locale(language, position);
-      return headingAt(heading, position);
-    }),
-  );
-  const ignoreHeadings = mapping(object.ignoreHeadings, member(path, 'ignoreHeadings'), (value, at, language) => {
-    locale(language, at);
-    return listAt(value, at, 0, 128).map((heading, index) => ignoredHeadingAt(heading, item(at, index)));
-  });
-  const defaults: JsonObject = fields('defaults', (value, at) => {
-    // Configuration numbers come through the strict JSON reader; do not silently turn a rejected number into null.
-    function check(each: Json): void {
-      if (typeof each === 'number' && !Number.isSafeInteger(each))
-        throw invalid(at, 'numbers must be whole safe integers');
-      if (each !== null && typeof each === 'object') for (const child of Object.values(each)) check(child);
-    }
-    check(value);
-    return value;
-  });
+}
+
+/** Whether one heading of a document could match both. */
+const isSameHeading = (a: DocumentHeading, b: DocumentHeading): boolean =>
+  a.heading === b.heading && (a.depth === undefined || b.depth === undefined || a.depth === b.depth);
+
+function refuseOverlap({ sections, ignoreHeadings }: Headings, languages: readonly string[], path: string): void {
   for (const language of languages) {
-    const at = member(path, 'sections');
-    const mapped = Object.values(sections).flatMap((byLanguage) =>
-      byLanguage[language] ? [byLanguage[language]!] : [],
-    );
+    const mapped = Object.values(sections).flatMap((byLanguage) => byLanguage[language] ?? []);
     const headings = [...mapped, ...(ignoreHeadings[language] ?? [])];
-    for (const [index, heading] of headings.entries()) {
-      if (
-        headings
-          .slice(0, index)
-          .some(
-            (other) =>
-              heading.heading === other.heading &&
-              (heading.depth === undefined || other.depth === undefined || heading.depth === other.depth),
-          )
-      ) {
-        throw invalid(at, `heading selectors overlap for ${language}`);
-      }
-    }
+    const isTwice = headings.some((heading, i) => headings.slice(0, i).some((other) => isSameHeading(heading, other)));
+    if (isTwice) throw invalid(member(path, 'sections'), `heading selectors overlap for ${language}`);
   }
+}
+
+/** A default as written: a number the strict reader could not hold is refused, never turned into null. */
+function defaultAt(value: Json, path: string): Json {
+  if (typeof value === 'number' && !Number.isSafeInteger(value))
+    throw invalid(path, 'numbers must be whole safe integers');
+  if (value !== null && typeof value === 'object') Object.values(value).forEach((each) => defaultAt(each, path));
+  return value;
+}
+
+const OPTIONAL = ['metadata', 'sections', 'ignoreHeadings', 'defaults', 'headingStyle'];
+
+/** `from.documents` of a collection (structured-content.md §5.7). */
+export function documentMappingAt(value: Json | undefined, path: string): DocumentMapping {
+  const object = objectAt(value, path, ['primaryLanguage', 'languages'], OPTIONAL);
+  if (object.headingStyle !== undefined && object.headingStyle !== 'atx')
+    throw invalid(member(path, 'headingStyle'), 'must be "atx" when present');
+  const { primaryLanguage, languages } = languagesAt(object, path);
+  const metadataPath = member(path, 'metadata');
+  const metadata = fieldsAt(object.metadata, metadataPath, (each, at) => textAt(each, at, 128));
+  uniqueAt(Object.values(metadata), metadataPath);
+  const headings = headingsAt(object, path, languages);
+  refuseOverlap(headings, languages, path);
   return {
     primaryLanguage,
     languages,
     metadata,
-    sections,
-    ignoreHeadings,
-    defaults,
+    ...headings,
+    defaults: fieldsAt(object.defaults, member(path, 'defaults'), defaultAt),
     ...(object.headingStyle === 'atx' ? { headingStyle: 'atx' as const } : {}),
   };
 }

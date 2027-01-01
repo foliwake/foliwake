@@ -72,8 +72,10 @@ export interface SessionContext {
    * Absent when the site reads no table from this source.
    */
   tableFiles?: readonly string[];
-  /** The assigned private document collection root of a source-relative path, or null.
-   * The entire subtree is reserved, including file and folder names that differ only by case.
+  /**
+   * The private root of a collection of documents that a source-relative path is in, or null. Everything in it, also
+   * under a name that differs only by case, is no page and no media: listItems leaves it out and
+   * listCollectionDocuments lists it. Absent: no collection reads documents of this source.
    */
   collectionDocumentRoot?: (path: string) => string | null;
   /**

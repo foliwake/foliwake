@@ -1,65 +1,66 @@
+// The documents of a collection in a working folder, read where they are.
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { type Collection, type Model, readDocumentRows, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
 
+import { type Collection, type Model, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
+
+import { mapBounded } from '../shared/bounded.js';
 import { FolderNames } from '../shared/folder-names.js';
 import { exactFolder } from '../sources/local-markdown/entries.js';
 import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
-import { collectDocumentRows, type CollectionDocument } from './document-markdown.js';
+import type { CollectionDocument } from './document-records.js';
+import { decodeDocument, documentTable } from './document-snapshot.js';
+
+const READS_AT_ONCE = 8;
+
+const invalid = (message: string) => new TabularError('INPUT_INVALID', message);
 
 async function folderEntries(folder: string) {
   const entries = await readdir(folder, { withFileTypes: true });
-  return entries
-    .filter((entry) => !entry.name.startsWith('.'))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const shown = entries.filter((entry) => !entry.name.startsWith('.'));
+  return shown.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** The documents of one record folder, `<record>/<file>`. */
+async function recordDocuments(folder: string, record: string, { from }: Collection): Promise<string[]> {
+  const name = `${from.path}/${record}`;
+  const files = await folderEntries(path.join(folder, record));
+  if (files.length === 0) throw invalid(`${name}: the record folder has no documents`);
+  const other = files.find((file) => !file.isFile() || !file.name.endsWith('.md'));
+  if (other) throw invalid(`${name}/${other.name}: expected a Markdown document`);
+  if (files.length > from.documents!.languages.length)
+    throw invalid(`${name}: more documents than configured languages`);
+  return files.map((file) => `${record}/${file.name}`);
+}
+
+/** Every document below the root, in the order of the record folders. */
+async function listFolder(root: string, collection: Collection): Promise<string[]> {
+  const { path: from } = collection.from;
+  const folder = path.join(root, ...from.split('/'));
+  const records = await folderEntries(folder);
+  if (records.length > TABLE_LIMITS.maxRows)
+    throw new TabularError('COLLECTION_TOO_LARGE', `${from}: more than ${TABLE_LIMITS.maxRows} record folders`);
+  const other = records.find((record) => !record.isDirectory());
+  if (other) throw invalid(`${from}/${other.name}: expected a record folder`);
+  const listed = await mapBounded(records, READS_AT_ONCE, ({ name }) => recordDocuments(folder, name, collection));
+  return listed.flat();
 }
 
 /** Working folders use the same exact-name, no-link and bounded reads as private table files. */
 export async function readFolderDocuments(root: string, collection: Collection, model: Model) {
   const { from } = collection;
   const names = new FolderNames();
-  if (!(await exactFolder({ root, names }, from.path))) {
-    throw new TabularError(
-      'INPUT_INVALID',
-      `${from.path}: the collection root must be an existing folder without symbolic links`,
-    );
-  }
-  const folder = path.join(root, ...from.path.split('/'));
-  const input: CollectionDocument[] = [];
+  if (!(await exactFolder({ root, names }, from.path)))
+    throw invalid(`${from.path}: the collection root must be an existing folder without symbolic links`);
   let remaining = TABLE_LIMITS.maxBytes;
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  const records = await folderEntries(folder);
-  if (records.length > TABLE_LIMITS.maxRows)
-    throw new TabularError('COLLECTION_TOO_LARGE', `${from.path}: too many record folders`);
-  for (const record of records) {
-    if (!record.isDirectory())
-      throw new TabularError('INPUT_INVALID', `${from.path}/${record.name}: expected a record folder`);
-    const files = await folderEntries(path.join(folder, record.name));
-    if (!files.length)
-      throw new TabularError('INPUT_INVALID', `${from.path}/${record.name}: the record folder has no documents`);
-    if (files.length > from.documents!.languages.length) {
-      throw new TabularError('INPUT_INVALID', `${from.path}/${record.name}: more documents than configured languages`);
-    }
-    for (const file of files) {
-      const relative = `${record.name}/${file.name}`;
-      const name = `${from.path}/${relative}`;
-      if (!file.isFile() || !file.name.endsWith('.md'))
-        throw new TabularError('INPUT_INVALID', `${name}: expected a Markdown document`);
-      const result = await readLocalTableFile(
-        from.source,
-        root,
-        { scanId: 'read', path: name, maxBytes: remaining },
-        [name],
-        names,
-      );
-      if (result.kind !== 'ready') throw new TabularError('INPUT_INVALID', result.diagnostic.message);
-      remaining -= result.bytes.length;
-      try {
-        input.push({ path: relative, markdown: decoder.decode(result.bytes) });
-      } catch {
-        throw new TabularError('INPUT_INVALID', `${name}: the document is not UTF-8 text`);
-      }
-    }
-  }
-  return readDocumentRows(collectDocumentRows(input, model, collection), model, collection);
+  const read = async (relative: string): Promise<CollectionDocument> => {
+    const name = `${from.path}/${relative}`;
+    const request = { scanId: 'read', path: name, maxBytes: remaining };
+    const result = await readLocalTableFile(from.source, root, request, [name], names);
+    if (result.kind !== 'ready') throw invalid(result.diagnostic.message);
+    remaining -= result.bytes.length;
+    return decodeDocument(result.bytes, relative);
+  };
+  const documents = await mapBounded(await listFolder(root, collection), READS_AT_ONCE, read);
+  return documentTable(documents, model, collection);
 }

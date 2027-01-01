@@ -9,7 +9,8 @@ reviewed with** (§6.7); a rollback restores pages with their bindings. Code tha
 keeps live pages as they are and warns; a migration preview rebuilds them from their own versions when the new rules
 can read those, and reads their tables again when not (§6.8). A site without these folders or without the setting
 sees no change. Table files are read from Git, Markdown folders, pushed project folders and Drive folders
-(§5.4); Google Sheets tabs are read by the Drive plugins (§5.6). A reference shows a term or a picture shipped with
+(§5.4); Google Sheets tabs are read by the Drive plugins (§5.6). A collection can also read a folder of Markdown
+documents, one per language in each record's folder (§5.7). A reference shows a term or a picture shipped with
 site code, a `ref` it shows is a use of its own, and scoped and localized values follow the page (§6.0). Pages whose
 shown values changed are found through a usage index, without reading page bodies, and shown as "data updated" on the
 Pages answers and by `foliwake collection status` (§6.9). Pictures beside a table, block fields, outputs and row pages
@@ -225,6 +226,7 @@ The file name is the collection's name (§1.2): a reserved name is refused. The 
 | `source` | optional: the id of a content source **of this site**. Omitted, it is `content`, the site's primary source |
 | `path` | required: the item inside that source's own root: folders and a name (`Data/Events`, `data/places.json`), 1 to 512 characters. No leading `/`, no empty, `.` or `..` segment, no `\`. A path ending in `.csv`, `.json` or `.jsonl` is a table file (§5.4); any other names a Google Sheet (§5.6) |
 | `tab` | optional, Sheets only: the tab's name, 1 to 100 characters. Omitted: the first tab |
+| `documents` | optional: `path` is a folder of documents, not a table, and this says how they are read (§5.7). Not with `tab`; no segment of `path` starts with `.` |
 
 `from.path` is matched against the items the source itself lists under its root; it is never passed upstream as an
 address, and it is never an upstream file ID. The same site code can be used under another source id only by
@@ -283,6 +285,9 @@ The models and collections of one code release are checked together, before any 
   the `ref` field, the target's display shows none (§2.5);
 - a picture under `collections/<name>/` belongs to a collection `<name>` of the release;
 - P4 on the source side: a public field read from a column whose name looks personal needs the acknowledgement;
+- a collection that reads documents (§5.7) has a model with a key; its `metadata` and `defaults` name fields that are
+  not localized, its `sections` localized ones, none of them the key; P4 holds for the front matter names too;
+- no other collection reads the folder of such a collection, or a path below it, letter case aside;
 - one file per name: a second model or collection of one name is refused, never replaced.
 
 Not checked here, because a site's sources are not part of its code: whether `from.source` is a source of the same
@@ -291,7 +296,8 @@ source's own settings and credentials.
 
 ### 3.7 Order
 
-A collection's entities are in **source order**: the order of the rows in the Sheet tab or the file. There is no
+A collection's entities are in **source order**: the order of the rows in the Sheet tab or the file, and of the record
+folders' names (by UTF-16 code units) for documents (§5.7). There is no
 sort or filter in a collection or a reference; a block's code sorts and filters what it reads. Sorting the rows in
 the source changes the order of a whole-collection use (§4.4) and no reference.
 
@@ -756,6 +762,85 @@ file. No rule depends on the spreadsheet's locale.
 
 Reports name the tab (`Data/Events, tab "Events"`), the row number and the column, never a cell value (P7).
 
+### 5.7 Documents
+
+A collection whose `from` has `documents` reads a **folder of Markdown documents**: `from.path` is the root, each folder
+in it is one record, and the record's folder has exactly one `<language>.md` for each language.
+
+```json
+"from": { "source": "content", "path": "place-records", "documents": {
+  "primaryLanguage": "en", "languages": ["en", "fr"],
+  "metadata": { "elevation": "meters" },
+  "sections": { "name": { "en": "Name", "fr": { "heading": "Nom", "depth": 1 } } },
+  "ignoreHeadings": { "en": ["Details"] },
+  "defaults": { "open": true },
+  "headingStyle": "atx"
+} }
+```
+
+| Member | Rule |
+|---|---|
+| `languages`, `primaryLanguage` | required: 1 to 32 language tags, and the one of them whose document holds the shared fields |
+| `metadata` | model field → front matter name (1 to 128 characters, each once). Only the primary document has front matter |
+| `sections` | localized model field → language → the heading whose text is the field's value |
+| `ignoreHeadings` | language → at most 128 headings that carry no value. Text below one is refused, unless its object form says `"allowContent": true` |
+| `defaults` | model field → the value a record has without one in its front matter |
+| `headingStyle` | `"atx"`: only `#` headings divide the document |
+
+A heading is its text (up to 256 characters, compared in NFC), or `{ "heading", "depth" }` with a depth from 1 to 6. Two
+headings of one language that could match the same line are refused.
+
+**From documents to rows.** The name of the record's folder is the key (§1.2). A section is the Markdown from its
+heading to the next one; an empty one is a missing value. The record becomes one row of a raw table (§5.4) with JSON
+cells, so types, `rows`, `scope`, limits, versions and `project` are those of a table: equal values in equal order under
+equal rules give the version a table gives. Refused with the file and line, and never with a text (P7): a missing or an
+unknown language, front matter in a translation, a name or heading that maps to no field, a heading twice, text before
+the first heading, two folders that differ only in
+case, and a file that is no Markdown document. A `file` value is treated as one in a table (§5.3).
+
+**Required means every language.** A localized field that the model calls `required` needs a text in the document of
+each language, also in a record that `rows` leaves out; the refusal names the record, the field and the language. So no
+page in one of these languages can show the text of another for it. In a table one language is enough (§5.1, step 4),
+and `project` falls back to the default language (§5.2).
+
+**Lists and objects.** A front matter value of a `json` field may be a list or an object, nested to 16 levels. The order
+of a list is part of the value and of the version; the order of the names in an object is not.
+
+**The root is private.** Everything below it, letter case aside, is neither a page nor a data file, whatever its front
+matter says. This follows from the code, not from the site's settings, and holds for each way content is opened: a
+working folder, one or several sources, a selected snapshot, a folder given with `--content`, and `foliwake dev`.
+
+- Without the site setting `collections` nothing would read the documents, so code that declares them is refused
+  (`COLLECTION_DOCUMENTS_OFF`) by `code prepare`, a code release, a preview, a publication, a migration, a sync and
+  every command that opens the site's content.
+- A root that is not there, spelled exactly so, may be a misspelt one, whose real documents would be pages. A code
+  release, a preview, a publication and a migration are refused (`COLLECTION_DOCUMENTS_MISSING`), and so is a snapshot
+  that no sync took with the root (`COLLECTION_NEEDS_SYNC` for a command that opens the content). `code prepare` does
+  not ask for the root: the documents of new code are read by `source sync --code`, which needs the prepared code. A
+  disabled source is not asked either, since no page comes from it.
+- A code rollback is never refused for this; the next preview or publication is.
+
+**Acquisition.** The plugin is told the roots in `create()` (`SessionContext.collectionDocumentRoot`). It lists the
+whole source, leaves the roots out of its items, and gives their files to the engine (`listCollectionDocuments`,
+`readCollectionDocument`, [content-source-plugins.md](content-source-plugins.md) §4). `git-markdown` and
+`google-drive-markdown` can; a sync of any other source that code reads documents from is refused
+(`COLLECTION_DOCUMENTS_UNSUPPORTED`). In a Drive folder with `"docs": "read"` a native Google Docs document is a
+document too: its heading styles are the headings, its `page` table the front matter.
+
+- **Roots** are those of the live code, of the code waiting in preview, of a migration sync's prepared code, and of the
+  working tree, so that documents are read before the first code release. The rules of §5.5 hold: live code decides, and
+  what only other code reads is a warning when it fails, and spends the waiting code's requests. While there is no live
+  code, the working tree decides.
+- **Kept documents.** A document whose listed fingerprint is the one recorded with the selected snapshot is taken from
+  that snapshot and not read. `source sync --full`, other settings, credentials or another plugin version read all
+  again.
+- **A sync of named items** lists the whole source and reads every page (`SCOPED_UNSUPPORTED`).
+- **In the snapshot** the bytes are beside the pages, never among them, each once:
+  `collection-documents/<sha256 hex>`. The manifest's `collection_documents` has root → path below it → digest; the
+  acquisition record's `documents` has the fingerprints in the same shape. Neither member exists on a source without
+  documents, so its snapshots keep their IDs. They count against the snapshot budget.
+- **Waiting edits** (`source pending`) compare the listed fingerprints with the recorded ones and read no document.
+
 ## 6. Entity bindings
 
 ### 6.0 References in text
@@ -1084,6 +1169,8 @@ Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit a
 | `json` value | 16 levels; `paths`: 64 pointers of at most 16 segments | levels when read; paths now |
 | JSON pointer of a mapping | 8 segments | now |
 | table file; its raw table; its rows | 20 MiB; 20 MiB; 200 000 (§5.4) | when tables are read |
+| documents of one source (§5.7) | 20 000, apart from its pages | when they are listed |
+| documents of one collection | 20 MiB together; one at most as large as a page | when they are read |
 | a Sheet tab's grid | at most 200 001 rows (the header and 200 000) and 256 columns; its rows times the columns read at most 100 000 cells, provisional (§5.6) | before its data is read |
 | entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
 | a collection over 5 000 entities or 5 MiB | refused in this version: file-only (output-only) collections come with the change that adds outputs | when tables are read |
@@ -1112,14 +1199,17 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_NOT_PUBLIC` | a key, display, output field or block field reads a non-public field; an output has no `fields`; P4 |
 | `COLLECTION_KEY_DUPLICATE` | two rows of one scope have one key, also when they differ only in case |
 | `COLLECTION_HEADER` | a mapped column is missing, or a mapped header occurs twice (§5.1, §5.4) |
-| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1); also a warning of a migration preview that lists the pages whose data it read again because their bound versions cannot answer under the new rules (§6.8) |
+| `COLLECTION_NEEDS_SYNC` | the raw table lacks a column the compiling code maps: no sync read it (§5.1); the selected snapshot does not hold the documents of a collection (§5.7); also a warning of a migration preview that lists the pages whose data it read again because their bound versions cannot answer under the new rules (§6.8) |
 | `COLLECTION_CONFIG_CHANGED` | a warning of code promotion and code rollback: live pages are bound to versions under other rules, or to a collection the code no longer has, or the code changes the collection's mapping; they keep their HTML (§6.8) |
 | `COLLECTION_REMOVED` | a page references a collection that bound pages name and the compiling code no longer has (§6.8) |
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
-| `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4) |
+| `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4); a document breaks a rule of §5.7 |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |
+| `COLLECTION_DOCUMENTS_OFF` | code reads documents, and the site does not have the setting `collections` (§5.7) |
+| `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so (§5.7) |
+| `COLLECTION_DOCUMENTS_UNSUPPORTED` | the source's plugin reads no documents of collections (§5.7) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (`google-docs`), or no Sheets (§5.4, §5.5, §5.6) |

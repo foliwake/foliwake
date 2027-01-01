@@ -11,13 +11,11 @@ import { isWorkingFolder, sourceDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
 import { workingTreePictureFiles } from './code-pictures.js';
 import { workingTreeEntities } from './local-entities.js';
-import { type DocumentRoots, workingDocumentRoots } from './document-roots.js';
 import type { PageEntities } from './page-entities.js';
 import { COLLECTION_ROOTS, collectionSiteOf, isCollectionFile, workingTreeCollectionFiles } from './site-code.js';
 
 /** What `foliwake dev` reads of a site with the setting `collections`. */
 export interface DevCollections {
-  documentRoots?(): Promise<DocumentRoots>;
   /** The working tree's entities now, as `page check` reads them; null for refused files. */
   entities(): Promise<PageEntities | null>;
   /** The absolute files the entities come from: models, collections, code pictures and the tables read. */
@@ -51,12 +49,7 @@ export function devCollections(site: Site, contentFolder: string | null = null):
     return [...configs, ...absolute, ...found.tables];
   };
   const inputs = async (): Promise<string[]> => [...(await files()), ...selectionFiles(site)];
-  return {
-    entities: () => workingTreeEntities(site, contentFolder),
-    documentRoots: () => workingDocumentRoots(site.codeRoot),
-    files,
-    inputs,
-  };
+  return { entities: () => workingTreeEntities(site, contentFolder), files, inputs };
 }
 
 /** The collections and the tables they read, as of the model and collection files with this signature. */

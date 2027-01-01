@@ -19,7 +19,7 @@ import {
 import { writeBlockTypes } from '../blocks/types.js';
 import { reservedRedirects } from '../redirects/requests.js';
 import { withReserved } from '../collections/reserved.js';
-import { documentRootsBelow, reserveDocumentPages } from '../collections/document-roots.js';
+import { documentRootsBelow, editedDocumentRoots, reserveDocumentPages } from '../collections/document-roots.js';
 import { withEntities } from '../collections/local-entities.js';
 import { type BuildSiteOptions, type SiteResult, buildSite, formatDiagnostic } from '../content/index.js';
 import { localReferences } from '../content/reference-resolve.js';
@@ -221,6 +221,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   const report = createReporter(log);
   const reportDrafts = createDraftReporter((text) => log(`${TAG} ${text}`));
   const writeTypes = createTypesWriter(cwd, log);
+  const readDocumentRoots = editedDocumentRoots(cwd);
   const draftsFolder = options.drafts ?? draftsFolderOf({ codeRoot: cwd });
   const drafts = localDrafts(draftsFolder);
   let lastCode: SiteCode | null = null;
@@ -239,7 +240,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     const code = await readCode();
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
-    const documentRoots = documentRootsBelow((await collections?.documentRoots?.()) ?? new Map(), sourceRoots ?? null);
+    const documentRoots = documentRootsBelow(await readDocumentRoots(), sourceRoots);
     const built = await buildSite({
       cwd,
       contentRoot,
@@ -249,7 +250,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       authoringDefault: code.authoringDefault,
       pageImage: code.pageImage,
       externalLinks: code.externalLinks,
-      mapper: reserveDocumentPages(mapper ?? null, documentRoots),
+      mapper: reserveDocumentPages(mapper, documentRoots),
       sourceRoots,
       references: withEntities(localReferences(code.references), (await collections?.entities()) ?? null),
       data: data && withReserved(data, reservedRedirects(code.redirects ?? [], sourceRoots), documentRoots),

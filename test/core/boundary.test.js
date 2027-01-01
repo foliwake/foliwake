@@ -43,7 +43,7 @@ const LARGE_FILES = {
   'src/content/render.ts': 498,
   'src/content/site-blocks.ts': 477,
   'src/integration/server.ts': 505,
-  'src/publish/code.ts': 231,
+  'src/publish/code.ts': 222,
   'src/server/server.ts': 261,
   'src/sources/acquisition/acquire.ts': 527,
   'src/sources/acquisition/cache.ts': 380,

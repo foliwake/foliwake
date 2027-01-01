@@ -275,6 +275,7 @@ async function snapshotRecord(
     };
   const fingerprints = fingerprintsOf(snapshotItems, byNative, mediaFingerprints, files, authoringDefault);
   if (fingerprints) record.fingerprints = fingerprints;
+  if (privateDocuments) record.documents = privateDocuments.fingerprints;
   const edits = editsOf(snapshotItems, found);
   if (Object.keys(edits).length > 0) record.edits = edits;
   const confirmedIds = plan ? [...confirmed].filter((id) => retained.has(id)).sort(compare) : [];

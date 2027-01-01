@@ -46,7 +46,7 @@ async function placeSnapshot(
 ): Promise<{ mapped: MappedRoot; notReread: NotReread[] }> {
   const target = path.join(root, source.id);
   const manifest = await readManifest(site, source.id, selection.snapshot);
-  checkSnapshotDocumentRoots(source.id, manifest.files, documentRoots?.get(source.id) ?? []);
+  checkSnapshotDocumentRoots(source.id, manifest, documentRoots?.get(source.id) ?? []);
   const files = snapshotFilesDir(site, source.id, selection.snapshot);
   if (readInPlace) await pinned.mountSnapshot(files, target, manifest);
   else pinned.addTree(target, await linkTree(files, target));

@@ -24,6 +24,7 @@ export type {
 } from './source/plugin.js';
 export type { ConnectionResult, SourceSession } from './source/session.js';
 export type {
+  CollectionDocumentItem,
   ReadTableFileRequest,
   ReadTableRequest,
   SheetCell,

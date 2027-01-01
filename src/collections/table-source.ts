@@ -29,6 +29,7 @@ import { openWorkingFolder } from '../sources/working-folder.js';
 import { tableKey } from './requests.js';
 import { tableFile } from './table-read.js';
 import { readFolderDocuments } from './document-folder.js';
+import { checkFolderDocumentRoots, checkSnapshotDocumentRoots } from './document-roots.js';
 import { readSnapshotDocuments } from './document-snapshot.js';
 
 /** A refusal with its code; the message names files, rows and columns, never a value. */
@@ -47,6 +48,8 @@ type TableSource = Pick<Collection, 'from'>;
 export interface CollectionTables {
   raw(from: Collection['from'], columns: ColumnRequest[]): Promise<RawTable>;
   read(collection: Collection, model: Model): Promise<RawTable>;
+  /** Refuses when the documents of a collection are not where it declares them, so nothing keeps them private. */
+  requireDocuments(collection: Collection): Promise<void>;
   /** Where a collection's table is read: a folder, or a source's selected snapshot. */
   from(collection: TableSource): 'folder' | 'snapshot';
 }
@@ -94,23 +97,11 @@ function sourceOf(site: Site, collection: TableSource): SourceConfig {
 
 type SnapshotId = `ss_${string}`;
 
-async function snapshotDocumentTable(
-  site: Site,
-  source: SourceConfig,
-  snapshot: SnapshotId,
-  collection: Collection,
-  model: Model,
-) {
+/** The documents of a collection that a snapshot keeps: its folder and the digest of each file. */
+async function snapshotDocuments(site: Site, source: SourceConfig, snapshot: SnapshotId, { from }: TableSource) {
   const manifest = await readManifest(site, source.id, snapshot);
-  const records = manifest.collection_documents;
-  const root = collection.from.path;
-  if (!records || !Object.hasOwn(records, root)) {
-    throw new CollectionProblem(
-      'COLLECTION_NEEDS_SYNC',
-      `the selected snapshot of "${source.id}" holds no document collection at ${root}; sync the source`,
-    );
-  }
-  return readSnapshotDocuments(snapshotDir(site, source.id, snapshot), records[root]!, collection, model);
+  checkSnapshotDocumentRoots(source.id, manifest, [from.path]);
+  return { folder: snapshotDir(site, source.id, snapshot), files: manifest.collection_documents![from.path]! };
 }
 
 async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
@@ -173,6 +164,11 @@ export function siteTables(
     }
     return selections.get(source.id)!;
   };
+  const snapshotOf = async (source: SourceConfig): Promise<SnapshotId> => {
+    const snapshot = await selected(source);
+    if (snapshot !== null) return snapshot;
+    throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+  };
   const read = async (collection: TableSource, columns: () => ColumnRequest[], physical = false) => {
     const source = sourceOf(site, collection);
     if (isWorkingFolder(source)) {
@@ -181,11 +177,20 @@ export function siteTables(
       return folderTable(root, source.id, collection, columns(), physical, observe);
     }
     checkSnapshotTable(collection);
-    const snapshot = await selected(source);
-    if (snapshot === null) {
-      throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
-    }
-    return snapshotTable(site, source, snapshot, collection);
+    return snapshotTable(site, source, await snapshotOf(source), collection);
+  };
+  const readDocuments = async (collection: Collection, model: Model) => {
+    const source = sourceOf(site, collection);
+    if (isWorkingFolder(source)) return readFolderDocuments(await openWorkingFolder(source), collection, model);
+    const { folder, files } = await snapshotDocuments(site, source, await snapshotOf(source), collection);
+    return readSnapshotDocuments(folder, files, collection, model);
+  };
+  const requireDocuments = async (collection: Collection) => {
+    const source = sourceOf(site, collection);
+    if (!source.enabled) return; // no page comes from it either
+    if (isWorkingFolder(source)) {
+      await checkFolderDocumentRoots(await openWorkingFolder(source), [collection.from.path]);
+    } else await snapshotDocuments(site, source, await snapshotOf(source), collection);
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
@@ -193,17 +198,11 @@ export function siteTables(
     read: (collection, model) =>
       safely(collection, async () => {
         if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
-        const source = sourceOf(site, collection);
-        const table = isWorkingFolder(source)
-          ? await readFolderDocuments(await openWorkingFolder(source), collection, model)
-          : await selected(source).then((snapshot) => {
-              if (snapshot === null)
-                throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
-              return snapshotDocumentTable(site, source, snapshot, collection, model);
-            });
+        const table = await readDocuments(collection, model);
         observe?.(tableDigest(table));
         return table;
       }),
+    requireDocuments: (collection) => safely(collection, () => requireDocuments(collection)),
   };
 }
 
@@ -229,5 +228,9 @@ export function folderTables(root: string, sourceRoots: readonly string[] | null
       collection.from.documents
         ? safely(collection, () => readFolderDocuments(folderOf(collection.from.source), collection, model))
         : raw(collection.from, columnRequests(model, collection), false),
+    requireDocuments: (collection) =>
+      safely(collection, async () =>
+        checkFolderDocumentRoots(folderOf(collection.from.source), [collection.from.path]),
+      ),
   };
 }

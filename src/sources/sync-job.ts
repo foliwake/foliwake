@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
-import type { DocumentSyncPlan } from '../collections/document-sync.js';
+import type { DocumentSyncPlan } from '../collections/document-plan.js';
 import type { TablePlan } from '../collections/sync-tables.js';
 import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
 import type { CollectionSyncOptions } from '../collections/sync-options.js';
@@ -88,7 +88,7 @@ export interface JobContext {
     SyncOptions,
     | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
     | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress' | 'collections' | 'collectionVersions'
-    | 'tableLimits' | 'tableSeams' | 'assets'
+    | 'tableLimits' | 'tableSeams' | 'assets' | 'documentLimits' | 'documentsProblem'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;
@@ -104,6 +104,7 @@ export interface JobContext {
   acquisition: AcquisitionSession | null;
   /** The table files this sync reads (structured-content.md §5.5), planned before the session opens; absent: none. */
   tables?: TablePlan | null;
+  /** The folders of documents that collections read from the source; absent: none. */
   documents?: DocumentSyncPlan | undefined;
   /** Requests and bytes spent for the code waiting in preview, counted apart from the job's (request-budget.ts). */
   waitingBudget?: FetchBudget;

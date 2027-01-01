@@ -1,34 +1,95 @@
-import type { CollectionSite } from '@foliwake/tabular-core';
+// The folders a site's code reads collections from (`from.documents`): private in every way content is opened. A page
+// mapper leaves them out before pages are checked or given an ID; what cannot be kept private is refused: a site
+// without the setting `collections`, a declared folder that is not there, a snapshot that holds its files as pages.
+import { type Collection, type CollectionSite, TabularError } from '@foliwake/tabular-core';
 
-import { SourceError } from '../sources/config.js';
 import type { PageMapper } from '../content/page-mapping.js';
+import { FolderNames } from '../shared/folder-names.js';
+import type { Site } from '../sites/config-types.js';
+import { exactFolder } from '../sources/local-markdown/entries.js';
+import { type EngineSourceCode, SourceError } from '../sources/source-error.js';
+import type { SnapshotManifest } from '../sources/snapshot-manifest.js';
 import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
 
+/** A refusal that names no folder of this computer, so that every answer may show it. */
+const refused = (code: EngineSourceCode, message: string) => new SourceError(code, message, message);
+
+/** Source ID → the roots its document collections read. */
 export type DocumentRoots = ReadonlyMap<string, readonly string[]>;
+
+/** The collections of a code that read documents. */
+export function documentCollections(site: CollectionSite | null): Collection[] {
+  return [...(site?.collections.values() ?? [])].filter((collection) => collection.from.documents !== undefined);
+}
 
 export function documentRoots(site: CollectionSite | null): DocumentRoots {
   const roots = new Map<string, string[]>();
-  for (const collection of site?.collections.values() ?? []) {
-    const { source, path, documents } = collection.from;
-    if (!documents) continue;
-    const paths = roots.get(source) ?? [];
-    paths.push(path);
-    roots.set(source, paths);
-  }
+  for (const { from } of documentCollections(site))
+    roots.set(from.source, [...(roots.get(from.source) ?? []), from.path]);
   return roots;
 }
 
-export async function workingDocumentRoots(
-  codeRoot: string,
-  sources?: readonly { id: string }[],
-): Promise<DocumentRoots> {
-  const roots = documentRoots(collectionSiteOf(await workingTreeCollectionFiles(codeRoot)));
-  for (const source of roots.keys()) {
-    if (sources && !sources.some(({ id }) => id === source)) {
-      throw new SourceError('SOURCE_CONFIG_INVALID', `document collection source "${source}" is unknown`);
-    }
+/** Why a site cannot use this code: without the setting nothing reads the documents, and nothing keeps them private. */
+export function documentsOffProblem(site: CollectionSite | null, enabled: boolean): string | null {
+  const names = documentCollections(site).map(({ name }) => `collections/${name}.json`);
+  if (enabled || names.length === 0) return null;
+  return (
+    `${names.join(', ')} read${names.length === 1 ? 's' : ''} private documents, and the site does not have the ` +
+    'setting "collections": add `collections: {}` to the site, or remove "from.documents"'
+  );
+}
+
+/** Whether a collection file may declare documents: also one that cannot be read as JSON and names them. */
+function mayDeclareDocuments(text: string): boolean {
+  try {
+    const { from } = JSON.parse(text) as { from?: unknown };
+    return typeof from === 'object' && from !== null && 'documents' in from;
+  } catch {
+    return text.includes('documents');
   }
-  return roots;
+}
+
+/**
+ * The collections of a working tree whose code declares documents, else null: then the files are not even checked, so
+ * a site without documents opens its content as before.
+ */
+export async function workingDocumentSite(codeRoot: string): Promise<CollectionSite | null> {
+  const files = await workingTreeCollectionFiles(codeRoot);
+  const declared = [...files].some(([file, text]) => file.startsWith('collections/') && mayDeclareDocuments(text));
+  return declared ? collectionSiteOf(files) : null;
+}
+
+type DocumentSite = Pick<Site, 'codeRoot' | 'sources' | 'collections'>;
+
+/** The collections of the site's working tree that read documents; refuses what the site cannot keep private. */
+export async function siteDocuments(site: DocumentSite): Promise<CollectionSite | null> {
+  const code = await workingDocumentSite(site.codeRoot).catch((error: unknown) => {
+    if (!(error instanceof TabularError)) throw error;
+    throw refused('COLLECTION_CONFIG_INVALID', error.message);
+  });
+  const problem = documentsOffProblem(code, site.collections === true);
+  if (problem !== null) throw refused('COLLECTION_DOCUMENTS_OFF', problem);
+  const known = new Set(site.sources.map(({ id }) => id));
+  const lost = documentCollections(code).find(({ from }) => !known.has(from.source));
+  if (lost === undefined) return code;
+  throw refused(
+    'COLLECTION_SOURCE_UNKNOWN',
+    `collections/${lost.name}.json reads documents of "${lost.from.source}", and the site has no such source`,
+  );
+}
+
+/** The roots of the site's working tree, for whoever opens its content (siteDocuments says what is refused). */
+export async function siteDocumentRoots(site: DocumentSite): Promise<DocumentRoots> {
+  return documentRoots(await siteDocuments(site));
+}
+
+/** The roots of a working tree while it is edited: a file that cannot be read keeps the roots read before. */
+export function editedDocumentRoots(codeRoot: string): () => Promise<DocumentRoots> {
+  let last: DocumentRoots = new Map();
+  return async () => {
+    last = await workingDocumentSite(codeRoot).then(documentRoots, () => last);
+    return last;
+  };
 }
 
 /** One source has bare paths. In a combined folder each path begins with its source ID. */
@@ -51,9 +112,7 @@ export function reserveDocumentPages(mapper: PageMapper | null, roots: readonly 
   if (!roots.length) return mapper;
   const reserved = documentRootOf(roots);
   return (path) => {
-    if (reserved(path)) {
-      return { kind: 'ignore', rule: 'document collection root' };
-    }
+    if (reserved(path)) return { kind: 'ignore', rule: 'document collection root' };
     return mapper?.(path) ?? null;
   };
 }
@@ -64,27 +123,47 @@ export function reservePlacedDocumentPages(
   roots: DocumentRoots | undefined,
   sources: readonly { id: string }[],
 ): PageMapper | null {
-  return reserveDocumentPages(
-    mapper,
-    documentRootsBelow(
-      roots ?? new Map(),
-      sources.map(({ id }) => id),
-    ),
-  );
+  const placed = sources.map(({ id }) => id);
+  return reserveDocumentPages(mapper, documentRootsBelow(roots ?? new Map(), placed));
 }
 
-/** A snapshot older than a newly reserved root must be synced before any of its files are mounted. */
+const missingRoot = (root: string): string =>
+  `there is no folder ${root}, spelled exactly so, for a collection that reads its documents; create it, or correct ` +
+  '"from.path" (a folder under another name would be published as pages)';
+
+/** Refuses a folder that lacks a declared root: a misspelt one would leave the real documents among the pages. */
+export async function checkFolderDocumentRoots(folder: string, roots: readonly string[]): Promise<void> {
+  const place = { root: folder, names: new FolderNames() };
+  for (const root of roots) {
+    if (await exactFolder(place, root)) continue;
+    throw refused('COLLECTION_DOCUMENTS_MISSING', missingRoot(root));
+  }
+}
+
+/** Refuses a snapshot taken before a root was declared, or without it: its files may be there as pages. */
 export function checkSnapshotDocumentRoots(
   source: string,
-  files: Readonly<Record<string, unknown>>,
+  manifest: Pick<SnapshotManifest, 'files' | 'collection_documents'>,
   roots: readonly string[],
 ): void {
   if (!roots.length) return;
-  const privateRoot = documentRootOf(roots);
-  if (Object.keys(files).some(privateRoot)) {
-    throw new SourceError(
-      'SOURCE_NOT_SYNCED',
-      `source "${source}" has page files within a document collection root; sync it before opening the snapshot`,
-    );
-  }
+  const kept = manifest.collection_documents ?? {};
+  const missing = roots.find((root) => !Object.hasOwn(kept, root));
+  const isPublic = Object.keys(manifest.files).some(documentRootOf(roots));
+  if (missing === undefined && !isPublic) return;
+  const what =
+    missing === undefined
+      ? 'has files of a collection of documents among its pages'
+      : `does not hold the documents of ${missing}`;
+  throw refused(
+    'COLLECTION_NEEDS_SYNC',
+    `the selected snapshot of "${source}" ${what}: sync the source (with new code: \`foliwake source sync --code\`)`,
+  );
+}
+
+/** The page mapper of a folder that stands in for the site's sources: every root belongs to it. */
+export async function documentFolderMapper(site: DocumentSite, folder: string): Promise<PageMapper | null> {
+  const roots = documentRootsBelow(await siteDocumentRoots(site), null);
+  await checkFolderDocumentRoots(folder, roots);
+  return reserveDocumentPages(null, roots);
 }

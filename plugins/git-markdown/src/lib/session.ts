@@ -23,6 +23,7 @@ import { codedError, isRepositoryFailure } from './failures.js';
 import { indexFolder } from './folder-index.js';
 import { MAX_PATH } from './paths.js';
 import { readMedia } from './read-media.js';
+import { listedDocuments } from './collection-documents.js';
 import { readTableFile } from './table-files.js';
 import { readPage } from './read-page.js';
 import type { Index, PageItem, Scan } from './scan-types.js';
@@ -220,16 +221,7 @@ export function createSession(
       if (pre) throw codedError(pre.code, pre.message, { retryable: pre.retryable });
       if (tools.collectionDocumentRoot(root) !== root)
         throw codedError('SOURCE_INVALID_OUTPUT', 'unknown collection root');
-      const entries = tools.scanOf(scanId).index.collectionDocuments;
-      const rootEntry = entries.get(root);
-      const paths = [...entries].filter(([name]) => tools.collectionDocumentRoot(name) === root);
-      if (rootEntry?.type !== 'tree' || paths.some(([name]) => name !== root && !name.startsWith(`${root}/`))) {
-        throw codedError(
-          'SOURCE_UNSUPPORTED',
-          'a collection root must be a folder and its spelling must match exactly',
-        );
-      }
-      return paths.filter(([, entry]) => entry.type !== 'tree').map(([name]) => name);
+      return listedDocuments(tools, tools.scanOf(scanId).index.collectionDocuments, root);
     },
     async readCollectionDocument(request, op) {
       assertOpen();

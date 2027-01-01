@@ -62,9 +62,7 @@ export async function discover(
     throw new JobFailure('SOURCE_INVALID_OUTPUT', 'the scan handle contains a credential value');
   refuseOtherBinding(source.id, ctx, scan);
   const { items, listedModifiedAt, seen } = await listAll(job, active, scan);
-  if (job.documents && (scan.listed === 'scope' || items.some((item) => !item.path || job.documents!.rootOf(item.path)))) {
-    throw new JobFailure('SOURCE_INVALID_OUTPUT', 'the source did not separate collection documents from its full page listing');
-  }
+  refuseListedDocuments(job, scan, items);
   const partial = listedScopeOnly(asked, scan, ctx.plan);
   const unlisted = partial ? unlistedItems(ctx.plan!, requested ?? [], seen) : [];
   items.push(...unlisted);
@@ -125,6 +123,15 @@ function scanRequest(
   if (complete) return { kind: 'all' };
   const capable = registered.descriptor.capabilities.scopedListing;
   return scanScopeOf(ctx.plan, ctx.report?.requested ?? null, capable, siteBlocks?.authoringDefault ?? null);
+}
+
+/** The documents of collections are listed apart from the pages, by a scan of the whole source. */
+function refuseListedDocuments({ documents }: JobContext, scan: ScanHandle, items: readonly ItemDescriptor[]): void {
+  if (!documents) return;
+  const isOpen = items.some(({ path }) => path === undefined || documents.rootOf(path) !== null);
+  if (scan.listed !== 'scope' && !isOpen) return;
+  const message = 'the source listed documents of a collection as pages, or did not list the whole source';
+  throw new JobFailure('SOURCE_INVALID_OUTPUT', message);
 }
 
 // The upstream identity must be the accepted one (a check never changes it).

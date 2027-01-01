@@ -18,6 +18,7 @@ import {
   reserveDocumentPages,
 } from '../collections/document-roots.js';
 import type { CollectionReading } from '../collections/reading.js';
+import { readsDocuments, refuseOpenDocuments } from './document-collections.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
@@ -251,7 +252,7 @@ function removedCollections(site: CollectionSite | null, names: Iterable<string>
   return [...names].filter((name) => site?.collections.has(name) !== true).sort();
 }
 
-/** Pins collection references and reserves collection inputs together for the chosen code. */
+/** Binds the entities of the compilation code and keeps the inputs of its collections off the pages. */
 async function collectionInputs(
   core: PublisherCore,
   settings: Pick<PinSettings, 'collections' | 'data' | 'mapper' | 'sourceRoots'>,
@@ -261,9 +262,11 @@ async function collectionInputs(
 ) {
   const { compilation } = mode;
   const { collections, data, mapper, sourceRoots } = settings;
-  const site = collections || data ? await readCodeCollections(core.store, compilation, core.readStoredRecord) : null;
+  const isRead = collections || data || (await readsDocuments(core.readStoredRecord, compilation));
+  const site = isRead ? await readCodeCollections(core.store, compilation, core.readStoredRecord) : null;
+  await refuseOpenDocuments(site, collections, intent.inputs ?? null);
   const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
-  const reserved = await reservedData(settings, site, documentRoots, compilation, steps);
+  const reserved = await reservedData({ data, sourceRoots }, site, documentRoots, compilation, steps);
   const entities = await compiledEntities(core, site, collections, intent, mode);
   const files = { ...reserved, mapper: reserveDocumentPages(mapper ?? null, documentRoots) };
   return { files, entities };

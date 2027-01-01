@@ -273,6 +273,16 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   sources, and Google Sheets. The `google-docs` connector reads Sheets only.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones.
+  **The 5 MiB hold all languages and the private fields too**: some 5,000 entities with three texts of 300 characters.
+- [Documents of a collection](/guide/structured-content#document-collections) come from Markdown folders, Git and Google
+  Drive. A project folder that `foliwake preview` sends to a server cannot hold them: its sync is refused
+  (`COLLECTION_DOCUMENTS_UNSUPPORTED`). Connect the repository instead.
+- A source has at most 20,000 such documents, apart from its pages. A sync of single pages of such a source looks
+  through the whole source and reads every page.
+- Access marks (`{access=…}`) in a document of a collection are not checked: a field that is public is public whole.
+  Keep text for some readers only in a private field.
+- `foliwake dev` leaves out the documents of a folder that you declare while it runs, but says only at its next start
+  that a folder is missing.
 - A table of a project folder counts against the 500 KB that one `foliwake preview` may send.
 - A Google Docs connection made with an OAuth token from before Sheets needs [a new
   consent](/guide/structured-content#google-sheets-consent).
