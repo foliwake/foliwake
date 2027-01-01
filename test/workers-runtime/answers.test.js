@@ -108,6 +108,18 @@ const PARTS = {
     await assertKept(workerPort, OPEN_PAGE, open);
   },
 
+  'only content keeps picture priority, including in a cached page': async ({ same, workerPort }) => {
+    const plain = await assertServed(same, '/footer.plain.html');
+    assert.match(textOf(plain), /alt="Footer" fetchpriority="high"/);
+    const home = await assertServed(same, '/');
+    const html = textOf(home);
+    assert.equal(html.match(/fetchpriority="high"/g)?.length, 1);
+    assert.match(html, /<main>[\s\S]*fetchpriority="high"[\s\S]*<\/main>/);
+    assert.ok(html.includes(`<footer>\n${textOf(plain).replace(' fetchpriority="high"', '')}\n</footer>`));
+    await assertKept(workerPort, '/', home);
+    assert.doesNotMatch(textOf(await same(OPEN_PAGE)), /fetchpriority=/);
+  },
+
   'the plain body of a page': async ({ same }) => {
     const plain = await assertServed(same, `${OPEN_PAGE}.plain.html`);
     assert.match(textOf(plain), /Body of open/);

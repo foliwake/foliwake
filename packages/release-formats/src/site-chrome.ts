@@ -11,6 +11,7 @@
 // A page used as a fragment (named here or by a page's override) is not a page of its own: preview and
 // live answer 404 for its URL and indexes and sitemaps leave it out. Its `.plain.html` stays served.
 import { PATH_MAX_LENGTH, PATH_PATTERN } from './constants.js';
+import { imagePriorityRanges } from './media-urls.js';
 
 /** The landmarks a site's chrome can fill, in document order around <main>. */
 export const CHROME_SLOTS = ['header', 'footer'] as const;
@@ -105,12 +106,24 @@ export async function readPageChrome<T>(
   return html;
 }
 
+// A fragment was prepared as a page in its own right. Only the content keeps its picture priority.
+function landmark(slot: ChromeSlot, body: string | undefined, indent: string): string {
+  if (body === undefined) return '';
+  let html = `${indent}<${slot}>\n`;
+  let from = 0;
+  for (const [start, end] of imagePriorityRanges(body)) {
+    html += body.slice(from, start);
+    from = end;
+  }
+  return `${html}${body.slice(from)}\n${indent}</${slot}>\n`;
+}
+
 /** The <header> landmark before <main>; '' without one. */
 export function chromeBeforeMain(html: ChromeHtml | null | undefined, indent = ''): string {
-  return html?.header === undefined ? '' : `${indent}<header>\n${html.header}\n${indent}</header>\n`;
+  return landmark('header', html?.header, indent);
 }
 
 /** The <footer> landmark after </main>; '' without one. */
 export function chromeAfterMain(html: ChromeHtml | null | undefined, indent = ''): string {
-  return html?.footer === undefined ? '' : `${indent}<footer>\n${html.footer}\n${indent}</footer>\n`;
+  return landmark('footer', html?.footer, indent);
 }

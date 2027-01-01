@@ -1,7 +1,7 @@
 // The delivery Worker: the Foliwake origin, running on Cloudflare. Requests come here; pages come from
 // the edge cache or, on a miss, through the read broker (broker.js).
 import { httpServerHandler } from 'cloudflare:node';
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { assetPathOf } from '@foliwake/origin/asset-urls';
 import { BROKER_CONTRACT, STREAM_LENGTH_HEADER, WORKER_READ_LIMITS, createOrigin } from '@foliwake/origin/server';
 import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
@@ -13,7 +13,7 @@ import { deliveryReadLimits } from './read-limits-config.js';
 
 const INTERNAL_PORT = 8080; // not a network port: how the runtime hands requests to the Node origin
 
-const edgeCache = createEdgeCache(env.CACHE_HOST);
+const edgeCache = createEdgeCache(env.CACHE_HOST, waitUntil);
 const store = createBrokerStore(env.READ_BROKER, WORKER_READ_LIMITS.maxObjectBytes);
 const assetStreams = createBrokerAssetStreams(env.READ_BROKER);
 // Read as the module loads, so that a bad value fails the deploy rather than a request.

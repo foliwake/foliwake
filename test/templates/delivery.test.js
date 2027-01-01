@@ -74,9 +74,9 @@ async function writeLesson(ws, source, file = 'one.md') {
   await writeFile(path.join(ws, 'content/lessons', file), source);
 }
 
-test('compose/5 (chrome, canonical links, head settings, page identity: no new version), cache v10', () => {
+test('picture priority keeps compose/5 and changes the mutable cache to v11', () => {
   assert.equal(COMPOSE_VERSION, 'compose/5');
-  assert.match(routeCacheKey('s', '/x'), /^v10\//);
+  assert.match(routeCacheKey('s', '/x'), /^v11\//);
 });
 
 describe('live', () => {

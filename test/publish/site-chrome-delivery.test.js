@@ -3,13 +3,14 @@
 // own, the page ETag follows the fragment bodies, and publishing or rolling back a fragment purges all HTML.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, readdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
 import { createReadBroker } from '@foliwake/origin/read-broker';
 import { readGrants, startOrigin } from '@foliwake/origin/server';
+import { canonicalBytes, digestRecord, sha256Hex } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, commitCode, git, live, makeWorkspace, open, writeContent } from './helpers.js';
 
@@ -33,9 +34,16 @@ async function writePages(ws, navText) {
   await writeContent(ws, 'b-nav.md', page('b-nav', '/b-nav', 'Docs menu', 'fragment: header\n'));
 }
 
+async function addPictures(ws) {
+  for (const id of ALL) {
+    await appendFile(path.join(ws, 'content', `${id}.md`), `\n![${id}](./images/road.jpg)\n`);
+  }
+}
+
 async function chromeWorkspace() {
   const ws = await makeWorkspace();
   for (const name of await readdir(path.join(ws, 'content'))) {
+    if (name === 'images') continue;
     await rm(path.join(ws, 'content', name), { recursive: true, force: true });
   }
   await writeFile(path.join(ws, 'site.yaml'), SITE_YAML);
@@ -44,6 +52,20 @@ async function chromeWorkspace() {
   commitCode(ws, 'site chrome');
   await writePages(ws, 'v1');
   return ws;
+}
+
+// The validator of the same release before the origin removed high priority from fragments.
+function previousEtag({ cr, sr }, route, slots) {
+  const { page_id, body, metadata, media } = cr.entries[route];
+  const entry = digestRecord({ page_id, body, metadata, media, html_contract: cr.html_contract });
+  const validator = { entry, code: sr.code_release, compose: 'compose/5', env: 'live' };
+  const chrome = {};
+  for (const [slot, path] of Object.entries(slots)) {
+    const { page_id, body, media } = cr.entries[path];
+    chrome[slot] = { page_id, body, media };
+  }
+  if (Object.keys(chrome).length > 0) validator.chrome = chrome;
+  return `"h1-${sha256Hex(canonicalBytes(validator))}"`;
 }
 
 function request(port, pathname, headers = {}) {
@@ -71,6 +93,43 @@ function committed(result) {
   assert.ok(['committed', 'done'].includes(result.state), JSON.stringify(result));
   return result;
 }
+
+test('only the main picture keeps priority with a site header or a page override', async (t) => {
+  const ws = await chromeWorkspace();
+  await addPictures(ws);
+  const store = createMemoryStore();
+  const publisher = await open(ws, store);
+  t.after(() => publisher.close());
+  committed(await publisher.init({}));
+  committed(await publisher.publish({ pages: ALL }));
+  const release = await live(store);
+  const origin = await listen(store, { channel: 'live' });
+  t.after(origin.close);
+  for (const [route, header] of [
+    ['/a', '/nav'],
+    ['/b', '/b-nav'],
+  ]) {
+    const slots = { header, footer: '/footer' };
+    const old = previousEtag(release, route, slots);
+    const res = await request(origin.port, route, { 'If-None-Match': old });
+    assert.equal(res.status, 200);
+    assert.notEqual(res.headers.etag, old);
+    assert.equal((await request(origin.port, route, { 'If-None-Match': res.headers.etag })).status, 304);
+    assert.equal(res.text.match(/fetchpriority="high"/g)?.length, 1);
+    assert.match(landmark(res.text, 'main'), /fetchpriority="high"/);
+    for (const [slot, path] of Object.entries(slots)) {
+      const plain = await request(origin.port, `${path}.plain.html`);
+      assert.equal(plain.status, 200);
+      assert.match(plain.text, /fetchpriority="high"/);
+      assert.equal(landmark(res.text, slot), plain.text.replace(' fetchpriority="high"', ''));
+    }
+  }
+  committed(await publisher.unpublish({ pages: ['nav', 'footer'] }));
+  const unchanged = previousEtag(await live(store), '/a', {});
+  const page = await request(origin.port, '/a', { 'If-None-Match': unchanged });
+  assert.equal(page.status, 304, 'no shown fragments, even with chrome configured');
+  assert.equal(page.headers.etag, unchanged);
+});
 
 describe('site chrome on preview and live', () => {
   let ws;
@@ -100,6 +159,8 @@ describe('site chrome on preview and live', () => {
   test('a page gets the header and footer bodies around <main>', async () => {
     const res = await request(liveOrigin.port, '/a');
     assert.equal(res.status, 200, res.text);
+    const slots = { header: '/nav', footer: '/footer' };
+    assert.equal(res.headers.etag, previousEtag(await live(store), '/a', slots), 'no hint removed');
     assert.match(landmark(res.text, 'header'), /<a href="\/a">A<\/a>[\s\S]*v1/);
     assert.match(landmark(res.text, 'footer'), /Site footer/);
     assert.match(res.text, /<\/header>\n<main>\n[\s\S]*Page A[\s\S]*<\/main>\n<footer>/);

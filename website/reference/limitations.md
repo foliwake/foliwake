@@ -164,8 +164,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Picture priority follows reading order, even in columns and galleries. A phone layout can put another picture first.
   Hidden pictures can win, CSS backgrounds are ignored and without sections a picture far down can load early.
   Check the preview at the screen sizes your readers use.
-- Headers and footers choose priority independently of the page. To keep a large logo from competing with the
-  main picture, mark it as decorative if it conveys no information, or use a smaller file below 480 × 180 px.
+- On a full page, only a picture in the main content can get high priority. If your app assembles pages from
+  `.plain.html` bodies, remove `fetchpriority="high"` from header and footer images when inserting them.
 - A decorative picture can be marked in Markdown (`![ ](picture.jpg)`) and component YAML only. In a component table of
   a Google Doc a forgotten description counts as decorative, without a warning.
 - `authoring: blocks-v3` in `site.yaml` applies to every source. A site with a Drupal or Google Docs source refuses it

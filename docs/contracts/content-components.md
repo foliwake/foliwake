@@ -336,6 +336,9 @@ references. Only this picture gets `fetchpriority="high"` and it too loads eager
 All remaining images outside the eager group get `loading="lazy" decoding="async"`. These fixed attributes follow
 the image attributes above. With `media.loading: eager` omit all three hints. The same body supplies the full page
 and `.plain.html` in preview and live. These rules apply when a page is prepared, independently for each fragment.
+When composing a full page, remove `fetchpriority="high"` from header and footer images. Only a picture in
+`<main>` can keep the hint. If the main body has none, the full page has none. Leave loading and decoding
+unchanged, including for fragments prepared by older versions.
 
 ### 4.3 Accordion
 
@@ -704,7 +707,15 @@ Attribute order: `data-section`, `id`, `data-section-style`, then other keys as 
 
 **Contract status.** Contract 2 is current. It allows pages with and without sections; both have `<div data-component>` blocks. `blocks-v3` compiled for contract 1 is `SECTION_CONTRACT`. Contract 1 releases keep `<section data-component>` and are served as recorded. A site moves to contract 2 only by the whole-site migration (releases-delivery.md §6.12). Contract 2 also allows optional `<header>` and `<footer>` siblings of `<main>`: page content stays inside `<main>` and plain responses stay body only.
 
-**Site chrome (amendment 2026-12-03, compose/5).** The landmarks are emitted only for a code release whose `site.yaml` has `chrome` (`header` and/or `footer`, each a page path other than `/`; the shell records it as `chrome`, releases-delivery.md §7). Every full page then gets, as direct children of `<body>`, `<header>\n<fragment body>\n</header>` before `<main>` and `<footer>\n<fragment body>\n</footer>` after it, the fragment body being the stored body of the named page of the **same content release** as the page, exactly as `.plain.html` serves it. A page's own page field `header` / `footer` (front matter or a mapping rule's `metadata`) names another page for that slot when its value is a page path; any other value is an ordinary page field. A named page the release does not have gives no landmark (never an empty one). Without `chrome` nothing changes: documents are byte for byte as compose/4 made them and `header` / `footer` are ordinary page fields.
+**Site chrome (amendment 2026-12-03, compose/5).** The landmarks are emitted only for a code release whose
+`site.yaml` has `chrome`. It names a `header`, a `footer` or both, each a page path other than `/`. The shell
+records it as `chrome` (releases-delivery.md §7). Every full page then gets, as direct children of `<body>`,
+`<header>\n<fragment body>\n</header>` before `<main>` and `<footer>\n<fragment body>\n</footer>` after it.
+The fragment comes from the named page of the **same content release**. Composition applies the page's media
+URL rules and removes high image priority (§4.2). The stored body and its `.plain.html` keep their hints.
+A page's own `header` or `footer` field (front matter or a mapping rule's `metadata`) names another page for that
+slot when its value is a page path. Any other value is an ordinary page field. A missing page gives no landmark.
+Without `chrome`, documents are byte for byte as compose/4 made them and `header` and `footer` are ordinary fields.
 
 - **Fragment pages** are the pages named by `chrome` or by any page's `header` / `footer` field. They are not pages of their own: the full-page URL answers 404 on preview, live and branch hosts (website history: "not a page of its own"), and query indexes and sitemaps leave them out. Their `.plain.html` is served as for any page (`X-Robots-Tag: noindex`, as every plain response).
 - **Heading policy.** A page with the page field `fragment: header` or `fragment: footer` is placed inside other pages: the heading rules of §3.2 (`CONTENT_H1_COUNT`, `CONTENT_HEADING_SKIP`) do not apply to it. Another value of `fragment` is `CONTENT_FRONT_MATTER_FIELD_TYPE`. Links in a fragment page are checked like any page's (`CONTENT_LINK_UNKNOWN_PATH`).

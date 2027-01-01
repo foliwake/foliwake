@@ -14,7 +14,14 @@ export const OPEN_PAGE = '/open';
 export const CLOSED_PAGE = '/lessons/a';
 export const MOVED_FROM = '/old';
 
-const SETTINGS = 'version: 1\nsitemap: true\nredirects:\n  from:\n    - path: moves.csv\n';
+const SETTINGS = `version: 1
+sitemap: true
+chrome:
+  footer: /footer
+redirects:
+  from:
+    - path: moves.csv
+`;
 const ACCESS = 'version: 1\nallow: ["/**"]\ndeny: ["/lessons/**"]\n';
 const MOVES = `Source,Destination,Status\n${MOVED_FROM},${OPEN_PAGE},\n`;
 
@@ -36,6 +43,8 @@ async function workspaceWithRules() {
 }
 
 async function writePages(ws) {
+  const footer = '---\nid: footer\npath: /footer\nfragment: footer\ntitle: Footer\n---\n';
+  await writeContent(ws, 'footer.md', `${footer}\n![Footer](./images/road.jpg)\n`);
   await writeContent(ws, 'open.md', page('open', OPEN_PAGE));
   await writeContent(ws, 'lesson.md', page('lesson', CLOSED_PAGE));
   await writeContent(ws, 'moves.csv', MOVES);
@@ -44,7 +53,7 @@ async function writePages(ws) {
 async function publishAll(publisher) {
   committed(await publisher.init({}));
   const preview = committed(await publisher.preview({}));
-  const pages = ['home', 'open', 'lesson'];
+  const pages = ['home', 'open', 'lesson', 'footer'];
   const published = await publisher.publish({
     pages,
     expect: { preview: preview.siteRelease },
