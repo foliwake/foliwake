@@ -15,10 +15,14 @@
 //                                     ETag; `etagOn304` overrides the ETag header such a 304 states (null: none);
 //   weak304: true                   — every GET with If-None-Match is answered 304 with the weak tag W/<asked tag>,
 //                                     whatever the object holds (a weak validator promises no identical bytes).
+//   ranges: true                    — a GET with `Range` is answered with that part (fake-s3-ranges.js); without it
+//                                     the whole object is sent.
 // `requests` counts every request; `log` holds { method, key, status } (keys only for tests).
 import { createHash } from 'node:crypto';
 
-export function fakeS3({ bucket = 'fake-bucket', latencyMs = 0, throttle = null, ignoreConditions = false, md5Etags = false } = {}) {
+import { rangeAnswer } from './fake-s3-ranges.js';
+
+export function fakeS3({ bucket = 'fake-bucket', latencyMs = 0, throttle = null, ignoreConditions = false, md5Etags = false, ranges = false } = {}) {
   const objects = new Map(); // key → { body, etag }
   const inflight = new Map(); // key → writes in flight
   let etagSeq = 0;
@@ -84,6 +88,8 @@ export function fakeS3({ bucket = 'fake-bucket', latencyMs = 0, throttle = null,
       });
       const tagged = () => (state.noEtag ? {} : { etag: current.etag });
       if (method === 'GET' && !current) return done(reply(404, xmlError('NoSuchKey')));
+      const part = method === 'GET' && ranges ? rangeAnswer(request.headers.get('range') ?? '', current) : null;
+      if (part) return done(part);
       if (method === 'GET') return done(reply(200, current.body, { ...tagged(), ...sized() }));
       if (method === 'DELETE') {
         objects.delete(key);
