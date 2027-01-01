@@ -2,7 +2,7 @@
 // committed branch ref, then an intent driven through the CAS state machine (branch-cas.ts), then the readable host.
 import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import { settingsRefusal, type SettingsDelivery } from '../publish/settings-activation.js';
-import { type CodeReleaseId, type SiteReleaseRecord, optionalPropertyOf, trustRecord } from '../publish/records.js';
+import { type CodeReleaseId, type SiteReleaseRecord, trustRecord } from '../publish/records.js';
 import { storeFailure } from '../publish/told-failure.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
@@ -40,7 +40,14 @@ export function branchSelectSteps(core: SelectCore) {
   return { select, bootstrap };
 }
 
-class InvalidSettings extends Error {}
+class InvalidCode extends Error {
+  readonly code: 'BRANCH_SETTINGS_UNSUPPORTED' | 'BRANCH_CODE_INVALID';
+
+  constructor(message: string, reason?: 'unsupported') {
+    super(message);
+    this.code = reason === 'unsupported' ? 'BRANCH_SETTINGS_UNSUPPORTED' : 'BRANCH_CODE_INVALID';
+  }
+}
 
 function requirePreparedStep(core: Pick<SelectCore, 'store'>) {
   const { store } = core;
@@ -52,10 +59,9 @@ function requirePreparedStep(core: Pick<SelectCore, 'store'>) {
     try {
       record = JSON.parse(result.body.toString('utf8'));
     } catch {
-      return null;
+      throw new InvalidCode(`Code release ${codeRelease} is not valid JSON.`);
     }
-    if (optionalPropertyOf(record, 'schema') !== 'code-release/1') return null;
-    return verifiedCodeSettings(codeRelease, record, (why) => new InvalidSettings(why)).minReader;
+    return verifiedCodeSettings(codeRelease, record, (why, reason) => new InvalidCode(why, reason)).minReader;
   }
 
   return requirePrepared;
@@ -128,7 +134,7 @@ function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requ
         return failure(branch, 'BRANCH_SUPERSEDED', supersededMessage(branch, ordered, stored));
       }
     } catch (error) {
-      if (error instanceof InvalidSettings) return failure(branch, 'BRANCH_SETTINGS_UNSUPPORTED', error.message);
+      if (error instanceof InvalidCode) return failure(branch, error.code, error.message);
       if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }
@@ -205,7 +211,7 @@ function bootstrapStep(core: SelectCore & { requirePrepared: ReturnType<typeof r
       if (level === null) return notPrepared(branch, codeRelease);
       sourceRevision = await liveSourceRevision(store, record, codeRelease);
     } catch (error) {
-      if (error instanceof InvalidSettings) return failure(branch, 'BRANCH_SETTINGS_UNSUPPORTED', error.message);
+      if (error instanceof InvalidCode) return failure(branch, error.code, error.message);
       if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }

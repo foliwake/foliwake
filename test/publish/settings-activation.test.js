@@ -1,18 +1,22 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { fixture, nextPublisher } from './settings-level-fixture.js';
+import { setStoreIdentity } from '@foliwake/versioned-repository/store';
+import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
+import { requiredSettingsReader, setSettingsLevelsForTest } from '@foliwake/release-formats/site-settings';
+import { branchRefKey, branchLabel } from '../../dist/branches/index.js';
+import { verifyCodeArtifact } from '../../dist/publish/code.js';
+import { codeReleaseId, codeReleaseKey } from '../../dist/publish/records.js';
+import { settingsDelivery } from '../../dist/sites/redirect-delivery.js';
+import { nodeOrigin } from './delivery-origins.js';
+import { cleanupAll, commitCode, dbIn, editFile, open, readJson } from './helpers.js';
+import { done, inventory, listener, siteContext } from './settings-listener.js';
 
-const hooks = nextPublisher();
-const { branchRefKey, branchLabel } = await import('../../dist/branches/index.js');
-const { settingsDelivery } = await import('../../dist/sites/redirect-delivery.js');
-const { cleanupAll, dbIn, open, readJson } = await import('./helpers.js');
-const { done, inventory, listener, siteContext } = await import('./settings-listener.js');
-hooks.deregister();
 after(cleanupAll);
 
 async function installation(t, level = 1) {
-  fixture.level = level;
+  const restore = setSettingsLevelsForTest(2, level);
+  t.after(restore);
   const hooks = {};
   const { cwd, store, publisher, branches, origin: live } = await siteContext(t, hooks);
   const preview = await listener(t, 'preview');
@@ -23,15 +27,19 @@ async function installation(t, level = 1) {
     t.after(() => other.close());
     return other;
   }
-  return { cwd, publisher, store, live, preview, branches, hooks, settings, another };
-}
-
-async function target(publisher, store, level = 2) {
-  fixture.level = level;
-  const { codeRelease, sourceRevision } = done(await publisher.prepareCode());
-  const record = await readJson(store, `code-releases/${codeRelease}.json`);
-  assert.equal(record.site_settings.min_reader, level);
-  return { codeRelease, sourceRevision };
+  async function target(minReader = 2) {
+    const restoreWriter = setSettingsLevelsForTest(2, minReader);
+    try {
+      const { codeRelease, sourceRevision } = done(await publisher.prepareCode());
+      const record = await readJson(store, codeReleaseKey(codeRelease));
+      assert.equal(record.site_settings.min_reader, minReader);
+      assert.equal(codeReleaseId(record), codeRelease);
+      return { codeRelease, sourceRevision };
+    } finally {
+      restoreWriter();
+    }
+  }
+  return { cwd, publisher, store, live, preview, branches, hooks, settings, another, target, restore };
 }
 
 function refusal(result, listener, state = 'failed') {
@@ -62,10 +70,10 @@ for (const level of [1, null]) {
 
   test(`promotion, migration on both channels and branch selection refuse ${description}`, async (t) => {
     const site = await installation(t);
-    const { publisher, store, branches, live, preview } = site;
+    const { publisher, target, branches, live, preview } = site;
     done(await publisher.init());
     done(await publisher.publish({ pages: ['home'] }));
-    const code = await target(publisher, store);
+    const code = await target();
     live.level = level;
     preview.level = level;
     await unchanged(site, 'live', () => publisher.promoteCode(code));
@@ -80,12 +88,12 @@ for (const level of [1, null]) {
 
   test(`preview, branch bootstrap and both rollbacks refuse ${description}`, async (t) => {
     const site = await installation(t, 2);
-    const { publisher, store, branches, live, preview } = site;
+    const { publisher, target, branches, live, preview } = site;
     const first = done(await publisher.init());
     preview.level = level;
     await unchanged(site, 'preview', () => publisher.preview());
     await unchanged(site, 'preview', () => branches.bootstrap({ branch: 'main' }), branchRefKey(branchLabel('main')));
-    done(await publisher.promoteCode(await target(publisher, store, 1)));
+    done(await publisher.promoteCode(await target(1)));
     live.level = level;
     await unchanged(site, 'live', () => publisher.rollbackCode({ to: first.codeRelease }));
     await unchanged(site, 'live', () => publisher.rollback({ to: first.siteRelease }));
@@ -93,10 +101,10 @@ for (const level of [1, null]) {
 
   test(`promotion checks again on rebase against ${description}`, async (t) => {
     const site = await installation(t);
-    const { publisher, store, live, hooks } = site;
+    const { publisher, target, store, live, hooks } = site;
     done(await publisher.init());
     const other = await site.another('content.sqlite');
-    const code = await target(publisher, store);
+    const code = await target();
     let winner;
     hooks.beforeCas = async () => {
       winner = done(await other.publish({ pages: ['home'] }));
@@ -109,9 +117,9 @@ for (const level of [1, null]) {
 
   test(`recovery refuses to resend to ${description}`, async (t) => {
     const site = await installation(t);
-    const { publisher, store, live, hooks, settings, cwd } = site;
+    const { publisher, target, store, live, hooks, settings, cwd } = site;
     const first = done(await publisher.init());
-    const code = await target(publisher, store);
+    const code = await target();
     const key = 'refs/live.json';
     hooks.beforeCas = () => {
       store.injectFault({ op: 'putIfMatch', key, when: 'before', kind: 'ambiguous' });
@@ -133,9 +141,9 @@ for (const level of [1, null]) {
 
   test(`an ambiguous branch selection cannot resend to ${description}`, async (t) => {
     const site = await installation(t);
-    const { publisher, store, preview, branches, hooks } = site;
+    const { publisher, target, store, preview, branches, hooks } = site;
     done(await publisher.init());
-    const code = await target(publisher, store);
+    const code = await target();
     const key = branchRefKey(branchLabel('feature'));
     hooks.beforeCas = () => {
       store.injectFault({ op: 'putCreateOnly', key, when: 'before', kind: 'ambiguous' });
@@ -148,9 +156,9 @@ for (const level of [1, null]) {
 }
 
 test('a compatible installation activates both channels and asks nothing again for unchanged code', async (t) => {
-  const { publisher, store, branches, live, preview } = await installation(t);
+  const { publisher, target, branches, live, preview } = await installation(t);
   done(await publisher.init());
-  const code = await target(publisher, store);
+  const code = await target();
   done(await publisher.promoteCode(code));
   done(await publisher.preview());
   done(await branches.select({ branch: 'feature', ...code }));
@@ -167,9 +175,9 @@ test('a compatible installation activates both channels and asks nothing again f
 });
 
 test('a missing installation check cannot approve a higher level', async (t) => {
-  const { publisher, store, cwd } = await installation(t);
+  const { publisher, target, store, cwd } = await installation(t);
   done(await publisher.init());
-  const code = await target(publisher, store);
+  const code = await target();
   const standalone = await open(cwd, store);
   t.after(() => standalone.close());
   const failed = await standalone.promoteCode(code);
@@ -178,12 +186,11 @@ test('a missing installation check cannot approve a higher level', async (t) => 
 });
 
 test('a change to a different level 2 release still asks every listener', async (t) => {
-  const { publisher, store, cwd, live } = await installation(t, 2);
+  const { publisher, target, cwd, live } = await installation(t, 2);
   const first = done(await publisher.init());
-  const { commitCode, editFile } = await import('./helpers.js');
   await editFile(cwd, 'styles/styles.css', (text) => text + '\n/* next */\n');
   commitCode(cwd);
-  const code = await target(publisher, store);
+  const code = await target();
   assert.notEqual(first.codeRelease, code.codeRelease);
   const reserve = await listener(t, 'live');
   reserve.level = 1;
@@ -221,3 +228,40 @@ for (const level of [1, 2]) {
     }
   });
 }
+
+async function checkAdvertisedLevel(origin, level) {
+  const nonce = String(level).repeat(32);
+  const response = await origin.ask(REDIRECT_PROBE, { method: 'HEAD', headers: { 'x-foliwake-probe': nonce } });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('X-Foliwake-Settings'), `${level} local live ${nonce} origin`);
+}
+
+test('each origin advertises the same level it uses to serve pages', async (t) => {
+  const { publisher, store, restore } = await installation(t, 2);
+  const { codeRelease } = done(await publisher.init());
+  done(await publisher.publish({ pages: ['home'] }));
+  const next = await nodeOrigin(t, store);
+  await checkAdvertisedLevel(next, 2);
+  const page = await next.ask('/');
+  assert.equal(page.status, 200, next.logged.join('\n'));
+  assert.ok(page.text.includes(codeRelease));
+
+  restore();
+  const current = await nodeOrigin(t, store);
+  await checkAdvertisedLevel(current, 1);
+  assert.equal((await current.ask('/')).status, 503);
+  assert.match(current.logged.join('\n'), /requires level 2.*supports level 1/);
+});
+
+test('a level 1 reader cannot reuse a level 2 artifact verified for the same store', async (t) => {
+  const { publisher, store, target, restore } = await installation(t);
+  setStoreIdentity(store, 'settings-reader-isolation');
+  done(await publisher.init());
+  const { codeRelease } = await target();
+  const mark = store.log.length;
+  const verified = await verifyCodeArtifact(store, codeRelease);
+  assert.equal(requiredSettingsReader(verified.record), 2);
+  assert.equal(store.log.length, mark);
+  restore();
+  await assert.rejects(verifyCodeArtifact(store, codeRelease), /requires level 2.*supports level 1/);
+});

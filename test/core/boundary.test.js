@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 import { ROOT, measure } from './code-shape.js';
+import { sourceFiles } from './import-graph.js';
 
 const SRC = path.join(ROOT, 'src');
 
@@ -172,6 +173,18 @@ test('src/core reaches neither src/cli nor src/admin, not even through what it i
     [...seen].filter(isClient).map((file) => path.relative(SRC, file)),
     [],
   );
+});
+
+test('production never imports or calls the settings level override', async () => {
+  const owner = 'packages/release-formats/src/site-settings.ts';
+  const files = ['src', 'admin-ui/src', 'packages', 'plugins'].flatMap(sourceFiles);
+  assert.ok(files.includes(owner));
+  for (const file of files) {
+    if (/^(packages|plugins)\/[^/]+\/(?!src\/)/.test(file)) continue;
+    const source = await readFile(path.join(ROOT, file), 'utf8');
+    const uses = source.match(/\bsetSettingsLevelsForTest\b/g) ?? [];
+    assert.equal(uses.length, file === owner ? 1 : 0, file);
+  }
 });
 
 test('the guard sees src/, admin-ui/src and packages/*/src', () => {

@@ -132,8 +132,14 @@ test('legacy branch code needs no probe and a stripped settings record cannot pa
   await store.putIfMatch(key, canonicalBytes(record), stored.token);
   const result = await branches.select({ branch: 'legacy', codeRelease, sourceRevision });
   assert.equal(result.state, 'failed');
+  assert.equal(result.code, 'BRANCH_CODE_INVALID');
   assert.match(result.message, /does not hash/);
   assert.equal((await branches.resolve('legacy')).codeRelease, legacy);
+  const bootstrap = await branches.bootstrap({ branch: 'main' });
+  assert.equal(bootstrap.state, 'failed');
+  assert.equal(bootstrap.code, 'BRANCH_CODE_INVALID');
+  assert.match(bootstrap.message, /does not hash/);
+  assert.equal(await branches.resolve('main'), null);
   assert.equal(origin.calls.length, 0);
 });
 

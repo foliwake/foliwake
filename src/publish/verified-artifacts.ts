@@ -1,6 +1,7 @@
 // The verifications of prepared code releases that this process keeps for a while, moved from code-artifact.ts:
 // verifyCodeArtifact checks a release against the store (code-artifact.ts readCodeArtifact) or reuses such a check,
 // and any integrity failure the store shows forgets them.
+import { SETTINGS_READER_LEVEL } from '@foliwake/release-formats/site-settings';
 import { onStoreIntegrityFailure, storeIdentity } from '@foliwake/versioned-repository/store';
 
 import { count, phase } from '../observability/timings.js';
@@ -17,6 +18,10 @@ import { type CodeReleaseId, codeFileKey, codeReleaseKey } from './records.js';
 const VERIFIED_TTL_MS = 10 * 60 * 1000;
 const MAX_VERIFIED = 64;
 const verifiedArtifacts = new Map<string, { at: number; artifact: Promise<CodeArtifact> }>();
+
+function artifactKey(identity: string, cdId: CodeReleaseId) {
+  return `${identity}\0${SETTINGS_READER_LEVEL}\0${cdId}`;
+}
 
 /** Keeps a verification as the newest; over MAX_VERIFIED the oldest goes. */
 function keepVerified(key: string, artifact: Promise<CodeArtifact>): void {
@@ -98,7 +103,7 @@ export async function verifyCodeArtifact(
     unshared.catch(() => countIntegrityFailure(store)); // a failed verification is an integrity failure of the store
     return unshared;
   }
-  const key = `${identity}\0${cdId}`;
+  const key = artifactKey(identity, cdId);
   const known = reuse ? verifiedArtifacts.get(key) : undefined;
   if (known && Date.now() - known.at <= VERIFIED_TTL_MS) {
     count('code.verified-reused');
@@ -137,9 +142,10 @@ export async function rememberStoredArtifact(
       return body === undefined ? { status: 'missing' } : { status: 'ok', body, token: '"stored"', contentType: null };
     },
   };
+  const key = artifactKey(identity, cdId);
   const artifact = readCodeArtifact(stored, cdId);
   await artifact;
   // A failure since the upload began: verify from the store later.
   if (storeIntegrityGeneration(store) !== sinceGeneration) return;
-  keepVerified(`${identity}\0${cdId}`, artifact);
+  keepVerified(key, artifact);
 }

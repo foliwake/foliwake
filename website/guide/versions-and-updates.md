@@ -54,6 +54,11 @@ Worker must understand to show it. The engine asks every listener for its level 
 3. Retry a refused change after updating or reconnecting the named listener. Today's releases need at most
    level 1 and skip this check. Older engines can still return `503` on an unfamiliar key in `site.yaml`.
 
+If a listener cannot confirm the required level, publication or preview stops with `CODE_SETTINGS_UNSUPPORTED`.
+Branch selection or bootstrap reports `BRANCH_SETTINGS_UNSUPPORTED` if the branch manager or a preview listener
+cannot read the settings. Check the named listener and its reported level before retrying.
+`BRANCH_CODE_INVALID` means the stored code record is damaged. Verify the record against its release ID.
+
 **Before downgrading**, resolve pending writes and recovery on the newer engine. Return live, preview and every
 branch to code the older version reads. Check for pending migrations and deployments that could restore newer
 settings before switching any replica back.
