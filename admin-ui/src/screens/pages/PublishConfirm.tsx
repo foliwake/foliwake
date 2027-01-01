@@ -8,6 +8,7 @@ import { useApp } from '../../app-context';
 import { plural, whenPrepared } from '../shared';
 import { waitingNoun } from '../path/path-texts';
 import type { SitePath } from '../path/use-site-path';
+import { NewerPreview } from './newer-preview';
 import { pageName, sharedChange } from './status';
 import type { PublishRequest } from './use-page-rules';
 
@@ -25,6 +26,7 @@ export function PublishConfirm({
   label,
   ops,
   setFollowed,
+  showNewer,
 }: {
   site: SiteView;
   view: SitePath['view'];
@@ -33,6 +35,8 @@ export function PublishConfirm({
   one: SitePath['one'];
   label: { short: string; long: string };
   ops: SitePath['ops'];
+  /** Shows a later preview, and this one cannot be published any more; null: there is none. */
+  showNewer: (() => void) | null;
   setFollowed: Dispatch<SetStateAction<{ publish: { id: string; pages: ReleasePage[] } | null }>>;
 }) {
   const { api } = useApp();
@@ -103,9 +107,10 @@ export function PublishConfirm({
             ) : null}
             <p className="text-muted-foreground text-xs" data-testid="confirm-stale-note">
               Only the pages listed here go live, exactly as prepared in that preview; related pages you did not select
-              are not included. If the preview changes before you confirm, nothing is published.
+              are not included. If the preview or live changes before you confirm, nothing is published.
             </p>
             <ConfirmTechnical confirm={confirm} />
+            {showNewer ? <NewerPreview onShow={showNewer} /> : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" data-cancel onClick={() => setConfirm(null)}>
@@ -113,6 +118,7 @@ export function PublishConfirm({
             </Button>
             <Button
               type="button"
+              disabled={showNewer !== null}
               onClick={() => {
                 const request = confirm;
                 setConfirm(null);
@@ -165,9 +171,8 @@ function ConfirmTechnical({ confirm }: { confirm: PublishRequest }) {
     <details className="text-xs" data-testid="confirm-technical">
       <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Technical details</summary>
       <p className="mt-1">
-        A change by another tab or person, or a newer fetch, makes the server refuse this publication. This page does
-        not refresh itself: it learns about such changes when it reads the state again (every minute while this tab is
-        visible, on «Check now», or when an operation it follows ends).
+        The server refuses this publication when the preview, live or the fetched sources are others by then. This page
+        notices another preview or live version within seconds while its tab is visible.
       </p>
       <p className="mt-1 font-mono break-words">
         Live changes only for{' '}

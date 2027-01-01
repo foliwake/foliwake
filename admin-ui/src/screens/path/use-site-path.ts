@@ -1,9 +1,9 @@
-// What the path strip shows, read the same way on Pages and Overview (design 2026-11-13 §6, owner
+// What the path strip of Pages shows (design 2026-11-13 §6, owner
 // decision 7): the release view, the site's jobs and the sources' pending edits. No «Reload»: the
 // screen reads its state itself — the cheap pending check every 60 s while the tab is visible (and on
-// return to it, use-pending.ts), the release view again when that check's refs moved, when an
-// operation of the site ends, and while a cache update of live is pending. A failed read keeps the
-// previous state («Showing data from …», ReadError.tsx).
+// return to it, use-pending.ts), the release view again within seconds of a preview or publication made
+// elsewhere (use-site-refs.ts), when an operation of the site ends, and while a cache update of live is
+// pending. A failed read keeps the previous state («Showing data from …», ReadError.tsx).
 //
 // It also owns «Update preview»: starting it, following the fetch, the result banner's numbers
 // (TakeOutcome.tsx) and the pending re-checks after it (at once; 10 s later for deferred files).
@@ -14,7 +14,9 @@ import { useApp } from '../../app-context';
 import { useOperations, type Operations } from '../../operations';
 import type { PathStripProps } from './strip-props';
 import { sourceRows, step1, step2, step3, type Step1 } from './path-state';
+import { type Shown, UNREAD, shownAfter } from './site-refs';
 import { usePending, type PendingState } from './use-pending';
+import { useSiteRefs } from './use-site-refs';
 
 type View = Extract<ReleaseView, { available: true }>;
 
@@ -37,6 +39,8 @@ export interface TakeState {
 export interface SitePath {
   release: ReleaseView | null;
   view: View | null;
+  /** A later preview than the one on the screen, which stays because something was chosen in it (null: none). */
+  newer: string | null;
   /** The last read of the release view failed (the previous one, if any, stays in `release`). */
   loadError: string | null;
   /** When the shown release view was read successfully. */
@@ -44,7 +48,8 @@ export interface SitePath {
   /** When the release view was last read. */
   releaseReadAt: string | null;
   loading: boolean;
-  loadRelease: () => Promise<void>;
+  /** Reads it again and answers it (null: that failed). `isAsked`: a later preview is shown whatever was chosen. */
+  loadRelease: (isAsked?: boolean) => Promise<ReleaseView | null>;
   ops: Operations;
   pending: PendingState;
   runningPreview: Job | null;
@@ -94,51 +99,65 @@ function useReadOrder() {
   return { begin, isNewest, accept, dropAll };
 }
 
-/** The release view, read on demand; a failed read keeps the previous one and says when it was read. */
-function useReleaseRead(siteId: string, onRead: () => void) {
+/**
+ * The release view, read on demand and when the preview or live moved; a failed read, also one whose answer is that the
+ * storage cannot be read, keeps the previous one and says when it was read. While `isChosen`, the preview on the
+ * screen stays there (site-refs.ts).
+ */
+function useReleaseRead(siteId: string, isEnabled: boolean, isChosen: () => boolean, onRead: () => void) {
   const { api } = useApp();
-  const [release, setRelease] = useState<ReleaseView | null>(null);
+  const [shown, setShown] = useState<Shown>(UNREAD);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [releaseOkAt, setReleaseOkAt] = useState<string | null>(null);
   const [releaseReadAt, setReleaseReadAt] = useState<string | null>(null);
-  const read = useRef(onRead);
-  read.current = onRead;
+  const hasView = shown.release?.available === true;
+  const latest = useRef({ isChosen, onRead, hasView });
+  latest.current = { isChosen, onRead, hasView };
   const { begin, isNewest, accept, dropAll } = useReadOrder();
-  const loadRelease = useCallback(async () => {
-    read.current();
+  const loadRelease = useCallback(async (isAsked = false) => {
+    latest.current.onRead();
     const mine = begin();
     setLoading(true);
     try {
       const answer = await api.release(siteId);
-      if (!accept(mine)) return;
-      setRelease(answer);
+      if (!accept(mine)) return answer;
+      if (!answer.available && latest.current.hasView) {
+        setLoadError(answer.reason);
+        return answer;
+      }
+      const stays = !isAsked && latest.current.isChosen();
+      setShown((before) => shownAfter(before, answer, stays));
       const at = new Date().toISOString();
       setReleaseReadAt(at);
       setReleaseOkAt(at);
       setLoadError(null);
+      return answer;
     } catch (e) {
       if (accept(mine)) setLoadError(e instanceof Error ? e.message : 'The release state could not be read.');
+      return null;
     } finally {
       if (isNewest(mine)) setLoading(false);
     }
   }, [api, siteId, begin, isNewest, accept]);
   const reset = useCallback(() => {
     dropAll();
-    setRelease(null);
+    setShown(UNREAD);
     setReleaseOkAt(null);
   }, [dropAll]);
-  return { release, loading, loadError, releaseOkAt, releaseReadAt, loadRelease, reset };
+  useSiteRefs(siteId, isEnabled, { shown, isLoading: loading, reread: loadRelease });
+  return { ...shown, loading, loadError, releaseOkAt, releaseReadAt, loadRelease, reset };
 }
 
 /**
  * `onReread` runs whenever the release view is read again (opening, an operation that ended, refs
- * that moved, «Check now», Retry): a screen reads what else it shows then (Overview: the code).
+ * that moved, «Check now», Retry): a screen reads what else it shows then (the code).
+ * `isChosen`: whether a person has chosen something about the preview on the screen.
  */
-export function useSitePath(site: SiteView, onReread: () => void = () => {}): SitePath {
+export function useSitePath(site: SiteView, isChosen: () => boolean, onReread: () => void): SitePath {
   const { api, reloadSite, cdn } = useApp();
-  const read = useReleaseRead(site.id, onReread);
-  const { loadRelease, reset } = read;
+  const { reset, ...read } = useReleaseRead(site.id, !site.problem, isChosen, onReread);
+  const { loadRelease } = read;
   const unusable = Boolean(site.problem) || site.binding.status === 'unbound';
 
   const ops = useOperations(site.id, () => {
@@ -211,6 +230,7 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
     cacheDueAt: view?.live?.delivery?.finalDueAt ?? null,
     previewBase: view?.links.preview.base ?? null,
     liveBase: view?.links.live.base ?? null,
+    isLiveEmpty: view?.live?.isEmpty === undefined ? false : view.live.isEmpty,
     runningPreview,
     runningPublish,
     jobs: ops.jobs,
@@ -223,13 +243,8 @@ export function useSitePath(site: SiteView, onReread: () => void = () => {}): Si
   };
 
   return {
-    release: read.release,
+    ...read,
     view,
-    loadError: read.loadError,
-    releaseOkAt: read.releaseOkAt,
-    releaseReadAt: read.releaseReadAt,
-    loading: read.loading,
-    loadRelease,
     ops,
     pending,
     runningPreview,
