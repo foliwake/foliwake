@@ -38,7 +38,7 @@ ${error ? `<p class="error">${escape(error)}</p>` : ''}${fromLink ? LINK_NOTE : 
 <form method="post" action="/device">${hidden('csrf', csrf)}<div class="field"><label for="code">Code</label>
 <input class="code" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
  placeholder="XXXX-XXXX" required aria-describedby="code-hint">
-<p class="hint" id="code-hint">Shown where you ran <code>foliwake login</code>, or in the extension's panel.</p></div>
+<p class="hint" id="code-hint">Shown in the terminal where you started, or in the extension's panel.</p></div>
 <button type="submit">Continue</button></form>`,
   );
 }

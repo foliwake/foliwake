@@ -194,9 +194,10 @@ The rollback changes live, not your files: `content/index.md` still has your edi
 puts it live again unless you change the file back. More in [preview and publish](/guide/preview-publish).
 
 ::: tip In the dashboard
-**History** lists every published version; **Browse version N** shows the whole site as it was then, and **Make
-live again…** makes it live again (pages and code) after a confirmation. On **Pages**, the result of a
-publication offers **Undo**, and a page's details offer **Take off live…**.
+**History** lists every published version; **Browse version N** shows the whole site as it was then, and **Make live
+again…** makes it live again (pages and code) after a confirmation. On **Pages**, **Undo** under **Live** takes back the
+last publication when it changed no redirects and there were pages before it, and a page's details offer **Take off
+live…**.
 :::
 
 ## 7. Optional: see what the server refuses

@@ -6,7 +6,6 @@
 // (PublishUnfinished.tsx). A publication whose update is not confirmed stands;
 // it is never shown as failed, delivered or rolled back.
 import { CircleCheck, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
 
 import type { Job, PublishDelivery, ReleasePage, ReleaseView } from '../../api/types';
 import { useApp } from '../../app-context';
@@ -55,14 +54,12 @@ function DeliveredNote({ delivery, release }: { delivery: PublishDelivery | null
   );
 }
 
-/** `actions`: more actions on a published result, after «Open live» (Pages' result slot, PublishBanners.tsx). */
 export function PublishResult({
   job,
   pages,
   view,
   onDismiss,
   onSettled,
-  actions = null,
 }: {
   job: Job;
   pages: ReleasePage[];
@@ -70,7 +67,6 @@ export function PublishResult({
   onDismiss: () => void;
   /** Reads live again, after a recovery. */
   onSettled: () => void;
-  actions?: ReactNode;
 }) {
   const phase = publicationPhase(job);
   const delivery = job.delivery ?? null;
@@ -82,11 +78,9 @@ export function PublishResult({
         Open live
         <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
       </a>{' '}
-      <SiteAddress href={live} kind="publish-live" /> {actions}
+      <SiteAddress href={live} kind="publish-live" />
     </>
-  ) : (
-    actions
-  );
+  ) : null;
   const dismiss = (
     <Button type="button" variant="link" size="sm" onClick={onDismiss}>
       Dismiss

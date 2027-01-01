@@ -28,6 +28,7 @@ import {
   ROOT,
   everything,
   folderState,
+  isEverything,
   isPageSelected,
   nothing,
   parentOf,
@@ -167,6 +168,8 @@ export function usePageRules(
     setUseSelected,
     cleared,
     setCleared,
+    /** A tick was changed, or the ticks as they are were asked to be published. */
+    isChosen: !isEverything(kept.selection) || useSelected.length > 0 || confirmation.wasOpen || confirmation.resolving,
     /** The rows, the selection and the release view are of one preview: only then can it be published. */
     isOne: previewRelease !== null && kept.release === previewRelease && rowsOf === previewRelease,
     isChecked: (page: PageAnswer) => isPageSelected(selection, refOf(page)),

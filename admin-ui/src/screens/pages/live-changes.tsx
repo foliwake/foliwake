@@ -1,12 +1,11 @@
-// The changes to live Pages offers besides publishing: «Undo» on a publication's result (the version
-// before it made live again) and «Take off live…» for one page (its drawer). Both are confirmed first
-// (../live-change/), both expect the live version this screen showed, so the server refuses them when
-// live moved on, and both are offered only to roles that may (Undo: `release.rollback`; taking a page
-// off live: `publish.live`, like publishing); the others see them disabled, with the reason.
+// The changes to live Pages offers besides publishing: «Undo» of the last publication, in the strip (the version
+// before it made live again; the server says whether there is one) and «Take off live…» for one page (its drawer).
+// Both are confirmed first (../live-change/), both expect the live version this screen showed, so the server refuses
+// them when live moved on, and both are offered only to roles that may (Undo: `release.rollback`; taking a page off
+// live: `publish.live`, like publishing); the others see them disabled, with the reason.
 import { useState } from 'react';
 
-import type { Job, ReleasePage, SiteView } from '../../api/types';
-import { publicationPhase } from '../../publication-state';
+import type { ReleasePage, SiteView } from '../../api/types';
 import { RollbackDialog, type RollbackRequest } from '../live-change/RollbackDialog';
 import { liveHostOf, roleReason, undoLabel, versionName } from '../live-change/texts';
 import { UnpublishDialog } from '../live-change/UnpublishDialog';
@@ -17,7 +16,7 @@ import { pageName } from './status';
 import { ICON } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 
-const UNDOABLE = new Set(['committed', 'delivered', 'unconfirmed']);
+type View = NonNullable<SitePath['view']>;
 
 /** What a drawer shows for taking its page off live: the action, or why it is not offered. */
 export interface UnpublishOffer {
@@ -25,16 +24,15 @@ export interface UnpublishOffer {
   onOpen: () => void;
 }
 
-/** The release a publication made live and its version number (null: it made none). */
-function publishedBy(job: Job): { release: string; generation: number | null } | null {
-  if (!UNDOABLE.has(publicationPhase(job))) return null;
-  const release = job.delivery?.siteRelease ?? job.result?.siteRelease ?? null;
-  return release ? { release, generation: job.delivery?.generation ?? job.result?.generation ?? null } : null;
+interface Unpublishing {
+  page: ReleasePage;
+  expectLive: string;
+  /** Without it no page is live. */
+  isLast: boolean;
 }
 
-function undoRequest(release: string, generation: number | null): RollbackRequest {
-  const before = typeof generation === 'number' && generation > 1 ? generation - 1 : null;
-  const what = versionName(before);
+function undoRequest(release: string, generation: number): RollbackRequest {
+  const what = versionName(generation - 1);
   return {
     target: { before: release },
     expectLive: release,
@@ -44,30 +42,27 @@ function undoRequest(release: string, generation: number | null): RollbackReques
   };
 }
 
-export function usePagesLiveChanges(site: SiteView, view: SitePath['view'], loadRelease: () => Promise<void>) {
+export function usePagesLiveChanges(site: SiteView, { view, newer, runningPublish, loadRelease }: SitePath) {
   const core = useCore();
   const access = useSiteAccess(site.id);
   const live = useLiveChange(site.id, () => void loadRelease());
   const [undo, setUndo] = useState<RollbackRequest | null>(null);
-  const [unpublishing, setUnpublishing] = useState<{ page: ReleasePage; expectLive: string } | null>(null);
+  const [unpublishing, setUnpublishing] = useState<Unpublishing | null>(null);
   const liveNow = view?.live?.release ?? null;
   const busy = live.running ? 'Another change to live is running; wait until it ends.' : null;
 
-  const undoFor = (job: Job) => {
-    const published = publishedBy(job);
-    if (!published) return null;
-    const moved = liveNow !== null && liveNow !== published.release;
-    const reason =
-      roleReason(access, 'release.rollback') ??
-      busy ??
-      (moved ? 'Live changed since this publication; choose a version in History instead.' : null);
-    const open = () => setUndo(undoRequest(published.release, published.generation));
-    return <UndoAction label={undoLabel(published.generation)} reason={reason} onOpen={open} />;
+  const undoOf = ({ release, generation, undoable }: NonNullable<View['live']>) => {
+    if (!undoable) return null;
+    const reason = roleReason(access, 'release.rollback') ?? busy;
+    const open = () => setUndo(undoRequest(release, generation));
+    return <UndoAction label={undoLabel(generation)} reason={reason} onOpen={open} />;
   };
   const unpublishFor = (page: ReleasePage): UnpublishOffer | null => {
     if (page.livePath === null) return null;
-    const reason = roleReason(access, 'publish.live') ?? busy ?? (liveNow ? null : 'Nothing is live yet.');
-    return { reason, onOpen: () => liveNow && setUnpublishing({ page, expectLive: liveNow }) };
+    const notNow = newer ? 'A newer preview is ready: show it first.' : liveNow ? null : 'Nothing is live yet.';
+    const reason = roleReason(access, 'publish.live') ?? busy ?? notNow;
+    const isLast = view?.live?.lastPage === page.livePath;
+    return { reason, onOpen: () => liveNow && setUnpublishing({ page, expectLive: liveNow, isLast }) };
   };
   const confirmUndo = (to: string, expectLive: string) => {
     const what = undo?.what ?? versionName(null);
@@ -81,12 +76,11 @@ export function usePagesLiveChanges(site: SiteView, view: SitePath['view'], load
   return {
     site,
     live,
-    liveNow,
     undo,
     setUndo,
     unpublishing,
     setUnpublishing,
-    undoFor,
+    undoAction: view?.live && !runningPublish ? undoOf(view.live) : null,
     unpublishFor,
     confirmUndo,
     confirmUnpublish,
@@ -102,6 +96,7 @@ function UndoAction({ label, reason, onOpen }: { label: string; reason: string |
         type="button"
         variant="outline"
         size="sm"
+        className="h-auto min-h-8 py-1 text-left whitespace-normal"
         disabled={reason !== null}
         onClick={onOpen}
         data-testid="undo-button"
@@ -135,9 +130,8 @@ export function PagesLiveDialogs({ state, view }: { state: PagesLiveChanges; vie
       ) : null}
       {unpublishing ? (
         <UnpublishDialog
-          page={unpublishing.page}
+          {...unpublishing}
           liveHost={liveHost}
-          expectLive={unpublishing.expectLive}
           onClose={() => setUnpublishing(null)}
           onConfirm={() => confirmUnpublish(unpublishing.page, unpublishing.expectLive)}
         />

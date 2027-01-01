@@ -108,6 +108,7 @@ export function jobStatus(job: Job): { label: string; kind: 'good' | 'info' | 'n
 /** Human-readable reasons of the engine's refusals (the engine's own message stays under Details). */
 export const REFUSAL: Record<string, string> = {
   PUBLISH_PREVIEW_CHANGED: 'The preview or its content changed after you reviewed it.',
+  PUBLISH_SUPERSEDED: 'Another version went live after you looked.',
   PUBLISH_NOT_PREVIEWED: 'A selected page is not part of the preview you reviewed.',
   PUBLISH_PREVIEW_UNVERIFIED:
     'The versions this preview was prepared from are not recorded, so the reviewed version cannot be proven.',

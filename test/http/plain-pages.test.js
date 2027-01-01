@@ -146,6 +146,8 @@ describe('plain pages: what they show', () => {
     const session = await signInAs(t);
     const entry = await openApproval(t.base, session);
     assert.match(entry.page, /<h1>Enter the code from your terminal<\/h1>/);
+    const form = entry.page.slice(entry.page.indexOf('<form'));
+    assert.doesNotMatch(form, /foliwake [a-z]/, 'it names no command: the person may have run another one');
     assert.match(entry.page, /<input class="code" id="code" name="code"/);
     assert.match(entry.page, /<button type="submit">Continue<\/button>/);
 
