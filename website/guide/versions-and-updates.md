@@ -44,6 +44,9 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 
 ## Updating settings readers
 
+A release of the site code can need a *reader level*: the lowest version of the settings format that a server or
+Worker must understand to show it. The engine asks every listener for its level before such code goes live.
+
 1. List the direct addresses of additional origins, Workers and reserves for each channel in
    [`FOLIWAKE_REDIRECT_ORIGINS`](/guide/redirects#delivery-setup). Allow the same HEAD request as for redirects.
 2. Update the read broker before the delivery Worker. Update every serving replica, including preview and
