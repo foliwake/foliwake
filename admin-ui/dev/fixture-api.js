@@ -687,6 +687,7 @@ export function createFixtureApi(options = {}) {
       throw new HttpError(501, 'NOT_AVAILABLE_IN_FIXTURES', 'Browsing a published version needs a real `foliwake admin` with website history.');
     }
     // Pages path strip: FIXTURE pending edits (no source is read). `?force=1` answers the same with a new time.
+    if (rest === '/refs' && method === 'GET') return [200, fixtureRefs(siteId)];
     if (rest === '/pending' && method === 'GET') return [200, fixturePending(siteId, rawSources(site))];
     // The fixture API has no engine — no operations, no release state, sync/preview/publish refused.
     if (rest === '/operations' && method === 'GET') return [200, { operations: [] }];
@@ -945,7 +946,18 @@ function fixturePending(siteId, sources) {
     }
     return { ...base, status: 'ok' };
   };
-  return { site: siteId, checkedAt: now, sources: sources.filter((s) => s.enabled !== false).map(answer), refs: { preview: siteId === 'learn' ? 'sr_fixture_preview_0007' : null, live: siteId === 'learn' ? 'sr_fixture_live_0002' : null, selected: {} }, refsError: null };
+  return { site: siteId, checkedAt: now, sources: sources.filter((s) => s.enabled !== false).map(answer) };
+}
+
+/**
+ * Where the fixture's preview and live are (GET …/refs, src/admin/site-refs.ts): they never move.
+ * @param {string} siteId
+ */
+function fixtureRefs(siteId) {
+  const isLearn = siteId === 'learn';
+  const preview = isLearn ? 'sr_fixture_preview_0007' : null;
+  const live = isLearn ? 'sr_fixture_live_0002' : null;
+  return { refs: { preview, live, selected: {} } };
 }
 
 // ---- Worker A (pending Worker C): FIXTURE sample release of the fixture site "learn" (UI development and

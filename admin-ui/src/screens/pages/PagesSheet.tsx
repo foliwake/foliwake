@@ -1,5 +1,7 @@
 // The sheet of page rows under the strip: filters, the count line with the selection and Expand all,
 // and the rows as a tree (role treegrid) or a flat list (role grid), read a part at a time (use-pages-data.ts).
+import { useLayoutEffect, useRef } from 'react';
+
 import type { FolderSummary, PageAnswer } from '../../api/pages-types';
 import { ListFilters } from './ListFilters';
 import { FolderRowView } from './FolderRow';
@@ -98,8 +100,19 @@ function columnsOf(props: PagesSheetProps, root: FolderSummary | undefined): Col
   return { pick, mark, source: props.sources.length > 1 };
 }
 
+/** The sheet keeps its height while its rows are read anew: the page does not jump to the top under the reader. */
+function useKeptHeight(isRead: boolean) {
+  const sheet = useRef<HTMLElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    if (isRead && sheet.current) height.current = sheet.current.offsetHeight;
+  });
+  return { sheet, style: isRead ? undefined : { minHeight: height.current } };
+}
+
 export function PagesSheet(props: PagesSheetProps) {
   const { data, query, selection } = props;
+  const { sheet, style } = useKeptHeight(data.shown);
   const root = data.tree.data.summaries.get(ROOT);
   const searching = query.query.trim() !== '';
   const { rows, inTree, paged } = sheetRows({
@@ -190,6 +203,8 @@ export function PagesSheet(props: PagesSheetProps) {
 
   return (
     <section
+      ref={sheet}
+      style={style}
       className="bg-card text-card-foreground overflow-clip rounded-xl border"
       aria-label="Pages of this site"
       id="pages-list"

@@ -17,6 +17,10 @@ import { cn } from '@/lib/utils';
 /** Said elsewhere on Pages: by SiteNotices, by AttemptFailed (inside this block) and by the delivery note. */
 const SAID_ELSEWHERE: ReadonlySet<AttentionKind> = new Set(['unbound', 'preview-failed', 'cache-pending']);
 
+/** Before the first preview the empty list says how pages arrive (EmptyPages.tsx): a new site has no problem. */
+const isSaidElsewhere = (kind: AttentionKind, hasPreview: boolean): boolean =>
+  SAID_ELSEWHERE.has(kind) || (kind === 'waiting-push' && !hasPreview);
+
 /** The code rollout, read with the release view (only for «new code waits for its release»). */
 export function useRollout(site: SiteView) {
   const { api } = useApp();
@@ -64,7 +68,7 @@ export function NeedsAttention({
   failed: ReactNode;
 }) {
   const ready = rollout?.available ? rollout : null;
-  const items = attentionItems(site, view, ready).filter((item) => !SAID_ELSEWHERE.has(item.kind));
+  const items = attentionItems(site, view, ready).filter((item) => !isSaidElsewhere(item.kind, Boolean(view?.preview)));
   if (items.length === 0 && !failed) return null;
   return (
     <section aria-label="Needs attention" className="mb-6 grid gap-2" data-testid="needs-attention">

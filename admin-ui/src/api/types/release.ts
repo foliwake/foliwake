@@ -165,8 +165,8 @@ export interface ReleasePage {
   } | null;
 }
 
-/** How the review links are presented (§4.3). */
-export type LinkMode = 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
+/** How the review links are presented (§4.3); `signed-in`: whoever is signed in here opens the preview. */
+export type LinkMode = 'signed-in' | 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
 
 export interface ReleaseLinks {
   mode: LinkMode;
@@ -213,8 +213,11 @@ export type ReleaseView =
         generation: number;
         at: string;
         code: string | null;
+        /** Pages of their own; with none, every address answers «not found». */
         pages: number;
         /** Absent from older servers. */ delivery?: LiveDelivery | null;
+        /** The version before the last publication; null: that was not the last change, or it had no page. */
+        undo?: { generation: number } | null;
       } | null;
       preview: {
         release: string;

@@ -17,8 +17,8 @@ export interface TakeOutcomeProps {
   pages: readonly ReleasePage[];
   /** «Update preview again» of a result with deferred files. */
   onFetchAgain: () => void;
-  /** The new preview cleared the selection made in the previous one. */
-  cleared?: boolean;
+  /** The new preview came after pages were chosen in the one before. */
+  carried?: boolean;
 }
 
 function NotCompared({ job, jobs }: { job: Job; jobs: readonly Job[] }) {
@@ -38,7 +38,7 @@ function NotCompared({ job, jobs }: { job: Job; jobs: readonly Job[] }) {
   );
 }
 
-export function TakeOutcome({ path, pages, onFetchAgain, cleared = false }: TakeOutcomeProps) {
+export function TakeOutcome({ path, pages, onFetchAgain, carried = false }: TakeOutcomeProps) {
   const { resultJob, expected, mine, dismiss } = path.take;
   if (!resultJob || resultJob.state !== 'succeeded') return null;
   if (!resultJob.result?.changes) return <NotCompared job={resultJob} jobs={path.ops.jobs} />;
@@ -50,7 +50,7 @@ export function TakeOutcome({ path, pages, onFetchAgain, cleared = false }: Take
       pages={pages}
       focus={mine}
       busy={busy}
-      cleared={cleared}
+      carried={carried}
       onDismiss={dismiss}
       onFetchAgain={onFetchAgain}
     />

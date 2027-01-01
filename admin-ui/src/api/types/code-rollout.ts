@@ -163,6 +163,11 @@ export interface PendingView {
   site: string;
   checkedAt: string;
   sources: SourcePendingView[];
-  refs: { preview: string | null; live: string | null; selected: Record<string, string> };
-  refsError: string | null;
+}
+
+/** Where a site's preview and live are, and the selected snapshots of its sources. */
+export interface SiteRefs {
+  preview: string | null;
+  live: string | null;
+  selected: Record<string, string>;
 }

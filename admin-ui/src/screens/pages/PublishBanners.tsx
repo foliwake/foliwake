@@ -1,5 +1,5 @@
 // The banners of Pages above the list: the site's state, one result slot (the newest of a publication, a
-// preview update and a cleared selection), the durable cache-update state and a failed preview update.
+// preview update and a kept selection), the durable cache-update state and a failed preview update.
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 
 import type { Job, ReleasePage, SiteView } from '../../api/types';
@@ -9,6 +9,7 @@ import { cacheOf } from '../../recovery/target';
 import { useRecovery } from '../../recovery/use-recovery';
 import { isCommitUnknown } from '../../publication-state';
 import { SiteDiagnostics, whenPrepared } from '../shared';
+import { liveAddress } from '../path/live-pages';
 import { PreviewProgress } from '../path/PreviewProgress';
 import { STEP_LABEL } from '../path/step-labels';
 import { TakeOutcome } from '../path/TakeOutcome';
@@ -56,7 +57,7 @@ export function SiteNotices({ site, ops }: { site: SiteView; ops: SitePath['ops'
 function resultTimes(
   path: SitePath,
   followedPublish: Job | null,
-  cleared: boolean,
+  carried: boolean,
   changes: PagesLiveChanges,
 ): ResultTimes {
   const take = path.take.resultJob?.state === 'succeeded' ? path.take.resultJob : null;
@@ -65,14 +66,14 @@ function resultTimes(
     take: take ? (take.finishedAt ?? take.startedAt) : null,
     publish: followedPublish?.startedAt ?? null,
     change: changes.live.change?.startedAt ?? null,
-    cleared: cleared ? (path.view?.preview?.at ?? null) : null,
+    carried: carried ? (path.view?.preview?.at ?? null) : null,
   };
 }
 
 /**
  * One result slot (the newest of a publication, a preview update, a change to live made here and a
- * cleared selection replaces the others), then the durable cache-update state of live. A publication's
- * result carries its Undo (PublishResult's `actions`).
+ * kept selection replaces the others), then the durable cache-update state of live. Undo is not among them:
+ * it stays in the strip (LiveStation.tsx).
  */
 export function PublishBanners({
   site,
@@ -82,8 +83,8 @@ export function PublishBanners({
   followedPublish,
   dismissPublish,
   runningPublish,
-  cleared,
-  setCleared,
+  carried,
+  setCarried,
   startPreview,
   changes,
 }: {
@@ -94,13 +95,13 @@ export function PublishBanners({
   followedPublish: Job | null;
   dismissPublish: () => void;
   runningPublish: Job | null;
-  cleared: boolean;
-  setCleared: (cleared: boolean) => void;
+  carried: boolean;
+  setCarried: (carried: boolean) => void;
   startPreview: () => void;
   changes: PagesLiveChanges;
 }) {
   const publish = followedPublish && followed.publish ? followedPublish : null;
-  const shown = newestResult(resultTimes(path, publish, cleared, changes));
+  const shown = newestResult(resultTimes(path, publish, carried, changes));
   const change = changes.live.change;
   const reload = () => void path.loadRelease();
   return (
@@ -112,21 +113,20 @@ export function PublishBanners({
           view={view}
           onDismiss={dismissPublish}
           onSettled={reload}
-          actions={changes.undoFor(publish)}
         />
       ) : null}
       {shown === 'change' && change ? (
         <LiveChangeResult
           change={change}
-          liveUrl={view?.links.live.base ? `${view.links.live.base}/` : null}
+          liveUrl={liveAddress(view)}
           onDismiss={changes.live.dismiss}
           onSettled={() => void changes.live.reread()}
         />
       ) : null}
       {shown === 'take' ? (
-        <TakeOutcome path={path} pages={view?.pages ?? []} cleared={cleared} onFetchAgain={startPreview} />
+        <TakeOutcome path={path} pages={view?.pages ?? []} carried={carried} onFetchAgain={startPreview} />
       ) : null}
-      {shown === 'cleared' ? <SelectionCleared onDismiss={() => setCleared(false)} /> : null}
+      {shown === 'carried' ? <SelectionKept onDismiss={() => setCarried(false)} /> : null}
       <DurableDelivery
         site={site}
         view={view}
@@ -138,15 +138,14 @@ export function PublishBanners({
   );
 }
 
-/** A new preview (made here or elsewhere) cleared the selection made in the previous one. */
-function SelectionCleared({ onDismiss }: { onDismiss: () => void }) {
+/** A new preview came (made here or elsewhere) after pages were chosen. */
+function SelectionKept({ onDismiss }: { onDismiss: () => void }) {
   return (
-    <Alert variant="info" className="mb-4" role="status" data-testid="selection-cleared">
+    <Alert variant="info" className="mb-4" role="status" data-testid="selection-kept">
       <Info aria-hidden="true" />
       <AlertDescription>
         <p>
-          <strong>Preview updated.</strong> Your selection was reset: every page to publish is ticked again. Review them
-          before you publish.{' '}
+          <strong>Preview updated.</strong> Your choice of pages is kept. Look at the new preview before you publish.{' '}
           <button type="button" className={textButton} onClick={onDismiss}>
             Dismiss
           </button>

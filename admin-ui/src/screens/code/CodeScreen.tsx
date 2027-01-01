@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 
 import { useApp } from '../../app-context';
 import type { SiteView } from '../../api/types';
+import { useSiteRefs } from '../path/use-site-refs';
 import { ProblemNotice } from '../shared';
 import { CodeStrip } from './CodeStrip';
 import { Developers } from './Developers';
@@ -35,6 +36,7 @@ export function CodeScreen({ site }: { site: SiteView }) {
   const app = useApp();
   const refreshStatus = useCallback(() => void app.loadStatus(site.id), [app, site.id]);
   const rollout = useCodeRollout(site.id, refreshStatus);
+  useSiteRefs(site.id, !site.problem, rollout.reread);
   return (
     <>
       <h1 className="mb-6 text-2xl leading-tight md:text-3xl">Code</h1>

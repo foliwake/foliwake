@@ -70,6 +70,8 @@ function NoteLine({ props, note, short }: { props: PathStripProps; note: Note; s
 /** «checked at 09:45 · Check now» (Retry after a failed check). */
 function CheckedLine({ props }: { props: PathStripProps }) {
   const { one } = props;
+  // Pages sent from a project folder show up by themselves: there is nothing to check.
+  if (!props.checkError && one.notes.length > 0 && one.notes.every((n) => n.code === 'CLI_PUSH')) return null;
   const failed = props.checkError || one.notes.some((n) => n.kind === 'unreachable');
   let when: ReactNode = null;
   if (props.checking && one.state !== 'checking') {

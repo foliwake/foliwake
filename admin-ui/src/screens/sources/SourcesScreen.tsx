@@ -18,6 +18,7 @@ import { isInstalled, type ReleaseView, type SiteView, type SourceView } from '.
 import { SiteSavedNotice } from '../../components/save';
 import { useOperations } from '../../operations';
 import { siteHash } from '../../routes';
+import { useSiteRefs } from '../path/use-site-refs';
 import { ProblemNotice, SiteDiagnostics } from '../shared';
 import { SourceDrawer } from './SourceDrawer';
 import { SourceList } from './SourceList';
@@ -50,11 +51,13 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
       setRelease(null);
     }
   }, [api, site.id]);
-  // Explicit updates of a source; the source states and the preview are re-read when one finishes.
+  // Explicit updates of a source; the source states and the preview are re-read when one finishes, and when pages
+  // were sent or fetched elsewhere.
   const ops = useOperations(site.id, () => {
     void reloadSite();
     void loadRelease();
   });
+  useSiteRefs(site.id, !site.problem, loadRelease);
   useEffect(() => {
     if (!site.problem) void loadRelease();
   }, [loadRelease, site.problem]);

@@ -9,7 +9,8 @@ import { isActive, isStopped } from '../../operation-state';
 
 const POLL_MS = 1500;
 
-export type LiveChangeKind = 'rollback' | 'unpublish';
+/** `offline`: a rollback to a version without pages. */
+export type LiveChangeKind = 'rollback' | 'offline' | 'unpublish';
 
 export interface LiveChange {
   kind: LiveChangeKind;

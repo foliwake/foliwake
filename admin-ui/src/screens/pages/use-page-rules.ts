@@ -1,8 +1,7 @@
-// The selection of Pages (select-rules.ts): it starts as every page to publish, belongs to the site and to the
-// preview it was made in, and a new preview resets it (and closes an open confirmation), saying so when it
-// had been changed by hand. Nothing else does (kept-selection.ts). The confirmation asks the server what the
-// selection resolves to in the reviewed preview (`channels.changes` with `select`), and publishes exactly the pages
-// it lists.
+// The selection of Pages (select-rules.ts): it starts as every page to publish and stays as the person made it
+// (kept-selection.ts). A new preview closes an open confirmation, and the screen says so. The confirmation asks the
+// server what the selection resolves to in the reviewed preview (`channels.changes` with `select`), and publishes
+// exactly the pages it lists.
 //
 // The rows on screen, the kept selection, its resolution on the server and the confirmation are one decision (the
 // site, the reviewed preview, the revision of what was said). What was said about rows of another preview is not
@@ -27,6 +26,7 @@ import {
   type Selection,
   ROOT,
   everything,
+  fittedTo,
   folderState,
   isPageSelected,
   nothing,
@@ -35,6 +35,7 @@ import {
   selectedCount,
   setFolder,
   setPages,
+  settled,
   toSelect,
 } from './select-rules';
 
@@ -111,6 +112,25 @@ function useConfirmation(now: Decision) {
   };
 }
 
+/**
+ * What was said (`chosen`) as it applies to the preview of `view`. `folderOf`: its pages in their folders, null until
+ * it is read; `fitted`: what it has of the selection; `selection`: what of that can be published now. A page that is live
+ * already, say, is not in it, and not forgotten.
+ */
+function useFitted(view: SitePath['view'], folders: ReadonlyMap<string, string>, chosen: Selection) {
+  const folderOf = useMemo(() => {
+    const inPreview = (view?.pages ?? []).filter((page) => page.previewPath !== null);
+    return view && new Map(inPreview.map((page) => [page.pageId, folders.get(page.pageId) ?? ROOT]));
+  }, [view, folders]);
+  const fitted = useMemo(() => (folderOf ? fittedTo(chosen, folderOf) : chosen), [folderOf, chosen]);
+  const selection = useMemo(() => {
+    if (view === null) return fitted;
+    const publishable = view.pages.filter((page) => page.selectable).map((page) => page.pageId);
+    return publishableNow(fitted, new Set(publishable));
+  }, [view, fitted]);
+  return { folderOf, fitted, selection };
+}
+
 /** `rowsOf`: the preview the rows on screen are of; null while they are read. */
 export function usePageRules(
   site: SiteView,
@@ -119,7 +139,7 @@ export function usePageRules(
   rowsOf: string | null,
 ) {
   const [kept, update] = useKeptSelection(site.id);
-  const { cleared, useSelected } = kept;
+  const { carried, useSelected } = kept;
   const previewRelease = view?.preview?.release ?? null;
   const confirmation = useConfirmation({ site: site.id, preview: previewRelease, revision: kept.revision });
   const { setConfirm } = confirmation;
@@ -131,12 +151,7 @@ export function usePageRules(
   }, [previewRelease, update, setConfirm]);
 
   const folders = useMemo(() => releaseFolders(view?.pages ?? []), [view]);
-  /** What of the selection can be published now. A page that is live already, say, is not in it, and not forgotten. */
-  const selection = useMemo(() => {
-    if (view === null) return kept.selection;
-    const publishable = view.pages.filter((page) => page.selectable).map((page) => page.pageId);
-    return publishableNow(kept.selection, new Set(publishable));
-  }, [view, kept.selection]);
+  const { folderOf, fitted, selection } = useFitted(view, folders, kept.selection);
 
   /** The release view's pages the selection publishes (for the blocked reasons and the stale-source opt-in). */
   const selectedPages = useMemo(() => {
@@ -145,12 +160,15 @@ export function usePageRules(
     return (view?.pages ?? []).filter((page) => page.selectable && isOn(page));
   }, [view, folders, selection]);
 
-  const setCleared = useCallback((on: boolean) => update((state) => ({ ...state, cleared: on })), [update]);
+  const setCarried = useCallback((on: boolean) => update((state) => ({ ...state, carried: on })), [update]);
   /** Takes what was said about pages as the preview `of` shows them. */
   const edit = useCallback(
     (of: string | null, change: (current: Selection) => Selection) =>
-      update((state) => said(state, of, { selection: change(state.selection) })),
-    [update],
+      update((state) => {
+        const current = folderOf ? settled(state.selection, folderOf) : state.selection;
+        return said(state, of, { selection: change(current) });
+      }),
+    [update, folderOf],
   );
   const editRows = (change: (current: Selection) => Selection) => edit(rowsOf, change);
   const setUseSelected = (change: (list: string[]) => string[]) =>
@@ -165,8 +183,8 @@ export function usePageRules(
     count,
     useSelected: [...useSelected],
     setUseSelected,
-    cleared,
-    setCleared,
+    carried,
+    setCarried,
     /** The rows, the selection and the release view are of one preview: only then can it be published. */
     isOne: previewRelease !== null && kept.release === previewRelease && rowsOf === previewRelease,
     isChecked: (page: PageAnswer) => isPageSelected(selection, refOf(page)),
@@ -179,7 +197,7 @@ export function usePageRules(
     selectAll: () => editRows(() => everything()),
     selectNone: () => editRows(() => nothing()),
     /** As it was said: the server leaves out what cannot be published, and keeps out what was excluded. */
-    select: toSelect(kept.selection),
+    select: toSelect(fitted),
   };
 }
 

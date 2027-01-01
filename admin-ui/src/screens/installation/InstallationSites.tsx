@@ -41,7 +41,7 @@ function FactCells({ facts }: { facts: SiteFacts }) {
   return (
     <>
       <Cell label="Live">
-        {live ? `Version ${live.generation} · ${live.pages === 1 ? '1 page' : `${live.pages} pages`}` : 'Not live yet'}
+        {live ? `Version ${live.generation} · ${live.pages === 1 ? '1 page' : `${live.pages} pages`}` : 'Nothing'}
       </Cell>
       <Cell label="Waiting">
         {waiting ? (

@@ -1,5 +1,5 @@
 // The dashboard's changes to live in a real browser against a real `foliwake admin`, engine and local
-// SeaweedFS: Undo on a publication's result, «Make live again…» on History, the live-version guard
+// SeaweedFS: Undo of the last publication, also after a reload, «Make live again…» on History, the live-version guard
 // (live changed while the dialog was open: refused, nothing changed), «Take off live…» in the page drawer,
 // and the actions shown disabled with the reason to a role that may not.
 // FOLIWAKE_SCREENSHOT_DIR: a screenshot of each dialog and result.
@@ -88,16 +88,20 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     await page.locator('tr[data-path="/help"]').getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Publish 1 page', exact: true }).click();
-    const result = page.getByTestId('publish-result');
-    await result.locator('[data-testid="undo-button"]').waitFor({ timeout: 60_000 });
-    assert.equal(await result.getByTestId('undo-button').innerText(), `Undo (make version ${before.generation} live)`);
+    await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor({ timeout: 60_000 });
+    // One Undo, in the Live station, and it is still there after a reload.
+    const undo = page.getByTestId('step-live').getByTestId('undo-button');
+    await undo.waitFor();
+    assert.equal(await page.getByRole('button', { name: /Undo/ }).count(), 1);
+    await page.reload();
+    await undo.waitFor();
     assert.deepEqual(await livePages(), ['help', 'home', 'questions']);
-    await result.getByTestId('undo-button').click();
+    await undo.click();
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();
     assert.match(
       await dialog.innerText(),
-      new RegExp(`Undo this publication: make version ${before.generation} live again\\?`),
+      new RegExp(`Undo the last publication: make version ${before.generation} live again\\?`),
     );
     // Only Help changes (no shared part, same code): so, and only so, the other pages stay as they are.
     assert.match(
@@ -119,6 +123,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
       new RegExp(`Version ${before.generation} is live again\\.`),
     );
     assert.equal(await page.getByTestId('publish-result').count(), 0, 'one result at a time');
+    await undo.waitFor({ state: 'detached' });
     await shoot(page, 'undo-result');
     assert.equal(live().content_release, before.content_release, 'the content of the version before');
     assert.deepEqual(await livePages(), ['home', 'questions']);

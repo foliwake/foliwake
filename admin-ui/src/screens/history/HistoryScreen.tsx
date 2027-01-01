@@ -31,6 +31,7 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
     error,
     loading,
     load,
+    refresh,
     names,
     loadNames,
     checks,
@@ -53,7 +54,7 @@ export function HistoryScreen({ site, release: routeRelease = null }: { site: Si
     select,
   } = versions;
   const { check, browse, findAt, chooseView } = versionActions({ api, site, ...versions });
-  const makeLive = useMakeLive(site, page, entries, () => void load(null));
+  const makeLive = useMakeLive(site, page, entries, () => void refresh());
   const generations = new Map(entries.map((entry) => [entry.release, entry.generation]));
 
   const browsable = page?.browsable ?? true;

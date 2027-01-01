@@ -10,8 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CoreClient } from '../../../api/core';
 import type { MoveView } from '../../../api/storage-move-types';
 import { latestReads } from './latest-read';
-import { usePolling } from './use-polling';
 import { isActive, settlesSummary, type CopySample } from './run-texts';
+
+import { usePolling } from '@/lib/use-polling';
 
 /** While a move runs, or a Stop or Resume is on its way: every second. */
 const ACTIVE_MS = 1_000;

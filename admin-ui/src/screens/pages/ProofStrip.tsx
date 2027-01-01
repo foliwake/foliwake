@@ -1,26 +1,26 @@
 // The strip of Pages (approved mock): one ruled sheet, Sources → Preview → Live, with serif figures at display
 // size, the register line between the stations (RegisterLine.tsx), and one action in its own column that
 // changes with the state (strip-state.ts): Build first preview, Update preview (N), Publish N pages…,
-// Publishing…, or nothing once nothing is waiting. On a phone the stations stack with the line down the left
-// and the action sits in the sticky bar at the bottom.
+// Publishing…, or nothing once nothing is waiting. A narrower strip has the action under the stations, and a narrow
+// one stacks them with the line down the left. On a phone the action sits in the sticky bar at the bottom.
 //
 // Accessibility: a <section> with a heading, the stations an ordered list; the line is decorative and each
 // station says its state in words; the pending count is the one polite live region.
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
 
-import { formatElapsed, useElapsed } from '../../operations';
 import { plural, whenPrepared } from '../shared';
 import { sourceLabel } from '../path/path-state';
 import { statusLine as statusOf } from '../path/path-texts';
 import { SourceNotes } from '../path/source-notes';
 import type { PathStripProps } from '../path/strip-props';
+import type { UndoOffer } from './live-changes';
+import { LiveStation } from './LiveStation';
 import { RegisterHead, SegmentLabel } from './RegisterLine';
+import { FIGURE, OpenLink, Station } from './StationParts';
 import { type Segment, type StripAction, actionNote, stripTime } from './strip-state';
 import { TakeButton, UpdateProgress } from './TakeButton';
 
-import { ICON } from '@/components/icons';
 import { Spinner } from '@/components/spinner';
-import { linkClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { PhoneActionBar } from '@/shell/ActionBar';
@@ -38,49 +38,9 @@ export interface StripActionProps {
   resolving: boolean;
   /** «Live · version N»: a publication of this tab just went live. */
   stamp: boolean;
+  /** Back to the version before the last publication; null: nothing to go back to. */
+  undo: UndoOffer | null;
   firstSource: string | null;
-}
-
-const STATION = 'flex min-w-0 gap-3 p-5 max-md:not-first:border-t md:flex-col md:gap-2 md:not-first:border-l';
-const FIGURE = 'font-display text-5xl leading-none font-[450] md:text-6xl';
-
-function Station({
-  testId,
-  state,
-  head,
-  title,
-  children,
-}: {
-  testId: string;
-  state: string;
-  head: ReactNode;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <li className={STATION} data-testid={testId} data-state={state}>
-      {head}
-      <div className="grid min-w-0 content-start gap-1.5">
-        <h3 className="text-muted-foreground text-sm font-semibold">{title}</h3>
-        {children}
-      </div>
-    </li>
-  );
-}
-
-function OpenLink({ href, label, kind }: { href: string; label: string; kind: string }) {
-  return (
-    <a
-      className={cn(linkClass, 'inline-flex w-fit items-center gap-1 text-sm underline')}
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-link={kind}
-    >
-      {label}
-      <ICON.external className="size-3.5" aria-hidden="true" />
-    </a>
-  );
 }
 
 function SourcesStation({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
@@ -142,7 +102,7 @@ function PreviewStation({ props, strip }: { props: PathStripProps; strip: StripA
           Outdated: {message}
         </p>
       ))}
-      {two.liveMoved ? (
+      {two.liveMoved && two.differing > 0 ? (
         <p className="text-muted-foreground text-xs" data-testid="preview-live-moved">
           Live was published after this preview
         </p>
@@ -154,62 +114,10 @@ function PreviewStation({ props, strip }: { props: PathStripProps; strip: StripA
   );
 }
 
-const CACHE_TEXT = {
-  complete: 'Cache updated',
-  pending: 'Cache update pending',
-  unknown: 'Cache update not confirmed',
-  'no-cache': null,
-  'no-token': 'Cache without a purge token',
-} as const;
-
-function LiveStation({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
-  const { three, runningPublish } = props;
-  const elapsed = useElapsed(runningPublish?.startedAt, runningPublish?.finishedAt ?? null);
-  const none = props.liveGeneration === null;
-  const cache = three.cache && three.state !== 'publishing' ? CACHE_TEXT[three.cache] : null;
-  return (
-    <Station
-      testId="step-live"
-      state={three.state}
-      title="Live"
-      head={<RegisterHead segment={null} quiet={none} done={strip.stamp} />}
-    >
-      <p className={cn(FIGURE, none && 'text-muted-foreground')}>{none ? '—' : props.liveGeneration}</p>
-      {three.state === 'publishing' ? (
-        <p className="text-sm">
-          Publishing {plural(runningPublish?.pages?.length ?? 0, 'page')}… {formatElapsed(elapsed)}
-        </p>
-      ) : (
-        <p className="text-sm">
-          {none ? 'Not live yet' : `Version · ${whenPrepared(props.liveAt).replace(/^on /, '')}`}
-        </p>
-      )}
-      {cache ? (
-        <p
-          className={cn('text-xs', three.cache === 'complete' ? 'text-muted-foreground' : 'text-warning')}
-          data-testid="live-cache"
-          data-cache={three.cache}
-        >
-          {cache}
-        </p>
-      ) : null}
-      {strip.stamp ? (
-        <p
-          className="border-primary text-primary w-fit border-y-[3px] border-double px-2 text-xs font-bold tracking-widest uppercase"
-          data-testid="live-stamp"
-        >
-          Live · version {props.liveGeneration}
-        </p>
-      ) : null}
-      {props.liveBase && !none ? <OpenLink href={`${props.liveBase}/`} label="Open live" kind="site-live" /> : null}
-    </Station>
-  );
-}
-
 /** The one action; rendered once, in the action column or (on a phone) in the sticky bar. */
 function MainAction({ props, strip }: { props: PathStripProps; strip: StripActionProps }) {
   const { action } = strip;
-  if (!action) return null;
+  if (!action || action.kind === 'send') return null;
   if (action.kind === 'first' || action.kind === 'update' || action.kind === 'updating') {
     return <TakeButton props={props} main first={action.kind === 'first'} />;
   }
@@ -223,7 +131,7 @@ function MainAction({ props, strip }: { props: PathStripProps; strip: StripActio
     <Button
       type="button"
       size="lg"
-      className="w-full"
+      className="w-full @xl:max-w-80"
       disabled={publishing || strip.publishBlocked || strip.choosingForGraph || action.count === 0}
       aria-busy={strip.resolving || undefined}
       aria-describedby="blocked-reasons"
@@ -242,20 +150,23 @@ export function ProofStrip({ props, strip }: { props: PathStripProps; strip: Str
   return (
     <section
       aria-labelledby={headingId}
-      className="bg-card text-card-foreground mb-6 overflow-hidden rounded-xl border"
+      className="bg-card text-card-foreground @container mb-6 overflow-hidden rounded-xl border"
       data-testid="path-strip"
     >
       <h2 id={headingId} className="sr-only">
         From your sources to live
       </h2>
-      <div className="grid md:grid-cols-[repeat(3,minmax(0,1fr))_minmax(13rem,16rem)]">
+      <div className="grid @xl:grid-cols-3 @4xl:grid-cols-[repeat(3,minmax(0,1fr))_minmax(13rem,16rem)]">
         <ol className="contents">
           <SourcesStation props={props} strip={strip} />
           <PreviewStation props={props} strip={strip} />
-          <LiveStation props={props} strip={strip} />
+          <LiveStation props={props} stamp={strip.stamp} undo={strip.undo} />
         </ol>
         <div
-          className="grid content-center gap-2 p-5 text-center max-md:border-t md:border-l"
+          className={cn(
+            'grid content-center justify-items-center gap-2 p-5 text-center',
+            '@max-4xl:border-t @xl:@max-4xl:col-span-3 @4xl:border-l',
+          )}
           data-testid="strip-action"
         >
           {phone ? null : <MainAction props={props} strip={strip} />}

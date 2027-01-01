@@ -146,8 +146,13 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   (`foliwake release diff`), and [cancelling a storage move](#storage).
 - One page at a time goes off live. For several in one step use `foliwake page unpublish a b c --expect <live sr_…>`
   ([#44](https://github.com/foliwake/foliwake/issues/44)).
-- What was done elsewhere, by the command line or another person, shows after up to a minute, or at **Check now**. Edits
-  in a local folder that nobody sent are not known.
+- A preview or publication made elsewhere shows within a few seconds. Edits that wait in Git, Google Drive or Drupal,
+  running work of other people and the end of a cache update show after up to a minute, or at **Check now**. Redirects
+  and Media do not follow by themselves. Edits in a local folder that nobody sent are not known.
+- **Undo** on **Pages** takes back a publication of pages only. After a release of code, a page taken off live or a
+  return to an earlier version, use [History](/guide/preview-publish#earlier-version).
+- When an excluded folder's page moves to another folder, a new preview ticks it like the other pages there. The
+  confirmation lists every page that goes live.
 
 ## Writing pages and blocks {#content}
 

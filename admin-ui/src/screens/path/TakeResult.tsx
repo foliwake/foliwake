@@ -1,7 +1,7 @@
 // The result banner of «Update preview» (design 2026-11-13 §3 result.*): the pages the finished preview
 // job changed against what the site showed before it (`result.changes`, `against`), why files the check
 // counted changed no page, what the preview warns of (blocks shown as text…), the files still being saved (deferred)
-// with a way to update again, a cleared selection, and that live is unchanged. role="status"; focus moves here
+// with a way to update again, a kept selection, and that live is unchanged. role="status"; focus moves here
 // only when this tab started it.
 import { Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -15,7 +15,7 @@ import { STEP_LABEL } from './step-labels';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { linkClass, textButtonClass } from '@/lib/classes';
 
-export function TakeResult({ job, expected, pages, focus, busy, cleared = false, onDismiss, onFetchAgain }: { job: Job; expected: number | null; pages: readonly ReleasePage[]; focus: boolean; busy: boolean; /** The new preview cleared the selection made in the previous one. */ cleared?: boolean; onDismiss: () => void; onFetchAgain: () => void }) {
+export function TakeResult({ job, expected, pages, focus, busy, carried = false, onDismiss, onFetchAgain }: { job: Job; expected: number | null; pages: readonly ReleasePage[]; focus: boolean; busy: boolean; /** The new preview came after pages were chosen in the one before. */ carried?: boolean; onDismiss: () => void; onFetchAgain: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const summary = resultSummary(job, expected);
   useEffect(() => {
@@ -69,7 +69,7 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
           );
         })}
         <JobWarnings warnings={warnings} />
-        {cleared ? <p data-testid="selection-cleared">Your selection was reset: every page to publish is ticked again. Review them before you publish.</p> : null}
+        {carried ? <p data-testid="selection-kept">Your choice of pages is kept. Look at the new preview before you publish.</p> : null}
         <p>
           Live is unchanged. {summary.noop ? '' : 'Select pages, then Publish…. '}
           {deferred.length ? (

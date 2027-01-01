@@ -92,8 +92,11 @@ export function joinPageUrl(base: unknown, pagePath: unknown): string | null {
 /** A host name that always resolves to the local machine (RFC 6761 `localhost` names). */
 export const isLocalhostName = (host: string): boolean => host === 'localhost' || host.endsWith('.localhost');
 
-/** How the preview links of a site may be presented (§4.3). */
-export type LinkMode = 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
+/**
+ * How the preview links of a site may be presented (§4.3). `signed-in`: the server that answers also serves the
+ * preview, and lets in whoever is signed in to it (the dashboard of `foliwake server`).
+ */
+export type LinkMode = 'signed-in' | 'local-no-password' | 'local-password-configured' | 'public-not-verified' | 'none';
 
 export interface ChannelLinks {
   /** Base the page links are built from (an origin), or null: no links. */
@@ -149,4 +152,9 @@ export function siteLinks(site: LinkSite): SiteLinks {
   const mode: LinkMode =
     preview.origin === 'explicit' ? 'public-not-verified' : preview.origin === 'derived' ? (site.previewTokenEnv ? 'local-password-configured' : 'local-no-password') : 'none';
   return { preview, live, mode };
+}
+
+/** Whether the preview links lead to the preview host of this installation, not to an address in front of it. */
+export function isOwnPreview(site: Pick<LinkSite, 'previewBaseHost'>, base: string | null): boolean {
+  return base !== null && new URL(base).hostname === site.previewBaseHost;
 }

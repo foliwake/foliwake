@@ -139,7 +139,7 @@ describe('every place that says it stopped halfway', () => {
   });
 
   test('Code: a release that got no answer is not said to be refused, and is finished in its slot', async () => {
-    const { page, context, engine } = await open();
+    const { page, context, engine, rpc } = await open();
     const live = { siteRelease: 'sr_1', codeRelease: 'cd_1', sourceRevision: null, committedAt: AT, kind: 'init' };
     const view = { available: true, live, pending: null, lastAttempt: null, lastDeploy: null, rollbackTarget: null };
     const rest = { previewOnOtherCode: false, rollbackTo: null, liveIsRollback: false, mode: 'manual', pages: null };
@@ -160,10 +160,12 @@ describe('every place that says it stopped halfway', () => {
       ran = run;
       return route.fulfill({ status: 202, json: run });
     });
+    const code = { changes: true, live: 'cd_1', to: 'cd_0' };
+    await rpc('channels.rollbackChanges', () => ({ live: 'sr_1', to: 'sr_0', code, pages: [], pagesAfter: 2 }));
     engine.commits = [commit({ kind: 'rollback_full', rollback_to: 'sr_3' })];
     await go(page, '#/sites/learn/code');
     await page.getByRole('button', { name: /Make .*live again…|Make previous code live/ }).click();
-    await page.getByTestId('rollback-confirm').click();
+    await page.getByTestId('make-live-confirm').click();
     const slot = page.locator('.code-slot[data-tone="unknown"]');
     await slot.waitFor();
     assert.match(await slot.innerText(), /Not known yet whether live changed/);

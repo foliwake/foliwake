@@ -6,12 +6,12 @@
 // (PublishUnfinished.tsx). A publication whose update is not confirmed stands;
 // it is never shown as failed, delivered or rolled back.
 import { CircleCheck, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
 
 import type { Job, PublishDelivery, ReleasePage, ReleaseView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { Elapsed, REFUSAL } from '../../operations';
 import { clock, overdueLine, publicationPhase, settledNote } from '../../publication-state';
+import { liveAddress } from '../path/live-pages';
 import { SiteAddress } from '../path/SiteLink';
 import { plural } from '../shared';
 import { CacheNotUpdated, CommitNotKnown } from './PublishUnfinished';
@@ -55,14 +55,12 @@ function DeliveredNote({ delivery, release }: { delivery: PublishDelivery | null
   );
 }
 
-/** `actions`: more actions on a published result, after «Open live» (Pages' result slot, PublishBanners.tsx). */
 export function PublishResult({
   job,
   pages,
   view,
   onDismiss,
   onSettled,
-  actions = null,
 }: {
   job: Job;
   pages: ReleasePage[];
@@ -70,23 +68,20 @@ export function PublishResult({
   onDismiss: () => void;
   /** Reads live again, after a recovery. */
   onSettled: () => void;
-  actions?: ReactNode;
 }) {
   const phase = publicationPhase(job);
   const delivery = job.delivery ?? null;
   const one = pages.length === 1 ? (view?.pages.find((p) => p.pageId === pages[0]?.pageId)?.links.live ?? null) : null;
-  const live = one ?? (view?.links.live.base ? `${view.links.live.base}/` : null);
+  const live = one ?? liveAddress(view);
   const openLive = live ? (
     <>
       <a className={link} href={live} target="_blank" rel="noopener noreferrer" data-link="publish-live">
         Open live
         <ICON.external className="size-3.5 shrink-0" aria-hidden="true" />
       </a>{' '}
-      <SiteAddress href={live} kind="publish-live" /> {actions}
+      <SiteAddress href={live} kind="publish-live" />
     </>
-  ) : (
-    actions
-  );
+  ) : null;
   const dismiss = (
     <Button type="button" variant="link" size="sm" onClick={onDismiss}>
       Dismiss

@@ -7,9 +7,8 @@ import { describe, test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 process.env.TZ = 'Europe/Berlin';
-const { dayTime, liveAgainAs, pageList, versionSubtitle, versionTitle, zoneLabel } = await importSource(
-  'screens/history/version-text.ts',
-);
+const { dayTime, liveAgainAs, pageList, versionSubtitle, versionTitle, withEmptyMarked, zoneLabel } =
+  await importSource('screens/history/version-text.ts');
 
 const now = new Date('2026-12-05T12:00:00+01:00');
 const entry = (over) => ({
@@ -47,6 +46,24 @@ describe('History thread texts', () => {
     assert.equal(versionSubtitle(entry({ event: 'rollback_full', generation: 6 }), generations), 'Undid version 5');
     assert.equal(versionSubtitle(entry({ event: 'site_migration' }), generations), 'Every page rebuilt');
     assert.equal(pageList(['a', 'b', 'c', 'd', 'e']), 'a, b, c and 2 more');
+  });
+
+  test('a version without pages is marked, so nothing calls it live: the first one, and a return to it', () => {
+    const of = (generation, event, over = {}) => entry({ release: `sr_${generation}`, generation, event, ...over });
+    const versions = [
+      of(5, 'content_publish'),
+      of(4, 'rollback_full', { rollbackTo: 'sr_3' }),
+      of(3, 'rollback_full', { rollbackTo: 'sr_1' }),
+      of(2, 'content_publish'),
+      of(1, 'init'),
+    ];
+    const marked = withEmptyMarked(versions);
+    assert.deepEqual(
+      marked.filter((version) => version.isEmpty).map((version) => version.generation),
+      [4, 3, 1],
+    );
+    assert.equal(versionTitle(marked[1], new Map()), 'Took the site offline');
+    assert.equal(versionSubtitle(marked[4], new Map()), 'No pages yet');
   });
 
   test('a version a later rollback made live again', () => {

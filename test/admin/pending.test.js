@@ -60,13 +60,15 @@ describe('GET /api/sites/:id/pending (real admin process)', () => {
     assert.equal(guides.counts.changed + guides.counts.unknown, 1, 'the edited page is changed (or unknown when the fixture lists no revision)');
     const content = answer.sources.find((s) => s.source === 'content');
     assert.deepEqual([content.status, content.code], ['unsupported', 'WORKING_FOLDER']);
-    assert.deepEqual(Object.keys(answer.refs).sort(), ['live', 'preview', 'selected']);
-    assert.equal(answer.refs.selected.guides, synced.snapshot);
+    const { refs } = (await client.get('/api/sites/alpha/refs')).json;
+    assert.equal(refs, null, 'the storage of this site does not answer: nothing is known, and no error');
     assert.ok(!JSON.stringify(answer).includes(SECRET), 'no credential value in the answer');
     // Read-only: the selection did not move; a second call within the cache window is the same answer.
     const again = (await client.get('/api/sites/alpha/pending')).json;
     assert.equal(again.checkedAt, answer.checkedAt, 'served from the cache');
     assert.equal((await client.get('/api/sites/nope/pending')).status, 404);
+    assert.equal((await client.get('/api/sites/nope/refs')).status, 404);
+    assert.equal((await request(admin, { path: '/api/sites/alpha/refs' })).status, 401);
   });
 });
 
@@ -86,7 +88,6 @@ describe('PendingChecks: coalescing and cache', () => {
     const [one, two] = await both;
     assert.equal(calls, 1, 'coalesced');
     assert.equal(one, two);
-    assert.equal(one.refsError, 'storage credentials are not set on the server');
     now += CACHE_MS - 1;
     await checks.run(site, opts);
     assert.equal(calls, 1, 'cached');

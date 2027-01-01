@@ -6,10 +6,20 @@
 // slot above the list (HistoryResult.tsx) with its Undo.
 import { useState } from 'react';
 
+import type { RollbackChanges } from '../../api/core';
 import type { HistoryEntry, HistoryPage, SiteView } from '../../api/types';
 import { RollbackDialog, type RollbackRequest, usePlan } from '../live-change/RollbackDialog';
 import { EveryPageLine } from '../live-change/RollbackPlan';
-import { changesNothing, everyPageText, liveHostOf, roleReason, versionName } from '../live-change/texts';
+import {
+  TAKE_OFFLINE,
+  changesNothing,
+  everyPageText,
+  liveHostOf,
+  offlineText,
+  roleReason,
+  takesOffline,
+  versionName,
+} from '../live-change/texts';
 import { useCore, useLiveChange, useSiteAccess } from '../live-change/use-live-change';
 import { HistoryResult } from './HistoryResult';
 import { dayTime } from './version-text';
@@ -60,10 +70,10 @@ export function useMakeLive(site: SiteView, page: HistoryPage | null, entries: H
   const host = liveHostOf(site);
   const next = { generation: nextGeneration(entries), host };
   const reason = blockedReason(head, roleReason(access, 'release.rollback'), live.running);
-  const confirm = (to: string, expectLive: string) => {
+  const confirm = (to: string, expectLive: string, kind: 'rollback' | 'offline') => {
     const what = request?.what ?? versionName(null);
     setRequest(null);
-    void live.start('rollback', what, () => core.rollback(site.id, to, expectLive));
+    void live.start(kind, what, () => core.rollback(site.id, to, expectLive));
   };
   const ask = (entry: HistoryEntry) => head && setRequest(requestFor(entry, head, next));
   const actionFor = (entry: HistoryEntry) => (
@@ -75,12 +85,11 @@ export function useMakeLive(site: SiteView, page: HistoryPage | null, entries: H
 export type MakeLiveState = ReturnType<typeof useMakeLive>;
 
 /** What making `entry` live would change, in one line above the button (the dialog lists it all). */
-function PlanLine({ siteId, entry }: { siteId: string; entry: HistoryEntry }) {
-  const plan = usePlan(siteId, { to: entry.release });
-  if (plan.state !== 'done') return null;
-  const everyPage = everyPageText(plan.plan);
-  const count = plan.plan.pages.length;
-  const text = changesNothing(plan.plan)
+function PlanLine({ plan }: { plan: RollbackChanges }) {
+  const everyPage = everyPageText(plan);
+  const count = plan.pages.length;
+  if (takesOffline(plan)) return <p data-testid="make-live-offline">{offlineText(plan)}</p>;
+  const text = changesNothing(plan)
     ? 'Live already shows this version.'
     : `${count} page${count === 1 ? '' : 's'} differ${count === 1 ? 's' : ''} from live.`;
   return (
@@ -101,20 +110,22 @@ function MakeLiveAction({
   reason: string | null;
   onOpen: () => void;
 }) {
-  const label =
-    entry.generation === null ? 'Make this version live again…' : `Make version ${entry.generation} live again…`;
+  const plan = usePlan(siteId, { to: entry.release });
+  const isOffline = plan.state === 'done' && takesOffline(plan.plan);
+  const label = isOffline ? `${TAKE_OFFLINE}…` : `Make ${versionName(entry.generation)} live again…`;
   return (
     <div className="grid gap-2" data-testid="make-live">
-      <PlanLine siteId={siteId} entry={entry} />
+      {plan.state === 'done' ? <PlanLine plan={plan.plan} /> : null}
       <Button
         type="button"
         size="lg"
+        variant={isOffline ? 'outline' : 'default'}
         className="w-full max-md:hidden"
         disabled={reason !== null}
         onClick={onOpen}
         data-testid="make-live-button"
       >
-        Make live again…
+        {isOffline ? label : 'Make live again…'}
       </Button>
       {reason ? (
         <p className="text-muted-foreground text-xs" data-testid="make-live-note">
@@ -122,7 +133,13 @@ function MakeLiveAction({
         </p>
       ) : null}
       <PhoneActionBar>
-        <Button type="button" className="min-h-11 flex-1" disabled={reason !== null} onClick={onOpen}>
+        <Button
+          type="button"
+          variant={isOffline ? 'outline' : 'default'}
+          className="min-h-11 flex-1"
+          disabled={reason !== null}
+          onClick={onOpen}
+        >
           {label}
         </Button>
       </PhoneActionBar>

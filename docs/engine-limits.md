@@ -103,6 +103,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)). «Needs attention» is on Pages.
 - Pages reads its rows a part at a time (`pages.tree`, `pages.list`, `pages.search`), but the strip, the page
   drawer and the blocked reasons still read the release view, which lists every page of the site.
+- An open dashboard asks `GET /api/sites/<id>/refs` every 4 seconds while its tab is visible: two reads of the bucket
+  and one small file per source, kept for 2 seconds for all tabs (`src/admin/site-refs.ts`). Pages, Sources, Code and
+  History read again only when something moved. It is a poll, not a push: a tab that stays open all day on a bucket
+  billed by request costs about 43,000 reads.
+- **Open live** on Code is left out only for the version that a site is made with: the code view does not know how many
+  pages are live. Pages, the list of sites and History do.
 - Pages resolves a selection of folders with `channels.changes` and publishes the resolved pages through the
   dashboard's own publish job (progress, Undo, the reviewed source snapshots); it does not call `channels.publish`
   with `select`.

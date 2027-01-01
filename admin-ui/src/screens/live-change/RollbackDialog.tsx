@@ -1,14 +1,15 @@
 // The confirmation of making an earlier version live again (History's «Make live again…», the Undo of a
 // publication), on the pattern of the publish dialog: which version and what happens (the lead), whether
 // every page changes (a shared header or footer, or the code), each page and the code (RollbackPlan.tsx),
-// and the guard: the live version the screen showed. The server refuses the rollback when live is another
+// and the guard: a version without pages is never «made live» here, it takes the site offline, and the question and
+// the button say so; the live version the screen showed. The server refuses the rollback when live is another
 // version by then (`expect.live`, as for the CLI), and this dialog already says so when live moved before
 // it opened. The button names the version, and confirms exactly the release the plan was read for.
 import { useEffect, useState } from 'react';
 
 import type { RollbackChanges, RollbackTarget } from '../../api/core';
 import { PlanChanges } from './RollbackPlan';
-import { changesNothing } from './texts';
+import { TAKE_OFFLINE, changesNothing, offlineText, takesOffline } from './texts';
 import { useCore } from './use-live-change';
 
 import { Spinner } from '@/components/spinner';
@@ -67,19 +68,20 @@ export function RollbackDialog({
   request: RollbackRequest;
   liveHost: string;
   onClose: () => void;
-  /** Runs the rollback to `to`, expecting `expectLive` on live. */
-  onConfirm: (to: string, expectLive: string) => void;
+  /** Runs the rollback to `to`, expecting `expectLive` on live; `kind`: whether it takes the site offline. */
+  onConfirm: (to: string, expectLive: string, kind: 'rollback' | 'offline') => void;
 }) {
   const plan = usePlan(siteId, request.target);
   const ready = plan.state === 'done' && planMatches(plan.plan, request.target) ? plan.plan : null;
   const moved = ready !== null && ready.live !== request.expectLive;
   const allowed = ready !== null && !moved && !changesNothing(ready);
+  const isOffline = ready !== null && allowed && takesOffline(ready);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-xl" data-testid="make-live-dialog" initialFocus="[data-cancel]">
         <DialogHeader>
-          <DialogTitle>{request.title}</DialogTitle>
-          {request.lead ? (
+          <DialogTitle>{isOffline ? `${TAKE_OFFLINE}?` : request.title}</DialogTitle>
+          {request.lead && !isOffline ? (
             <p className="text-muted-foreground" data-testid="rollback-lead">
               {request.lead}
             </p>
@@ -95,11 +97,12 @@ export function RollbackDialog({
           </Button>
           <Button
             type="button"
+            variant={isOffline ? 'destructive' : 'default'}
             disabled={!allowed}
             data-testid="make-live-confirm"
-            onClick={() => ready && onConfirm(ready.to, request.expectLive)}
+            onClick={() => ready && onConfirm(ready.to, request.expectLive, isOffline ? 'offline' : 'rollback')}
           >
-            {request.confirmLabel}
+            {isOffline ? TAKE_OFFLINE : request.confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -138,6 +141,7 @@ function PlanBody({ plan, liveHost, moved }: { plan: Plan; liveHost: string; mov
       <p data-testid="rollback-nothing">Live already shows exactly this version: nothing would change on {liveHost}.</p>
     );
   }
+  if (takesOffline(plan.plan)) return <p data-testid="rollback-offline">{offlineText(plan.plan)}</p>;
   return <PlanChanges plan={plan.plan} liveHost={liveHost} />;
 }
 

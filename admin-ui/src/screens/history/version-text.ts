@@ -4,7 +4,7 @@
 import type { HistoryEntry } from '../../api/types';
 import { ZONE } from './format';
 
-type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current'>;
+type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current' | 'isEmpty'>;
 
 const DAY_MS = 86_400_000;
 
@@ -53,6 +53,18 @@ export function zoneLabel(now: Date = new Date()): string {
 /** Release → its version number, from the versions loaded so far. */
 export type Generations = ReadonlyMap<string, number | null>;
 
+/**
+ * The versions with those marked that have no page: the one a site is made with, and every return to such a version.
+ * «Live» would be wrong for them: every address answers «not found». `entries`: newest first.
+ */
+export function withEmptyMarked<T extends Entry>(entries: readonly T[]): T[] {
+  const empty = new Set<string>();
+  const isEmpty = ({ event, rollbackTo }: T) =>
+    event === 'init' || (event === 'rollback_full' && rollbackTo !== null && empty.has(rollbackTo));
+  for (const entry of [...entries].reverse()) if (isEmpty(entry)) empty.add(entry.release);
+  return entries.map((entry) => (empty.has(entry.release) ? { ...entry, isEmpty: true } : entry));
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** «version 4», or «an earlier version» when its number is not loaded. */
@@ -76,6 +88,7 @@ export function versionTitle(entry: Entry, generations: Generations): string {
     case 'site_migration':
       return 'Released code';
     case 'rollback_full':
+      if (entry.isEmpty) return 'Took the site offline';
       return `Made ${versionOf(entry.rollbackTo, generations)} live again`;
     case 'rollback_code':
       return 'Rolled the code back';
@@ -92,6 +105,7 @@ export function pageList(pages: readonly string[]): string {
 
 /** The line under the title: the pages, the rebuilt site, or the version it undid. */
 export function versionSubtitle(entry: Entry, generations: Generations): string {
+  if (entry.event === 'init') return 'No pages yet';
   if (entry.event === 'code_release') return 'Content unchanged';
   if (entry.event === 'site_migration') return 'Every page rebuilt';
   if (entry.event === 'rollback_full' || entry.event === 'rollback_code') {

@@ -4,7 +4,7 @@
 // page left open never floods a server that is gone with requests; a good read goes back to `delay`.
 import { useEffect } from 'react';
 
-import { pollDelay } from './latest-read';
+import { pollDelay } from './poll-delay';
 
 /** `read` answers whether it reached the server (false: it failed and the pause grows). */
 export function usePolling(read: () => Promise<boolean>, delay: number) {

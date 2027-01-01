@@ -42,11 +42,14 @@ in [who may do what](#who-may).
    press **Select none** and tick the ones you want. The filter **To publish** hides the rest.
 5. **Press Publish N pages…**, read the list and confirm. Only the pages in the list go live.
 
-The result says **published**, with a link to the live page and an [**Undo**](#undo-a-publication-take-a-page-off-live).
+The result says **published**, with a link to the live page. To take it back, press
+[**Undo…**](#undo-a-publication-take-a-page-off-live) under **Live**.
 
-::: warning A new preview ticks every page again
-When somebody updates the preview while you choose, your choice is gone and every page to publish is ticked. The screen
-says so. Look at the list again before you publish.
+::: tip An open dashboard follows by itself
+A preview or publication made in a terminal, in another tab or from CI shows up within a few seconds, while the tab is
+visible. Your ticks, the search and the folders you opened stay. An open confirmation closes, because it was about the
+preview before: look at the new one and press **Publish** again. Pages that are new in it are ticked, unless you pressed
+**Select none** and ticked pages yourself. Edits waiting in Git, Google Drive or Drupal are looked up once a minute.
 :::
 
 ## With the command line {#commands}
@@ -165,8 +168,9 @@ edit again.
 
 Every publication makes a new version of the site, and the earlier ones stay in **History**.
 
-- **In the dashboard**, right after a publication: **Undo** in its result. Later: open **History**, choose a version
-  and press **Make live again…**. The confirmation lists each page that changes and says whether the code changes too.
+- **In the dashboard**: **Undo…** under **Live** on **Pages** takes back the last publication, right away or days later.
+  For any other version open **History**, choose it and press **Make live again…**. The confirmation lists each page
+  that changes and says whether the code changes too.
 - **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes, the
   [redirects](/guide/redirects#undo) too, and asks.
 
@@ -175,6 +179,9 @@ file and publish the page.
 
 The return is a new version too. So a second `release rollback` undoes the first one. In a script, add `--yes`; with
 `--json` and without `--yes` it only prints the plan.
+
+The first publication has no **Undo**: before it the site had no page. In **History** that first version has the button
+**Take the site offline…** instead. Every address then answers "not found" until you publish again.
 
 To go further back, name the version, and the live one that you saw. It asks first, but shows no plan. In a script it needs
 `--yes`.

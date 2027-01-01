@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { useApp } from '../../app-context';
 import type { SiteView } from '../../api/types';
 import { PhoneActionBar } from '../../shell/ActionBar';
+import { RollbackDialog } from '../live-change/RollbackDialog';
+import { liveHostOf } from '../live-change/texts';
 import { shortSha } from '@/lib/commit';
 import { Button } from '@/components/ui/button';
 
@@ -85,27 +87,34 @@ function ReleaseDialog({ site, rollout, onClose }: { site: SiteView; rollout: Co
   );
 }
 
-function RollbackDialog({ site, rollout, onClose }: { site: SiteView; rollout: CodeRollout; onClose: () => void }) {
+/** «Make previous code live…»: one step back, confirmed like every return to an earlier version. */
+function StepBack({ site, rollout, onClose }: { site: SiteView; rollout: CodeRollout; onClose: () => void }) {
   const { api } = useApp();
   const ready = rollout.view?.available ? rollout.view : null;
   const live = ready?.live;
   const back = ready?.rollbackTarget;
   if (!live || !back) return null;
   const sha = shortSha(back.sourceRevision) ?? 'the previous code';
+  const from = back.createdAt ? `, from ${when(back.createdAt)}` : '';
+  const confirm = (to: string, expectLive: string) => {
+    onClose();
+    void rollout.act(() => api.rollBack(site.id, to, expectLive));
+  };
   return (
-    <Confirm
-      title="Make the previous code live again?"
-      testId="rollback-dialog"
-      confirmTestId="rollback-confirm"
-      confirmLabel={`Make ${sha} live`}
+    <RollbackDialog
+      siteId={site.id}
+      request={{
+        target: { to: back.siteRelease },
+        expectLive: live.siteRelease,
+        title: 'Make the previous code live again?',
+        lead: `Live goes back to the version before: commit ${sha}${from}. Code and pages return as they were then.`,
+        confirmLabel: `Make ${sha} live`,
+        what: sha,
+      }}
+      liveHost={liveHostOf(site)}
       onClose={onClose}
-      onConfirm={() => void rollout.act(() => api.rollBack(site.id, back.siteRelease, live.siteRelease))}
-    >
-      <p>
-        Live goes back to the version before: commit <span className="font-mono">{sha}</span>
-        {back.createdAt ? `, from ${when(back.createdAt)}` : ''}. Code and pages return as they were then.
-      </p>
-    </Confirm>
+      onConfirm={confirm}
+    />
   );
 }
 
@@ -123,7 +132,7 @@ export function CodeStrip({ site, rollout }: { site: SiteView; rollout: CodeRoll
       <ActionColumn rollout={rollout} onRelease={() => setDialog('release')} />
       <ResultSlot siteId={site.id} rollout={rollout} onUndo={() => setDialog('rollback')} />
       {dialog === 'release' ? <ReleaseDialog site={site} rollout={rollout} onClose={close} /> : null}
-      {dialog === 'rollback' ? <RollbackDialog site={site} rollout={rollout} onClose={close} /> : null}
+      {dialog === 'rollback' ? <StepBack site={site} rollout={rollout} onClose={close} /> : null}
     </section>
   );
 }

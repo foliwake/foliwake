@@ -24,12 +24,6 @@ export function liveHostOf(site: Pick<SiteView, 'addresses' | 'raw'>, liveBase: 
 export const versionName = (generation: number | null | undefined): string =>
   typeof generation === 'number' ? `version ${generation}` : 'the earlier version';
 
-/** The Undo of a publication that made version `generation` live: back to the one before it. */
-export function undoLabel(generation: number | null | undefined): string {
-  const before = typeof generation === 'number' && generation > 1 ? generation - 1 : null;
-  return before === null ? 'Undo (make the previous version live)' : `Undo (make version ${before} live)`;
-}
-
 const CHANGE_WORDS: Record<PageChange['change'], string> = {
   returns: 'comes back to live',
   removed: 'is taken off live',
@@ -51,6 +45,22 @@ export function codeChangeText(code: RollbackChanges['code']): string {
 
 /** Whether live already is that version: nothing would change. */
 export const changesNothing = (plan: RollbackChanges): boolean => plan.pages.length === 0 && !plan.code.changes;
+
+/** Whether the rollback leaves live without a page: every address then answers «not found». */
+export const takesOffline = (plan: RollbackChanges): boolean => plan.pagesAfter === 0 && !changesNothing(plan);
+
+/** The question and the button of a rollback that takes the site offline, on every screen. */
+export const TAKE_OFFLINE = 'Take the site offline';
+
+/** What it means, in a sentence or two. */
+export function offlineText(plan: RollbackChanges): string {
+  const count = plan.pages.filter((page) => page.change === 'removed' && !page.shared).length;
+  const gone = count === 1 ? 'Its page goes' : `All ${count} pages go`;
+  return (
+    `${gone} off live, and every address answers “not found” until you publish again. ` +
+    'The preview and your files stay as they are.'
+  );
+}
 
 /** The actions of the role table the dashboard gates (src/core/permissions.ts). */
 export type GatedAction = 'release.rollback' | 'publish.live';

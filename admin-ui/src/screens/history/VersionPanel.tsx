@@ -49,6 +49,7 @@ function Stamp({ children }: { children: ReactNode }) {
 }
 
 function liveLine(entry: HistoryEntry, again: HistoryEntry | null): ReactNode {
+  if (entry.isEmpty) return entry.current ? 'nothing is live' : null;
   if (entry.current) return <span className="text-success font-semibold">live now</span>;
   if (again) {
     const as = again.generation === null ? 'live again' : `live again as version ${again.generation}`;
@@ -58,6 +59,7 @@ function liveLine(entry: HistoryEntry, again: HistoryEntry | null): ReactNode {
 }
 
 function stampText(entry: HistoryEntry, again: HistoryEntry | null): string | null {
+  if (entry.isEmpty) return null;
   if (entry.current) return entry.generation === null ? 'Live' : `Live · version ${entry.generation}`;
   if (again) return again.generation === null ? 'Live again' : `Live as version ${again.generation}`;
   return null;

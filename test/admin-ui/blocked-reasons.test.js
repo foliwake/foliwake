@@ -15,7 +15,6 @@ const facts = (extra = {}) => ({
   runningPreview: null,
   runningPublish: null,
   selected: ['a'],
-  cleared: false,
   staleSelected: [],
   ...extra,
 });
@@ -48,9 +47,8 @@ describe('blocked reasons', () => {
     assert.equal(publishing[0].message, 'A publication is in progress.');
   });
 
-  test('an empty selection says whether a new preview cleared it', () => {
+  test('an empty selection says so', () => {
     assert.deepEqual(codes(blockedReasons(facts({ selected: [] }))), ['NOTHING_SELECTED']);
-    assert.deepEqual(codes(blockedReasons(facts({ selected: [], cleared: true }))), ['SELECTION_CLEARED']);
     assert.deepEqual(
       codes(blockedReasons(facts({ selected: [], view: view([], null) }))),
       [],

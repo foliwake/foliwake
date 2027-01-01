@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 export function madeLiveText(change: LiveChange, generation: number | null, host: string, at: string | null): string {
   const now = generation === null ? 'A new version is live' : `Version ${generation} is live`;
   const when = at ? ` at ${timeOf(at)}` : '';
+  if (change.kind === 'offline') return `The site went offline${when}: ${change.what} has no pages.`;
   return `${now}: ${change.what} is back on ${host}${when}.`;
 }
 

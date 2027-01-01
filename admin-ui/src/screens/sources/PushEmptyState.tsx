@@ -16,8 +16,8 @@ export function PushEmptyState({ source, id }: { source: Pick<SourceView, 'id'>;
         Nothing sent yet
       </p>
       <p id={id} className="text-muted-foreground">
-        Pages arrive when you run this command in the project folder linked to this site. It sends the pages of content/
-        and builds the preview; then they are listed here and on Pages.
+        The pages are still in the project folder of this site. Send them from there, and they show up here and on
+        Pages.
       </p>
       <CommandLine command={PUSH_COMMAND} />
     </div>

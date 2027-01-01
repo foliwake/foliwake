@@ -18,15 +18,17 @@ import { linkClass } from '@/lib/classes';
 
 const RUNNING: Record<LiveChange['kind'], (what: string) => string> = {
   rollback: (what) => `Making ${what} live again…`,
+  offline: () => 'Taking the site offline…',
   unpublish: (what) => `Taking ${what} off live…`,
 };
 
 const DONE: Record<LiveChange['kind'], (what: string) => string> = {
   rollback: (what) => `${what[0]?.toUpperCase() ?? ''}${what.slice(1)} is live again`,
+  offline: () => 'The site is offline',
   unpublish: (what) => `${what} is off live`,
 };
 
-/** `liveUrl`: the site's live address, for «Open live». */
+/** `liveUrl`: the site's live address, for «Open live»; null while nothing is live. */
 export function LiveChangeResult({
   change,
   liveUrl,
@@ -120,7 +122,7 @@ function Succeeded({
           <strong>
             {noop ? 'Nothing changed: live already was that version.' : `${DONE[change.kind](change.what)}.`}
           </strong>{' '}
-          {liveUrl ? (
+          {liveUrl && change.kind !== 'offline' ? (
             <a
               className={linkClass}
               href={liveUrl}

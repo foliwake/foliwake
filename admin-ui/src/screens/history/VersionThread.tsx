@@ -46,8 +46,9 @@ const threadLine = cn(
 );
 
 function Thread({ entry }: { entry: HistoryEntry }) {
-  const tone = entry.current ? 'text-success' : isCodeVersion(entry) ? 'text-process' : 'text-muted-foreground';
-  const fill = entry.current ? 'var(--info-surface)' : 'var(--card)';
+  const isLive = entry.current && !entry.isEmpty;
+  const tone = isLive ? 'text-success' : isCodeVersion(entry) ? 'text-process' : 'text-muted-foreground';
+  const fill = isLive ? 'var(--info-surface)' : 'var(--card)';
   return (
     <span className="relative w-7 self-stretch" aria-hidden="true" data-slot="thread">
       <span className={threadLine} />
@@ -116,7 +117,7 @@ export function VersionThread({
           key={entry.release}
           data-release={entry.release}
           className="group/row not-first:border-t"
-          data-live={entry.current || undefined}
+          data-live={(entry.current && !entry.isEmpty) || undefined}
         >
           <button
             type="button"
@@ -128,8 +129,8 @@ export function VersionThread({
             <VersionNumber entry={entry} />
             <What entry={entry} generations={generations} named={nameOf.get(entry.release)} />
             <span className={whenClass}>
-              {entry.current ? <LiveTag /> : null}
-              {entry.current ? <span className="sr-only">, live now,</span> : null}
+              {entry.current && !entry.isEmpty ? <LiveTag /> : null}
+              {entry.current && !entry.isEmpty ? <span className="sr-only">, live now,</span> : null}
               <span>{dayTime(entry.liveFrom)}</span>
             </span>
           </button>

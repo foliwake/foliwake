@@ -2,13 +2,13 @@
 // strip Sources → Preview → Live with its one action, the result of the last action, and the pages as a tree
 // or a list read a part at a time from the Pages API (use-pages-data.ts), with a proof mark per page.
 //
-// Publishing keeps its rules: the selection belongs to the preview it was made in (a new preview resets it and
+// Publishing keeps its rules: the selection stays as the person made it, also when a new preview comes (the screen
 // says so); it may name whole folders or «everything except» (select-rules.ts), and the server resolves it
 // against the reviewed preview before the confirmation lists every page; the publication sends that list with
 // the reviewed `expect`, which the engine re-checks. Blocked reasons are shown before submission.
 //
-// The screen reads its state itself (../path/use-site-path.ts): the cheap pending check every 60 s while the
-// tab is visible, the release view again when that check's refs moved or an operation ends.
+// The screen reads its state itself (../path/use-site-path.ts): while the tab is visible it notices a new preview or
+// another live version within seconds, and edits waiting in the sources once a minute.
 import { useCallback, useMemo } from 'react';
 
 import { CoreClient } from '../../api/core';
@@ -20,6 +20,7 @@ import { CacheRefreshWarning, ProblemNotice } from '../shared';
 import { pendingByPage, sourceLabel } from '../path/path-state';
 import { ReadError } from '../path/ReadError';
 import { type SitePath, useSitePath } from '../path/use-site-path';
+import { waitingForPush } from '../sources/cli-push';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { EmptyPages } from './EmptyPages';
 import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
@@ -61,7 +62,7 @@ function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules, sho
   const staleSelected = staleSelectedSources(staleSources, rules.selectedPages, rules.useSelected);
   const selected = rules.selectedPages.map((p) => p.pageId);
   const facts = { site, view: path.view, runningPreview: path.runningPreview, runningPublish: path.runningPublish };
-  const reasons = blockedReasons({ ...facts, selected, cleared: rules.cleared, staleSelected });
+  const reasons = blockedReasons({ ...facts, selected, staleSelected });
   const refused = reasons.some((r) => r.code !== 'NOTHING_SELECTED');
   const blocked = refused || Boolean(site.problem) || !path.view?.expect || !rules.isOne || !shown;
   return { reasons, blocked, staleSources };
@@ -71,7 +72,7 @@ function stripOf(
   site: SiteView,
   path: SitePath,
   rules: PageRules,
-  extra: Pick<StripActionProps, 'onPublish' | 'stamp' | 'choosingForGraph'> & { blocked: boolean },
+  extra: Pick<StripActionProps, 'onPublish' | 'stamp' | 'undo' | 'choosingForGraph'> & { blocked: boolean },
 ): StripActionProps {
   const { one, two, three } = path.strip;
   const quiet = new Set(site.sources.filter((s) => !s.enabled).map((s) => s.id));
@@ -84,6 +85,7 @@ function stripOf(
   };
   const action = stripAction({
     hasPreview: two.state !== 'none',
+    awaitsPages: waitingForPush(site.sources).length > 0,
     previewRunning: Boolean(path.runningPreview),
     publishRunning: Boolean(path.runningPublish),
     differing: two.differing,
@@ -102,6 +104,7 @@ function stripOf(
     onPublish: extra.onPublish,
     resolving: rules.resolving,
     stamp: extra.stamp,
+    undo: extra.undo,
     firstSource,
   };
 }
@@ -138,13 +141,14 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const graphPick = useGraphPick(site.id, view?.live ? 'live' : 'preview');
   const label = sourceLabel(path.strip.sources);
   const startPreview = () => {
-    rules.setCleared(false);
+    rules.setCarried(false);
     path.startTake();
   };
   const published = follow.followedPublish;
   const stamp = published?.state === 'succeeded' && published.result?.siteRelease === view?.live?.release;
   const choosingForGraph = graphPick?.on ?? false;
-  const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked, choosingForGraph });
+  const undo = path.runningPublish ? null : changes.undoOffer;
+  const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, undo, blocked, choosingForGraph });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
   const failed = <PreviewTrouble path={path} onSettled={onStale} />;
 
@@ -178,8 +182,8 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         followedPublish={follow.followedPublish}
         dismissPublish={follow.dismissPublish}
         runningPublish={path.runningPublish}
-        cleared={rules.cleared}
-        setCleared={rules.setCleared}
+        carried={rules.carried}
+        setCarried={rules.setCarried}
         startPreview={startPreview}
         changes={changes}
       />
@@ -205,7 +209,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         sourceName={(id) => sources.find((s) => s.id === id)?.name ?? id}
       />
       <PreviewStatus site={site} release={path.release} view={view} />
-      {view && !view.preview ? <EmptyPages /> : null}
+      {view && !view.preview ? <EmptyPages awaitsPages={waitingForPush(site.sources).length > 0} /> : null}
       {view?.preview ? (
         <PagesSheet
           data={data}

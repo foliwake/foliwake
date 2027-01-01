@@ -89,6 +89,7 @@ async function startListeners(
     ...adminSettings(settings),
     configFile,
     create: true,
+    previewSignIn: true,
     filesLimits: limits,
     largeChecks,
     engineUpdates,

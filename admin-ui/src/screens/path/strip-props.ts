@@ -17,7 +17,10 @@ export interface PathStripProps {
   liveAt: string | null;
   cacheDueAt: string | null;
   previewBase: string | null;
-  liveBase: string | null;
+  /** Pages live serves; 0: nothing is live, whatever the version's number. */
+  livePages: number;
+  /** The live address; null while it would answer «not found». */
+  liveUrl: string | null;
   runningPreview: Job | null;
   runningPublish: Job | null;
   jobs: readonly Job[];

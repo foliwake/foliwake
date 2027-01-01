@@ -1,6 +1,6 @@
 // The previews of a site a removal has to wait for: which one there is, and reading it until it is over. One whose work
 // stopped halfway does not end by itself, so it is told apart from one that runs, wherever it is met. No React here.
-import { pollDelay } from '../../storage/run/latest-read';
+import { pollDelay } from '../../../lib/poll-delay';
 import { isUndecided } from './answers';
 import { type PreviewWork, isOver, isRunning, jobsIn, operationIn, operationsIn } from './preview-work';
 import type { RemovalServer } from './removal-run';

@@ -1213,7 +1213,7 @@ describe('admin dashboard (fixture API)', () => {
     await page.getByRole('dialog', { name: 'Publish 1 page?' }).getByRole('button', { name: 'Publish 1 page', exact: true }).click();
     await page.locator('[data-testid="publish-result"][data-phase="delivered"]').waitFor();
     assert.equal(await page.getByTestId('take-result').count(), 0, 'the older result is replaced, not stacked');
-    assert.equal(await page.getByTestId('selection-cleared').count(), 0);
+    assert.equal(await page.getByTestId('selection-kept').count(), 0);
     await page.collectCsp();
     await context.close();
   });

@@ -1,6 +1,6 @@
 // The selection of Pages (admin-ui/src/screens/pages/select-rules.ts and selection.ts): it starts as every page
 // to publish; folder and page rules, the nearest one deciding as the server resolves `select`; the count from
-// the folders' counts; the `select` sent; and a new preview that resets it.
+// the folders' counts; the `select` sent; and a new preview, over which it is kept.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -21,7 +21,7 @@ const {
   setPages,
   toSelect,
 } = rules;
-const { isEverything } = rules;
+const { fittedTo, isEverything, settled } = rules;
 
 // toPublish per folder: / 7, /lessons 5, /lessons/ge 3, /lessons/ge/signs 2, /help 2
 const TO_PUBLISH = { '/': 7, '/lessons': 5, '/lessons/ge': 3, '/lessons/ge/signs': 2, '/help': 2 };
@@ -92,7 +92,7 @@ describe('Pages selection rules', () => {
     assert.equal(publishableNow(now, new Set(['faq'])), now, 'the same selection when nothing drops out');
   });
 
-  test('a new preview resets the selection; the screen says so only after a change by hand', () => {
+  test('the screen says that a new preview came only after a change by hand', () => {
     assert.equal(previewChanged(null, 'sr_b', true), false, 'the first read is not a change');
     assert.equal(previewChanged('sr_a', 'sr_b', false), false);
     assert.equal(previewChanged('sr_a', 'sr_b', true), true);
@@ -120,14 +120,45 @@ describe('the kept selection', () => {
     assert.deepEqual(toSelect(after.selection), { folders: ['/'], excludeFolders: ['/lessons'], exclude: ['faq'] });
   });
 
-  test('another preview starts anew and says so, also when it came while the screen was away', () => {
-    keep('b', without(opened('b', 'sr_1')));
+  test('another preview keeps the exclusions and says so, also when it came while the screen was away', () => {
+    const before = keep('b', without(opened('b', 'sr_1')));
     const after = opened('b', 'sr_2');
-    assert.equal(isEverything(after.selection), true);
-    assert.equal(after.cleared, true);
-    assert.equal(opened('b', 'sr_2').cleared, true, 'until someone answers it');
+    assert.deepEqual(toSelect(after.selection), toSelect(before.selection));
+    assert.equal(after.carried, true);
+    assert.equal(opened('b', 'sr_2').carried, true, 'until someone answers it');
+    assert.equal(said(after, 'sr_2', {}).carried, false, 'the next word about pages answers it');
     opened('c', 'sr_1');
-    assert.equal(opened('c', 'sr_2').cleared, false, 'nothing was changed by hand');
+    assert.equal(opened('c', 'sr_2').carried, false, 'nothing was changed by hand');
+  });
+
+  test('the consent to publish the older version of a source is asked again for another preview', () => {
+    keep('i', said(opened('i', 'sr_1'), 'sr_1', { useSelected: ['docs'] }));
+    assert.deepEqual(opened('i', 'sr_2').useSelected, []);
+  });
+
+  test('what the new preview does not have is not sent, and not forgotten', () => {
+    const folderOf = new Map([
+      ['faq', '/help'],
+      ['signs-ka', '/signs'],
+    ]);
+    const chosen = setPages(setFolder(everything(), '/lessons', false), [faq, { id: 'gone', folder: '/help' }], false);
+    const fitted = fittedTo(chosen, folderOf);
+    assert.deepEqual(
+      toSelect(fitted),
+      { folders: ['/'], exclude: ['faq'] },
+      'no folder or page the server would refuse',
+    );
+    const back = new Map([...folderOf, ['gone', '/help'], ['new', '/lessons/ge']]);
+    const again = { folders: ['/'], excludeFolders: ['/lessons'], exclude: ['faq', 'gone'] };
+    assert.deepEqual(toSelect(fittedTo(chosen, back)), again, 'the page and the folder came back');
+  });
+
+  test('a page that moved takes its tick along', () => {
+    const chosen = setPages(nothing(), [ka], true);
+    const moved = settled(chosen, new Map([['signs-ka', '/signs']]));
+    assert.equal(folderState(moved, '/signs'), 'some');
+    assert.equal(isEverything(setFolder(moved, '/', true)), true);
+    assert.deepEqual(toSelect(setFolder(moved, '/signs', false)), null, 'unticking its new folder unticks it');
   });
 
   test('sites do not share it', () => {

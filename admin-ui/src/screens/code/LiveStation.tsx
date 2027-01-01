@@ -22,7 +22,7 @@ const HOW: Record<string, string> = {
   rollback_full: 'Rolled back.',
   rollback_code: 'Code rolled back.',
   code_release: 'Code switched without a rebuild.',
-  init: 'Site created.',
+  init: 'Site created. Nothing is live yet.',
 };
 
 function howItGotThere(ready: CodeRolloutReady, live: Live): string {
@@ -117,7 +117,7 @@ export function LiveStation({
       ))}
       {ready?.previewOnOtherCode ? <OtherCodeNote site={site} /> : null}
       <p className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        {live ? <OpenLive site={site} /> : null}
+        {live && live.kind !== 'init' ? <OpenLive site={site} /> : null}
         {canStepBack ? (
           <button
             type="button"

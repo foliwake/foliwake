@@ -1,5 +1,6 @@
 // The words of the dashboard's changes to live (admin-ui/src/screens/live-change/texts.ts): one noun
-// ("version"), the Undo label, what a rollback changes, which role may, and why a change was refused.
+// ("version"), a rollback that takes the site offline, what a rollback changes, which
+// role may, and why a change was refused.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,8 +8,8 @@ import { test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/live-change/texts.ts');
-const { changesNothing, codeChangeText, liveHostOf, pageChangeText, refusalText, roleReason, undoLabel, versionName } =
-  texts;
+const { changesNothing, codeChangeText, liveHostOf, offlineText, pageChangeText, refusalText } = texts;
+const { roleReason, takesOffline, versionName } = texts;
 
 const plan = (pages, changes = false) => ({
   live: 'sr_a',
@@ -20,9 +21,24 @@ const plan = (pages, changes = false) => ({
 test('one noun: a site release is a "version"', () => {
   assert.equal(versionName(4), 'version 4');
   assert.equal(versionName(null), 'the earlier version');
-  assert.equal(undoLabel(5), 'Undo (make version 4 live)');
-  assert.equal(undoLabel(1), 'Undo (make the previous version live)');
-  assert.equal(undoLabel(null), 'Undo (make the previous version live)');
+});
+
+test('a rollback to a version without pages takes the site offline, and says so', () => {
+  const removed = (id, shared = null) => ({
+    id,
+    path: `/${id}`,
+    title: null,
+    change: 'removed',
+    livePath: null,
+    shared,
+  });
+  const empty = { ...plan([removed('a'), removed('b'), removed('head', 'header')]), pagesAfter: 0 };
+  assert.equal(takesOffline(empty), true);
+  assert.match(offlineText(empty), /^All 2 pages go off live, and every address answers “not found”/);
+  assert.match(offlineText({ ...empty, pages: [removed('a')] }), /^Its page goes off live/);
+  assert.equal(takesOffline({ ...empty, pagesAfter: 1 }), false);
+  assert.equal(takesOffline(plan([removed('a')])), false, 'an older server without the count');
+  assert.equal(takesOffline({ ...plan([]), pagesAfter: 0 }), false, 'nothing is live already');
 });
 
 test('what a rollback changes, page by page and in the code', () => {

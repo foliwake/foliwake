@@ -1,7 +1,6 @@
 // `GET /api/sites/:id/pending` (Pages screen, card 1 of the path strip; design 2026-11-13 §6, §8.1):
-// the edits waiting in each enabled source of the site that the selected snapshot does not have,
-// plus `refs` — the preview and live releases and the selected snapshots — so the screen re-reads
-// the full release view only when one of them moved.
+// the edits waiting in each enabled source of the site that the selected snapshot does not have. Where the
+// preview and live are is asked apart, and more often (site-refs.ts).
 //
 // Read-only (src/sources/pending.ts): no attempt, no state-database write, no snapshot. Coalesced
 // and cached per site in this process: one check of a site in flight; its answer is served to
@@ -11,55 +10,22 @@
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { createRawReader } from '@foliwake/versioned-repository/foliwake-records';
 import type { Env } from '@foliwake/release-formats/brand';
-import { type SourceInputs, readSourceInputs } from '../operations/source-inputs.js';
 import { messageText } from './message-text.js';
-import { type Site, assertCredentials } from '../sites/config.js';
+import type { Site } from '../sites/config.js';
 import { type PendingOptions, type SourcePending, sourcePending } from '../sources/pending.js';
 import type { PluginRegistry } from '../sources/registry.js';
-import { Coalescer, abortableStore } from './checks.js';
-import { isObject } from './config-file.js';
+import { Coalescer } from './checks.js';
 
 /** How long one answer is served to every tab (design §8.1: 20–30 s). */
 export const CACHE_MS = 25_000;
 /** A "Check now" asks the sources again only when the answer is at least this old. */
 export const FORCE_AFTER_MS = 5_000;
 
-export interface PendingRefs {
-  /** The preview's site release (null: no preview, or the store could not be read: see `refsError`). */
-  preview: string | null;
-  live: string | null;
-  /** Selected snapshot per snapshot-mode source. */
-  selected: Record<string, string>;
-}
-
 export interface SitePending {
   site: string;
   checkedAt: string;
   sources: SourcePending[];
-  refs: PendingRefs;
-  /** Why the refs could not be read (null: read). */
-  refsError: string | null;
-}
-
-async function readRefs(site: Site, timeoutMs: number): Promise<{ refs: PendingRefs; error: string | null }> {
-  const inputs: SourceInputs = await readSourceInputs(site).catch(() => ({}) as SourceInputs);
-  const selected = Object.fromEntries(Object.entries(inputs).map(([id, input]) => [id, input.snapshot]));
-  if (site.missingCredentials.length) return { refs: { preview: null, live: null, selected }, error: 'storage credentials are not set on the server' };
-  try {
-    assertCredentials({ file: '' }, site);
-    const signal = AbortSignal.timeout(timeoutMs);
-    const reader = createRawReader(abortableStore(site.store, signal, timeoutMs));
-    const ref = async (name: 'preview' | 'live'): Promise<string | null> => {
-      const result = await reader.readRefRecord(name);
-      return result.status === 'ok' && isObject(result.value) && typeof result.value.site_release === 'string' ? result.value.site_release : null;
-    };
-    return { refs: { preview: await ref('preview'), live: await ref('live'), selected }, error: null };
-  } catch (error) {
-    const problem = messageText(error instanceof Error ? error.message : String(error), site);
-    return { refs: { preview: null, live: null, selected }, error: problem };
-  }
 }
 
 export interface PendingCheckOptions {
@@ -107,13 +73,10 @@ export class PendingChecks {
           ),
         ),
       );
-      const { refs, error } = await readRefs(site, options.timeoutMs);
       const answer: SitePending = {
         site: site.id,
         checkedAt: new Date(started).toISOString(),
         sources: sources.map((s) => ({ ...s, reason: s.reason === null ? null : messageText(s.reason, site) })),
-        refs,
-        refsError: error,
       };
       const retry = Math.max(0, ...sources.map((s) => s.retryAfterMs ?? 0));
       const done = this.#now();

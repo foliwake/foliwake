@@ -33,7 +33,7 @@ import { releaseView } from './release-data-updated.js';
 import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
 import { SourceChecks, pluginsView, registryOf } from './sources.js';
-import { PendingChecks } from './pending.js';
+import { SiteWatch } from './site-watch.js';
 import { siteStatus } from './status.js';
 import { projectView, readProject, siteView } from './views.js';
 import { cdnView } from './cdn.js';
@@ -116,7 +116,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const accounts: AdminAccounts = adminAccounts({ auth: () => serverAuth, publicOrigin: () => publicOrigin, trustProxy: options.trustProxy ?? false });
   const lock = new WriteLock(configFile, { waitMs: Number(env.FOLIWAKE_ADMIN_LOCK_WAIT_MS ?? 5000) || 5000 });
   const sourceChecks = new SourceChecks();
-  const pendingChecks = new PendingChecks();
+  const siteWatch = new SiteWatch();
   const writeCtx = { file: configFile, env, create };
   let port = 0;
   let history: AdminHistory | null = null;
@@ -254,13 +254,13 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations }));
+        const asked = { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations };
+        return send(res, 200, await releaseView(site, { ...asked, previewSignIn: options.previewSignIn === true }));
       }
-      // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
-      if (rest === '/pending' && method === 'GET') {
+      if (siteWatch.isAsked(method, rest)) {
         const { site } = await resolvedSite(siteId);
-        const force = new URL(req.url ?? '/', 'http://admin.invalid').searchParams.get('force') === '1';
-        return send(res, 200, await pendingChecks.run(site, { registry: await registryOf(env), env, timeoutMs: Math.max(checkTimeoutMs, 60_000), force }));
+        const asked = { registry: () => registryOf(env), env, timeoutMs: checkTimeoutMs };
+        return send(res, 200, await siteWatch.answer(site, req.url ?? '/', asked));
       }
       // Admin redesign C1/C2: one page's stored live/preview text and its original-source link (read-only).
       const pageRead = /^\/pages\/([^/]+)\/(compare|source-link)$/.exec(rest);
