@@ -25,6 +25,7 @@ const BLOCKS = {
   note: { fields: [{ name: 'text', type: 'text', max: null }] },
   invite: { fields: [{ name: 'text', type: 'text' }] },
   explanation: {
+    details: 'title',
     fields: [
       { name: 'title', type: 'heading', level: 3 },
       { name: 'text', type: 'text', max: null },
@@ -98,7 +99,7 @@ test('both bodies go from the preview to live as they are, and a rollback brings
   for (const digest of [a.body, a.full.body]) {
     assert.equal(await html(site, digest), await html(site, digest, 'preview/'));
   }
-  assert.match(await html(site, a.full.body), /<h3 [^>]*>SecretTitle/);
+  assert.match(await html(site, a.full.body), /<details>\n<summary><h3 [^>]*>SecretTitle/);
   assert.match(await html(site, a.body), /Members see why/);
 
   // Only the closed text changes: the public body keeps its bytes, and the page is a changed one.
