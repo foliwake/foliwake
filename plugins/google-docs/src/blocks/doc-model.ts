@@ -4,6 +4,7 @@
 // content that would be lost is an error; layout that carries no text is a warning, as in convert.ts.
 import type { Origin } from 'foliwake/plugin-api';
 
+import { accessMarkProblems } from '../access-mark.js';
 import type { IdSlot } from './ids.js';
 import type { NamedIds } from './named-ids.js';
 import { readSegments } from './doc-segments.js';
@@ -134,6 +135,8 @@ function readParagraphPart(
   if (style === 'TITLE' || style === 'SUBTITLE') {
     const kind = style === 'TITLE' ? 'title' : 'subtitle';
     const text = plainText(paragraph);
+    const segment = { kind: 'text' as const, text, bold: false, italic: false, link: null };
+    for (const { message, fix } of accessMarkProblems([segment])) ctx.issues.error(at(kind), message, fix);
     return text === '' ? null : { kind, text, at: at(kind) };
   }
   const level = typeof style === 'string' ? HEADINGS[style] : undefined;

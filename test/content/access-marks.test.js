@@ -79,20 +79,40 @@ test('a mark on a line that opens no block stops the page: its content would be 
   }
 });
 
-test('code and an escaped marker show a mark as text', async () => {
+/** The page shows each of these as text, `shown.length` marks in all. */
+async function assertShown(shown, readers) {
+  const page = await compiled(shown.join('\n\n'), { readers });
+  assert.deepEqual(found(page), [], JSON.stringify(page.diagnostics));
+  assert.equal(page.body.match(/\{access=club\.read\}/g).length, shown.length);
+}
+
+test('a closed fence, inline code and a backslash show a mark as text', async () => {
   const shown = [
     '```\n:::note {access=club.read}\n```',
+    '~~~~md\n:::note {access=club.read}\n~~~\n~~~~~',
+    '- item\n\n  ```\n  :::note {access=club.read}\n  ```',
+    '> ```\n> :::note {access=club.read}\n> ```',
+    '\\:::note \\{access=club.read}',
+    'Write \\{access=club.read} after the name.',
+    '`:::note {access=club.read}`',
+  ];
+  for (const readers of [READERS, null]) await assertShown(shown, readers);
+  // The right alone is a word as any other, and a heading may have an anchor of that name.
+  const words = await compiled('The right is club.read, and access: for members.\n\n## Read {#read}', {
+    readers: { right: 'read' },
+  });
+  assert.deepEqual(found(words), []);
+});
+
+test('without `readers` a mark is text wherever no opening line is read', async () => {
+  const shown = [
     '    :::note {access=club.read}',
     '`a\n:::note {access=club.read} b`',
     '\\:::note {access=club.read}',
     'Write {access=club.read} after the name.',
-    '`:::note {access=club.read}`',
+    '```\n:::note {access=club.read}',
   ];
-  for (const readers of [READERS, null]) {
-    const page = await compiled(shown.join('\n\n'), { readers });
-    assert.deepEqual(found(page), [], JSON.stringify(page.diagnostics));
-    assert.equal(page.body.match(/\{access=club\.read\}/g).length, shown.length);
-  }
+  await assertShown(shown, null);
 });
 
 test('the right must be the one of the site', async () => {
