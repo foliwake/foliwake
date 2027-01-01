@@ -62,6 +62,8 @@ function listed({ folder, kind, tags = [], trashed = false }) {
 
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
+  // The fixture sites name no redirect table and have no release: the Redirects screen says how to begin.
+  'redirects.list': () => ({ live: null, preview: null, rows: [], total: 0, cursor: null }),
   'media.list': (input) => {
     const items = listed(input);
     return { items, total: items.length, cursor: null };

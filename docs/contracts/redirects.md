@@ -200,7 +200,8 @@ after a restart a continuation computes again and answers from the same position
 if the result differs.
 
 - `redirects.check({ site, channel, limit?, cursor? })` checks the selected inputs against that release's code
-  and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. The paged
+  and pages. It keeps `configured`, `release`, `accepted`, counts and up to 20 examples per category. `tables`
+  lists the inputs that this code names, in order, each with `source`, `path` and `tab` (null for CSV). The paged
   `problems` cover every diagnostic produced, ordered by kind (error, omitted, note), table identity, physical
   row and code, with routine prefix summaries last. Each gives `kind`, `code`, `at`, `column`, `fix` and sometimes
   `related`. Diagnostic messages exclude cell text.

@@ -622,8 +622,11 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.
-- The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
-  a table and to compare redirects before rolling back.
+- The command line lacks redirect controls. The dashboard shows the tables, problems and rows of a site and tries
+  one address at a time, and cannot preview, publish or roll back a table. Its publication dialog and its rollback
+  plan do not mention redirects. Use the [server API](/guide/redirects) for those steps and for lists of addresses.
+- The Redirects screen reads the rows three times when it opens, for the list and two counts. On a table near
+  the limits this can take a while. Its search minds capitals.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the

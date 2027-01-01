@@ -117,6 +117,7 @@ test('access checks include both ends, slash aliases, search and comparisons', a
   await table('/closed/,,410\n/public,/new,\n/another,/new#section,');
   const check = await author.redirects.check(preview);
   assert.equal(check.notes, 1);
+  assert.deepEqual(check.tables, [{ source: 'content', path: 'moves.csv', tab: null }]);
   assert.doesNotMatch(JSON.stringify(check), /closed|private|another|public|\/new/);
   const addresses = ['/public', '/new', '/closed/', '/closed'];
   const batch = await author.redirects.testBatch({ ...preview, addresses });

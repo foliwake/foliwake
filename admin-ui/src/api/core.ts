@@ -5,6 +5,7 @@ import { ApiError, type AdminApi } from './client';
 import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { EngineStatus, RecoveryAnswer } from './recovery-types';
+import type { AddressAnswer, ListQuery, RedirectCheck, RedirectList } from './redirects-types';
 import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
@@ -346,6 +347,15 @@ export class CoreClient {
     const input = { ...query, pages: pages.map((id) => ({ id })), ...(at === null ? {} : { at }) };
     return this.call<StorageGraph>('query', 'sites.storageGraph', input, signal);
   };
+  /** The redirect tables in the source now, against the pages of a release: problems, 100 at a time. */
+  redirectsCheck = (site: string, channel: 'live' | 'preview', cursor?: string) =>
+    this.call<RedirectCheck>('query', 'redirects.check', { site, channel, ...(cursor ? { cursor } : {}) });
+  /** The redirect rows of a release, or what differs from live to the preview. */
+  redirectsList = (site: string, query: ListQuery) =>
+    this.call<RedirectList>('query', 'redirects.list', { site, ...query });
+  /** What addresses answer on a release. A POST, so that no address stands in a URL. */
+  redirectsTry = (site: string, channel: 'live' | 'preview', addresses: string[]) =>
+    this.call<{ answers: AddressAnswer[] }>('mutation', 'redirects.testBatch', { site, channel, addresses });
   /** A page of the site's pictures in path order; a folder includes its subfolders. */
   mediaList = (site: string, query: Media.MediaQuery) =>
     this.call<Media.MediaList>('query', 'media.list', { site, ...query });

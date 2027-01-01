@@ -3,8 +3,9 @@
 Suppose a story moved from `/news/bridge.html` to `/news/new-bridge`. Put the old address and the new page in a
 table in a content source. Authors edit that table in the source. Foliwake keeps a reviewed copy with each release.
 
-The server supports this workflow through its core API. The npm CLI and dashboard do not yet offer the redirect
-controls. If a Worker or reserve serves your site, [include it in the checks](#delivery-setup).
+The server supports this workflow through its core API. The dashboard [shows the tables and rows](#in-the-dashboard)
+and does not publish them yet. The npm CLI does not yet offer the redirect controls. If a Worker or reserve serves
+your site, [include it in the checks](#delivery-setup).
 
 ## Choose the table
 
@@ -118,6 +119,23 @@ Source,Destination,Status
    Check the rows it would bring back. If `redirects.complete` is false, the rows are unavailable. You can
    still compare pages and code. A full rollback also restores that release's pages and code.
 
+## In the dashboard
+
+Open **Redirects** in the rail of a site. The screen reads and changes nothing. Rows are still edited in the table.
+
+- The first lines say how many rows live and the preview have, how many differ, and which tables the site names.
+- **Try an address** takes an old address or a pasted URL. It answers for live and for the preview: the page,
+  the new address with its status, gone, or no answer, and the row or folder rule that gives the answer.
+- **The table in the source** checks the table as it is now against the pages of the preview, or of live
+  when there is no preview. A refused table and every row that is left out are listed with the table, the row,
+  the column and what to do. Notes are folded away. The text of a cell is never shown.
+- **Rows** lists the rows of the preview or of live, or the changes between them: added, replaced and removed.
+  Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
+  100 rows at a time.
+
+Press **Read again** after you edit the table or after a command-line publication. Publish and roll back
+through the API as described below.
+
 ## Check the source and try addresses
 
 `redirects.check` checks the current source against the pages and code of the named channel. For example,
@@ -127,10 +145,11 @@ start with this query.
 { "site": "paper", "channel": "preview", "limit": 50 }
 ```
 
-Read `problems` for each table, row, column and suggested fix. If `skipped` lists any checks, fix the earlier
-errors and try again. For this call and `redirects.list`, repeat the request with the returned `cursor` until
-it is null. Start over if the server reports a stale cursor. Use `channel: "preview"` or `"live"` to list
-one stored table. Add `find: "bridge"` to search either end of a rule.
+The answer names the configured inputs in `tables`. Read `problems` for each table, row, column and suggested
+fix. If `skipped` lists any checks, fix the earlier errors and try again. For this call and `redirects.list`,
+repeat the request with the returned `cursor` until it is null. Start over if the server reports a stale cursor.
+Use `channel: "preview"` or `"live"` to list one stored table. Add `find: "bridge"` to search either end of a
+rule.
 
 `redirects.test` uses a stored release. This query tests a single path.
 
