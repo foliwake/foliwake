@@ -1,5 +1,5 @@
-// A page that names pictures of the media catalog and no files keeps every digest it had before pages could link files
-// (docs/contracts/media-catalog.md §7.1, §7.3): the expected values were made by the engine of that time.
+// The uses, versions and source digests predate file links (docs/contracts/media-catalog.md §7.1, §7.3).
+// The HTML digest is newer. A 10 × 10 picture no longer gets a high priority hint.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -78,6 +78,6 @@ test('the uses, their record, the source digest and the HTML are byte for byte w
     uses: 'sha256:3f1730eec502b5ed99c78ba2f6be5640fb05557d1f7985b7be1fdf4b6d90edb3',
     versions: 'sha256:279dab5229ba4bfb42d74bdfeabad7b778999b4e03d0dd235d9fb3c56d289e10',
     source: 'sha256:53f4702abc4297953777718b95f1c6fc76b9ecbfa544e604d762142fc015fbaf',
-    html: 'sha256:7d61c245d31dd6926ee800ea2158dddc42cbb239446c8e0ade3eb397045d7031',
+    html: 'sha256:ed8255e0159c6fc8665964840ef302aa5f41269dcfac33a78f5bb1d56f4adcd9',
   });
 });

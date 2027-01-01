@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import { comparePrepared } from '../../dist/publish/expected-version.js';
 import { cleanupAll, commitCode, dbIn, editFile, helpPage, live, open, questionsPage, readJson, setup, writeContent } from './helpers.js';
 
 after(cleanupAll);
@@ -14,6 +15,34 @@ const INPUT_A = { docs: { snapshot: 'ss_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seque
 const INPUT_B = { docs: { snapshot: 'ss_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', sequence: 2, revision: 'r2', selected_at: '2026-10-20T11:00:00.000Z' } };
 
 const liveBytes = async (store) => (await store.get('refs/live.json')).body;
+
+function expectDifferentBuild(before, after) {
+  const entry = {
+    page_id: 'guide',
+    body: `sha256:${'0'.repeat(64)}`,
+    source_digest: `sha256:${'1'.repeat(64)}`,
+    metadata: { title: 'Guide', description: null, components: [] },
+    media: [],
+  };
+  const cr = { html_contract: 2, entries: { '/guide': { ...entry, ...before } } };
+  const reviewed = { cr, pendingCode: null, preparedPages: ['guide'] };
+  const prepared = [{ path: '/guide', entry: { ...entry, ...after }, htmlContract: 2 }];
+  assert.throws(() => comparePrepared(prepared, reviewed, { preview: 'sr_1' }), {
+    code: 'PUBLISH_PREVIEW_CHANGED',
+    message: /Its source did not change.*built differently.*Review the preview again/,
+  });
+}
+
+test('a picture loses a width since preview without a source edit', () => {
+  const full = `media/${'a'.repeat(64)}.webp`;
+  const small = `media/${'b'.repeat(64)}.webp`;
+  expectDifferentBuild({ media: [small, full] }, { media: [full] });
+});
+
+test('a different language setting changes a page without pictures or a source edit', () => {
+  const metadata = { title: 'Guide', description: null, components: [] };
+  expectDifferentBuild({ metadata: { ...metadata, lang: 'en' } }, { metadata: { ...metadata, lang: 'fr' } });
+});
 
 test('expect: the reviewed preview publishes only the selected pages; previewVersion() reports the pinned snapshots', async () => {
   const { ws, store, publisher } = await setup();

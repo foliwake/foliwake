@@ -49,18 +49,10 @@ async function run(cacheDir) {
       totals = report.totals;
     },
   );
-  return {
-    ...result,
-    totals,
-    encoded: totals['media.variants.encoded'] ?? 0,
-    cached: totals['media.variants.cached'] ?? 0,
-  };
+  return { ...result, totals, encoded: totals['media.variants.encoded'] ?? 0, cached: totals['media.variants.cached'] ?? 0 };
 }
 
-const entries = async (cacheDir) =>
-  (await readdir(cacheDir, { recursive: true }))
-    .filter((name) => /\.(jpg|png|gif|webp|avif)$/.test(name))
-    .map((name) => path.join(cacheDir, name));
+const entries = async (cacheDir) => (await readdir(cacheDir, { recursive: true })).filter((name) => /\.(jpg|png|gif|webp|avif)$/.test(name)).map((name) => path.join(cacheDir, name));
 
 test('a cached run yields the same descriptions, keys and bytes as an uncached one', async () => {
   const cacheDir = path.join(dir, 'cache-same');
@@ -73,11 +65,7 @@ test('a cached run yields the same descriptions, keys and bytes as an uncached o
     uncached.described.map(({ srcset }) => srcset.map(({ width }) => width)),
     [[480, 900], [480, 960, 1000], [300], [500], [480, 960, 1100]],
   );
-  assert.equal(
-    (await sharp(await readFile(path.join(root, 'anim.gif')), { animated: true }).metadata()).pages,
-    3,
-    'a real animation',
-  );
+  assert.equal((await sharp(await readFile(path.join(root, 'anim.gif')), { animated: true }).metadata()).pages, 3, 'a real animation');
   for (const other of [cold, warm]) {
     assert.deepEqual(other.described, uncached.described);
     assert.deepEqual(other.artifacts, uncached.artifacts);
@@ -95,15 +83,16 @@ test('a cached run yields the same descriptions, keys and bytes as an uncached o
   }
 });
 
-test('cold and warm runs match the recorded variants and their digests', async (t) => {
+test('cold and warm cached runs give exactly the recorded variants and their digests', async (t) => {
   const here = `${process.platform}-${process.arch}`;
   if (MAIN.platform !== here || MAIN.versions !== SHARP_VERSIONS) {
-    t.skip(`reference recorded on ${MAIN.platform} with other library versions`);
+    t.skip(
+      `Reference recorded on ${MAIN.platform} with other library versions. ` +
+        'Re-record with node test/fixtures/media/record-main-variants.mjs .',
+    );
     return;
   }
-  const sources = Object.fromEntries(
-    await Promise.all(IMAGES.map(async (name) => [name, sha256Hex(await readFile(path.join(root, name)))])),
-  );
+  const sources = Object.fromEntries(await Promise.all(IMAGES.map(async (name) => [name, sha256Hex(await readFile(path.join(root, name)))])));
   assert.deepEqual(sources, MAIN.sources, 'the same source images');
   const cacheDir = path.join(dir, 'cache-main');
   const cold = await run(cacheDir);
@@ -161,16 +150,9 @@ test('prune keeps the cache within its budget, least recently used first', async
 });
 
 test('the cache key covers every library version and the encoder settings', async () => {
-  assert.equal(
-    versionsFingerprint({ webp: '1.6.0', aom: '3.15.1', vips: '8.18.7' }),
-    'aom-3.15.1+vips-8.18.7+webp-1.6.0',
-    'sorted by name',
-  );
+  assert.equal(versionsFingerprint({ webp: '1.6.0', aom: '3.15.1', vips: '8.18.7' }), 'aom-3.15.1+vips-8.18.7+webp-1.6.0', 'sorted by name');
   for (const library of ['sharp', 'vips', 'mozjpeg', 'png', 'webp', 'aom', 'heif', 'cgif']) {
-    assert.ok(
-      SHARP_VERSIONS.split('+').some((entry) => entry.startsWith(`${library}-`)),
-      `${library} is fingerprinted`,
-    );
+    assert.ok(SHARP_VERSIONS.split('+').some((entry) => entry.startsWith(`${library}-`)), `${library} is fingerprinted`);
   }
   const cacheDir = path.join(dir, 'cache-keys');
   await run(cacheDir);
@@ -186,8 +168,7 @@ test('the cache key covers every library version and the encoder settings', asyn
     variantKeyOf(source, 1600),
     variantKeyOf({ ...source, digest: '0'.repeat(64) }, 960),
   ];
-  for (const other of changed)
-    assert.ok(!names.has(other) && other !== key, 'a changed codec, setting, width or source misses');
+  for (const other of changed) assert.ok(!names.has(other) && other !== key, 'a changed codec, setting, width or source misses');
 });
 
 const folderBytes = async (cacheDir) => {
@@ -204,11 +185,7 @@ test('every write keeps the folder within the budget, sidecars and temp files in
   const entry = Buffer.alloc(1000, 7);
   const cache = createVariantCache({ dir: cacheDir, maxBytes: 3500 });
   for (let i = 0; i < 10; i++) {
-    await cache.write(
-      `${String(i).padStart(2, '0')}${'a'.repeat(62)}`,
-      '.png',
-      Buffer.concat([entry, Buffer.from([i])]),
-    );
+    await cache.write(`${String(i).padStart(2, '0')}${'a'.repeat(62)}`, '.png', Buffer.concat([entry, Buffer.from([i])]));
     assert.ok((await folderBytes(cacheDir)) <= 3500, `within budget after write ${i}`);
   }
   assert.ok(await cache.read(`09${'a'.repeat(62)}`, '.png'), 'the newest entry is kept');
@@ -219,43 +196,57 @@ test('every write keeps the folder within the budget, sidecars and temp files in
   assert.equal((await entries(cacheDir)).length, 1);
 });
 
-test(
-  'cache failures never fail a render: unreadable entries, an unlistable or unwritable folder',
-  { skip: process.getuid?.() === 0 && 'root ignores file modes' },
-  async () => {
-    const reference = await run(null);
-    const cacheDir = path.join(dir, 'cache-failing');
-    await run(cacheDir);
-    const [unreadable] = await entries(cacheDir);
-    await chmod(unreadable, 0o000);
-    const readFailed = await run(cacheDir);
-    assert.deepEqual(readFailed.artifacts, reference.artifacts);
-    assert.equal(readFailed.totals['media.cache.read-failed'], 1, 'the unreadable entry is a miss');
-    await rm(cacheDir, { recursive: true, force: true });
+test('cache failures never fail a render: unreadable entries, an unlistable or unwritable folder', { skip: process.getuid?.() === 0 && 'root ignores file modes' }, async () => {
+  const reference = await run(null);
+  const cacheDir = path.join(dir, 'cache-failing');
+  await run(cacheDir);
+  const [unreadable] = await entries(cacheDir);
+  await chmod(unreadable, 0o000);
+  const readFailed = await run(cacheDir);
+  assert.deepEqual(readFailed.artifacts, reference.artifacts);
+  assert.equal(readFailed.totals['media.cache.read-failed'], 1, 'the unreadable entry is a miss');
+  await rm(cacheDir, { recursive: true, force: true });
 
-    // Listing fails (no read permission): every write still lands, the trim is skipped.
-    await mkdir(cacheDir, { mode: 0o300 });
-    try {
-      const trimFailed = await run(cacheDir);
-      assert.deepEqual(trimFailed.artifacts, reference.artifacts);
-      assert.equal(trimFailed.encoded, reference.encoded);
-      assert.ok(trimFailed.totals['media.cache.trim-failed'] >= 1, 'the failed trim is counted');
-      // Nothing can be written: the run encodes as without a cache.
-      await chmod(cacheDir, 0o500);
-      const writeFailed = await run(path.join(cacheDir, 'sub'));
-      assert.deepEqual(writeFailed.artifacts, reference.artifacts);
-      assert.ok(writeFailed.totals['media.cache.write-failed'] >= 1);
-    } finally {
-      await chmod(cacheDir, 0o700);
-    }
-  },
-);
+  // Listing fails (no read permission): every write still lands, the trim is skipped.
+  await mkdir(cacheDir, { mode: 0o300 });
+  try {
+    const trimFailed = await run(cacheDir);
+    assert.deepEqual(trimFailed.artifacts, reference.artifacts);
+    assert.equal(trimFailed.encoded, reference.encoded);
+    assert.ok(trimFailed.totals['media.cache.trim-failed'] >= 1, 'the failed trim is counted');
+    // Nothing can be written: the run encodes as without a cache.
+    await chmod(cacheDir, 0o500);
+    const writeFailed = await run(path.join(cacheDir, 'sub'));
+    assert.deepEqual(writeFailed.artifacts, reference.artifacts);
+    assert.ok(writeFailed.totals['media.cache.write-failed'] >= 1);
+  } finally {
+    await chmod(cacheDir, 0o700);
+  }
+});
 
-test('skip consecutive heavier PNGs and compare with the next retained width on both sources', async () => {
-  const raw = { width: 1920, height: 256, channels: 3 };
+async function pattern(width, height) {
+  const raw = { width, height, channels: 3 };
   const pixels = Buffer.alloc(raw.width * raw.height * raw.channels);
   for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 7919) % 251;
-  const bytes = await sharp(pixels, { raw }).png().toBuffer();
+  return sharp(pixels, { raw }).png().toBuffer();
+}
+
+test('keep a heavier width if skipping it would more than quadruple the pixels decoded', async () => {
+  const relativePath = 'wide.png';
+  await writeFile(path.join(root, relativePath), await pattern(1921, 256));
+  const media = createPublishMediaProvider({ contentRoot: root });
+  const image = await media.describe(relativePath);
+  // The 1600 px file drops out. At 960 × 128 the next offer is now just over four times as many pixels.
+  assert.deepEqual(
+    image.srcset.map(({ width }) => width),
+    [480, 960, 1921],
+  );
+  const [small, medium, full] = media.artifacts();
+  assert.ok(small.bytes.length < medium.bytes.length && medium.bytes.length > full.bytes.length);
+});
+
+test('skip consecutive heavier PNGs up to exactly four times the pixels on both sources', async () => {
+  const bytes = await pattern(1920, 256);
   const relativePath = 'pattern.png';
   await writeFile(path.join(root, relativePath), bytes);
   const options = { contentRoot: root, cacheDir: path.join(dir, 'pattern') };

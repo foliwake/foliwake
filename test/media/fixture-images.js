@@ -27,12 +27,7 @@ export async function fixtureImages() {
         .toBuffer(),
     ],
     ['shot.png', await gradient(1000, 300).png().toBuffer()],
-    [
-      'anim.gif',
-      await sharp(frames, { join: { animated: true } })
-        .gif({ delay: [100, 100, 100], loop: 0 })
-        .toBuffer(),
-    ],
+    ['anim.gif', await sharp(frames, { join: { animated: true } }).gif({ delay: [100, 100, 100], loop: 0 }).toBuffer()],
     ['pic.webp', await gradient(500, 200).webp().toBuffer()],
     ['pic.avif', await gradient(1100, 500).avif().toBuffer()],
   ]);

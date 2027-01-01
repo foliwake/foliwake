@@ -36,6 +36,8 @@ in [who may do what](#who-may).
    preview. Live does not change. Pages in a folder on your computer come only when you run `foliwake preview` there.
 3. **Press Open preview** and look at the pages. In the list, the marks **New**, **Changed** and **Moved** show what
    differs from live. Open a page's details to see [both versions side by side](#see-what-differs).
+   After a Foliwake update, the first preview can mark an unedited page **Changed** and tick it for publication
+   if its picture sizes or loading hints differ from live.
 4. **Choose the pages.** All pages that differ from live are ticked. Take the tick off a page that is not ready, or
    press **Select none** and tick the ones you want. The filter **To publish** hides the rest.
 5. **Press Publish N pages…**, read the list and confirm. Only the pages in the list go live.

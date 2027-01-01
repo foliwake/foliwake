@@ -16,10 +16,13 @@ after(cleanupAll);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const RECORDED = JSON.parse(await readFile(path.join(ROOT, 'test/fixtures/media/engine-pages.json'), 'utf8'));
 
-test('engine mode: entries and cache keys match the recorded publication', async (t) => {
+test('engine mode: bodies, entry digests, metadata, media keys and cache keys match the recording', async (t) => {
   const now = await engineScenario(ROOT);
   if (RECORDED.platform !== now.platform || RECORDED.versions !== now.versions) {
-    t.skip(`recorded on ${RECORDED.platform} with other library versions`);
+    t.skip(
+      `Recorded on ${RECORDED.platform} with other library versions. ` +
+        'Re-record with node test/fixtures/media/record-engine-pages.mjs .',
+    );
     return;
   }
   assert.deepEqual(now.keys, RECORDED.keys);
@@ -29,13 +32,8 @@ test('engine mode: entries and cache keys match the recorded publication', async
 test('engine mode: the preview listener serves the stored body byte for byte (no image rewrite)', async () => {
   const helpers = await import('./helpers.js');
   const { ws, store, publisher } = await helpers.setup();
-  const transform = 'width=480,format=auto,quality=80,metadata=none';
-  const url = `https://media.example.net/cdn-cgi/image/${transform}/media/${'a'.repeat(64)}.png`;
-  await helpers.writeContent(
-    ws,
-    'gallery.md',
-    `---\nid: gallery\npath: /gallery\ntitle: Gallery\n---\n\n# Gallery\n\n` + `Text: ${url} 480w. A [link](${url}).\n`,
-  );
+  const url = `https://media.example.net/cdn-cgi/image/width=480,format=auto,quality=80,metadata=none/media/${'a'.repeat(64)}.png`;
+  await helpers.writeContent(ws, 'gallery.md', `---\nid: gallery\npath: /gallery\ntitle: Gallery\n---\n\n# Gallery\n\nText: ${url} 480w. A [link](${url}).\n`);
   const previewed = await publisher.preview({ pages: ['gallery'], requestedBy: 'owner' });
   assert.equal(previewed.state, 'done', JSON.stringify(previewed));
   const ref = await helpers.readJson(store, 'refs/preview.json');
@@ -43,14 +41,7 @@ test('engine mode: the preview listener serves the stored body byte for byte (no
   const cr = await helpers.readJson(store, `preview/content-releases/${sr.content_release}.json`);
   const stored = (await store.get(`preview/blobs/sha256/${cr.entries['/gallery'].body.slice(7)}`)).body;
   assert.match(stored.toString('utf8'), /cdn-cgi\/image/);
-  const server = await startOrigin({
-    store,
-    site: 'test',
-    channel: 'preview',
-    port: 0,
-    defaultBranch: 'main',
-    log() {},
-  });
+  const server = await startOrigin({ store, site: 'test', channel: 'preview', port: 0, defaultBranch: 'main', log() {} });
   try {
     const response = await fetch(`http://localhost:${server.address().port}/gallery.plain.html`);
     assert.equal(response.status, 200);

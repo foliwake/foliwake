@@ -160,8 +160,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   the field kinds `items`, `content` and `link` are refused (`Unknown field type`).
 - Pictures are JPEG, PNG, WebP, GIF or AVIF. SVG and pictures at other addresses are refused.
 - Foliwake keeps the input format. For a smaller file in a different format, convert the picture before uploading.
-- Picture priority depends on position and original dimensions. A layout can put a different picture first on a
-  phone. Check the preview at the screen sizes your readers use.
+- Picture priority follows reading order, even in columns and galleries. A phone layout can put another picture first.
+  Hidden pictures can win, CSS backgrounds are ignored and without sections a picture far down can load early.
+  Check the preview at the screen sizes your readers use.
 - Headers and footers choose priority independently of the page. To keep a large logo from competing with the
   main picture, mark it as decorative if it conveys no information, or use a smaller file below 480 × 180 px.
 - A decorative picture can be marked in Markdown (`![ ](picture.jpg)`) and component YAML only. In a component table of
