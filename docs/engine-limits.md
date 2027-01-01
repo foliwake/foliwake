@@ -103,6 +103,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   are on Code ([#47](https://github.com/foliwake/foliwake/issues/47)). «Needs attention» is on Pages.
 - Pages reads its rows a part at a time (`pages.tree`, `pages.list`, `pages.search`), but the strip, the page
   drawer and the blocked reasons still read the release view, which lists every page of the site.
+- An open Pages screen asks `GET /api/sites/<id>/refs` every 4 seconds while its tab is visible: two reads of the
+  bucket, kept for 2 seconds for all tabs (`src/admin/site-refs.ts`). It is a poll, not a push: on a bucket billed by
+  request, one tab that stays visible all day costs about 43,000 reads, and many tabs of one site at most about 86,000.
+  Only Pages asks; the other screens of a site do not follow by themselves.
 - Pages resolves a selection of folders with `channels.changes` and publishes the resolved pages through the
   dashboard's own publish job (progress, Undo, the reviewed source snapshots); it does not call `channels.publish`
   with `select`.

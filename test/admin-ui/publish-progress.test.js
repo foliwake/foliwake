@@ -315,7 +315,8 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     const help = view.pages.find((pg) => pg.path === '/help');
     assert.ok(help?.selectable, 'the edited page is publishable');
     const generation = (await liveRef()).generation;
-    const body = { pages: [help.pageId], expect: view.expect, useSelected: [] };
+    const { live, ...reviewed } = view.expect;
+    const body = { pages: [help.pageId], expect: reviewed, useSelected: [] };
     const [a, b] = await Promise.all([client.post('/api/sites/p/publish', body), client.post('/api/sites/p/publish', body)]);
     assert.ok([a.status, b.status].every((s) => s === 202 || s === 200), `${a.status} ${a.text} / ${b.status} ${b.text}`);
     const ids = [a.json.job.id, b.json.job.id];
@@ -328,6 +329,13 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     assert.deepEqual(states, ['succeeded:done:complete', 'succeeded:noop:none'], JSON.stringify(jobs.map((j) => ({ state: j.state, result: j.result, delivery: j.delivery, message: j.message }))));
     assert.equal((await liveRef()).generation, generation + 1, 'exactly one new release');
     assert.match(await liveBody('/help'), /Help four/);
+    // One that names the live version the person saw, as the dashboard does, is refused: live is another one now.
+    assert.match(live, /^sr_/);
+    const late = (await client.post('/api/sites/p/publish', { ...body, expect: view.expect })).json.job.id;
+    const ended = async () => (await client.get(`/api/sites/p/operations/${late}`)).json;
+    await waitFor(async () => (await ended()).state !== 'running', 'the late publication ended', 30_000);
+    assert.deepEqual([(await ended()).state, (await ended()).code], ['failed', 'PUBLISH_SUPERSEDED']);
+    assert.equal((await liveRef()).generation, generation + 1);
     // The UI shows the noop as such (the Recent activity line).
     await page.getByTestId('check-now').click();
     assert.deepEqual(errors, []);

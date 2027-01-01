@@ -34,6 +34,7 @@ import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
 import { SourceChecks, pluginsView, registryOf } from './sources.js';
 import { PendingChecks } from './pending.js';
+import { SiteRefs, readRefs } from './site-refs.js';
 import { siteStatus } from './status.js';
 import { projectView, readProject, siteView } from './views.js';
 import { cdnView } from './cdn.js';
@@ -62,7 +63,7 @@ import { limitRequestTimes } from '../shared/request-times.js';
 export const DEFAULT_ADMIN_PORT = 8099;
 const DEFAULT_UI_DIR = fileURLToPath(new URL('../admin-ui/', import.meta.url));
 
-import { type AdminOptions, type AdminServer, runtimeOptionsOf } from './server-options.js';
+import { type AdminOptions, type AdminServer, jobTimeouts, runtimeOptionsOf } from './server-options.js';
 
 export type { AdminOptions, AdminServer };
 
@@ -117,19 +118,15 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const lock = new WriteLock(configFile, { waitMs: Number(env.FOLIWAKE_ADMIN_LOCK_WAIT_MS ?? 5000) || 5000 });
   const sourceChecks = new SourceChecks();
   const pendingChecks = new PendingChecks();
+  const siteRefs = new SiteRefs();
   const writeCtx = { file: configFile, env, create };
   let port = 0;
   let history: AdminHistory | null = null;
 
   const project = async () => readProject(await readProjectSnapshot(configFile), env);
-  const syncTimeoutMs = options.syncTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_SYNC_TIMEOUT_MS) : undefined);
-  const operationTimeoutMs = options.operationTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_OPERATION_TIMEOUT_MS) : undefined);
-  const refreshTimeoutMs = options.refreshTimeoutMs ?? (Number(env.FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS) > 0 ? Number(env.FOLIWAKE_ADMIN_REFRESH_TIMEOUT_MS) : undefined);
   const operations = new Operations({
     env,
-    ...(syncTimeoutMs ? { syncTimeoutMs } : {}),
-    ...(operationTimeoutMs ? { operationTimeoutMs } : {}),
-    ...(refreshTimeoutMs ? { refreshTimeoutMs } : {}),
+    ...jobTimeouts(options, env),
     // The configuration is read again right before a selection (as `foliwake source sync` does).
     currentConfigDigest: async (siteId, sourceId) => {
       try {
@@ -255,6 +252,10 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
         return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations }));
+      }
+      if (rest === '/refs' && method === 'GET') {
+        const read = async () => readRefs((await resolvedSite(siteId)).site, checkTimeoutMs);
+        return send(res, 200, { refs: await siteRefs.of(siteId, read) });
       }
       // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
       if (rest === '/pending' && method === 'GET') {
