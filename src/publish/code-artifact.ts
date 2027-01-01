@@ -22,13 +22,7 @@ import {
   parseSiteConfig,
 } from '@foliwake/release-formats/site-config';
 import { TEMPLATES_FILE, type TemplateRegistry, parseTemplateRegistry } from '@foliwake/release-formats/templates';
-import {
-  type CodeReleaseId,
-  type CodeReleaseRecord,
-  codeFileKey,
-  codeReleaseKey,
-  propertyOf,
-} from './records.js';
+import { type CodeReleaseId, type CodeReleaseRecord, codeFileKey, codeReleaseKey, propertyOf } from './records.js';
 
 // Checked releases that are kept for a while, under the names their callers always had here.
 export {

@@ -376,7 +376,10 @@ test('with the setting off a preview reads nothing for it, and needs no code fro
       const read = site.store.log.slice(mark).filter(([op]) => op === 'get' || op === 'head');
       const ofOldCode = read.filter(([, key]) => key.includes(sr.code_release));
       assert.deepEqual(ofOldCode, []);
-      assert.deepEqual(read.filter(([, key]) => key.endsWith('/site.yaml')), []);
+      assert.deepEqual(
+        read.filter(([, key]) => key.endsWith('/site.yaml')),
+        [],
+      );
       assert.equal(read.length, PREVIEW_READS);
     },
     { code: OFF },

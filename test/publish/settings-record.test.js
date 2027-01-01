@@ -32,6 +32,65 @@ redirects: { from: [{ path: moves.csv }] }
 `;
 const CONFIG = parseSiteConfig(Buffer.from(SOURCE)).config;
 
+// Keep this release as text at its original ID. Rebuilding it with today's source parser would
+// let a stricter shared rule change both sides of the test. No captured YAML is available here.
+const LEVEL_ONE = new URL('../fixtures/site-settings-level-1.json', import.meta.url);
+
+test('the stored level 1 release still decodes to every saved setting', async () => {
+  const store = createMemoryStore();
+  const bytes = await readFile(LEVEL_ONE);
+  const id = 'cd_cb9d89f98c8d00c51911470a508287bdf680352f67beb96b28e16bbf47c6b639';
+  await store.putCreateOnly(codeReleaseKey(id), bytes, 'application/json');
+  assert.deepEqual(await readCodeSiteConfig(store, id), JSON.parse(bytes).site_settings.config);
+});
+
+// These examples keep their original sizes even if a source limit changes.
+function levelOneLimits() {
+  const codes = [
+    'aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch',
+    'co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga',
+    'gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja',
+    'jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv',
+  ];
+  const folders = codes
+    .join(' ')
+    .split(' ')
+    .map((language) => ({
+      folder: `/${language}`,
+      audience: { tag: language, language, script: null },
+    }));
+  assert.equal(folders.length, 100);
+  return {
+    delivery: { csp: 'off', assetPrefix: `/_${'a'.repeat(98)}` },
+    externalLinks: Array.from({ length: 200 }, (_, i) => `/${String(i).padStart(199, 'a')}`),
+    headFields: Array.from({ length: 32 }, (_, i) => `topic_${i}`),
+    head: { siteName: 'a'.repeat(100), image: `styles/${'a'.repeat(189)}.jpg`, themeColor: '#abc' },
+    chrome: { header: `/${'a'.repeat(199)}` },
+    languages: { at: 'start', folders, default: null },
+    sitemap: { target: `/${'a'.repeat(189)}.xml` },
+    redirects: Array.from({ length: 32 }, (_, i) => ({
+      source: 'a'.repeat(40),
+      path: String(i).padStart(512, 'a'),
+      tab: 'a'.repeat(100),
+    })),
+  };
+}
+
+test('level 1 still accepts the original choices and limits independently of source validation', async () => {
+  const store = createMemoryStore();
+  const record = JSON.parse(await readFile(LEVEL_ONE, 'utf8'));
+  const variants = [
+    { authoring: 'blocks-v2', ...levelOneLimits() },
+    { authoring: 'blocks-v3' },
+    { authoring: null, pageImage: null, delivery: { assetPrefix: null, csp: 'off' } },
+  ];
+  for (const variant of variants) {
+    const config = { ...record.site_settings.config, ...variant };
+    const value = { ...record, site_settings: { ...record.site_settings, config } };
+    assert.deepEqual(await readCodeSiteConfig(store, codeReleaseId(value), value), config);
+  }
+});
+
 test('preparation keeps all checked values and produces a stable ID, even with defaults', async (t) => {
   const { ws, init, store, publisher } = await setup();
   t.after(() => publisher.close());
@@ -166,7 +225,10 @@ for (const [name, start] of BOTH) {
     const { store, id } = await storedVariant(t, { ...future, min_reader: 2 });
     const { ask, logged } = await start(t, store);
     assert.equal((await ask('/')).status, 503);
-    assert.ok(logged.some((line) => line.includes(id) && line.includes('site_settings.min_reader')), logged.join('\n'));
+    assert.ok(
+      logged.some((line) => line.includes(id) && line.includes('site_settings.min_reader')),
+      logged.join('\n'),
+    );
   });
 }
 
@@ -174,7 +236,10 @@ test('a broken member at its own ID stops preview, review, compilation and verif
   const { store, id, preview } = await storedVariant(t, null);
   const { ask, logged } = await nodeOrigin(t, store, { channel: 'preview', liveUrl: null });
   assert.equal((await ask('/')).status, 503, logged.join('\n'));
-  assert.ok(logged.some((line) => line.includes('site_settings')), logged.join('\n'));
+  assert.ok(
+    logged.some((line) => line.includes('site_settings')),
+    logged.join('\n'),
+  );
   await assert.rejects(readPreviewRelease(store, preview), /site_settings/);
   const reader = compilationCodeReader(store, (key) => readJson(store, key));
   await assert.rejects(reader.policyOf(id), /site_settings/);

@@ -134,21 +134,26 @@ function redirectsOf(value: unknown) {
   });
 }
 
+// Level 1 may accept more over time, never less. Tighten source checks separately if a shared rule
+// would reject stored values. The fixed level 1 record in settings-record.test.js pins those examples.
+// Writers must raise min_reader for releases that use a value an existing level 1 reader rejects.
 function decode(value: unknown): SiteConfig {
   const record = fields(value, 'record');
   requireField(record.version === 1, 'version');
   requireField(record.min_reader === 1, 'min_reader (supported reader level is 1)');
   const data = fields(record.config, 'config');
   const { authoring, pageImage } = data;
-  const headFields = list(data.headFields, SITE_CONFIG_LIMITS.headFields, 'headFields')
-    .map((name) => checkedText(name, 'headFields', headFieldProblem));
+  const headFields = list(data.headFields, SITE_CONFIG_LIMITS.headFields, 'headFields').map((name) =>
+    checkedText(name, 'headFields', headFieldProblem),
+  );
   requireField(new Set(headFields).size === headFields.length, 'headFields');
   const config: SiteConfig = {
     authoring: authoring === null ? null : choice(authoring, AUTHORING_DIALECTS, 'authoring'),
     pageImage: pageImage === null ? null : choice(pageImage, PAGE_IMAGE_SETTINGS, 'pageImage'),
     delivery: deliveryOf(data.delivery),
-    externalLinks: list(data.externalLinks, SITE_CONFIG_LIMITS.externalLinks, 'externalLinks')
-      .map((glob) => checkedText(glob, 'externalLinks', globProblem)),
+    externalLinks: list(data.externalLinks, SITE_CONFIG_LIMITS.externalLinks, 'externalLinks').map((glob) =>
+      checkedText(glob, 'externalLinks', globProblem),
+    ),
     headFields,
     head: headOf(data.head),
     chrome: chromeOf(data.chrome),

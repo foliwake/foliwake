@@ -250,6 +250,15 @@ known fields and ignore unknown optional fields. They refuse malformed settings,
 and unsupported reader levels. Only an absent `site_settings` selects the legacy reader, which checks and
 parses a listed `site.yaml` or uses defaults if none is listed.
 
+Level 1 readers must keep accepting every stored value they already accept, including on rollback.
+Source checks may get stricter. If a shared check would reject an existing record, keep the old rule
+for stored values and apply the stricter check only to source. The fixed level 1 record in
+`test/publish/settings-record.test.js` exercises shared checks independently of the source parser.
+
+If an existing level 1 reader rejects a new value, the writer must raise `min_reader` for releases
+that use it. This includes new choices, higher limits and wider patterns in known fields. A setting
+that older readers can safely ignore can use a new optional key instead.
+
 The asset directory is `code/cd_example_01/` and contains exactly the files listed, copied byte for byte with relative imports intact. No bundling.
 
 Page-shell configuration, `code/cd_example_01/shell.json` (proposal; owned by this contract):
