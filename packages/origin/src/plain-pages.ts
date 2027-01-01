@@ -14,7 +14,7 @@ import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
 import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
-import { perReaderHeaders, refuseUndeclaredRight, selectVersion } from './reader-access.js';
+import { perReaderHeaders, refuseUndeclaredRight, selectVersion, versionAdded } from './reader-access.js';
 import {
   readChannelRef,
   readCodeRelease,
@@ -59,6 +59,8 @@ const AMBIGUOUS_TEXT =
 interface PlainParts {
   /** The body sent: the public one, or the full one of a page with closed blocks. */
   body: Digest;
+  /** Which version that is; null on a page that has one. */
+  version: 'public' | 'full' | null;
   /** Its validator; null on an answer that depends on the reader, which gets no cache tags either. */
   etag: string | null;
   htmlContract: number;
@@ -72,7 +74,7 @@ interface PlainParts {
 function plainEtag(
   state: HandlerState,
   entry: ContentEntry,
-  { body, htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
+  { body, version, htmlContract, lang, codeRelease }: Omit<PlainParts, 'etag' | 'releaseHeaders' | 'codeHeaders'>,
 ): string {
   // The authored language is part of the validator: it is sent as Content-Language, and a
   // 304 cannot remove a header a cache stored with the earlier 200 (RFC 9111 §4.3.4).
@@ -85,6 +87,8 @@ function plainEtag(
     code_release: codeRelease,
     compose: PLAIN_VERSION,
     env: state.layout.env,
+    // Two versions can have the same bytes: blocks for members and for everybody else that say the same.
+    ...versionAdded({ name: version }),
   };
   return `"p2-${sha256Hex(canonicalBytes(validator))}"`;
 }
@@ -189,7 +193,7 @@ async function servePlain(
   const body = await readPageBody(state, entry, version.body);
   const htmlContract = contentRelease.html_contract;
   const lang = authoredLanguage(entry);
-  const parts = { body: version.body, htmlContract, lang, codeRelease: codeReleaseId };
+  const parts = { body: version.body, version: version.name, htmlContract, lang, codeRelease: codeReleaseId };
   const etag = version.perReader ? null : plainEtag(state, entry, parts);
   const codeHeaders = await codeReleaseHeaders(state, codeReleaseId, codeRelease);
   const pageHeaders = plainHeaders(state, { entry, pagePath }, { ...parts, etag, releaseHeaders, codeHeaders });

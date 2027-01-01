@@ -2,13 +2,15 @@
 // request; without a password it shows the public one only. The comparison has both texts and the right.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { compareStoredPage } from '../../dist/admin/compare.js';
 import { createBranchManager } from '../../dist/branches/index.js';
 import { blobKey } from '../../dist/publish/records.js';
 import { GOLD, preparedCode, siteYaml } from './closed-pages.js';
-import { NEXT, SECRETS, clubSite, entryOf, preview, reviewed, write } from './club-site.js';
+import { NEXT, SECRETS, clubSite, entryOf, preview, previewEntry, reviewed, write } from './club-site.js';
 import { nodeOrigin } from './delivery-origins.js';
 import { cleanupAll, dbIn, git } from './helpers.js';
 import { done } from './settings-listener.js';
@@ -61,6 +63,46 @@ test('each version has a validator of its own, and one never confirms the other'
     const crossed = await ask(addressOf.public, { headers: { ...author, 'If-None-Match': etags.full } });
     assert.equal(crossed.status, 200);
     assert.ok(!isFull(crossed));
+  }
+});
+
+/** A quiz page whose two versions say the same: one block for the members and one for everybody else, with one text. */
+const SAME_TWICE = `---
+id: quiz
+path: /quiz
+title: Camera quiz
+authoring: blocks-v3
+---
+
+# Camera quiz
+
+:::note {access=club.read}
+
+One text for all.
+
+:::
+
+:::note {access=!club.read}
+
+One text for all.
+
+:::
+`;
+
+test('versions with the same bytes have validators of their own too', async (t) => {
+  const site = await clubSite(t);
+  await writeFile(path.join(site.ws, 'content', 'quiz.md'), SAME_TWICE);
+  await preview(site);
+  const { body, full } = await previewEntry(site);
+  assert.equal(full.body, body);
+  const { ask } = await previewOrigin(t, site);
+  for (const address of ADDRESSES) {
+    const [whole, guest] = [address, `${address}?version=public`];
+    const etagOf = async (at) => (await ask(at, { headers: author })).headers.get('etag');
+    const etag = await etagOf(whole);
+    assert.notEqual(await etagOf(guest), etag, address);
+    const conditional = { headers: { ...author, 'If-None-Match': etag } };
+    assert.deepEqual([(await ask(whole, conditional)).status, (await ask(guest, conditional)).status], [304, 200]);
   }
 });
 

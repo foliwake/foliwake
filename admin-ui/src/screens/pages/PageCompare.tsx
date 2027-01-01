@@ -61,9 +61,16 @@ function bodyDiff(live: CompareBody | null | undefined, preview: CompareBody | n
   return { text: lineDiff(live.text, preview.text), sections };
 }
 
+/** Whether the whole texts are here: of a shortened one only the beginning is, and it says nothing of the rest. */
+const hasWholeTexts = ({ truncated, full }: CompareSide): boolean => !truncated && !full?.truncated;
+
 /** The two sides say the same in every version, and the same readers get them. */
-const sameTexts = (live: CompareSide, preview: CompareSide): boolean =>
-  live.text === preview.text && live.full?.text === preview.full?.text && live.full?.right === preview.full?.right;
+function sameTexts(live: CompareSide, preview: CompareSide): boolean {
+  if (!hasWholeTexts(live) || !hasWholeTexts(preview)) return false;
+  return (
+    live.text === preview.text && live.full?.text === preview.full?.text && live.full?.right === preview.full?.right
+  );
+}
 
 /** Another right over the same text changes who reads it: said in words, since no line has a mark. */
 function RightChange({ live, preview }: { live: CompareSide | null; preview: CompareSide | null }) {
