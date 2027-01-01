@@ -13,9 +13,10 @@
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import sharp from 'sharp';
 
-import { REPO, commitCode, dbIn, editFile, makeWorkspace, open } from '../publish/helpers.js';
+import { REPO, commitCode, dbIn, editFile, git, makeWorkspace, open, readJson } from '../publish/helpers.js';
 
 export const SITE = 'hist';
 export const LIVE_HOST = 'hist.example.test';
@@ -86,7 +87,7 @@ function ok(result, what) {
  * Builds the fixture on `store`. Returns the workspace, publisher (open; close
  * it), the release IDs, the code releases and the image bytes.
  */
-export async function buildHistoryFixture(store, { publisherOptions = {} } = {}) {
+export async function buildHistoryFixture(store, { publisherOptions = {}, settings } = {}) {
   const ws = await makeWorkspace({ content: false });
   await mkdir(path.join(ws, 'content', 'images'), { recursive: true });
   const road = await readFile(path.join(REPO, 'content/images/road.jpg'));
@@ -94,6 +95,10 @@ export async function buildHistoryFixture(store, { publisherOptions = {} } = {})
   const newImage = await sharp(road).negate().jpeg().toBuffer(); // different pixels → different media
   await writeFile(path.join(ws, 'content/images/old.jpg'), oldImage);
   await writeFile(path.join(ws, 'content/images/new.jpg'), newImage);
+  if (settings) {
+    await writeFile(path.join(ws, 'site.yaml'), settings);
+    git(ws, 'add', 'site.yaml');
+  }
   await setFrontend(ws, 'X');
   const clock = settableClock(TIMES.init);
   const publisher = await open(ws, store, { site: SITE, now: clock.now, ...publisherOptions });
@@ -126,4 +131,21 @@ export async function buildHistoryFixture(store, { publisherOptions = {} } = {})
   clock.set(TIMES.RB);
   releases.RB = ok(await publisher.rollback({ to: releases.R2, requestedBy: 'owner' }), 'rollback').siteRelease;
   return { ws, publisher, clock, releases, codeX, codeY: prepared.codeRelease, dbPath: dbIn(ws), oldImage, newImage, editFile, copyFile };
+}
+
+/** Give a retained release a variant code record under its own ID, so the file checks still run. */
+export async function codeVariant(memory, transforms, release, change) {
+  const siteKey = `site-releases/${release}.json`;
+  const sr = await readJson(memory, siteKey);
+  const record = await readJson(memory, `code-releases/${sr.code_release}.json`);
+  change(record);
+  const id = codeReleaseId(record);
+  const bytes = (data) => Buffer.from(JSON.stringify(data));
+  await memory.putCreateOnly(`code-releases/${id}.json`, bytes(record));
+  for (const file of Object.keys(record.files)) {
+    const source = await memory.get(`code/${sr.code_release}/${file}`);
+    if (source.status === 'ok') await memory.putCreateOnly(`code/${id}/${file}`, source.body);
+  }
+  transforms.set(siteKey, () => bytes({ ...sr, code_release: id }));
+  return id;
 }

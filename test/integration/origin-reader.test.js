@@ -1,6 +1,6 @@
 // The origin server reads through the package's raw reader. Per row of the
-// reader matrix ("Origin server"), the new listeners answer
-// exactly what the old ones did — HTTP status, headers, body and the store GETs per request — across
+// reader matrix ("Origin server"), compare the listeners except for the deliberate changes below.
+// Check HTTP status, headers, body and the store GETs per request across
 // two consecutive rounds on one listener (handler caches carry over), with missing, malformed,
 // falsy and failing objects, on the live and the preview channel (branch hosts included).
 //
@@ -65,8 +65,16 @@ before(async () => {
   // readable branch-domain host.
   const branches = await createBranchManager({ store: memory, dbPath: fx.dbPath, defaultBranch: 'main' });
   try {
-    for (const [n, codeRelease] of [[1, codeZ], [2, fx.codeX]]) {
-      const selected = await branches.select({ branch: 'feature', codeRelease, sourceRevision: `git:${String(n).repeat(40)}`, requestedBy: 'fixture' });
+    for (const [n, codeRelease] of [
+      [1, codeZ],
+      [2, fx.codeX],
+    ]) {
+      const selected = await branches.select({
+        branch: 'feature',
+        codeRelease,
+        sourceRevision: `git:${String(n).repeat(40)}`,
+        requestedBy: 'fixture',
+      });
       assert.equal(selected.state, 'done', JSON.stringify(selected));
     }
   } finally {
@@ -107,11 +115,17 @@ before(async () => {
     hostRecord: branchHostKey('feature'),
     siteJson: 'site.json',
   };
-  assert.ok(k.media && k.pmedia && codeFile && phome.markdown, 'the fixture has media, a code file and preview Markdown');
+  assert.ok(
+    k.media && k.pmedia && codeFile && phome.markdown,
+    'the fixture has media, a code file and preview Markdown',
+  );
   // Media keys are shared by both channels since the no-copy change (contract §2): the old engine looked for
   // `preview/media/…` and so differs on the "preview media" rows by design.
   assert.ok(k.pmedia.startsWith('media/'), k.pmedia);
-  assert.ok(newest.parent && (await memory.get(k.hostRecord)).status === 'ok', 'the branch has two selections and a readable host');
+  assert.ok(
+    newest.parent && (await memory.get(k.hostRecord)).status === 'ok',
+    'the branch has two selections and a readable host',
+  );
 });
 after(async () => {
   fx?.publisher.close();
@@ -132,7 +146,8 @@ function faultyStore(faults, StoreErrorClass, base = memory) {
         if (fault?.throw) throw new StoreErrorClass(fault.throw, `injected ${fault.throw}`);
         if (fault?.throwPlain) throw new TypeError(fault.throwPlain);
         // A text fault answers with those bytes whether or not the fixture holds the key.
-        if (typeof fault?.text === 'string') return { status: 'ok', body: Buffer.from(fault.text), token: '"fault"', contentType: 'application/json' };
+        if (typeof fault?.text === 'string')
+          return { status: 'ok', body: Buffer.from(fault.text), token: '"fault"', contentType: 'application/json' };
         const got = await base.get(key);
         if (got.status !== 'ok' || fault === undefined) return got;
         if (fault === 'tamper') return { ...got, body: Buffer.concat([got.body, Buffer.from(' tampered')]) };
@@ -144,17 +159,29 @@ function faultyStore(faults, StoreErrorClass, base = memory) {
 
 function request(port, host, pathName, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: pathName, method: 'GET', headers: { host, ...headers } }, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
-    });
+    const req = http.request(
+      { host: '127.0.0.1', port, path: pathName, method: 'GET', headers: { host, ...headers } },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      },
+    );
     req.on('error', reject);
     req.end();
   });
 }
 
-const HEADERS = ['content-type', 'cache-control', 'cdn-cache-control', 'etag', 'x-foliwake-site', 'x-robots-tag', 'retry-after', 'content-length'];
+const HEADERS = [
+  'content-type',
+  'cache-control',
+  'cdn-cache-control',
+  'etag',
+  'x-foliwake-site',
+  'x-robots-tag',
+  'retry-after',
+  'content-length',
+];
 
 /** What a response says: status, the headers above, and the body (text for short text bodies, else a hash). */
 function view(res) {
@@ -174,9 +201,19 @@ function view(res) {
 async function run(mod, StoreErrorClass, faults, base = memory) {
   const { store, reads } = faultyStore(faults, StoreErrorClass, base);
   const logs = [];
-  const site = { id: SITE, store, liveHosts: [LIVE_HOST], previewBaseHost: PREVIEW_BASE, branchHostDomain: BRANCH_DOMAIN };
+  const site = {
+    id: SITE,
+    store,
+    liveHosts: [LIVE_HOST],
+    previewBaseHost: PREVIEW_BASE,
+    branchHostDomain: BRANCH_DOMAIN,
+  };
   const live = mod.createSitesOrigin({ channel: 'live', sites: [site], log: (line) => logs.push(line) });
-  const preview = mod.createSitesOrigin({ channel: 'preview', sites: [{ ...site, authToken: TOKEN }], log: (line) => logs.push(line) });
+  const preview = mod.createSitesOrigin({
+    channel: 'preview',
+    sites: [{ ...site, authToken: TOKEN }],
+    log: (line) => logs.push(line),
+  });
   await Promise.all([live, preview].map((s) => new Promise((resolve) => s.listen(0, '127.0.0.1', resolve))));
   const results = [];
   const step = async (name, server, host, pathName, headers) => {
@@ -199,7 +236,13 @@ async function run(mod, StoreErrorClass, faults, base = memory) {
       await step(`preview media #${round}`, preview, PREVIEW_BASE, `/${k.pmedia}`, AUTH);
       await step(`preview code #${round}`, preview, PREVIEW_BASE, `/${k.codeFile}`, AUTH);
       await step(`preview branch host #${round}`, preview, `${FEATURE}.${PREVIEW_BASE}`, '/', AUTH);
-      await step(`preview branch code #${round}`, preview, `${FEATURE}.${PREVIEW_BASE}`, `/code/${codeZ}/styles/styles.css`, AUTH);
+      await step(
+        `preview branch code #${round}`,
+        preview,
+        `${FEATURE}.${PREVIEW_BASE}`,
+        `/code/${codeZ}/styles/styles.css`,
+        AUTH,
+      );
       await step(`preview branch domain host #${round}`, preview, `feature--${SITE}.${BRANCH_DOMAIN}`, '/', AUTH);
     }
   } finally {
@@ -209,11 +252,20 @@ async function run(mod, StoreErrorClass, faults, base = memory) {
     }
   }
   // Log lines without stack frames (their files and line numbers differ between builds by nature).
-  return { results, logs: logs.map((line) => line.split('\n').filter((l) => !/^\s+at /.test(l)).join('\n')) };
+  return {
+    results,
+    logs: logs.map((line) =>
+      line
+        .split('\n')
+        .filter((l) => !/^\s+at /.test(l))
+        .join('\n'),
+    ),
+  };
 }
 
 const text = (value) => ({ text: typeof value === 'string' ? value : JSON.stringify(value) });
-const refTo = (siteRelease) => text({ schema: 'site-ref/1', site: SITE, channel: 'live', generation: 99, site_release: siteRelease });
+const refTo = (siteRelease) =>
+  text({ schema: 'site-ref/1', site: SITE, channel: 'live', generation: 99, site_release: siteRelease });
 
 // Scenarios per matrix row of the origin server.
 const SCENARIOS = (k = keysOfFixture()) => ({
@@ -242,7 +294,9 @@ const SCENARIOS = (k = keysOfFixture()) => ({
   'head release: store unavailable': { [k.head]: { throw: 'unavailable' } },
   'parent release missing (chain walk)': { [k.parent]: 'missing' },
   'parent release not JSON (chain walk)': { [k.parent]: text('{') },
-  'parent release with a falsy parent id': { [k.parent]: text({ site: SITE, parent: '', content_release: 'cr_x', code_release: 'cd_x' }) },
+  'parent release with a falsy parent id': {
+    [k.parent]: text({ site: SITE, parent: '', content_release: 'cr_x', code_release: 'cd_x' }),
+  },
   // Content and code releases, shell, body, assets.
   'content release missing': { [k.cr]: 'missing' },
   'content release not JSON': { [k.cr]: text('{"entries":') },
@@ -346,13 +400,24 @@ async function legacyLayout() {
   return { store, keys: { ...k, phead, pcr, pmedia: `preview/${k.pmedia}` } };
 }
 
+const DAMAGED_CODE = ['code release a JSON number', 'code release {}'];
+
 describe('origin server through the raw reader: expected behaviour per matrix row', () => {
   const runNew = (name) => run(current, CurrentStoreError, SCENARIOS()[name]);
   const at = ({ results }, name) => results.find((r) => r.name === name);
 
   test('healthy: pages, Markdown and assets answer 200; records are read once, the ref on every request', async () => {
     const out = await runNew('healthy');
-    for (const name of ['live /', 'live /about', 'live media', 'live code', 'preview /', 'preview /index.md', 'preview media', 'preview code']) {
+    for (const name of [
+      'live /',
+      'live /about',
+      'live media',
+      'live code',
+      'preview /',
+      'preview /index.md',
+      'preview media',
+      'preview code',
+    ]) {
       assert.equal(at(out, `${name} #1`).res.status, 200, name);
       assert.equal(at(out, `${name} #2`).res.status, 200, name);
     }
@@ -361,7 +426,13 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
     assert.equal(at(out, 'live / #1').reads.filter((key) => key === k.ref).length, 1);
   });
 
-  for (const name of ['live ref missing', 'live ref JSON null', 'live ref JSON false', 'live ref JSON 0', 'live ref JSON empty string']) {
+  for (const name of [
+    'live ref missing',
+    'live ref JSON null',
+    'live ref JSON false',
+    'live ref JSON 0',
+    'live ref JSON empty string',
+  ]) {
     test(`${name}: treated as no ref — 404 "not published yet", nothing else read`, async () => {
       const out = await runNew(name);
       for (const round of [1, 2]) {
@@ -381,8 +452,15 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
     });
   }
 
-  for (const name of ['live ref not JSON', 'preview ref not JSON', 'head release not JSON', 'content release not JSON', 'code release not JSON']) {
-    test(`${name}: 503 on every request, re-read each time (missing and invalid records are never cached)`, async () => {
+  for (const name of [
+    'live ref not JSON',
+    'preview ref not JSON',
+    'head release not JSON',
+    'content release not JSON',
+    'code release not JSON',
+    ...DAMAGED_CODE,
+  ]) {
+    test(`${name}: 503 on every request and a fresh read each time`, async () => {
       const out = await runNew(name);
       const page = name.startsWith('preview') ? 'preview /' : 'live /';
       for (const round of [1, 2]) assert.equal(at(out, `${page} #${round}`).res.status, 503, `${page} #${round}`);
@@ -391,16 +469,17 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
     });
   }
 
-  test('a record that parses (JSON null) is cached: the head release is read once, every page then fails the same way', async () => {
+  test('a null head release is cached and both requests fail the same way', async () => {
     const out = await runNew('head release JSON null');
     assert.equal(at(out, 'live / #1').res.status, 500);
     assert.equal(at(out, 'live / #2').res.status, 500);
     assert.ok(!at(out, 'live / #2').reads.includes(k.head), 'the parsed null is served from the cache');
   });
 
-  test('branch: the label host and the branch-domain host serve the branch; selections are read once, its ref on every request', async () => {
+  test('both branch hosts read selections once and the branch ref on every request', async () => {
     const out = await runNew('healthy');
-    for (const name of ['preview branch host', 'preview branch code', 'preview branch domain host']) assert.equal(at(out, `${name} #1`).res.status, 200, name);
+    for (const name of ['preview branch host', 'preview branch code', 'preview branch domain host'])
+      assert.equal(at(out, `${name} #1`).res.status, 200, name);
     const first = [...at(out, 'preview branch host #1').reads, ...at(out, 'preview branch code #1').reads];
     assert.ok(first.includes(k.selection) && first.includes(k.olderSelection), first.join());
     const second = [...at(out, 'preview branch host #2').reads, ...at(out, 'preview branch code #2').reads];
@@ -409,7 +488,8 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
 
   test('the branch-only code file is eligible only through the older selection', async () => {
     const out = await runNew('older selection missing');
-    for (const round of [1, 2]) assert.notEqual(at(out, `preview branch code #${round}`).res.status, 200, `round ${round}`);
+    for (const round of [1, 2])
+      assert.notEqual(at(out, `preview branch code #${round}`).res.status, 200, `round ${round}`);
     assert.equal(at(out, 'preview code #1').res.status, 200, 'live code is unaffected');
   });
 
@@ -445,11 +525,8 @@ describe('origin server through the raw reader: expected behaviour per matrix ro
   });
 });
 
-// Rows the no-copy change (contract §2) alters by design: preview media are listed and stored at their shared
-// key, which the old origin never looks for on preview (it reads `preview/media/…`). Everything else is equal.
-// The old engine reads preview media under `preview/media/…`. On the layout it wrote (legacyLayout) old and new
-// must agree on every row; on the shared layout they differ only on the "preview media" rows, whose new answers
-// are the "preview media" test above.
+// Preview media on the shared layout differ by design. The old origin looks under `preview/media/…`.
+// The "preview media" test above checks those rows separately.
 const isChangedRow = (result) => /^preview media #/.test(result.name);
 const mentionsPreviewMedia = (line) => line.includes(k.pmedia.slice('media/'.length));
 
@@ -463,28 +540,47 @@ async function oldEngine() {
   return { origin, StoreError: errors.StoreError };
 }
 
-describe('origin server: old and new are identical per matrix row (HTTP, logs and GETs per request)', { skip: oldSkip }, () => {
-  test('every scenario on the layout the old engine wrote: everything equal', async () => {
+// Changed by design on both layouts. A code record with the wrong hash now fails before caching,
+// just like invalid JSON. Compare every response and GET against that failure, adjusting only its log message.
+async function expectedOrigin(old, name, faults, store) {
+  const before = await run(old.origin, old.StoreError, faults, store);
+  if (!DAMAGED_CODE.includes(name)) return before;
+  const invalid = await run(old.origin, old.StoreError, SCENARIOS()['code release not JSON'], store);
+  const reason = `${k.cd}: the record does not hash to its ID (including site_settings)`;
+  const logs = invalid.logs.map((line) => line.replace(`record ${k.cd} is not valid JSON`, reason));
+  assert.ok(
+    logs.some((line) => line.includes(reason)),
+    name,
+  );
+  const results = invalid.results.map((row, index) => (row.reads.includes(k.cd) ? row : before.results[index]));
+  return { results, logs };
+}
+
+describe('origin server: compare HTTP, logs and GETs per request', { skip: oldSkip }, () => {
+  test('every scenario on the layout the old engine wrote, including damaged code', async () => {
     const old = await oldEngine();
     const legacy = await legacyLayout();
     for (const [name, faults] of Object.entries(SCENARIOS(legacy.keys))) {
-      const before = await run(old.origin, old.StoreError, faults, legacy.store);
+      const before = await expectedOrigin(old, name, faults, legacy.store);
       const after = await run(current, CurrentStoreError, faults, legacy.store);
       assert.deepEqual(after, before, name);
     }
   });
 
-  test('every scenario on the shared layout: equal except the preview media rows', async () => {
+  test('every scenario on the shared layout, accounting for damaged code and preview media', async () => {
     const old = await oldEngine();
+    const sharedMedia = [];
     for (const [name, faults] of Object.entries(SCENARIOS())) {
-      const before = await run(old.origin, old.StoreError, faults);
+      const before = await expectedOrigin(old, name, faults);
       const after = await run(current, CurrentStoreError, faults);
       assert.deepEqual(unchangedPart(after), unchangedPart(before), name);
       for (const round of [1, 2]) {
         const row = (out) => out.results.find((r) => r.name === `preview media #${round}`);
         const label = `${name}, round ${round}: the old origin does not find shared preview media`;
-        if (row(after).res.status === 200) assert.notEqual(row(before).res.status, 200, label);
+        if (row(after).res.status === 200) sharedMedia.push({ label, status: row(before).res.status });
       }
     }
+    // Check the old media layout after comparing all other rows, even with a newer reference build.
+    for (const { label, status } of sharedMedia) assert.notEqual(status, 200, label);
   });
 });

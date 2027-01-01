@@ -1,9 +1,9 @@
 // Every store read of the origin for release records, refs and bodies: the raw reader does one GET per
 // call and has no cache of its own; the policy here stays this origin's.
 //
-// Release records, refs and code files the origin reads are trusted, as before (see TrustedRecords in
-// src/publish/records.ts): JSON-parsed here, never re-validated field by field. IDs are not validated
-// here either: whatever a ref or record holds becomes the key.
+// Code release records are checked against their IDs before caching. Other records remain trusted.
+import type { SiteConfig } from '@foliwake/release-formats/site-config';
+import { verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import { type Digest, digestBytes, hexOf } from '@foliwake/versioned-repository/canonical';
 import {
   type Channel,
@@ -48,6 +48,8 @@ export interface ReadState {
   reader: ReturnType<typeof createRawReader>;
   /** Store key -> parsed immutable record, counted by the memory it holds. */
   records: BoundedMap<unknown>;
+  /** A decoded configuration lives only as long as its immutable code record. */
+  siteConfigs: WeakMap<object, { id: string; settings: SiteConfig | null }>;
   /** Digest -> bytes. */
   bodies: BoundedMap<Buffer>;
   /**
@@ -127,9 +129,22 @@ export async function readContentRelease(state: ReadState, id: string) {
   return trustRecord('content-release', record);
 }
 
+export function checkedSettings(state: ReadState, id: string, value: unknown): SiteConfig | null {
+  const known = value && typeof value === 'object' ? state.siteConfigs.get(value) : undefined;
+  if (known?.id === id) return known.settings;
+  const invalid = (reason: string) => new Unavailable(`code-releases/${id}.json: ${reason}`);
+  const { record, settings } = verifiedCodeSettings(id, value, invalid);
+  state.siteConfigs.set(record, { id, settings });
+  return settings;
+}
+
 export async function readCodeRelease(state: ReadState, id: string) {
   const key = `code-releases/${id}.json`;
-  const record = await readRecord(state, key, () => state.reader.readCodeReleaseRecord(id as CodeReleaseId));
+  const record = await readRecord(state, key, async () => {
+    const result = await state.reader.readCodeReleaseRecord(id as CodeReleaseId);
+    if (result.status === 'ok') checkedSettings(state, id, result.value);
+    return result;
+  });
   return trustRecord('code-release', record);
 }
 

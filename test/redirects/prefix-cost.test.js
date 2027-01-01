@@ -1,4 +1,5 @@
 import '../isolate-ledger.js';
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
@@ -59,7 +60,9 @@ function table(size) {
 async function fixture(size) {
   const raw = createMemoryStore();
   const site = 'sr_' + 'a'.repeat(32);
-  const code = 'cd_' + 'b'.repeat(64);
+  const access = Buffer.from('version: 1\nallow: ["/**"]\n');
+  const record = { schema: 'code-release/1', files: { 'access.yaml': digestBytes(access) }, shell: 'shell.json' };
+  const code = codeReleaseId(record);
   const cr = 'cr_' + 'c'.repeat(64);
   const build = table(size);
   const { redirects } = await storeRedirects(raw, '', build);
@@ -70,9 +73,8 @@ async function fixture(size) {
   await raw.putCreateOnly('content-releases/' + cr + '.json', content());
   await put('refs/live.json', { site_release: site, generation: 1 });
   await put('site-releases/' + site + '.json', { code_release: code, content_release: cr, redirects });
-  const access = Buffer.from('version: 1\nallow: ["/**"]\n');
   await raw.putCreateOnly('code/' + code + '/access.yaml', access);
-  await put('code-releases/' + code + '.json', { files: { 'access.yaml': digestBytes(access) }, shell: 'shell.json' });
+  await put('code-releases/' + code + '.json', record);
   await put('code/' + code + '/shell.json', {});
   raw.log.length = 0;
   return { raw, bytes, root: redirectKey(redirects.digest) };

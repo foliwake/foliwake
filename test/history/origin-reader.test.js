@@ -19,7 +19,7 @@ import * as current from '../../dist/history/origin.js';
 import { StoreError as CurrentStoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll } from '../publish/helpers.js';
-import { LIVE_HOST, SITE, buildHistoryFixture } from './fixture.js';
+import { LIVE_HOST, SITE, buildHistoryFixture, codeVariant } from './fixture.js';
 
 const OLD = process.env.FOLIWAKE_OLD_ENGINE ? path.resolve(process.env.FOLIWAKE_OLD_ENGINE) : null;
 const oldSkip = !OLD
@@ -58,11 +58,20 @@ before(async () => {
   };
   // A code release whose shell digest matches replacement shell bytes (the digest check passes, the
   // parse or shape check then decides), and one that declares no digest for its shell.
-  const withShell = (text) => ({ ...cd, files: { ...cd.files, [cd.shell]: `sha256:${createHash('sha256').update(text).digest('hex')}` } });
-  const noShellDigest = { ...cd, files: Object.fromEntries(Object.entries(cd.files).filter(([file]) => file !== cd.shell)) };
-  keys.cdShellNotJson = JSON.stringify(withShell('not json'));
-  keys.cdShellNumber = JSON.stringify(withShell('42'));
-  keys.cdNoShellDigest = JSON.stringify(noShellDigest);
+  async function shellFault(text) {
+    const replacements = new Map();
+    const id = await codeVariant(memory, replacements, keys.release, (record) => {
+      if (text === null) delete record.files[cd.shell];
+      else record.files[cd.shell] = `sha256:${createHash('sha256').update(text).digest('hex')}`;
+    });
+    const siteKey = `site-releases/${keys.release}.json`;
+    const faults = { [siteKey]: { text: replacements.get(siteKey)().toString() } };
+    if (text !== null) faults[`code/${id}/${cd.shell}`] = { text };
+    return faults;
+  }
+  keys.cdShellNotJson = await shellFault('not json');
+  keys.cdShellNumber = await shellFault('42');
+  keys.cdNoShellDigest = await shellFault(null);
   assert.ok(keys.media && keys.codeFile, 'the fixture page has media and a non-shell code file');
 });
 after(async () => {
@@ -228,9 +237,9 @@ const SCENARIOS = () => ({
   'code release: non-StoreError': f({ [keys.cd]: { throwPlain: 'socket gone' } }),
   'page shell missing': f({ [keys.shell]: 'missing' }),
   'page shell tampered (digest)': f({ [keys.shell]: 'tamper' }),
-  'page shell with a matching digest but not JSON': f({ [keys.cd]: { text: keys.cdShellNotJson }, [keys.shell]: { text: 'not json' } }),
-  'page shell with a matching digest but a JSON number': f({ [keys.cd]: { text: keys.cdShellNumber }, [keys.shell]: { text: '42' } }),
-  'code release declares no digest for its shell': f({ [keys.cd]: { text: keys.cdNoShellDigest } }),
+  'page shell with a matching digest but not JSON': f(keys.cdShellNotJson),
+  'page shell with a matching digest but a JSON number': f(keys.cdShellNumber),
+  'code release declares no digest for its shell': f(keys.cdNoShellDigest),
   'page body missing': f({ [keys.body]: 'missing' }),
   'page body tampered (digest)': f({ [keys.body]: 'tamper' }),
   'page body: store ambiguous': f({ [keys.body]: { throw: 'ambiguous' } }),

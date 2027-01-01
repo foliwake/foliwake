@@ -57,7 +57,13 @@ sitemap: true
 | `sitemap` | none | `true`: a [sitemap](/guide/sitemap) of the pages that anybody may read, at `/sitemap.xml`. `target` names another path: it ends in `.xml`, is lower case, has at most 194 characters and is outside the reserved prefixes. It needs the site's `liveUrl`. |
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
-Any other key refuses the code release.
+The site check and code preparation reject unknown keys in the source file. Preparation saves the checked
+settings and their defaults in the private code release record. Delivery checks the record and uses those
+settings. It ignores unfamiliar optional fields and refuses damaged records or unsupported reader levels.
+Only older releases without saved settings still need the captured `site.yaml` for delivery.
+
+The first preparation with saved settings changes the code release ID once, even for a site without this file.
+Preparing the same inputs again gives the same ID. Existing releases keep their IDs.
 
 ### `languages` {#languages}
 
@@ -231,9 +237,8 @@ for live and the author's view, the branch's code for its preview; `foliwake dev
 changing the list needs a code release, never a republish. Embedded bodies (`.plain.html`) have no `<head>`: an app reads the fields
 from a query index instead.
 
-Every delivery service that serves the site must know the key before a code release uses it: an older engine
-refuses the code release, and an older [Worker origin](/guide/deploy-cloudflare-worker) answers `503` for the
-site's pages, since it reads `site.yaml` too. Update the engine and the Worker first.
+Update every server and [Worker origin](/guide/deploy-cloudflare-worker) before using new head settings.
+Versions that still parse the source can return `503` on every live page for a key they do not recognize.
 
 ### `head`: icons and link previews
 
@@ -254,9 +259,6 @@ The tags follow the canonical link. Without these keys and page images, pages ar
 `/favicon.ico` on live and the preview host answers `302` to the site's icon in the selected code release: a PNG
 `icon`, else `appleTouchIcon`, else the SVG `icon`. A site without an icon answers `404` there, as before.
 
-Every delivery service that serves the site must know the keys before a code release uses them, as for
-`head.fields`: an older engine refuses the code release, and an older Worker origin answers `503` for live pages.
-
 ### `chrome`
 
 The site's header and footer, written by authors as ordinary pages: see the guide
@@ -270,8 +272,7 @@ The pages named this way are not pages of their own: their address answers `404`
 query index or sitemap lists them. Their `.plain.html` stays. Publishing or rolling back one of them refreshes
 every page in the caches.
 
-Every delivery service that serves the site must know the key before a code release uses it, as for `head`:
-an older engine refuses the code release, and an older Worker origin answers `503` for live pages.
+Update every delivery service before using `chrome`, as for `head`.
 
 ### `redirects`
 

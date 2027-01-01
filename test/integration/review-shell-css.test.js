@@ -6,6 +6,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
+import { DEFAULT_SITE_CONFIG } from '@foliwake/release-formats/site-config';
 import { startIntegrationServer } from '../../dist/integration/server.js';
 import { digestBytes, hexOf } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -22,7 +24,18 @@ const put = (store, key, value) => store.putCreateOnly(key, Buffer.isBuffer(valu
 
 // One review target over a release whose code release `cd` has `descriptor` (null: not stored).
 async function reviewSite(cdHex, descriptor) {
-  const cd = `cd_${cdHex.repeat(64)}`;
+  const source = Buffer.from('version: 1\n# private source\n');
+  const css = Buffer.from('body {}');
+  const record = {
+    schema: 'code-release/1',
+    html_contract: 1,
+    shell: 'shell.json',
+    component_assets: 'components/components.json',
+    files: { 'site.yaml': digestBytes(source), 'styles/styles.css': digestBytes(css) },
+    site_settings: { version: 1, min_reader: 1, config: { ...DEFAULT_SITE_CONFIG, future: 'private option' } },
+    variant: cdHex,
+  };
+  const cd = codeReleaseId(record);
   const SR = `sr_${cdHex.repeat(32)}`; // the review route caches releases by this ID
   const store = createMemoryStore();
   await put(store, `preview/site-releases/${SR}.json`, { content_release: CR, code_release: cd, html_contract: 1 });
@@ -30,7 +43,9 @@ async function reviewSite(cdHex, descriptor) {
     html_contract: 1,
     entries: { '/p': { page_id: 'p1', body: digestBytes(BODY), media: [], metadata: { title: 'P', description: null, components: ['hero', 'accordion', 'ghost'] } } },
   });
-  await put(store, `code-releases/${cd}.json`, { html_contract: 1, shell: 'shell.json', component_assets: 'components/components.json', files: {} });
+  await put(store, `code-releases/${cd}.json`, record);
+  await put(store, `code/${cd}/site.yaml`, source);
+  await put(store, `code/${cd}/styles/styles.css`, css);
   await put(store, `code/${cd}/shell.json`, SHELL);
   if (descriptor !== null) await put(store, `code/${cd}/components/components.json`, descriptor);
   await put(store, `preview/blobs/sha256/${hexOf(digestBytes(BODY))}`, BODY);
@@ -72,6 +87,16 @@ describe('review route component stylesheets', () => {
     const base = `/review/${sites.ok.target.targetId}/code/${sites.ok.cd}/`;
     assert.deepEqual(componentLinks(html), [`<link rel="stylesheet" href="${base}components/hero/hero.css" data-component-css="hero">`]);
     assert.ok(html.indexOf('styles/styles.css') < html.indexOf('data-component-css') && html.indexOf('data-component-css') < html.indexOf('scripts/components.js'));
+  });
+
+  test('authenticated review serves public code only', async () => {
+    const { cd, target } = sites.ok;
+    const get = (path) => fetch(`${origin}/review/${target.targetId}/${path}`, { headers: AUTH });
+    assert.equal((await get(`code/${cd}/styles/styles.css`)).status, 200);
+    for (const route of [`code-releases/${cd}.json`, `code/${cd}/site_settings`, `code/${cd}/site.yaml`]) {
+      assert.equal((await get(route)).status, 404, route);
+    }
+    assert.doesNotMatch(await (await review(sites.ok)).text(), /private source|private option|site_settings/);
   });
 
   for (const name of ['missing', 'invalid']) {

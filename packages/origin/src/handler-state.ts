@@ -11,7 +11,6 @@ import {
 } from '@foliwake/versioned-repository/foliwake-records';
 import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
 import type { AccessConfig } from '@foliwake/release-formats/access';
-import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { redirectTables } from './redirect-lookup.js';
 import { BoundedMap, createRecordCache } from './bounded-map.js';
@@ -116,8 +115,6 @@ export interface HandlerState extends IndexReadState {
   closedResponses: WeakSet<ServerResponse>;
   /** Code release ID -> its rules (immutable), null when it has no access.yaml. */
   accessConfigs: Map<string, AccessConfig | null>;
-  /** Code release ID -> its site settings (immutable); the defaults when it has no site.yaml. */
-  siteConfigs: Map<string, SiteConfig>;
   /** The size of a stored object without its bytes; null when neither the streams nor the store can tell it. */
   objectHead: ((key: string) => Promise<HeadResult>) | null;
   /** Media key -> the size of the file, for the formats whose delivery depends on it (ranges-only-assets.ts). */
@@ -227,7 +224,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     cacheTargets: new WeakMap(),
     closedResponses: new WeakSet(),
     accessConfigs: new Map(),
-    siteConfigs: new Map(),
+    siteConfigs: new WeakMap(),
     objectHead: objectHeadOf(options),
     assetSizes: new BoundedMap<number>(ASSET_SIZE_ENTRIES, () => 1),
     assetReads: new Map(),

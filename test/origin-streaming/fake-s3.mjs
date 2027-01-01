@@ -1,5 +1,6 @@
 // An S3 endpoint in memory, for createS3Store's `fetch`: objects are generated as they are read, so a
 // test can serve a file far larger than it could hold, and can tell how much of it was ever asked for.
+import { codeReleaseId } from '@foliwake/versioned-repository/foliwake-records';
 import { createHash } from 'node:crypto';
 
 const CHUNK_BYTES = 64 * 1024;
@@ -93,12 +94,13 @@ export function fakeS3({ objects, bucket = 'test' }) {
 export function releaseObjects({ mediaKeys = [], codeFiles = {} }) {
   const site = `sr_${'1'.repeat(32)}`;
   const content = `cr_${'2'.repeat(32)}`;
-  const code = `cd_${'3'.repeat(32)}`;
+  const record = { schema: 'code-release/1', files: codeFiles };
+  const code = codeReleaseId(record);
   const records = {
     'refs/live.json': { site_release: site, generation: 1 },
     [`site-releases/${site}.json`]: { content_release: content, code_release: code, parent: null },
     [`content-releases/${content}.json`]: { entries: { '/': { media: mediaKeys } } },
-    [`code-releases/${code}.json`]: { files: codeFiles },
+    [`code-releases/${code}.json`]: record,
   };
   const objects = {};
   for (const [key, record] of Object.entries(records)) objects[key] = { bytes: Buffer.from(JSON.stringify(record)) };

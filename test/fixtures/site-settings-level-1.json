@@ -1,0 +1,95 @@
+{
+  "schema": "code-release/1",
+  "html_contract": 2,
+  "shell": "shell.json",
+  "component_assets": "components/components.json",
+  "files": {
+    "_foliwake/block-kit.js": "sha256:2acfd427b1cc5fab05b90a984914244c49bea58b5f73121f12e5bf3e71318545",
+    "_foliwake/lit-html.js": "sha256:22115ca1002e4afc0dd2cb208f28d9c71a577a8989d4185028e26b29676e7842",
+    "components/components.json": "sha256:33e76b59e1075388fbfb84b1029e4f63e8cd2132f3c4985d8f44952b0e6746cd",
+    "scripts/a/b/c/d/e/f/Blocks-2.js": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scripts/components.js": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "shell.json": "sha256:45ffecdf742d9e557b662ed55364a96d18ab1bb676e0bee28302276602f2544e",
+    "site.yaml": "sha256:af3dbe7c08633026277e52b93694fbcc906cfe34c594eca531f8db27eb8b382c",
+    "styles/News-card.jpeg": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "styles/logo.svg": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "styles/styles.css": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "styles/touch.png": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "site_settings": {
+    "version": 1,
+    "min_reader": 1,
+    "config": {
+      "authoring": "blocks-v1",
+      "pageImage": "first",
+      "delivery": {
+        "assetPrefix": "/news-room/_fw_1",
+        "csp": "strict"
+      },
+      "externalLinks": [
+        "/",
+        "/shop_1/*-sale/**"
+      ],
+      "blocks": {
+        "entry": "scripts/a/b/c/d/e/f/Blocks-2.js",
+        "contract": 999,
+        "eventPrefix": "events-1234567890123456789012345"
+      },
+      "headFields": [
+        "topic_1",
+        "a1234567890123456789012345678901"
+      ],
+      "head": {
+        "icon": "styles/logo.svg",
+        "appleTouchIcon": "styles/touch.png",
+        "themeColor": {
+          "light": "#aBcD",
+          "dark": "#abcdef12"
+        },
+        "siteName": "The Daily",
+        "image": "styles/News-card.jpeg"
+      },
+      "redirects": [
+        {
+          "source": "content",
+          "path": "moves.csv",
+          "tab": null
+        },
+        {
+          "source": "archive-1",
+          "path": "Old pages",
+          "tab": "Moves"
+        }
+      ],
+      "chrome": {
+        "header": "/news_room/top-1",
+        "footer": "/footer"
+      },
+      "sitemap": {
+        "target": "/news/map.xml"
+      },
+      "languages": {
+        "at": "end",
+        "folders": [
+          {
+            "folder": "/",
+            "audience": {
+              "tag": "en",
+              "language": "en",
+              "script": null
+            }
+          },
+          {
+            "folder": "/sr",
+            "audience": {
+              "tag": "sr-Latn-RS",
+              "language": "sr",
+              "script": "Latn"
+            }
+          }
+        ],
+        "default": "sr-Latn-RS"
+      }
+    }
+  }
+}

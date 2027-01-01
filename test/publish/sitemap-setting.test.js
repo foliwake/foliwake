@@ -16,12 +16,12 @@ import {
 } from '@foliwake/release-formats/sitemap-setting';
 import { readSiteCode } from '../../dist/content/site-code.js';
 import { readCodeSiteConfig, verifyCodeArtifact } from '../../dist/publish/code.js';
-import { codeFileKey, codeReleaseId, codeReleaseKey } from '../../dist/publish/records.js';
-import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
+import { codeFileKey } from '../../dist/publish/records.js';
 import { createSiteContext } from '../../dist/sites/context.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { liveUrlOrigin } from '../../packages/origin/dist/live-delivery.js';
-import { cleanupAll, commitCode, git, helpPage, live, makeWorkspace, open, readJson, writeContent } from './helpers.js';
+import { cleanupAll, commitCode, git, helpPage, live, makeWorkspace, open, writeContent } from './helpers.js';
+import { storeCode } from './sitemap-site.js';
 import { makeProject } from './sites-helpers.js';
 
 after(cleanupAll);
@@ -129,30 +129,23 @@ test('preparing code says when the line will show nothing, and why', async (t) =
   }
 });
 
-// The code release `cdId` with another site.yaml, as a later engine could have stored it.
-async function storeWithSiteFile(store, cdId, text) {
-  const record = await readJson(store, codeReleaseKey(cdId));
-  const bytes = Buffer.from(text);
-  record.files[SITE_FILE] = digestBytes(bytes);
-  const id = codeReleaseId(record);
-  for (const file of Object.keys(record.files)) {
-    const body = file === SITE_FILE ? bytes : (await store.get(codeFileKey(cdId, file))).body;
-    await store.putCreateOnly(codeFileKey(id, file), body);
-  }
-  await store.putCreateOnly(codeReleaseKey(id), canonicalBytes(record), 'application/json');
-  return id;
+for (const prepared of [false, true]) {
+  const kind = prepared ? 'prepared' : 'legacy';
+  test(`a ${kind} code release supplies its sitemap and other settings`, async (t) => {
+    const ws = await siteWorkspace('version: 1\nauthoring: blocks-v3\n');
+    const store = createMemoryStore();
+    const publisher = await open(ws, store);
+    t.after(() => publisher.close());
+    const { codeRelease } = await publisher.prepareCode({ requestedBy: 'test' });
+    const files = { [SITE_FILE]: 'version: 1\nauthoring: blocks-v3\nsitemap: true\n' };
+    const id = await storeCode(store, codeRelease, files, { prepared });
+    assert.equal((await verifyCodeArtifact(store, id)).authoring, 'blocks-v3');
+    const from = store.log.length;
+    assert.deepEqual((await readCodeSiteConfig(store, id)).sitemap, { target: '/sitemap.xml' });
+    const reads = store.log.slice(from).filter(([, key]) => key === codeFileKey(id, SITE_FILE));
+    assert.equal(reads.length, prepared ? 0 : 1);
+  });
 }
-
-test('a stored code release that has the line is read, with its other settings', async (t) => {
-  const ws = await siteWorkspace('version: 1\nauthoring: blocks-v3\n');
-  const store = createMemoryStore();
-  const publisher = await open(ws, store);
-  t.after(() => publisher.close());
-  const { codeRelease } = await publisher.prepareCode({ requestedBy: 'test' });
-  const id = await storeWithSiteFile(store, codeRelease, 'version: 1\nauthoring: blocks-v3\nsitemap: true\n');
-  assert.equal((await verifyCodeArtifact(store, id)).authoring, 'blocks-v3');
-  assert.deepEqual((await readCodeSiteConfig(store, id)).sitemap, { target: '/sitemap.xml' });
-});
 
 test('the live origin follows the rule of the canonical link', () => {
   for (const address of ['https://Www.Example.com/', 'http://example.com:80', 'http://demo.localhost:8080']) {

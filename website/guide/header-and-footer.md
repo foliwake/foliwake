@@ -103,7 +103,6 @@ Live, preview, branch previews, website history, the Drupal review links and `fo
 the remote page's header and footer. The author's view of one document (`/_foliwake/view/…`) shows the page alone.
 Embedded bodies (`.plain.html`, `@foliwake/next`) never have them: an app builds its own frame.
 
-Every delivery service that serves the site must know the setting before a code release uses it: an older engine
-refuses the code release, and an older [Worker origin](/guide/deploy-cloudflare-worker) answers `503` for live
-pages, since it reads `site.yaml` too. Update the engine and the Worker first. See
+Update every server and [Worker origin](/guide/deploy-cloudflare-worker) before using `chrome`.
+Older versions that parse `site.yaml` can return `503` for an unknown key. See
 [current limitations](/reference/limitations#head-and-chrome) for what is not covered yet.
