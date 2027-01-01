@@ -10,15 +10,14 @@
 
 import type { Element, ElementContent } from 'hast';
 import type { Blockquote, Heading, Image, List, Nodes, Paragraph, PhrasingContent, Root, RootContent } from 'mdast';
-import { inDetails } from './block-details.js';
+import { disclosure } from './block-details.js';
 import { elementOf as element, onLines as lines } from './block-html.js';
 import { type BlockOpener, blockOpenerOf, isBlockCloser } from './block-opener.js';
 import { problemBox } from './block-problems.js';
 import { type BlockPack, type PackBlock, type PackField, START, type TokenClass, isAccepting, stepStates } from './pack.js';
 import { BLOCK_ROOT_TAG } from './render.js';
 import { type RenderedAnswers, warnVariantAnswers, wordOk } from './block-variants.js';
-import { INLINE, INLINE_WITH_IMAGES, isBlank, phrasingWithImages } from './site-block-inline.js';
-import { findForeign, foreignProblem } from './site-block-inline.js';
+import { INLINE, INLINE_WITH_IMAGES, findForeign, foreignProblem, isBlank, phrasingWithImages } from './site-block-inline.js';
 import { OPTION_ID_PATTERN } from './schemas.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -224,8 +223,9 @@ function prepareBlock(open: { name: string; word: string; node: Paragraph; owned
   const properties: Record<string, string | string[]> = { dataComponent: block.name, className: [block.name] };
   if (open.word !== '' && block.variants) properties.dataVariant = open.word;
   if (open.word !== '' && block.argument) properties.dataArgument = open.word;
-  const content = block.details === undefined ? children : inDetails(children);
-  return { type: 'componentFence', data: { hast: element(BLOCK_ROOT_TAG, properties, lines(content)) } };
+  const isPlain = block.details === undefined;
+  const hast = isPlain ? element(BLOCK_ROOT_TAG, properties, lines(children)) : disclosure(properties, children);
+  return { type: 'componentFence', data: { hast } };
 }
 
 /** One occurrence of a field as HTML; `data-field` names it unless it sits in a repeated field's wrapper. */

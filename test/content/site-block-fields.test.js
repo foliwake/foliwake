@@ -204,15 +204,13 @@ test('`details` makes a block a native <details> whose first field is the summar
     const [page] = (await buildSite({ cwd: dir, siteBlocks: { pack } })).pages;
     assert.deepEqual(errors(page), []);
     const html = [
-      '<div data-component="answer" class="answer">',
-      '<details>',
-      '<summary><h3 id="answer" data-field="title">Show the <em>answer</em></h3></summary>',
+      '<details data-component="answer" class="answer">',
+      '<summary data-field="title"><h3 id="answer">Show the <em>answer</em></h3></summary>',
       '<div data-field="text">',
       '<p>More light.</p>',
       '<p>Less depth.</p>',
       '</div>',
       '</details>',
-      '</div>',
     ].join('\n');
     assert.ok(page.body.includes(html), page.body);
   } finally {

@@ -18,7 +18,7 @@ import { applyImageLoading } from './image-loading.js';
 import { imageElement } from './image-html.js';
 import { withDataAllowances } from './data-link-html.js';
 import { assertNoNestedLinks, linkHast } from './rendered-links.js';
-import { sectionAllowances, withFieldKindAllowances, type AttributeRules } from './site-sanitize-rules.js';
+import { blockRootAllowances, sectionAllowances, withFieldKindAllowances, type AttributeRules } from './site-sanitize-rules.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
 // mdast-util-to-hast's handler state, as remark-rehype exposes it.
@@ -393,7 +393,6 @@ export { applyImageLoading, assertNoNestedLinks };
 // Site blocks (`blocks-v2`): the project schema plus the block names of
 // the page's pack and their word attributes. The project schema is never mutated;
 // one processor per dialect, set of block names, of section attribute names, of reference kinds and per page kind.
-const SITE_WORD = /^[^\s<>"'`]{1,128}$/;
 const siteProcessors = new Map<string, ReturnType<typeof unified>>();
 function siteSanitizer(
   names: readonly string[],
@@ -408,10 +407,11 @@ function siteSanitizer(
     const all = [...new Set([...SECTION_NAMES, ...names])].sort();
     const base = SANITIZE_SCHEMA;
     const attributes = base.attributes ?? {};
-    const fixedRootAllowances = (attributes[BLOCK_ROOT_TAG] ?? []).filter((entry) => !(Array.isArray(entry) && (entry[0] === 'className' || entry[0] === 'dataComponent')));
-    const blockRoot: AttributeRules[string] = [['className', ...all], ['dataComponent', ...all], ['dataVariant', SITE_WORD], ['dataArgument', SITE_WORD], ...fixedRootAllowances];
     const wrapper = dialect === 'blocks-v3' ? sectionAllowances(sectionAttributes) : [];
-    const rootAttributes: AttributeRules = { [BLOCK_ROOT_TAG]: blockRoot, section: wrapper };
+    const rootAttributes: AttributeRules = {
+      ...blockRootAllowances(attributes, [BLOCK_ROOT_TAG, 'details'], all),
+      section: wrapper,
+    };
     // Heading anchors (`{#id}`, page.ts headingAnchors): validated IDs on headings only.
     const headingId = ['id', OPTION_ID_PATTERN] as [string, RegExp];
     const siteAttributes: AttributeRules = withFieldKindAllowances({
