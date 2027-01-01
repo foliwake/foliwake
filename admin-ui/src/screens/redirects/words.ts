@@ -37,7 +37,8 @@ export interface Heads {
 }
 
 /** What one list said of itself, or why it could not say it. */
-export type Told = { rows: number; withheld: number } | { failure: { code: string; message: string } };
+type Count = { rows: number; withheld?: number };
+type Told = Count | { failure: { code: string; message: string } };
 
 /** `heads` null: not known yet. A count is null while it is on its way, and when its release is not there. */
 export interface Counts {
@@ -47,22 +48,34 @@ export interface Counts {
   changes: Told | null;
 }
 
-const isCounted = (told: Told | null): told is { rows: number; withheld: number } => told !== null && 'rows' in told;
+const isCounted = (told: Told | null): told is Count => told !== null && 'rows' in told;
 
-/** The rows of a count; null while they are not known. */
 export const rowsIn = (told: Told | null): number | null => (isCounted(told) ? told.rows : null);
 
-const withheldIn = (told: Told | null): number => (isCounted(told) ? told.withheld : 0);
+export function isEmpty(counts: Counts, channel: 'live' | 'preview'): boolean {
+  const told = counts[channel];
+  return counts.heads?.[channel] === null || (rowsIn(told) === 0 && withheldIn(told) === 0);
+}
+
+export function countLabel(told: Told | null): string | null {
+  if (!isCounted(told)) return null;
+  return told.withheld !== 0 && !told.rows ? '0 visible' : numberOf(told.rows);
+}
+
+const withheldIn = (told: Told | null) => (isCounted(told) ? told.withheld : undefined);
 
 function placeCount(name: string, told: Told | null): string {
   if (told === null) return '';
-  return isCounted(told) ? `${name}: ${rowsOf(told.rows)}.` : `${name}: the rows cannot be read.`;
+  if (!isCounted(told)) return `${name}: the rows cannot be read.`;
+  const visible = told.withheld === undefined || (told.rows === 0 && told.withheld > 0);
+  return `${name}: ${visible ? many(told.rows, 'visible row') : rowsOf(told.rows)}.`;
 }
 
 /** Never "the same" while a change is hidden: then the count is only of what is shown. */
 function differText(changes: Told | null): string {
   if (!isCounted(changes)) return '';
   const { rows, withheld } = changes;
+  if (withheld === undefined) return rows === 0 ? 'No visible changes.' : `${many(rows, 'visible change')}.`;
   if (withheld > 0) {
     const differs = many(rows, 'row that is shown differs', 'rows that are shown differ');
     const shown = rows === 0 ? 'No row that is shown differs' : differs;
@@ -73,11 +86,11 @@ function differText(changes: Told | null): string {
 
 function hiddenText({ live, preview }: Counts): string {
   const [onLive, inPreview] = [withheldIn(live), withheldIn(preview)];
-  if (onLive + inPreview === 0) return '';
   const places = [
-    ...(onLive > 0 ? [`${numberOf(onLive)} on live`] : []),
-    ...(inPreview > 0 ? [`${numberOf(inPreview)} in the preview`] : []),
+    ...(onLive ? [`${numberOf(onLive)} on live`] : []),
+    ...(inPreview ? [`${numberOf(inPreview)} in the preview`] : []),
   ];
+  if (!places.length) return '';
   return `Not counted: rows at addresses that the access rules of the site close (${places.join(', ')}).`;
 }
 
@@ -136,8 +149,11 @@ export interface Said {
 const NO_ROW = 'No page stands there, and no row that the server kept answers it.';
 
 const said = (tone: Said['tone'], title: string, text: string): Said => ({
-  ...{ tone, title, text },
-  ...{ destination: null, status: '' },
+  tone,
+  title,
+  text,
+  destination: null,
+  status: '',
 });
 
 /** What a visitor gets at the address, in words. */
@@ -171,7 +187,8 @@ const isAbsent = (answer: AddressAnswer | null): boolean => answer?.reason === '
 export function afterAnswers(live: AddressAnswer | null, preview: AddressAnswer | null): string | null {
   if (isAbsent(preview)) return WHY_NOT;
   if (!isAbsent(live)) return null;
-  return preview === null ? WHY_NOT : NOT_LIVE_YET;
+  if (!preview) return WHY_NOT;
+  return preview.reason === 'redirect' || preview.reason === 'gone' ? NOT_LIVE_YET : null;
 }
 
 export const NO_RELEASE: Record<'live' | 'preview', string> = {
@@ -277,13 +294,15 @@ const hiddenChanges = (withheld: number): string =>
   `${many(withheld, 'change is', 'changes are')} hidden by the access rules of the site.`;
 
 /** Why a list of rows is empty. `withheld`: how many rows or changes the access rules keep out of it. */
-export function noRowsText(view: RowsView, find: string, withheld = 0): string {
-  if (find !== '') return `No row has “${find}” in an address. Capitals matter.`;
+export function noRowsText(view: RowsView, find: string, withheld?: number): string {
+  const visible = withheld === 0 ? '' : 'visible ';
+  if (find !== '') return `No ${visible}row has “${find}” in an address. Capitals matter.`;
   if (view === 'changes') {
+    if (withheld === undefined) return 'No visible changes.';
     if (withheld > 0) return `No change among the rows that are shown. ${hiddenChanges(withheld)}`;
     return 'No changes: the preview and live have the same rows.';
   }
-  return view === 'live' ? 'Live has no rows.' : 'The preview has no rows.';
+  return `${view === 'live' ? 'Live' : 'The preview'} has no ${visible}rows.`;
 }
 
 /** Why a list cannot be shown, before what the server said. */

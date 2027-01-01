@@ -1,10 +1,10 @@
-// What the Redirects screen reads, each part for itself: how many rows live, the preview and the changes have, the
-// check of the source, and the list that is shown. A part that fails says so in its own place and leaves the others
-// alone. "Read again" asks all of them anew, and each keeps what it shows until its new answer is there.
-import { useEffect, useMemo, useState } from 'react';
+// Publish one consistent reading. A new filter only needs rows, and a new address only needs Try,
+// unless a release changed. In that case read the whole screen again, at most twice.
+import { useEffect, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type {
+  AddressAnswer,
   RedirectChange,
   RedirectCheck,
   RedirectList,
@@ -13,94 +13,199 @@ import type {
   RowsView,
 } from '../../api/redirects-types';
 import { failureOf } from '../media/use-answer';
-import { type Page, type Paged, usePaged } from './use-paged';
-import type { Counts, Heads, Told } from './words';
+import { type Page, type Result, result, usePaged } from './use-paged';
+import type { Counts, Heads } from './words';
 
 type Channel = 'live' | 'preview';
-
-/** A page of the check: its problems as the rows, and the whole answer. `told` null: the site has no release. */
 export type CheckPage = Page<RedirectProblem> & { told: RedirectCheck | null; channel: Channel | null };
 export type AnyRow = RedirectRow | RedirectChange;
+export type Tried = Record<Channel, AddressAnswer | null> & { path: string };
+export type Submission = { path: string | null; problem: string | null };
+export type RowsQuery = { view: RowsView; find: string };
 
-export interface RowsQuery {
-  view: RowsView;
-  find: string;
+interface Question extends RowsQuery {
+  automatic: boolean;
+  version: number;
+  sent: Submission;
 }
 
-const NO_COUNTS: Counts = { heads: null, live: null, preview: null, changes: null };
-
-interface Counted {
-  heads: Heads | null;
-  told: Told;
+interface Reading {
+  question: Question;
+  counts: Counts;
+  rows: Result<RedirectList>;
+  check: Result<CheckPage>;
+  tried: Result<Tried | null>;
 }
 
-async function count(core: CoreClient, site: string, channel: RowsView, signal: AbortSignal): Promise<Counted> {
+const EMPTY: Counts = { heads: null, live: null, preview: null, changes: null };
+const sameRows = (a: RowsQuery, b: RowsQuery) => a.view === b.view && a.find === b.find;
+
+export function rowsFor(reading: Reading | null, question: RowsQuery) {
+  return reading && sameRows(reading.question, question) ? reading.rows : undefined;
+}
+
+function missing(heads: Heads | null, channel: RowsView) {
+  if (channel === 'changes') return heads?.live === null || heads?.preview === null;
+  return heads?.[channel] === null;
+}
+
+function sameHeads(a: Heads | null, b: Heads | null) {
+  return !a || !b || (a.live === b.live && a.preview === b.preview);
+}
+
+function compatible({ counts, rows, check, tried }: Reading) {
+  const answer = tried.answer;
+  const pair = answer && { live: answer.live?.release ?? null, preview: answer.preview?.release ?? null };
+  const heads = counts.heads ?? rows.answer ?? pair;
+  if (!sameHeads(heads, rows.answer) || !sameHeads(heads, pair)) return false;
+  if (!heads || !check.answer) return true;
+  const { channel, told } = check.answer;
+  if (channel === null) return heads.live === null && heads.preview === null;
+  return heads[channel] === told?.release && (channel === 'preview' || heads.preview === null);
+}
+
+async function optional<T>(request: Promise<T>) {
   try {
-    const list = await core.redirectsList(site, { channel, limit: 1 }, signal);
-    const heads = { live: list.live, preview: list.preview };
-    return { heads, told: { rows: list.total, withheld: list.withheld ?? 0 } };
+    return await request;
   } catch (error) {
-    return { heads: null, told: { failure: failureOf(error) } };
+    if (failureOf(error).code === 'REDIRECTS_NO_RELEASE') return null;
+    throw error;
   }
 }
 
-/**
- * The three counts, one request after the other, so that a large table is not worked through three times at once. A
- * release that is not there is not asked for. Each count is put as soon as it is known.
- */
-async function readCounts(core: CoreClient, site: string, signal: AbortSignal, put: (part: Partial<Counts>) => void) {
-  const live = await count(core, site, 'live', signal);
-  const preview = await count(core, site, 'preview', signal);
-  const heads = live.heads ?? preview.heads;
-  put({ heads, live: heads?.live === null ? null : live.told, preview: heads?.preview === null ? null : preview.told });
-  const hasBoth = heads === null || (heads.live !== null && heads.preview !== null);
-  put({ changes: hasBoth ? (await count(core, site, 'changes', signal)).told : null });
+function readers(core: CoreClient, site: string, { view, find, sent }: Question) {
+  async function address(channel: Channel, path: string) {
+    const batch = await optional(core.redirectsTry(site, channel, [path]));
+    return batch?.answers[0] ?? null;
+  }
+
+  async function tryBoth() {
+    const { path } = sent;
+    if (path === null) return null;
+    const [live, preview] = await Promise.all([address('live', path), address('preview', path)]);
+    return { path, live, preview };
+  }
+
+  async function check(
+    signal: AbortSignal,
+    heads: Heads | null,
+    cursor?: string,
+    only?: Channel | null,
+  ): Promise<CheckPage> {
+    for (const channel of ['preview', 'live'] as const) {
+      if (only ? channel !== only : missing(heads, channel)) continue;
+      const request = core.redirectsCheck(site, channel, cursor, signal);
+      const told = await (cursor ? request : optional(request));
+      signal.throwIfAborted();
+      if (told) return { told, channel, rows: told.problems, total: told.total, cursor: told.cursor };
+    }
+    return { told: null, channel: null, rows: [], total: 0, cursor: null };
+  }
+
+  function list(signal: AbortSignal, cursor?: string) {
+    return core.redirectsList(site, { channel: view, find: find || undefined, cursor }, signal);
+  }
+
+  // Reuse the displayed unfiltered page. Read the remaining counts in turn, skipping missing releases.
+  async function totals(rows: Result<RedirectList>, signal: AbortSignal) {
+    const first = rows.answer;
+    const counts: Counts = { ...EMPTY, heads: first && { live: first.live, preview: first.preview } };
+    for (const channel of ['live', 'preview', 'changes'] as const) {
+      signal.throwIfAborted();
+      const { heads } = counts;
+      if (missing(heads, channel)) continue;
+      const reuse = channel === view && !find;
+      const part = reuse ? rows : await result(core.redirectsList(site, { channel, limit: 1 }, signal));
+      signal.throwIfAborted();
+      const page = part.answer;
+      if (!sameHeads(heads, page)) return null;
+      if (page) {
+        counts.heads = { live: page.live, preview: page.preview };
+        counts[channel] = { rows: page.total, withheld: page.withheld };
+      } else if (part.failure) counts[channel] = { failure: part.failure };
+    }
+    return counts;
+  }
+
+  return { list, totals, check, tryBoth };
 }
 
-export function useCounts(core: CoreClient, site: string, version: number): Counts {
-  const [counts, setCounts] = useState(NO_COUNTS);
+export async function readScreen(
+  core: CoreClient,
+  site: string,
+  question: Question,
+  before: Reading | null,
+  signal: AbortSignal,
+  early: (answer: Result<Tried | null>) => void,
+) {
+  let read = readers(core, site, question);
+  for (let attempt = 0; attempt <= 2; attempt++) {
+    const reuse = attempt === 0 && before?.question.version === question.version ? before : null;
+    const previous = rowsFor(reuse, question);
+    const lookup = reuse?.question.sent === question.sent ? Promise.resolve(reuse.tried) : result(read.tryBoth());
+    if (!before && !attempt) void lookup.then((value) => !signal.aborted && early(value));
+    let rows = previous ?? (await result(read.list(signal)));
+    signal.throwIfAborted();
+    if (question.automatic && rows.answer) {
+      const view = rows.answer.preview === null && rows.answer.live ? 'live' : 'preview';
+      if (question.view !== view) {
+        question = { ...question, view };
+        read = readers(core, site, question);
+        rows = await result(read.list(signal));
+        signal.throwIfAborted();
+      }
+    }
+    const [counts, check, tried] = await Promise.all([
+      reuse?.counts ?? read.totals(rows, signal),
+      reuse?.check ?? result(read.check(signal, rows.answer)),
+      lookup,
+    ]);
+    signal.throwIfAborted();
+    if (!counts) continue;
+    const next = { question, counts, rows, check, tried };
+    if (compatible(next)) return next;
+  }
+  throw new Error('The releases keep changing. Read again to refresh the results.');
+}
+
+export function useRedirects(core: CoreClient, site: string, input: Question, typed: string, again: () => void) {
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [early, setEarly] = useState<{ sent: Submission; value: Reading['tried'] }>();
+  const [error, setError] = useState('');
+  const { version, automatic, find, sent } = input;
+  const view = automatic && reading ? reading.question.view : input.view;
+  const question = { ...input, view };
   useEffect(() => {
     const control = new AbortController();
-    const put = (part: Partial<Counts>) => control.signal.aborted || setCounts((now) => ({ ...now, ...part }));
-    void readCounts(core, site, control.signal, put);
+    setError('');
+    setEarly(undefined);
+    const show = (value: Reading['tried']) => setEarly({ sent, value });
+    readScreen(core, site, question, reading, control.signal, show).then(
+      (next) => !control.signal.aborted && setReading(next),
+      (error: unknown) => !control.signal.aborted && setError(failureOf(error).message),
+    );
     return () => control.abort();
-  }, [core, site, version]);
-  return counts;
-}
+  }, [core, site, version, automatic, view, find, sent]);
 
-const NO_RELEASE: CheckPage = { told: null, channel: null, rows: [], total: 0, cursor: null };
-
-const isNoRelease = (error: unknown): boolean => failureOf(error).code === 'REDIRECTS_NO_RELEASE';
-
-/** The source against the pages of the preview, or of live when there is no preview. */
-export function useCheck(core: CoreClient, site: string, version: number): Paged<RedirectProblem, CheckPage> {
-  const read = useMemo(() => {
-    let chosen: Channel = 'preview';
-    const page = async (channel: Channel, cursor: string | undefined, signal: AbortSignal): Promise<CheckPage> => {
-      const told = await core.redirectsCheck(site, channel, cursor, signal);
-      return { told, channel, rows: told.problems, total: told.total, cursor: told.cursor };
-    };
-    return async (cursor: string | undefined, signal: AbortSignal): Promise<CheckPage> => {
-      if (cursor !== undefined) return page(chosen, cursor, signal);
-      for (const channel of ['preview', 'live'] as const) {
-        chosen = channel;
-        const told = await page(channel, undefined, signal).catch((error: unknown) => {
-          if (isNoRelease(error)) return null;
-          throw error;
-        });
-        if (told !== null) return told;
-      }
-      return NO_RELEASE;
-    };
-  }, [core, site]);
-  return usePaged<RedirectProblem, CheckPage>(read, version);
-}
-
-export function useRows(core: CoreClient, site: string, { view, find }: RowsQuery, version: number) {
-  const read = useMemo(() => {
-    const query = { channel: view, ...(find === '' ? {} : { find }) };
-    return (cursor: string | undefined, signal: AbortSignal) =>
-      core.redirectsList(site, { ...query, ...(cursor ? { cursor } : {}) }, signal);
-  }, [core, site, view, find]);
-  return usePaged<AnyRow, RedirectList>(read, version);
+  const read = readers(core, site, question);
+  const refreshing = !error && reading?.question.version !== version;
+  const failed = error ? { failure: { code: 'RELEASE_CHANGED', message: error }, answer: null } : undefined;
+  const current = typed === find ? (rowsFor(reading, question) ?? failed) : undefined;
+  const rows = usePaged<AnyRow, RedirectList>(
+    current,
+    refreshing || !current,
+    (_, cursor, signal) => read.list(signal, cursor),
+    sameHeads,
+    again,
+  );
+  const check = usePaged<RedirectProblem, CheckPage>(
+    reading?.check ?? failed,
+    refreshing,
+    (first, cursor, signal) => read.check(signal, null, cursor, first.channel),
+    (first, next) => first.told?.release === next.told?.release,
+    again,
+  );
+  const pending = failed ?? (early?.sent === sent ? early.value : undefined);
+  const tried = reading?.question.sent === sent ? reading.tried : pending;
+  return { query: { view, find }, counts: reading?.counts ?? EMPTY, check, rows, tried, error };
 }

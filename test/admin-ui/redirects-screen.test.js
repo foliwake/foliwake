@@ -10,6 +10,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
 import { launchBrowser } from '../helpers/browser.js';
+import { expectFailure, navigate } from './redirects-errors.js';
 import { ITEMS, SECOND, redirectsServer } from './redirects-site.js';
 
 const SHOTS = process.env.FOLIWAKE_SHOTS;
@@ -32,20 +33,13 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     const context = await browser.newContext(session ? { ...options, storageState: session } : options);
     const opened = await context.newPage();
     opened.setDefaultTimeout(15_000);
-    if (session) await opened.goto(t.origin);
-    else await t.signIn(opened);
+    await navigate(opened, problems, () => (session ? opened.goto(t.origin) : t.signIn(opened)));
     await opened.getByRole('heading', { level: 1 }).first().waitFor();
     session ??= await context.storageState();
     return opened;
   }
   async function open(viewport, site = 'paper') {
     const opened = await signedIn(viewport);
-    // The refusals that the tests themselves put in the way, and the requests that the screen cancels.
-    // A site without a release answers the check with 404 for the preview and for live.
-    const isNoRelease = (m) => /status of 404/.test(m.text()) && m.location().url.includes('redirects.check');
-    const isExpected = (m) => /status of (422|500)|net::ERR_/.test(m.text()) || isNoRelease(m);
-    opened.on('console', (m) => m.type() === 'error' && !isExpected(m) && problems.push(m.text()));
-    opened.on('pageerror', (error) => problems.push(String(error.stack ?? error)));
     await opened.evaluate((to) => (window.location.hash = to), `#/sites/${site}/redirects`);
     await opened.getByRole('heading', { level: 1, name: 'Redirects' }).waitFor();
     return opened;
@@ -75,6 +69,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     browser = await launchBrowser();
     page = await open(WIDE);
     await page.getByTestId('check-said').waitFor();
+    await page.getByTestId('redirects-head').filter({ hasText: '8 rows differ.' }).waitFor();
   });
   after(async () => {
     await browser?.close();
@@ -115,6 +110,10 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     const gone = await tryAddress('/news/withdrawn');
     assert.equal(await after.count(), 0);
     assert.match(gone.live, /Gone \(410\)/);
+    const fresh = await tryAddress('/news/fresh');
+    assert.match(fresh.live, /No answer \(404\)/);
+    assert.match(fresh.preview, /A page \(200\)/);
+    assert.equal(await after.count(), 0);
     const stands = await tryAddress('/contact');
     assert.match(stands.preview, /A page \(200\)/);
   });
@@ -291,6 +290,79 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
   const LISTS = /[/]api[/]rpc[/]redirects[.]list/;
   const READS = /[/]api[/]rpc[/]redirects[.](list|check)/;
 
+  /** Hold one specific response until the assertions on the pending screen finish. */
+  async function duringRead(matches, act, pending) {
+    const gate = Promise.withResolvers();
+    const target = (request) => LISTS.test(request.url()) && matches(inputOf(request));
+    const passed = [];
+    const pass = async (route) => {
+      if (target(route.request())) await gate.promise;
+      await route.continue();
+    };
+    const hold = (route) => passed.push(pass(route));
+    await page.route(LISTS, hold);
+    try {
+      const started = page.waitForRequest(target);
+      await act();
+      await started;
+      await pending();
+    } finally {
+      gate.resolve();
+      await Promise.all(passed);
+      await page.unroute(LISTS, hold);
+    }
+  }
+
+  test('changing the view or search never labels a previous result with the new question', async () => {
+    await rows().first().waitFor();
+    for (const name of ['Changes', 'Live']) {
+      await duringRead(
+        ({ channel }) => channel === name.toLowerCase(),
+        () => view(name).click(),
+        async () => {
+          assert.equal(await view(name).getAttribute('aria-pressed'), 'true');
+          assert.equal(await rows().count(), 0);
+          assert.equal(await said().innerText(), 'Reading the rows…');
+        },
+      );
+      await rows().first().waitFor();
+      await view('Preview').click();
+      await said()
+        .filter({ hasText: `${PREVIEW} rows` })
+        .waitFor();
+    }
+    await duringRead(
+      ({ find }) => find === 'missing-address',
+      () => search().fill('missing-address'),
+      async () => assert.equal(await rows().count(), 0),
+    );
+    const empty = page.getByTestId('rows-empty');
+    await empty.waitFor();
+    await duringRead(
+      ({ channel }) => channel === 'changes',
+      () => view('Changes').click(),
+      async () => assert.equal(await empty.count(), 0),
+    );
+    await empty.waitFor();
+    await search().fill('');
+    await page.locator('[data-change]').first().waitFor();
+    await view('Preview').click();
+    await said()
+      .filter({ hasText: `${PREVIEW} rows` })
+      .waitFor();
+  });
+
+  test('a malformed successful list becomes a readable failure and the next read recovers', async () => {
+    await page.route(LISTS, (route) => route.fulfill({ status: 200, body: '{' }), { times: 1 });
+    await page.getByTestId('redirects-read').click();
+    const unread = page.getByTestId('rows-unread');
+    await unread.waitFor();
+    assert.match(await unread.innerText(), /response was unreadable/);
+    await page.getByTestId('redirects-read').click();
+    await rows().first().waitFor();
+    assert.equal(await unread.count(), 0);
+  });
+
   test('reading again keeps what is shown and what the person was doing', async () => {
     await tryAddress('/news/bridge.html');
     await page.getByLabel('Old address').fill('/library/half-typ');
@@ -333,6 +405,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     try {
       await damaged.route(LISTS, (route) => {
         if (inputOf(route.request()).channel === 'live') return route.continue();
+        expectFailure(damaged, route.request(), 422);
         return route.fulfill({ status: 422, json: refusal('PUBLISH_REDIRECTS_INVALID', message) });
       });
       await damaged.getByTestId('redirects-read').click();
@@ -369,6 +442,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
       const hidden =
         'Not counted: rows at addresses that the access rules of the site close (1 on live, 3 in the preview).';
       assert.equal(head, `Live: 1 row. Preview: 1 row. ${differ} ${hidden}`);
+      assert.equal(await view('Changes', closed).locator('span').innerText(), '0 visible');
       await view('Changes', closed).click();
       const empty = closed.getByTestId('rows-empty');
       await empty.waitFor();
@@ -399,6 +473,7 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     await page.route(LISTS, (route) => {
       const isPart = inputOf(route.request()).cursor !== undefined;
       if (!isPart || failures-- <= 0) return route.continue();
+      expectFailure(page, route.request(), 500);
       return route.fulfill({ status: 500, json: refusal('INTERNAL', 'The operation failed unexpectedly.') });
     });
     try {
@@ -418,7 +493,12 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
     const asked = [];
     const cancelled = [];
     const finds = (request) => LISTS.test(request.url()) && inputOf(request).find !== undefined;
-    const onAsked = (request) => finds(request) && asked.push(inputOf(request).find);
+    const onAsked = (request) => {
+      if (!finds(request)) return;
+      const { find } = inputOf(request);
+      asked.push(find);
+      if (find === 'brid') expectFailure(page, request, 'net::ERR_ABORTED');
+    };
     const onFailed = (request) => finds(request) && cancelled.push(inputOf(request).find);
     page.on('request', onAsked);
     page.on('requestfailed', onFailed);
@@ -443,6 +523,45 @@ describe('the Redirects screen', { timeout: 280_000 }, () => {
       await search().fill('');
       await page.waitForFunction(() => document.querySelectorAll('[data-testid="redirect-row"]').length === 100);
     }
+  });
+
+  test('a publication refreshes the submitted address and all counts together, with paging locked', async () => {
+    const soon = await tryAddress('/news/soon');
+    assert.match(soon.live, /No answer \(404\)/);
+    const field = page.getByLabel('Old address');
+    await field.fill('/unfinished');
+    const { preview } = await t.operator.sites.status({ site: 'paper' });
+    const operation = await t.operator.channels.publish({
+      site: 'paper',
+      pages: ['fresh'],
+      expect: { preview: preview.site_release },
+      includeRedirects: true,
+      acceptRedirectOmissions: true,
+    });
+    const end = await t.operator.operations.wait({
+      site: 'paper',
+      id: operation.id,
+      until: 'commit',
+      timeoutMs: 120_000,
+    });
+    assert.equal(end.state, 'succeeded');
+    const head = page.getByTestId('redirects-head');
+    const more = page.getByTestId('redirects-rows').getByRole('button', { name: 'Show more' });
+    await duringRead(
+      ({ channel }) => channel === 'changes',
+      () => page.getByTestId('redirects-read').click(),
+      async () => {
+        assert.equal(await head.innerText(), `Live: ${LIVE} rows. Preview: ${PREVIEW} rows. 8 rows differ.`);
+        assert.equal(await more.isDisabled(), true);
+        assert.match(await page.getByTestId('try-live').innerText(), /No answer \(404\)/);
+      },
+    );
+    await head.filter({ hasText: 'They are the same.' }).waitFor();
+    assert.equal(await head.innerText(), `Live: ${PREVIEW} rows. Preview: ${PREVIEW} rows. They are the same.`);
+    assert.equal(await field.inputValue(), '/unfinished');
+    assert.match(await page.getByTestId('try-live').innerText(), /Goes to \/news\/fresh/);
+    assert.equal(await page.getByTestId('try-after').count(), 0);
+    assert.equal(await more.isEnabled(), true);
   });
 
   test('nothing failed in the page, and the list had all its parts', () => {

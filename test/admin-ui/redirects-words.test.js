@@ -57,6 +57,17 @@ describe('the head', () => {
     assert.match(some, /1 row that is shown differs; 1 more change is hidden by the access rules\.$/);
   });
 
+  test('an older server leaves visibility unknown, even for zero rows', () => {
+    const unknown = { rows: 0 };
+    const older = counts(unknown, unknown, unknown);
+    assert.equal(words.headText(older), 'Live: 0 visible rows. Preview: 0 visible rows. No visible changes.');
+    assert.equal(words.isEmpty(older, 'live'), false);
+    assert.equal(words.isEmpty(counts(told(0, 3), null, null), 'live'), false);
+    assert.equal(words.countLabel(unknown), '0 visible');
+    assert.equal(words.countLabel(told(0, 2)), '0 visible');
+    assert.equal(words.countLabel(told(0)), '0');
+  });
+
   test('names a table by its file or tab, and a source only when it is not the default', () => {
     assert.equal(words.tableName(at), 'moves.csv');
     const sheet = { source: 'news', path: 'Publishing', tab: 'Moves' };
@@ -122,6 +133,13 @@ describe('what an address answers', () => {
     assert.equal(words.afterAnswers(absent, null), words.WHY_NOT);
     assert.equal(words.afterAnswers(moved, moved), null);
     assert.equal(words.afterAnswers(null, moved), null);
+  });
+
+  test('only a preview row explains a live miss as unpublished', () => {
+    const absent = answer({ reason: 'absent' });
+    assert.equal(words.afterAnswers(absent, answer({ reason: 'page', status: 200 })), null);
+    assert.equal(words.afterAnswers(absent, answer({ reason: 'unavailable', status: 503 })), null);
+    assert.equal(words.afterAnswers(absent, answer({ reason: 'gone', status: 410 })), words.NOT_LIVE_YET);
   });
 
   test('a status it does not know is shown as a number', () => {
@@ -193,9 +211,9 @@ describe('what a folder rule reaches', () => {
 
 describe('an empty list', () => {
   test('says why: nothing fits, no changes, or no rows there', () => {
-    assert.equal(words.noRowsText('preview', 'Bridge'), 'No row has “Bridge” in an address. Capitals matter.');
-    assert.equal(words.noRowsText('changes', ''), 'No changes: the preview and live have the same rows.');
-    assert.equal(words.noRowsText('live', ''), 'Live has no rows.');
+    assert.equal(words.noRowsText('preview', 'Bridge', 0), 'No row has “Bridge” in an address. Capitals matter.');
+    assert.equal(words.noRowsText('changes', '', 0), 'No changes: the preview and live have the same rows.');
+    assert.equal(words.noRowsText('live', '', 0), 'Live has no rows.');
     assert.equal(words.amountText(100, 100000), '100 of 100,000');
     assert.equal(words.amountText(100, null), '100 shown');
     assert.equal(words.amountText(340, null, false), 'All 340 shown');
@@ -207,6 +225,18 @@ describe('an empty list', () => {
       text,
       'No change among the rows that are shown. 2 changes are hidden by the access rules of the site.',
     );
-    assert.equal(words.noRowsText('preview', '', 3), 'The preview has no rows.');
+    assert.equal(words.noRowsText('preview', '', 3), 'The preview has no visible rows.');
+    assert.equal(words.noRowsText('live', '', 1), 'Live has no visible rows.');
+  });
+
+  test('search and older servers describe only the visible rows', () => {
+    for (const withheld of [undefined, 2]) {
+      for (const view of ['preview', 'live', 'changes']) {
+        const message = words.noRowsText(view, 'Bridge', withheld);
+        assert.equal(message, 'No visible row has “Bridge” in an address. Capitals matter.');
+      }
+    }
+    assert.equal(words.noRowsText('changes', ''), 'No visible changes.');
+    assert.equal(words.noRowsText('preview', ''), 'The preview has no visible rows.');
   });
 });

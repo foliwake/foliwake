@@ -223,6 +223,7 @@ if the result differs.
   Destination, status and slash policy decide replacements. A line number alone does not.
 - Lists exclude restricted rows before search and paging. `withheld` counts the rows, or for `changes` the
   changes, that the access rules keep out of the answer, whatever the search. It names no address.
+  Clients reading an older response without `withheld` must treat the hidden count as unknown.
   Comparisons check both releases. Publication and rollback retain a `withheld: true` marker for a
   restricted change and omit both halves of the row.
 

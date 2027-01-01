@@ -62,8 +62,16 @@ function listed({ folder, kind, tags = [], trashed = false }) {
 
 const FIXTURE_PREVIEW = `sr_${'0'.repeat(32)}`;
 const NO_TABLE = {
-  ...{ configured: false, tables: [], accepted: true, fingerprint: '', skipped: [], examples: [] },
-  ...{ rows: 0, omitted: 0, errors: 0, notes: 0 },
+  configured: false,
+  tables: [],
+  accepted: true,
+  fingerprint: '',
+  skipped: [],
+  examples: [],
+  rows: 0,
+  omitted: 0,
+  errors: 0,
+  notes: 0,
 };
 
 /** @type {Record<string, (input: any) => unknown>} */

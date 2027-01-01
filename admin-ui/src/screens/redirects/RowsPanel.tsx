@@ -8,7 +8,7 @@ import { RowsTable } from './Rows';
 import { ShowMore } from './ShowMore';
 import type { Paged } from './use-paged';
 import type { AnyRow, RowsQuery } from './use-redirects';
-import { type Counts, UNREAD, VIEWS, noRowsText, rowsIn } from './words';
+import { type Counts, UNREAD, VIEWS, countLabel, noRowsText } from './words';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -47,8 +47,8 @@ function ViewFilter({ query, counts, onView }: Pick<HeadProps, 'query' | 'counts
           onClick={() => onView(view)}
         >
           {VIEWS[view]}
-          {rowsIn(counts[view]) === null ? null : (
-            <span className="ml-1.5 tabular-nums">{rowsIn(counts[view])?.toLocaleString('en-US')}</span>
+          {countLabel(counts[view]) === null ? null : (
+            <span className="ml-1.5 tabular-nums">{countLabel(counts[view])}</span>
           )}
         </button>
       ))}
@@ -86,19 +86,17 @@ interface ListProps {
   onClear: () => void;
 }
 
-const withheldIn = ({ first }: ListProps['rows']): number => first?.withheld ?? 0;
-
 function saidOf({ query, rows }: ListProps): string {
   if (rows.failure !== null) return '';
   if (rows.first === null || rows.isReading) return 'Reading the rows…';
-  if (rows.total === 0) return noRowsText(query.view, query.find, withheldIn(rows));
+  if (rows.total === 0) return noRowsText(query.view, query.find, rows.first?.withheld);
   return `${rows.total.toLocaleString('en-US')} ${rows.total === 1 ? 'row' : 'rows'}`;
 }
 
 function Empty({ query, rows, onClear }: ListProps) {
   return (
     <EmptyState icon={query.find === '' ? undefined : ICON.noMatch} testId="rows-empty">
-      {noRowsText(query.view, query.find, withheldIn(rows))}{' '}
+      {noRowsText(query.view, query.find, rows.first?.withheld)}{' '}
       {query.find === '' ? null : (
         <button type="button" className={textButtonClass} onClick={onClear}>
           Show all rows

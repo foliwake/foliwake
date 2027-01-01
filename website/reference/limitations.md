@@ -625,11 +625,14 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - The command line lacks redirect controls. The dashboard shows the tables, problems and rows of a site and tries
   one address at a time, and cannot preview, publish or roll back a table. Its publication dialog and its rollback
   plan do not mention redirects. Use the [server API](/guide/redirects) for those steps and for lists of addresses.
-- The Redirects screen works through the rows four times when it opens: three counts and the list. On a table
-  of 100,000 rows each pass takes one to two seconds, and the counts arrive one after the other. Its search
-  minds capitals.
-- With access rules, rows at closed addresses stay out of the Redirects screen for every account. It says how
-  many rows and changes are hidden, never which. Folder rules without a fault are not listed among the notes.
+- With both releases present, Redirects opens with three list requests and a separate source check.
+  The displayed list supplies one count. Refreshing with a search needs a fourth list request for the
+  unfiltered count. Each request can scan the whole table. Search is case-sensitive.
+- If the releases disagree, the screen retries twice. If they still disagree, it warns you and keeps any
+  previous results for the same question. Press **Read again** after publication finishes.
+- With access rules, rows at closed addresses stay hidden from every account. Older servers may omit the
+  hidden counts. In that case zero visible changes cannot establish that the tables are identical.
+  Folder rules without a fault are not listed among the notes.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the

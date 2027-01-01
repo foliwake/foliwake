@@ -1,10 +1,10 @@
 // "Does the old address work?": one address, asked of live and of the preview. Each answer says what a visitor gets and
 // which row or folder rule gives it. A 404 says where the reason can be.
-import { type FormEvent, useId, useMemo, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 
-import type { CoreClient } from '../../api/core';
 import type { AddressAnswer } from '../../api/redirects-types';
-import { type Asked, failureOf, useAnswer } from '../media/use-answer';
+import type { Result } from './use-paged';
+import type { Submission, Tried } from './use-redirects';
 import { ADDRESS_MAX, NO_RELEASE, afterAnswers, answerSaid, pathOf, ruleText } from './words';
 
 import { ICON, TONE_ICON, TONE_TEXT, type Tone } from '@/components/icons';
@@ -15,28 +15,6 @@ import { codeClass, panelClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 type Channel = 'live' | 'preview';
-
-interface Tried {
-  path: string;
-  /** Null: the site has no release there. */
-  live: AddressAnswer | null;
-  preview: AddressAnswer | null;
-}
-
-async function one(core: CoreClient, site: string, channel: Channel, path: string): Promise<AddressAnswer | null> {
-  try {
-    const { answers } = await core.redirectsTry(site, channel, [path]);
-    return answers[0] ?? null;
-  } catch (error) {
-    if (failureOf(error).code === 'REDIRECTS_NO_RELEASE') return null;
-    throw error;
-  }
-}
-
-async function tryBoth(core: CoreClient, site: string, path: string): Promise<Tried> {
-  const [live, preview] = await Promise.all([one(core, site, 'live', path), one(core, site, 'preview', path)]);
-  return { path, live, preview };
-}
 
 const TONES: Record<'ok' | 'none' | 'failed', Tone> = { ok: 'ok', none: 'warning', failed: 'failed' };
 const TITLES: Record<Channel, string> = { live: 'Live', preview: 'Preview' };
@@ -76,7 +54,7 @@ function Answer({ channel, answer }: { channel: Channel; answer: AddressAnswer |
   );
 }
 
-function Answers({ asked }: { asked: Asked<Tried> }) {
+function Answers({ asked }: { asked: Result<Tried | null> }) {
   const { answer: tried, failure } = asked;
   if (failure !== null) return <p className="text-destructive">{failure.message}</p>;
   if (tried === null) return null;
@@ -100,26 +78,26 @@ function Answers({ asked }: { asked: Asked<Tried> }) {
 }
 
 /** The path a person asks for, checked before it is sent. */
-function readPath(typed: string): { path: string | null; problem: string | null } {
+function readPath(typed: string): Submission {
   const path = pathOf(typed);
   if (path === null) return { path, problem: 'Type an old address, for example /news/bridge.html.' };
   if (path.length > ADDRESS_MAX) return { path: null, problem: 'This address is too long to try.' };
   return { path, problem: null };
 }
 
-export function TryAddress({ core, site }: { core: CoreClient; site: string }) {
+interface TryProps {
+  sent: Submission;
+  onSend: (sent: Submission) => void;
+  asked: Result<Tried | null> | undefined;
+}
+
+export function TryAddress({ sent, onSend, asked }: TryProps) {
   const id = useId();
   const [typed, setTyped] = useState('');
-  const [sent, setSent] = useState<{ path: string | null; problem: string | null }>({ path: null, problem: null });
-  const question = useMemo(() => {
-    const { path } = sent;
-    return path === null ? null : () => tryBoth(core, site, path);
-  }, [core, site, sent]);
-  const asked = useAnswer(question);
-  const isAsking = question !== null && asked.answer === null && asked.failure === null;
+  const isAsking = sent.path !== null && !asked;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!isAsking) setSent(readPath(typed));
+    if (!isAsking) onSend(readPath(typed));
   };
   return (
     <section className={panelClass} aria-labelledby={`${id}-title`} data-testid="redirects-try">
@@ -148,7 +126,7 @@ export function TryAddress({ core, site }: { core: CoreClient; site: string }) {
       <div id={`${id}-said`} role="status" className="grid gap-3 text-sm empty:hidden" data-testid="try-said">
         {sent.problem === null ? null : <p className="text-destructive">{sent.problem}</p>}
         {isAsking ? <p className="text-muted-foreground">Asking live and the preview…</p> : null}
-        <Answers asked={asked} />
+        {asked ? <Answers asked={asked} /> : null}
       </div>
     </section>
   );

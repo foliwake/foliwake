@@ -124,7 +124,8 @@ Source,Destination,Status
 Open **Redirects** in the rail of a site. The screen reads and changes nothing. Rows are still edited in the table.
 
 - The first lines say how many rows live and the preview have, how many differ, and which tables the site names.
-  With access rules they also say how many rows and changes are hidden, since closed addresses are never listed.
+  Closed addresses stay hidden. The screen counts visible rows and reports how many rows and changes
+  the access rules hide when the server provides those counts.
 - **Try an address** takes an old address or a pasted URL. It answers for live and for the preview: the page,
   the new address with its status, gone, or no answer, and the row or folder rule that gives the answer.
 - **The table in the source** checks the table as it is now against the pages of the preview, or of live
@@ -134,10 +135,11 @@ Open **Redirects** in the rail of a site. The screen reads and changes nothing. 
   Search looks in both addresses and minds capitals. A folder rule opens to what it reaches. The list comes
   100 rows at a time.
 
-Each part reads for itself. If one cannot be read, for example a damaged preview table, it says so in its
-place and the others keep working. Press **Read again** after you edit the table or after a publication
-made elsewhere. What is on the screen stays until the new answer is there. Publish and roll back
-through the API as described below.
+If a part cannot be read, for example a damaged preview table, it says so in its place and the others
+keep working. Press **Read again** after editing a table or publishing elsewhere. The previous results
+stay until the new ones agree on the releases. This also retries the last address you submitted and
+leaves your typing alone. Changing the view or search clears the previous rows while the new list loads.
+Publish and roll back through the API as described below.
 
 ## Check the source and try addresses
 

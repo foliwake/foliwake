@@ -83,7 +83,7 @@ const keyOf = (row: AnyRow, index: number): string =>
 interface RowsTableProps {
   view: RowsView;
   rows: readonly AnyRow[];
-  /** The rows are asked for again, and these may be of the question before. */
+  /** Rereading this same view and search. */
   isBusy: boolean;
 }
 
