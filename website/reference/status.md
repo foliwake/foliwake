@@ -31,7 +31,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/data-files). |
 | Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/data-files). |
 | Videos | Pages link `.mp4` files once the site allows them; Foliwake does not convert them. See [videos](/guide/configuration-storage#videos). |
-| Redirects | A table of old and new addresses is previewed, published and rolled back with the site. It goes live through the server's API, or with a release of new code; the dashboard and the command line have no control of their own for it. See [redirects](/guide/redirects). |
+| Redirects | A table of old and new addresses is previewed, published and rolled back with the site. It goes live with `foliwake publish --redirects`, through the server's API, or with a release of new code; the dashboard has no control of its own for it. See [redirects](/guide/redirects). |
 
 ### Media catalog
 

@@ -172,13 +172,17 @@ function answersAfter(removeLists, least) {
     return stdout;
   }
 
-  test('the command line of today: --json has the additions; the text counts the empty list', () => {
+  test('the command line of today: --json has the additions; the text has the kept counts', () => {
     const { synced } = first;
     assert.deepEqual(JSON.parse(run('operation', 'get', synced.id, '--site', s.site, '--json')), expectedNow(synced));
     assert.match(run('operation', 'get', synced.id, '--site', s.site), new RegExp(`${synced.id}.*sync.*succeeded`));
     const again = run('source', 'sync', '--input', JSON.stringify(requests.sync));
-    // Known, and told in docs/engine-limits.md: a command line that does not know `removedCounts` prints this.
-    assert.match(again, /Source content: .*\(0 page\(s\)\)/);
+    // The lists are gone: the number comes from `removedCounts`, and the text says since when.
+    assert.match(again, new RegExp(`Source content: .*\\(${COUNT} page\\(s\\)\\)`));
+    assert.match(
+      again,
+      /The lists of this sync were removed from the server on \d{4}-\d\d-\d\dT[\d:.]+Z; its counts stay\./,
+    );
     const rows = JSON.parse(run('site', 'status', '--site', s.site, '--json')).operations;
     assert.ok(rows.some((row) => row.details_removed_at !== undefined));
     assert.ok(rows.every((row) => row.details_removed_at === removedAt.get(row.operation_id)));

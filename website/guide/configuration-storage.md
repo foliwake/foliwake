@@ -260,7 +260,7 @@ the last removal.
   or the server, goes on by itself. In a new container or on another computer nobody can tell whether the old process is
   gone, so the log names it at the next look, once for as long as the same process has the lock. When you are sure that
   it is, run `foliwake operation recover --site <id> --break-lock`. That also finishes what was interrupted, and can
-  bring a publication live.
+  bring a publication live: it names it and asks first, and needs `--yes` where nobody can be asked.
 
 ## Data files {#data-files}
 

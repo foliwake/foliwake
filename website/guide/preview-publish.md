@@ -63,6 +63,10 @@ foliwake publish        # lists the pages that changed, and asks
 `foliwake preview` prints the address of the preview. Your pages need no commit, but the code does: with changes in
 `components/`, `scripts/` or `styles/` that are not committed, it stops and says so.
 
+After a preview and after a publication the command also says what the server reports of the site: how many
+addresses the [sitemap](/guide/sitemap#when-it-changes) has, rows of the [redirects](/guide/redirects) that were left
+out, and pages that are [left out of the links between languages](/guide/languages#lang).
+
 `foliwake publish` publishes the preview that your last `foliwake preview` made. To publish one that you reviewed
 elsewhere, name it: `foliwake publish --expect <sr_…>`. In a script, add `--yes`: without a terminal it otherwise stops
 with exit code 2 and publishes nothing.
@@ -122,9 +126,9 @@ The others stay in the preview. Four things to know:
 
 <a id="keep-old-addresses"></a>If your site has a [table of redirects](/guide/redirects), the preview includes it.
 Publishing some pages keeps the live rules that still have a destination and do not hide a page. To publish edits of the
-table alone, use the server's API: the dashboard and the command line have no control for it. A release of new code can
-put a changed table live too, when the preview shows no open question about it and the person who releases may publish
-pages. Check the redirects before you release.
+table, alone or with the pages you name, run `foliwake publish --redirects`: it shows what changes and asks. The
+dashboard has no control for it. A release of new code can put a changed table live too, when the preview shows no open
+question about it and the person who releases may publish pages. Check the redirects before you release.
 
 ## See what differs before you publish {#see-what-differs}
 
@@ -161,7 +165,8 @@ Every publication makes a new version of the site, and the earlier ones stay in 
 
 - **In the dashboard**, right after a publication: **Undo** in its result. Later: open **History**, choose a version
   and press **Make live again…**. The confirmation lists each page that changes and says whether the code changes too.
-- **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes and asks.
+- **In a terminal**: `foliwake release rollback`. It goes one step back, shows what changes, the
+  [redirects](/guide/redirects#undo) too, and asks.
 
 This brings back the whole site as it was, all pages and the code. One page cannot go back alone: undo the edit in its
 file and publish the page.
@@ -186,7 +191,9 @@ the dashboard.
 - **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`. It asks first; add `--yes` in a script.
 
 Visitors then get "not found" at its address. The page stays in the preview and in its source, so publishing it again
-brings it back. To send visitors to another page, add a [redirect](/guide/redirects).
+brings it back. To send visitors to another page, take it off live
+[together with a redirect](/guide/redirects#take-a-page-off-live-and-redirect-its-address):
+`foliwake page unpublish old-page --latest-live --redirects`.
 
 Taking off a header or footer removes it from every live page. The dashboard asks you to tick that you understand.
 
@@ -237,9 +244,10 @@ updates that still wait. It is offered to everybody who may update the preview. 
 stopped on its way, finishing may bring it live now, as it was confirmed then. The dashboard names what may go live and
 asks first.
 
-`foliwake operation recover --wait` does the same and **does not ask**. Exit code 3 says that some of the cache work is
-still waiting; run it again later. Everything else about it, and about the cache, is in
-[operate a site](/guide/operate#interrupted).
+`foliwake operation recover --wait` does the same, and asks first in the same way. Without a terminal it stops with
+exit code 2 and names what may go live, until the command line says `--yes`. When only cache work waits, it asks
+nothing. Exit code 3 says that some of the cache work is still waiting; run it again later. Everything else about it,
+and about the cache, is in [operate a site](/guide/operate#interrupted).
 
 ### Blocks the code does not know yet {#blocks-the-code-does-not-know-yet}
 

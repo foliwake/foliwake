@@ -428,6 +428,20 @@ function runAsPipeline(client, target, token, args) {
 }
 
 /**
+ * One step back on mytest as the owner's plan names it (`release rollback --json` changes nothing):
+ * { to, live }. The command line compares both releases before it asks the server to roll back, so a
+ * rollback that is to be refused for the role alone needs releases that exist.
+ */
+async function stepBackOf(client, target) {
+  const plan = await run(client, ['release', 'rollback', '--site', 'mytest', '--server', target.origin, '--json']);
+  assert.equal(plan.code, 0, plan.out);
+  const { to, live } = JSON.parse(plan.stdout);
+  assert.match(to, /^sr_[0-9a-f]{32}$/);
+  assert.match(live, /^sr_[0-9a-f]{32}$/);
+  return { to, live };
+}
+
+/**
  * A CI key (`account keys create`): shown once, kept as a hash; it may deploy mytest's code and read
  * its status, not roll back, not make keys; revoked, it stops working. The audit names both changes.
  */
@@ -444,10 +458,11 @@ export async function assertCiKey(client, target) {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8' }).trim();
   const deployed = await ci(['code', 'deploy', '--site', 'mytest', '--rev', head, '--json']);
   assert.ok([0, 3].includes(deployed.code), deployed.out);
-  const [to, seen] = [`sr_${'0'.repeat(32)}`, `sr_${'1'.repeat(32)}`];
-  const rollback = await ci(['release', 'rollback', to, '--site', 'mytest', '--expect', seen, '--yes']);
+  const { to, live } = await stepBackOf(client, target);
+  const rollback = await ci(['release', 'rollback', to, '--site', 'mytest', '--expect', live, '--yes']);
   assert.notEqual(rollback.code, 0);
   assert.match(rollback.out, /ROLE_FORBIDS|role/i);
+  assert.equal((await stepBackOf(client, target)).live, live, 'live is the release it was');
   const another = await ci(['account', 'keys', 'create', '--site', 'mytest', '--label', 'escalation']);
   assert.notEqual(another.code, 0, 'a CI key makes no keys');
   const listed = await run(client, ['account', 'keys', 'list', '--server', target.origin, '--json']);

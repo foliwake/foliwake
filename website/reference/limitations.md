@@ -93,8 +93,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - While `foliwake operation gc --apply` runs, or a server removes such lists, do not run an older engine on the
   same state folder: it does not know that an operation can be without its lists.
   The command needs to write in the folder of the configuration file.
-- The command line up to 0.31 does not know such a removal: when a retried `foliwake source sync` gets an old sync
-  without its lists, it prints "0 page(s)". `--json` has the counts, in `removedCounts`.
+- A command line older than 0.32 does not know such a removal: when a retried `foliwake source sync` gets an old sync
+  without its lists, it prints "0 page(s)". Update it: a newer one takes the numbers from the counts that the server
+  keeps, and says since when the lists are gone. `--json` has the counts, in `removedCounts`.
 
 ## People and sign-in {#people-and-sign-in}
 
@@ -435,8 +436,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   pages. For one page, change its source and publish again.
 - **`foliwake publish` does not name the live version you saw.** When other pages went live meanwhile, yours are
   published on top; only a change of the same page is refused.
-- **Finishing an interrupted operation can bring it live now**, as it was confirmed then. The dashboard names it and
-  asks; `foliwake operation recover` does not ask. Everybody who may update the preview may finish.
+- **Finishing an interrupted operation can bring it live now**, as it was confirmed then. The dashboard and
+  `foliwake operation recover` name it and ask; a command line older than 0.32 does not ask. Everybody who may update
+  the preview may finish, and in a script `--yes` is the answer.
 - **After an interrupted publication was recovered, its notices are not repeated**, for example which pages got another
   picture ([#223](https://github.com/foliwake/foliwake/issues/223)), and missing files are not looked for again. Look at
   the live pages.
@@ -570,9 +572,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - After an emergency deny, or when a purge fails, a kept copy of a page can name a counterpart that was closed for up
   to 5 minutes, longer in Varnish or a CDN while the origin is down. An operation that refreshes more
   than 100 addresses refreshes all HTML instead: a page in 100 languages does, together with one more page.
-- The pages that `languages` leaves out are named by the dashboard and by `foliwake dev`. The result of a preview, a
-  publication, a code release and a rollback has them in its field `leftOutLanguages`; the `foliwake` command line
-  does not print that field yet. A preview and a code release look at every page for it, and `foliwake page check`
+- The pages that `languages` leaves out are named by the dashboard, by `foliwake dev` and, from 0.33 on, by the
+  `foliwake` command line after a preview, a publication, a code release and a rollback; their results have them in
+  the field `leftOutLanguages`. A preview and a code release look at every page for it, and `foliwake page check`
   does not warn of such pages.
 - [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
   others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
@@ -622,8 +624,10 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.
-- The command line and dashboard lack redirect controls. Use the [server API](/guide/redirects) to check or publish
-  a table and to compare redirects before rolling back.
+- The dashboard lacks redirect controls. Use the [`foliwake` command](/guide/redirects), from 0.32 on, or the
+  server API to check or publish a table and to compare redirects before rolling back. `foliwake preview --redirects`
+  and `foliwake publish --redirects` need a folder that is linked to the site; in the engine's own `foliwake`, as
+  `foliwake docker exec` runs it, `preview` and `publish` outside such a folder do not know the flag.
 - Split address lists into requests of at most 1,000 addresses and 1,000,000 bytes. Stored tests cannot see
   listener restrictions. Verify the result on the site as well.
 - Some older previews kept only examples of omitted rows. If the server cannot show them all, refresh the

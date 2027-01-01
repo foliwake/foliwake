@@ -2121,7 +2121,7 @@ foliwake operation list --limit 5 --json
 
 ### `foliwake operation recover`
 
-Find out what happened to interrupted operations, finish the engine’s interrupted work and pending cache refreshes; never runs an operation again (core operations.recover)
+Check interrupted operations and try to settle them, with the engine’s interrupted work and pending cache refreshes; never runs an operation again. A publication, rollback, unpublish or code release that stopped on its way may go live now: it is named and asked about first (core operations.recover)
 
 ```text
 foliwake operation recover [flags]
@@ -2129,6 +2129,7 @@ foliwake operation recover [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--allow-live <op_…,op_…>` | the interrupted changes that may go live, as the command listed them; refused when another one may too. It is no yes: see --yes. With --input, name them in its liveWrites |
 | `--break-lock` | first remove a state lock left by a process that is gone (for example on another host name) |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
@@ -2139,9 +2140,11 @@ foliwake operation recover [flags]
 | `--timings` | report phase timings, request counts and transferred bytes on stderr (one JSON line with --json); also FOLIWAKE_TIMINGS=1 or FOLIWAKE_TIMINGS_FILE=&lt;file&gt; |
 | `--wait` | also wait (bounded) for pending cache refreshes; those still pending then stay recorded and the exit status is 3 |
 | `--wait-timeout <value>` | limit of --wait in seconds (default: settle delay + 90 s) |
+| `--yes` | do not ask about what may go live; required for that without a terminal and with --json (needless when only cache refreshes wait) |
 
 ```bash
 foliwake operation recover --wait
+foliwake operation recover --wait --yes   # scripts: also what may go live
 foliwake operation recover --break-lock --wait   # only when the process named by STATE_LOCKED is gone
 ```
 
@@ -2295,12 +2298,15 @@ foliwake page unpublish [PAGES] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--accept-omissions` | agree to leave out the rows named in the review (required with --yes if any are omitted) |
+| `--all` | show all changes and omitted rows |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--expect <value>` | the live site release you saw (sr_…, as `site status` shows it); refused when live is another one |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--latest-live` | expect the live release as it is now (read once, before the request) |
+| `--redirects` | include the redirect table, alone when no pages are named |
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
@@ -2345,19 +2351,22 @@ foliwake preview lesson-1 --sync   # sync and preview this page only
 
 Preview this project's pages on its site's server (a folder linked with site create / site link)
 
-Sends the pages, images and data files of content/ (committed or not) and the code of the last commit (components/, scripts/ and styles/ must be committed) to the site this folder is linked to, rebuilds the site's preview there and prints its address. Data files over 256 KiB and the files pointer files (&lt;file&gt;.ptr) name are stored through the server's files API first; the push carries their pointers. In a linked folder, `foliwake preview` runs this command. Remembers the preview in .foliwake/last-preview.json. Files it does not send are named; --json lists them in notSent, and the problems of the pages in problems.
+With --redirects, refresh the table from the server's selected sources. Add --page IDs or paths for pages from those sources. No local files are sent in this mode. By default the command sends content/ and the last commit's code, builds the preview and prints its address. Commit changes outside content/ first. Tables go inline. Large data files and files named by pointers use the server's files API. In a linked folder, `foliwake preview` runs this command. Remembers the preview in .foliwake/last-preview.json. Files it does not send are named; --json lists them in notSent, and the problems of the pages in problems.
 
 ```text
-foliwake project preview [flags]
+foliwake project preview [PATHS] [flags]
 ```
 
 | Flag | Description |
 | --- | --- |
 | `--json` | Format output as json. |
+| `--page <value>` | also refresh this page ID from the server copy |
+| `--redirects` | include the redirect table, alone when no pages are named |
 | `--verbose` | when the server does not take the pages: also the attempt and the engine's own text |
 
 ```bash
 foliwake preview
+foliwake preview --redirects
 foliwake project preview --json
 ```
 
@@ -2365,7 +2374,7 @@ foliwake project preview --json
 
 Publish the pages your last preview changed (or the pages of the given files and folders) to live
 
-In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages; --page names a page by its id or address, also one that has no file here. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages in one release, which one `release rollback` undoes: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). That release takes every live page as the sources have it, so it is refused when you chose some pages and another live page has edits too. Code that a migration prepared waits in the preview: then the pages go live alone, also with --yes, unless you pass --with-code. --json answers what happened in outcome. In a linked folder, `foliwake publish` runs this command.
+With --redirects, review and publish only the table and any pages you name, using live code. In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages; --page names a page by its id or address, also one that has no file here. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages in one release, which one `release rollback` undoes: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). That release takes every live page as the sources have it, so it is refused when you chose some pages and another live page has edits too. Code that a migration prepared waits in the preview: then the pages go live alone, also with --yes, unless you pass --with-code. --json answers what happened in outcome. In a linked folder, `foliwake publish` runs this command.
 
 ```text
 foliwake project publish [PATHS] [flags]
@@ -2373,14 +2382,19 @@ foliwake project publish [PATHS] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--accept-omissions` | agree to leave out the rows named in the review (required with --yes if any are omitted) |
+| `--all` | show all changes and omitted rows |
 | `--expect <value>` | the preview release you reviewed (sr_…); default: the one the last `foliwake preview` here made |
 | `--json` | Format output as json. |
 | `--page <id|address>` | publish this page: its id, or its address in the preview (may be given several times) |
+| `--redirects` | include the redirect table, alone when no pages are named |
 | `--with-code` | also release the preview's new site code (styles, scripts, blocks), in one release with the pages |
 | `--yes` | do not ask (scripts) |
 
 ```bash
 foliwake publish
+foliwake publish --redirects
+foliwake publish --page /news --redirects --all
 foliwake publish content/index.md
 foliwake publish content/lessons/ --yes
 foliwake publish --page /lessons/signs
@@ -2437,6 +2451,82 @@ foliwake publish home questions --wait
 foliwake publish help --expect sr_0123456789abcdef0123456789abcdef
 ```
 
+### `foliwake redirects check`
+
+Check the server's selected source tables against a release. Exit 1 for a refused table.
+
+```text
+foliwake redirects check [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--all` | show every row in text as well as in JSON |
+| `--channel <value>` | which release to use (default preview) |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--exit-code` | exit 2 if an accepted table leaves rows out |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake redirects check --all
+```
+
+### `foliwake redirects list`
+
+List released rules or compare live with preview.
+
+```text
+foliwake redirects list [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--all` | show every row in text as well as in JSON |
+| `--changes` | show additions, replacements and removals |
+| `--channel <value>` | which release to use (default preview) |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--exit-code` | exit 2 if --changes finds any matching changes |
+| `--find <value>` | match part of the source or destination, case sensitive |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake redirects list --changes --find news
+```
+
+### `foliwake redirects test`
+
+Test paths against a release or ask the site directly. Hosts, queries and fragments are dropped.
+
+```text
+foliwake redirects test [ADDRESS] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | which release to use (default preview) |
+| `--column <value>` | the CSV column heading |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--exit-code` | exit 2 if any tested address returns 404 |
+| `--file <value>` | one address per line or a CSV file with commas or semicolons |
+| `--json` | Format output as json. |
+| `--missing <value>` | write distinct missing paths to a new CSV file |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+| `--url <value>` | ask this origin directly with HEAD (first 100 only), without following redirects |
+
+```bash
+foliwake redirects test /old
+foliwake redirects test --file old.csv --column URL --missing missing.csv
+foliwake redirects test --url https://example.org /old
+```
+
 ### `foliwake release diff`
 
 How the current preview differs from live, before you publish it: first what pages would lose, then the pages that are new, changed, moved or only on live, with their pictures and files, and how to publish. Changes nothing. Exit 1 when it could not be compared, or only in part (core channels.changes)
@@ -2463,7 +2553,7 @@ foliwake release diff --json --exit-code   # scripts: exit 2 when there are warn
 
 ### `foliwake release rollback`
 
-Make an earlier site release live again, code and pages as they were, as a new release. Without a release: one step back (undo the latest change to live: the release live before it), after showing what changes and asking. With a release it asks too. Refused when live is not the release you expected (core channels.rollback)
+Restore earlier code, pages and redirects in a new live release. Without a release ID, go one step back (undo the latest change to live: the release live before it), after showing what changes and asking. With a release it asks too. Refused when live is not the release you expected (core channels.rollback)
 
 ```text
 foliwake release rollback [TO] [flags]
@@ -2471,6 +2561,7 @@ foliwake release rollback [TO] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--all` | show every row in text as well as in JSON |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--expect <value>` | the live site release you saw (sr_…, as `site status` shows it); refused when live is another one |
