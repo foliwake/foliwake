@@ -16,6 +16,7 @@ import type { LinkedChange } from './language-links.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
+import { readerRules } from './reader-rules.js';
 import { isSiteReleaseId } from './publisher-types.js';
 import {
   type CodeReleaseId,
@@ -160,12 +161,14 @@ export function classifySelected(intent: PublishIntent, live: LiveState): Classi
 }
 
 export type TargetCodeSteps = Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'referencesOf'> &
+  Pick<PublisherSteps, 'policyOf' | 'chromeOf'> &
   Pick<PublisherSteps, 'checkDataLimit' | 'requireCatalogFiles'> &
   ReturnType<typeof codeDeclarations>;
 
 /** The check of a target against the code it goes live with. */
 export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps) {
   const { blocksOf, templatesOf, referencesOf, assertCodeDeclares, checkDataLimit, requireCatalogFiles } = steps;
+  const { checkReaderPages } = readerRules(steps);
 
   // The code the target goes live with: its contract, its components and template rules, and the
   // block warnings of a rebase onto newer code. Returns its record.
@@ -188,6 +191,7 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
     // neither should be blocked by one.
     if (intent.kind === 'content_publish') {
       assertTemplateRules(crRecord.entries, await templatesOf(codeRelease), codeRelease);
+      await checkReaderPages(crRecord.entries, codeRelease);
       // Before the target's records: a rebased composition over the limit writes nothing and commits nothing.
       checkDataLimit(Object.values(crRecord.entries));
       await requireCatalogFiles(intent, Object.values(crRecord.entries));

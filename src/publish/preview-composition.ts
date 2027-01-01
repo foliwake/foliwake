@@ -9,6 +9,7 @@ import { asLiveEntry, inheritedMarkdown } from './preview-entries.js';
 import { type PreviewKeepSteps, previewKeep } from './preview-keep.js';
 import { type PreviewPolicySteps, previewPolicies } from './preview-policies.js';
 import type { PublisherCore } from './publisher-core.js';
+import { readerRules } from './reader-rules.js';
 import {
   type ContentEntry,
   type ContentReleaseRecord,
@@ -17,6 +18,7 @@ import {
   entryDigest,
   findEntry,
 } from './records.js';
+import type { PublisherSteps } from './step-types.js';
 
 // Each prepared page as the base preview had it (`absent` when it had none), checked again on a rebase.
 function selectionOf(snapshot: readonly SnapshotEntry[], baseCr: ContentReleaseRecord | null): SelectedPage[] {
@@ -78,10 +80,13 @@ function assembleEntries(intent: PublishIntent, live: LiveState, parts: Parts): 
   return { entries, fromLive, kept, inherited };
 }
 
+export type PreviewCompositionSteps = PreviewKeepSteps & PreviewPolicySteps & Pick<PublisherSteps, 'chromeOf'>;
+
 /** composePreview: the entries of a preview operation. */
-export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps & PreviewPolicySteps) {
+export function previewComposition(core: PublisherCore, steps: PreviewCompositionSteps) {
   const { keepFromBase } = previewKeep(core, steps);
   const refuseMixedPolicies = previewPolicies(core, steps);
+  const { checkPreviewReaderPages } = readerRules(steps);
 
   // The content of a preview operation (releases contract §3.4, preview-preserve amendment):
   // - `full`, or no preview yet: current live entries + every prepared page (unchanged rule);
@@ -112,6 +117,8 @@ export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps 
     if (selectedMode) intent.preview_selected = selectionOf(snapshot, baseCr);
     const composition = assembleEntries(intent, live, { snapshot, selectedIds, kept, baseCr });
     await refuseMixedPolicies(intent, live, composition, baseSr);
+    const recorded = live.sr.code_release;
+    await checkPreviewReaderPages(composition.entries, { compiled: intent.preview_code ?? recorded, recorded });
     return composition;
   }
 

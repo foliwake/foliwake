@@ -3,6 +3,8 @@
 import { assertComponentsDeclared, assertTemplateRules, type CodeArtifact } from './code.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, HTML_CONTRACT } from './records.js';
+import { readerCodeOf, refuseReaderPages } from './reader-rules.js';
+import { withoutProblems } from './release-problems.js';
 import { isPageIdList } from './request-checks.js';
 
 export function checkPageList(value: unknown, name: string): string[] {
@@ -43,10 +45,14 @@ export function refuseOtherContractCode(artifact: CodeArtifact): void {
   );
 }
 
-// The pair against each other, whatever the numbers say: the code must declare what the pages use.
+// The pair against each other, whatever the numbers say: the code must declare what the pages use. `entries`: all of
+// the release. Pages with problems are shown in a preview, where the code cannot have what they use, and are refused by
+// the commit; the rule of closed pages holds for them too.
 export function assertMigrationPair(entries: Readonly<Record<string, ContentEntry>>, artifact: CodeArtifact): void {
-  assertComponentsDeclared(Object.values(entries), artifact.descriptor, artifact.id);
-  assertTemplateRules(entries, artifact.templates, artifact.id);
+  const sound = withoutProblems(entries);
+  assertComponentsDeclared(Object.values(sound), artifact.descriptor, artifact.id);
+  assertTemplateRules(sound, artifact.templates, artifact.id);
+  refuseReaderPages(entries, readerCodeOf(artifact));
 }
 
 export function describeMigration(

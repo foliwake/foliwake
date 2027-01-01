@@ -252,7 +252,8 @@ export async function checkAvailability(state: SiteState, release: string): Prom
   const problems: Availability['problems'] = [];
   const objects: Array<[string, (bytes: Buffer) => boolean]> = [];
   for (const entry of Object.values(view.cr.entries)) {
-    objects.push([`blobs/sha256/${String(entry.body).replace(/^sha256:/, '')}`, (b) => digestBytes(b) === entry.body]);
+    for (const body of [entry.body, ...(entry.full === undefined ? [] : [entry.full.body])])
+      objects.push([`blobs/sha256/${String(body).replace(/^sha256:/, '')}`, (b) => digestBytes(b) === body]);
     for (const media of entry.media ?? []) objects.push([media, (b) => mediaMatches(media, b)]);
   }
   for (const [file, digest] of Object.entries(view.cd.files))

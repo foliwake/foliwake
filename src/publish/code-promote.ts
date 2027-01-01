@@ -25,6 +25,7 @@ import {
   propertyOf,
   siteReleaseKey,
 } from './records.js';
+import { readerCodeOf, refuseReaderPages } from './reader-rules.js';
 import { refuseOtherLive } from './request-checks.js';
 import { collectionConfigWarnings } from './collection-warnings.js';
 import { isSitemapDue } from './sitemap-steps.js';
@@ -164,6 +165,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     refuseDefaultForSources(artifact.authoring);
     await refuseLivePolicyChange(live, artifact);
     assertTemplateRules(live.cr.entries, artifact.templates, artifact.id);
+    refuseReaderPages(live.cr.entries, readerCodeOf(artifact));
     // Live pages compiled with site block definitions, or bound to collection rules, this code changes or lacks:
     // reported, not refused. Entries are kept as they are (structured-content.md §6.8).
     const entries = Object.values(live.cr.entries);

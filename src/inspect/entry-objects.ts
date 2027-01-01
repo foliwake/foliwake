@@ -52,10 +52,15 @@ export type EntryRead = { status: 'known'; entry: ContentEntry } | { status: 'un
 
 const isTitle = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
 
+/** The other version of a page with closed blocks; absent on every other page. */
+const isFullVersion = (value: unknown): boolean =>
+  value === undefined || (isObject(value) && typeof value.right === 'string' && isDigest(value.body));
+
 /** Whether the fields an inspection reads have their types; what they name is checked where it is walked. */
 function isShaped(entry: Record<string, unknown>): boolean {
   return (
     typeof entry.body === 'string' &&
+    isFullVersion(entry.full) &&
     Array.isArray(entry.media) &&
     isDigest(entry.source_digest) &&
     isObject(entry.metadata) &&
@@ -179,6 +184,7 @@ function digestObject(role: 'body' | 'markdown', space: string, digest: unknown,
 /** Every public object an entry names, one unit at a time. */
 export function* publicObjects(entry: ContentEntry, channel: Channel): Iterable<EntryPart> {
   yield digestObject('body', 'blobs', entry.body, channel);
+  if (entry.full !== undefined) yield digestObject('body', 'blobs', entry.full.body, channel);
   if (entry.markdown !== undefined) yield digestObject('markdown', 'markdown', entry.markdown, channel);
   yield* mediaObjects(entry, channel);
 }

@@ -49,6 +49,7 @@ export {
   type ContentReleaseId,
   type ContentReleaseRecord,
   type EntryDigestInput,
+  type FullVersion,
   type EntryObject,
   type IndexManifestEntry,
   type SitemapManifestEntry,
