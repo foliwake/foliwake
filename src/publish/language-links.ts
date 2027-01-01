@@ -53,8 +53,8 @@ export function languageLinkSteps(core: PublisherCore, options: LanguageLinkOpti
 
   /**
    * For an operation that changes pages: adds the pages whose links or facts are other ones afterwards to the paths it
-   * refreshes, and notes which of its own pages are left out (of all pages, when it brings other code). Called for each attempt, so a rebase works it out again
-   * against what is live then.
+   * refreshes, and notes which of its own pages are left out (of all pages, when it brings other code). Called for
+   * each attempt, so a rebase works it out again against what is live then.
    */
   async function refreshLinkedPages(intent: PublishIntent, change: LinkedChange): Promise<void> {
     delete intent.language_report;

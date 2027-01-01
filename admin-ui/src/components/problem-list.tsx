@@ -9,7 +9,7 @@ import { whenPrepared } from '../screens/when';
 import { codeClass, linkClass, monoClass } from '@/lib/classes';
 
 /** `text with `code` spans`: backticks of the engine's plain texts as inline code. */
-function withCode(text: string): ReactNode[] {
+export function withCode(text: string): ReactNode[] {
   return text.split(/(`[^`]+`)/g).map((part, index) =>
     part.startsWith('`') && part.endsWith('`') && part.length > 1 ? (
       <code key={index} className={codeClass}>

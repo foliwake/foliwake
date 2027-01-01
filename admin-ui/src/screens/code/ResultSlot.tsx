@@ -1,10 +1,12 @@
 // The one result slot of the code strip: a Release or rollback this page started, while it runs and
 // once when it ends. A finished release offers Undo (the previous code, confirmed like any rollback).
-import { CircleAlert, CircleCheck } from 'lucide-react';
+import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useRef } from 'react';
 
 import { shortSha } from '@/lib/commit';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { withCode } from '@/components/problem-list';
 import { Spinner } from '@/components/spinner';
 
 import { when } from '@/lib/time';
@@ -90,13 +92,27 @@ function UnknownRun({ siteId, rollout }: { siteId: string; rollout: CodeRollout 
   );
 }
 
-/** What a run that ended well warns of, one line each: the pages its languages leave out, blocks shown as text. */
-function Warnings({ run }: { run: Run | null }) {
-  return (run?.result?.warnings ?? []).map((warning) => (
-    <p key={warning} className="basis-full break-words" data-testid="rollout-warning">
-      {warning}
-    </p>
-  ));
+/**
+ * What a release or rollback of this page that ended well warns of, one line each: the pages its languages leave
+ * out, blocks shown as text. Under the strip, in the tone of a warning: the result itself stays a success.
+ */
+export function RunWarnings({ rollout }: { rollout: CodeRollout }) {
+  const run = rollout.run;
+  const ended = run ? outcomeOf(run, null) : null;
+  const warnings = ended?.tone === 'ok' ? (run?.result?.warnings ?? []) : [];
+  if (warnings.length === 0) return null;
+  return (
+    <Alert variant="warning" className="mb-6" role="status" data-testid="rollout-warnings">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>
+        {warnings.map((warning) => (
+          <p key={warning} className="break-words" data-testid="rollout-warning">
+            {withCode(warning)}
+          </p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollout: CodeRollout; onUndo: () => void }) {
@@ -115,7 +131,6 @@ export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollou
             <CircleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
           ) : null}
           <p data-testid={outcome.tone === 'running' ? 'rollout-running' : 'rollout-result'}>{outcome.text}</p>
-          {outcome.tone === 'ok' ? <Warnings run={run} /> : null}
           {undo ? (
             <Button type="button" variant="outline" className="ml-auto" data-testid="rollout-undo" onClick={onUndo}>
               Undo: make {back ?? 'the previous code'} live again
