@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { DEFAULT_SITE_CONFIG, parseSiteConfig } from '@foliwake/release-formats/site-config';
-import { setSettingsLevelsForTest } from '@foliwake/release-formats/site-settings';
+import { setSettingsLevelsForTest, verifiedCodeSettings } from '@foliwake/release-formats/site-settings';
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { readCodeSiteConfig } from '../../dist/publish/code.js';
@@ -63,6 +63,16 @@ test('any other value is refused, naming the place', () => {
     assert.match(problems.join('\n'), expected, value);
     assert.match(problems[0], /^line 2/, value);
   }
+});
+
+test('a record that has `readers` and names a lower level is invalid', () => {
+  const read = (level) => {
+    const config = { ...DEFAULT_SITE_CONFIG, readers: CLUB };
+    const record = { schema: 'code-release/1', files: {}, site_settings: { version: 1, min_reader: level, config } };
+    return verifiedCodeSettings(codeReleaseId(record), record, (message) => new Error(message));
+  };
+  assert.deepEqual(read(2).settings.readers, CLUB);
+  assert.throws(() => read(1), /invalid site_settings\.min_reader/);
 });
 
 test('code with `readers` asks for level 2 and is compiled with the right; other code stays as it was', async (t) => {
