@@ -8,8 +8,7 @@ import { siteHash } from '../../routes';
 import { linkClass } from '@/lib/classes';
 
 const LOCAL_NO_PASSWORD = 'Local preview, no password.';
-const LOCAL_PASSWORD =
-  'Local preview · Preview password configured: the browser asks for it (user name “preview”).';
+const LOCAL_PASSWORD = 'Local preview · Preview password configured (user name “preview”).';
 const PUBLIC_NOT_VERIFIED = [
   'Protection of the public preview is not verified by Foliwake.',
   'Access may be controlled by the CDN or your sign-in system.',
