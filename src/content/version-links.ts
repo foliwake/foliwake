@@ -23,11 +23,12 @@ function placesOf({ tree, sectionLayout }: LinkedVersion): Set<string> {
   return new Set(ids.filter((id) => id !== null));
 }
 
-/** The place of this very page that `url` names, or null. */
+/** The place of this very page that `url` names, or null. A query leads to the same page. */
 function ownPlace(url: string, path: string | null): string | null {
   const at = url.indexOf('#');
-  const page = url.slice(0, Math.max(at, 0));
-  return at >= 0 && (page === '' || page === path) ? url.slice(at + 1) : null;
+  if (at < 0) return null;
+  const [page] = url.slice(0, at).split('?', 1);
+  return page === '' || page === path ? url.slice(at + 1) : null;
 }
 
 interface WrittenLink {
@@ -49,20 +50,29 @@ function linksOf(tree: Root): WrittenLink[] {
   return links;
 }
 
+/** A page as it is written, for the links of its versions. */
+interface WrittenPlaces {
+  path: string | null;
+  places: ReadonlySet<string>;
+}
+
 /**
- * Reports each link of `version` to a place that `page`, as it is written, has and `version` does not. `readers`: who
- * gets that version, for the message.
+ * Reports each link of a version to a place that the page, as it is written, has and that version does not. `readers`:
+ * who gets the version, for the message.
  */
 export function reportLostLinks(
   page: LinkedVersion & { path: string | null },
-  version: LinkedVersion,
-  readers: string,
+  versions: ReadonlyArray<{ version: LinkedVersion; readers: string }>,
   report: Report,
 ): void {
-  const places = placesOf(page);
+  const written = { path: page.path, places: placesOf(page) };
+  for (const { version, readers } of versions) reportLostIn(version, written, readers, report);
+}
+
+function reportLostIn(version: LinkedVersion, { path, places }: WrittenPlaces, readers: string, report: Report): void {
   const shown = placesOf(version);
   for (const { node, url } of linksOf(version.tree)) {
-    const place = ownPlace(url, page.path);
+    const place = ownPlace(url, path);
     if (place === null || !places.has(place) || shown.has(place) || !node.position) continue;
     const { line, column } = node.position.start;
     const message = `The link to \`${url}\` leads nowhere for ${readers}: \`${place}\` is in a block they do not get.`;
