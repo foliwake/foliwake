@@ -78,7 +78,7 @@ const LONGEST_FUNCTIONS = {
   'src/cli/core-runtime.ts': 101,
   'src/content/blocks.ts': 96,
   'src/content/frontmatter.ts': 222,
-  'src/content/page.ts': 100,
+  'src/content/page.ts': 71,
   'src/content/site.ts': 55,
   'src/core/operations/executor.ts': 134,
   'src/core/operations/table.ts': 151,
