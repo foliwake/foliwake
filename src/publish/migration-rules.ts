@@ -49,10 +49,11 @@ export function refuseOtherContractCode(artifact: CodeArtifact): void {
 // the release. Pages with problems are shown in a preview, where the code cannot have what they use, and are refused by
 // the commit; the rule of closed pages holds for them too.
 export function assertMigrationPair(entries: Readonly<Record<string, ContentEntry>>, artifact: CodeArtifact): void {
-  const sound = withoutProblems(entries);
-  assertComponentsDeclared(Object.values(sound), artifact.descriptor, artifact.id);
+  const pages = Object.values(entries);
+  const sound = withoutProblems(entries, pages);
+  assertComponentsDeclared(sound === entries ? pages : Object.values(sound), artifact.descriptor, artifact.id);
   assertTemplateRules(sound, artifact.templates, artifact.id);
-  refuseReaderPages(entries, readerCodeOf(artifact));
+  refuseReaderPages(entries, readerCodeOf(artifact), pages);
 }
 
 export function describeMigration(
