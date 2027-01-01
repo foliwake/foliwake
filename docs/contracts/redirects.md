@@ -221,8 +221,10 @@ if the result differs.
   tab (null for CSV) and physical row. The optional `pattern` field identifies a prefix and is absent for exact rules.
   A change gives `change` (added, replaced or removed) and the applicable `before` and `after` rows.
   Destination, status and slash policy decide replacements. A line number alone does not.
-- Lists exclude restricted rows before search and paging. Comparisons check both releases. Publication and
-  rollback retain a `withheld: true` marker for a restricted change and omit both halves of the row.
+- Lists exclude restricted rows before search and paging. `withheld` counts the rows, or for `changes` the
+  changes, that the access rules keep out of the answer, whatever the search. It names no address.
+  Comparisons check both releases. Publication and rollback retain a `withheld: true` marker for a
+  restricted change and omit both halves of the row.
 
 ### Prefix coverage
 
