@@ -1,15 +1,15 @@
-// The body of a page: its blocks, pictures, links and HTML, from the tree that page.ts has read.
+// One body of a page: its blocks, pictures, links and HTML, from the tree that page.ts has read. A page with closed
+// blocks has two (page-versions.ts).
 
 import type { Root as HastRoot } from 'hast';
 import type { Root } from 'mdast';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
-import { wrapInSections } from './sections.js';
+import { type SectionLayout, wrapInSections } from './sections.js';
 import { type Diagnostic, hasErrors } from './diagnostics.js';
 import type { FrontMatterResult } from './frontmatter.js';
 import { mdastToHast, renderHast, type RenderOptions } from './render.js';
 import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { readPageAccess } from './access-marks.js';
 import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
@@ -27,11 +27,13 @@ import { checkQuestionIds } from './page-questions.js';
 import { dataLinksOption, dataStep } from './page-data.js';
 import type { PageComponentName, PageIndex, PageMediaVariant, PageResult, ProcessPageOptions } from './page.js';
 
-/** A page whose front matter is read; the body is added to `result`, `index` and the diagnostics. */
+/** A page whose front matter and sections are read; the body is added to `result`, `index` and the diagnostics. */
 export interface ReadPage {
   tree: Root;
   text: string;
   dialect: string | null;
+  /** The sections of a `blocks-v3` page; null on every other page. */
+  sectionLayout: SectionLayout | null;
   frontMatter: FrontMatterResult;
   result: PageResult;
   index: PageIndex;
@@ -57,7 +59,6 @@ export type BodyOptions = Pick<
   | 'assets'
   | 'pageImage'
   | 'names'
-  | 'readers'
 >;
 
 /** Checks and prepares every block, image and fence of the page, in document order, then the page image. */
@@ -78,19 +79,14 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
 
 /** Compiles the body of a page. `result.body` stays null when the page has an error. */
 export async function compileBody(page: ReadPage, options: BodyOptions): Promise<void> {
-  const { tree, text, dialect, frontMatter, result, index, file, isConverted, report, diagnostics } = page;
+  const { tree, text, dialect, sectionLayout, frontMatter, result, index, file, report, diagnostics } = page;
   const { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, references } = options;
-  const { readers, artRoot, data, assets, names, imageLoading = 'lazy', pageImage = null } = options;
+  const { artRoot, data, assets, names, imageLoading = 'lazy', pageImage = null } = options;
 
-  const access = readPageAccess({ tree, text, dialect, fields: result.fields, readers, isConverted, report });
-  if (access !== null) {
-    const fix = 'Remove the marks until this version of Foliwake can compile them.';
-    report('ACCESS_UNSUPPORTED', { line: 1, column: 1 }, 'Closed blocks are not compiled yet.', fix);
-  }
   const assetStep = assetStepOf(assets);
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, assetStep });
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, sectionLayout, prepareData, assetStep });
   if (blocks === null) return;
   const { blockNames, mappedBlocks, siteImages } = blocks;
 
@@ -154,7 +150,7 @@ async function renderPage(step: RenderStep): Promise<void> {
   const { siteBlockNames, sectionLayout, referenceKinds, catalogLinks } = blocks;
   if (sectionLayout) wrapInSections(tree, sectionLayout);
   const html = mdastToHast(tree);
-  if (await catalogLinks?.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
+  if (await catalogLinks.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
   if (hasErrors(diagnostics)) return;
   if (pageImage === 'first') choosePageImage(result, html);
   const sectionAttributes = sectionLayout?.attributeNames ?? [];

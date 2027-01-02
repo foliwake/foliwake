@@ -10,7 +10,7 @@ import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './blocks.js';
 import { MARK_START } from './block-opener.js';
 import type { BlockPack } from './pack.js';
-import { type SectionLayout, readSections } from './sections.js';
+import type { SectionLayout } from './sections.js';
 import { reportUnreadBlocks } from './unread-blocks.js';
 import { type AssetStep, readAssetNames } from './page-assets.js';
 import { type CatalogLinks, resolveCatalogLinks } from './catalog-links.js';
@@ -35,6 +35,12 @@ export type Report = (
   fix?: string | null,
   extra?: Partial<DiagnosticInput>,
 ) => number;
+
+/** Reports into the diagnostics of the page `file`. */
+export const reportInto =
+  (diagnostics: Diagnostic[], file: string): Report =>
+  (code, position, message, fix = null, extra = {}) =>
+    diagnostics.push(makeDiagnostic({ code, file, ...position, message, fix, ...extra }));
 
 // Ordered asynchronous work of one page: images, then component fences.
 export type PageTask =
@@ -69,6 +75,8 @@ export interface PageBlocksStep {
   file: string;
   report: Report;
   diagnostics: Diagnostic[];
+  /** The sections of a `blocks-v3` page, which have left its tree (page-versions.ts); null on every other page. */
+  sectionLayout: SectionLayout | null;
   /** The page's data links (page-data.ts), checked before any block reads its fields. */
   prepareData: (layout: SectionLayout | null) => Promise<void>;
   /** The page's media catalog items (page-assets.ts): their names are read once no metadata is in the tree. */
@@ -83,8 +91,8 @@ export interface PageBlocks {
   siteImages: SiteBlockImage[];
   sectionLayout: SectionLayout | null;
   referenceKinds: string[];
-  /** The page's links to files of the media catalog, to be recorded from its HTML; null: they were not read. */
-  catalogLinks: CatalogLinks | null;
+  /** The page's links to files of the media catalog, to be recorded from its HTML. */
+  catalogLinks: CatalogLinks;
 }
 
 /** What the page used from reference tables and took from collections; nothing on a page without references. */
@@ -108,7 +116,7 @@ const blockDiagnostic = (file: string, { position, ...issue }: BlockIssue): Diag
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
-  const { diagnostics, prepareData, assetStep } = step;
+  const { diagnostics, sectionLayout, prepareData, assetStep } = step;
   // Markdown blocks (`authoring: blocks-v1` only): markers and owned children
   // become componentBlock nodes before the generic walk, which never sees
   // the owned children. Pages without the opt-in are not touched.
@@ -116,7 +124,6 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let mappedBlocks: MappedBlock[] = [];
   const siteBlockNames: string[] = [];
   let siteImages: SiteBlockImage[] = [];
-  let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
   // Links to files of the media catalog: before the references, so that their scheme is no kind of one.
@@ -124,7 +131,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     readAssetNames(assetStep, tree, result);
     return resolveCatalogLinks(tree, { ...assetStep, report, result });
   };
-  let catalogLinks: CatalogLinks | null = dialect === 'blocks-v3' ? null : await readCatalogLinks();
+  const catalogLinks = await readCatalogLinks();
   const resolve = (): void => {
     warnUnreadBlocks(step); // the sections are out of the tree, the blocks are still in it
     const resolved = resolveReferences(tree, result, references, report);
@@ -135,13 +142,9 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   };
   if (dialect === 'blocks-v2' || dialect === 'blocks-v3') {
     // Heading anchors `## Title {#id}` (from blocks-v2): before the blocks are read, so
-    // heading fields inside blocks get their IDs too; one namespace per page.
-    const anchors = headingAnchors(tree, text, report);
-    // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
-    if (dialect === 'blocks-v3') {
-      sectionLayout = readSections(tree, text, anchors, report);
-      catalogLinks = await readCatalogLinks();
-    }
+    // heading fields inside blocks get their IDs too; one namespace per page. On a page with sections they are read
+    // with them.
+    if (dialect === 'blocks-v2') headingAnchors(tree, text, report);
     resolve();
     await prepareData(sectionLayout);
     // Site blocks: read against the block definitions the caller supplies —
@@ -181,7 +184,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     resolve();
     await prepareData(null);
   }
-  catalogLinks?.reportProblems(tree);
+  catalogLinks.reportProblems(tree);
   return { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds, catalogLinks };
 }
 

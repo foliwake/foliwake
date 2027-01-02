@@ -14,12 +14,12 @@ import type { BlockPack } from './pack.js';
 import { readSections } from './sections.js';
 import type { PageEntityUse } from './entity-references.js';
 import type { PageReferenceUse, PageReferences } from './reference-resolve.js';
-import { type Diagnostic, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
+import { type Diagnostic, sortDiagnostics } from './diagnostics.js';
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
-import { compileBody } from './page-body.js';
 import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
 import { type MappedValues, type PageMapping, isConvertedPage } from './page-mapping.js';
 import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
+import { compilePageBody } from './page-versions.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
 import type { RenderOptions } from './render.js';
 import type { ComponentName } from './schemas.js';
@@ -27,7 +27,7 @@ import { remarkTables } from './tables.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { ImageVariant, MediaProvider } from '../media/index.js';
 import type { FolderNames } from '../shared/folder-names.js';
-import type { Report } from './page-walk.js';
+import { reportInto } from './page-walk.js';
 import type { NamedAsset, PageAssets, PageAssetUse } from './page-assets.js';
 import type { PageDataFile, PageDataOptions } from './page-data.js';
 
@@ -92,8 +92,17 @@ export interface PageResult {
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
   data?: Record<string, PageDataFile>;
+  /** What everybody may read; null on a page with errors. */
   body: string | null;
+  /** Only on a page with closed blocks (access-marks.ts) and no errors: the whole page, for who holds `right`. */
+  full?: FullPage;
   diagnostics: Diagnostic[];
+}
+
+/** The body of a page for the readers who hold `right`. */
+export interface FullPage {
+  right: string;
+  body: string;
 }
 
 /** A path-absolute link of a page, checked against the site's pages. */
@@ -201,8 +210,7 @@ export async function processPage({
   };
   const index: PageIndex = { idPosition: null, pathPosition: null, links: [] };
   const diagnostics: Diagnostic[] = [];
-  const report: Report = (code, position, message, fix = null, extra = {}) =>
-    diagnostics.push(makeDiagnostic({ code, file, ...position, message, fix, ...extra }));
+  const report = reportInto(diagnostics, file);
   const finish = (): ProcessedPage => {
     result.diagnostics = sortDiagnostics(diagnostics);
     return { result, index };
@@ -241,7 +249,7 @@ export async function processPage({
     return finish();
   }
 
-  await compileBody(
+  await compilePageBody(
     { tree, text, dialect, frontMatter, result, index, file, isConverted: isConvertedPage(mapping), report, diagnostics },
     { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, imageLoading, references, artRoot, data,
       assets, pageImage, names, readers },
