@@ -77,19 +77,16 @@ export class LookupRefused extends Error {}
 const placeOf = ({ language, scope }: Pick<LookupFile, 'language' | 'scope'>) =>
   scope === null ? language : `${language}/${scope}`;
 
-/** A list of records as an answer: one language and scope, with null for a record that is not there. */
-export function lookupList(
-  { language, scope }: Pick<LookupPart, 'language' | 'scope'>,
-  records: readonly (string | null)[],
-): string {
-  const list = records.map((record) => record ?? 'null').join(',');
-  return `{"language":${JSON.stringify(language)},"records":[${list}],"scope":${JSON.stringify(scope)}}`;
+/** What stands before and after the records of a list, which are separated by commas. */
+export function lookupFrame({ language, scope }: Pick<LookupPart, 'language' | 'scope'>): [string, string] {
+  return [`{"language":${JSON.stringify(language)},"records":[`, `],"scope":${JSON.stringify(scope)}}`];
 }
 
 function fileOf(part: LookupPart): { entry: LookupFile; bytes: Buffer } {
   const { language, scope, records } = part;
   const texts = records.map(({ fields, key }) => canonicalValueJson({ fields, key }));
-  const bytes = Buffer.from(lookupList(part, texts), 'utf8');
+  const [before, after] = lookupFrame(part);
+  const bytes = Buffer.from(`${before}${texts.join(',')}${after}`, 'utf8');
   if (bytes.length > LOOKUP_LIMITS.fileBytes) {
     const limit = `a file of one language and scope has at most ${LOOKUP_LIMITS.fileBytes} bytes`;
     throw new LookupRefused(`${placeOf(part)} has ${bytes.length} bytes, and ${limit}`);
@@ -176,6 +173,7 @@ export function parseLookupFile(
   file: LookupFile,
   fields: readonly string[],
 ): ReadonlyMap<string, string> | null {
+  if (bytes.length !== file.bytes) return null;
   const value = exactMembers(jsonOf(bytes), ['language', 'records', 'scope']);
   if (value === null || value.language !== file.language || value.scope !== file.scope) return null;
   if (!Array.isArray(value.records) || value.records.length !== file.count) return null;

@@ -127,7 +127,7 @@ test('records are sorted by language, scope and key, and have exactly the listed
 });
 
 test('no text of another language is put in; a required one refuses the lookup and names the place', T, () => {
-  const optional = recordsOf([row('1', 'A', ALL, { hint: { en: 'Stir' } })]);
+  const optional = recordsOf([row('1', 'A', ALL, { hint: { en: 'Stir', de: '' } })]);
   assert.deepEqual(
     optional.map((part) => [part.language, part.records[0].fields.hint]),
     [
@@ -158,4 +158,13 @@ test('without a scope there is one list for a language; a scope must fit an addr
     [null, null, null],
   );
   assert.throws(() => recordsOf([row('1', 'A/B', ALL)]), { code: 'ROW_INVALID' });
+});
+
+test('too many pairs of language and scope are refused before any record is made', T, () => {
+  const site = siteOf();
+  const collection = site.collections.get('recipes');
+  const rows = [row('1', 'A', ALL), row('1', 'B', ALL)];
+  const read = (maxFiles) => lookupRecords(site.models.get('recipe'), collection, lookupOf(collection), rows, maxFiles);
+  assert.equal(read(6).length, 6);
+  assert.throws(() => read(5), { code: 'LOOKUP_REFUSED', message: /are 6 files, and at most 5 are allowed/ });
 });

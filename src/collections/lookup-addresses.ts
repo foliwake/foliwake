@@ -15,7 +15,8 @@ export function lookupsOf(site: CollectionSite | null) {
 export function lookupAddressProblems(site: CollectionSite | null, indexes: readonly string[]): string[] {
   return lookupsOf(site).flatMap(({ name, output: { target } }) => {
     const refused = (why: string) => `COLLECTION_CONFIG_INVALID: collections/${name}.json: the lookup ${target} ${why}`;
-    const problem = targetProblem(`${target}.json`);
+    // `/code` is free as `/code.json`, and its records would lie among the files of the site's code.
+    const problem = targetProblem(`${target}.json`) ?? targetProblem(`${target}/records.json`);
     if (problem !== null) return [refused(problem)];
     const taken = indexes.find((index) => isLookupAddress(target, index));
     return taken === undefined ? [] : [refused(`has the address of the index ${taken} of query.yaml`)];
