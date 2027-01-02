@@ -1,5 +1,5 @@
-// The stored objects that the lookups of a live release need (docs/contracts/releases-delivery.md §3.10): the history it
-// carries on, and, right before each live write, everything that it newly names.
+// The stored objects that the lookups of a live release need (docs/contracts/releases-delivery.md §3.10): the
+// history it carries on, and, right before each live write, everything that it newly names.
 import { emptyHistory, type LookupHistory, parseLookupHistory } from '@foliwake/release-formats/lookup-history';
 import {
   lookupFileKey,

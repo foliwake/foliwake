@@ -44,7 +44,10 @@ export function lookupCode(
   const { store, readStoredRecord } = core;
   const known = new Map<CodeReleaseId, CodeLookups>();
 
-  /** Null: the code has none, as its record says, so nothing more is read. `knownRecord`: the record, when it is at hand. */
+  /**
+   * Null: the code has none, as its record says, so nothing more is read. `knownRecord`: that record, when it is at
+   * hand.
+   */
   async function lookupsOfCode(code: CodeReleaseId, knownRecord?: CodeReleaseRecord): Promise<CodeLookups | null> {
     const record = knownRecord ?? (await readStoredRecord(codeReleaseKey(code)));
     if (optionalPropertyOf(record, 'lookups') !== true) return null;

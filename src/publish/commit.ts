@@ -29,7 +29,10 @@ const MIGRATION_LIVE_CHANGED =
 
 type CommitFn = (intent: PublishIntent, options?: { superseded?: boolean }) => Promise<PublishResult>;
 
-export type CasLoopSteps = Pick<PublisherSteps, 'hook' | 'progress' | 'receipts' | 'requireSitemap' | 'requireLookups'> &
+export type CasLoopSteps = Pick<
+  PublisherSteps,
+  'hook' | 'progress' | 'receipts' | 'requireSitemap' | 'requireLookups'
+> &
   Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
   Pick<ReturnType<typeof precommitSteps>, 'runPrecommit'> &
   Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> &
