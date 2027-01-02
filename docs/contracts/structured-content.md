@@ -838,18 +838,23 @@ working folder, one or several sources, a selected snapshot, a folder given with
 **Acquisition.** The plugin is told the roots in `create()` (`SessionContext.collectionDocumentRoot`). It lists the
 whole source, leaves the roots out of its items, and gives their files to the engine (`listCollectionDocuments`,
 `readCollectionDocument`, [content-source-plugins.md](content-source-plugins.md) §4). `git-markdown` and
-`google-drive-markdown` can; a sync of any other source that code reads documents from is refused
+`google-drive-markdown` can; a sync of any other source that live code reads documents from is refused
 (`COLLECTION_DOCUMENTS_UNSUPPORTED`). In a Drive folder with `"docs": "read"` a native Google Docs document is a
 document too: its heading styles are the headings, its `page` table the front matter.
 
-- **Roots** are those of the live code, of the code waiting in preview, of a migration sync's prepared code, and of the
+- **Roots** are those of the live code, of a migration sync's prepared code, of the code waiting in preview, and of the
   working tree, so that documents are read before the first code release. The rules of §5.5 hold: live code decides, and
-  what only other code reads is a warning when it fails, and spends the waiting code's requests. While there is no live
-  code, the working tree decides.
+  what only other code reads is a warning when it fails, spends the waiting code's requests, and uses the room that live
+  leaves in the snapshot budget. While there is no live code, the working tree decides.
+- **Other code takes nothing from live.** A root that live code does not name is left out, and its collection gets a
+  warning (`COLLECTION_CONFIG_INVALID`), when it overlaps a root taken before it, when a table that live code or its
+  redirects read is in it, when the selected snapshot has pages or media in it, and when the connector reads no
+  documents. Its folder is then the ordinary content it was. Documents for new code belong in a folder of their own.
 - **Kept documents.** A document whose listed fingerprint is the one recorded with the selected snapshot is taken from
   that snapshot and not read. `source sync --full`, other settings, credentials or another plugin version read all
   again.
-- **A sync of named items** lists the whole source and reads every page (`SCOPED_UNSUPPORTED`).
+- **A sync of named items** lists the whole source and reads every page when live code reads documents
+  (`SCOPED_UNSUPPORTED`). When only other code does, it stays one, and keeps the documents of its base snapshot.
 - **In the snapshot** the bytes are beside the pages, never among them, each once:
   `collection-documents/<sha256 hex>`. The manifest's `collection_documents` has root → path below it → digest; the
   acquisition record's `documents` has the fingerprints in the same shape. Neither member exists on a source without

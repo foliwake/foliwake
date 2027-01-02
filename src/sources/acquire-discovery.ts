@@ -2,6 +2,7 @@
 // handle and the upstream identity check, listItems until complete, ignored items dropped, page IDs
 // bound (a pure decision over the accepted state, re-checked at selection), and which listed items
 // this attempt reads (a full sync reads every one; a scoped or incremental one keeps the others).
+import { hasLiveRoot } from '../collections/document-plan.js';
 import type { LiveCompilation } from './engine-render.js';
 import { count, phase } from '../observability/timings.js';
 import type { PluginSource } from './config.js';
@@ -130,9 +131,10 @@ function scanRequest(
  * no sign of one: two pages with one ID have none, and reading them says so. checkFinalSnapshot looks at every file.
  */
 function refuseListedDocuments({ documents }: JobContext, scan: ScanHandle, items: readonly ItemDescriptor[]): void {
-  if (!documents) return;
+  if (!documents?.roots.size) return;
   const isOpen = items.some(({ path }) => path !== undefined && documents.rootOf(path) !== null);
-  if (scan.listed !== 'scope' && !isOpen) return;
+  const isPartial = scan.listed === 'scope' && hasLiveRoot(documents);
+  if (!isPartial && !isOpen) return;
   const message = 'the source listed documents of a collection as pages, or did not list the whole source';
   throw new JobFailure('SOURCE_INVALID_OUTPUT', message);
 }
