@@ -83,7 +83,7 @@ export function readObject(state: ReadState, key: string): Promise<GetResult> {
   return translated(key, () => state.reader.readObjectRaw(key));
 }
 
-function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
+export function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
   const reading = state.readsInProgress.get(key);
   if (reading) return reading as Promise<T>;
   const newRead = read().finally(() => state.readsInProgress.delete(key));

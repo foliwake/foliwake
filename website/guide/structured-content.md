@@ -474,6 +474,48 @@ limited.
 `foliwake release rollback` brings back pages with the values they had. Nothing is read again. The versions of the
 table that a page showed are kept as long as a release that can come back names them.
 
+## Records for an app {#lookups}
+
+An app, such as a quiz or a shop, needs the records themselves. Give the collection a **lookup**, and the site answers
+them as JSON at its own address:
+
+```json
+"outputs": [{
+  "format": "lookup", "target": "/data/recipes",
+  "fields": ["title", "minutes", "tags"],
+  "languages": ["en", "de"], "defaultLanguage": "en"
+}]
+```
+
+Only the listed fields are there, and they must be `"public": true`. A list or an object is one `json` field. After the
+code release, preview the site, look at the records, and publish the collection:
+
+```bash
+foliwake preview
+foliwake collection status
+foliwake publish --collection recipes --expect sr_…
+```
+
+`foliwake preview --collection recipes` renews one collection alone.
+
+| Address | Answer |
+|---|---|
+| `/data/recipes.json` | the current version, its languages, fields and scopes |
+| `/data/recipes/<version>/en.json` | every record in one language |
+| `/data/recipes/<version>/en.json?keys=soup,bread` | up to 100 records, in this order; `null` for one that is not there |
+| `/data/recipes/<version>/en/soup.json` | one record |
+
+With a `scope`, it comes after the language: `/data/recipes/<version>/en/home.json`.
+
+- **Keep the version.** Ask for the current one when something begins, such as an order or a test, store it, and use it
+  until the end. What a version says never changes, and earlier versions stay answered after later publications and
+  rollbacks.
+- **No text of another language is put in.** A missing text is `null`. A field that the model calls `required` must have
+  a text in every language of the lookup, or the lookup is not built; the message names the record.
+- **Errors** are `{"error":{"code":"…","message":"…"}}`. Decide by the status and the code. `503` is temporary.
+- A server may keep a file in memory. Ask for it again with `If-None-Match` after an hour at the latest; on `410` the
+  version was withdrawn, so delete the copy.
+
 ## Changing a model {#changing-a-model}
 
 Models and collections are site code. Pages that are already live keep what they show until you publish them again,
