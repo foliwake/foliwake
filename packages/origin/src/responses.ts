@@ -120,6 +120,20 @@ export function send(
   res.end(method === 'HEAD' ? undefined : body);
 }
 
+/** A 200 whose body lies in memory in many parts: they are sent one after another and never joined. */
+export function sendParts(
+  state: HandlerState,
+  exchange: Exchange,
+  headers: OutgoingHttpHeaders,
+  parts: readonly Buffer[],
+): void {
+  const { res, method } = exchange;
+  const channelHeaders = state.channel === 'preview' ? withPreviewRules(headers) : headers;
+  res.writeHead(200, withOutgoingRules(state, exchange, channelHeaders));
+  if (method !== 'HEAD') for (const part of parts) res.write(part);
+  res.end();
+}
+
 // A runtime that cannot tell a stream's length drops Content-Length; this says it again, for
 // that runtime to restore and remove (worker-origin/src/index.js).
 export const STREAM_LENGTH_HEADER = 'X-Stream-Length';
@@ -177,7 +191,10 @@ export function diagnosticsPage(title: string, lines: string[]): string {
 /** The exact-text check of composed pages and Markdown: the etag is one of the comma-separated values. */
 export function ifNoneMatchListsEtag(field: string | undefined, etag: string): boolean {
   if (!field) return false;
-  return field.split(',').map((value) => value.trim()).includes(etag);
+  return field
+    .split(',')
+    .map((value) => value.trim())
+    .includes(etag);
 }
 
 /**

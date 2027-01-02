@@ -97,11 +97,11 @@ async function answerRoute(
   requestHost: BranchHost,
 ): Promise<void> {
   if (isTraversalPath(pathname) || isPrivateKeyRoute(pathname)) throw new NotFound();
+  // Preview only: which branch's code this request is for. Live ignores Host.
+  const host = state.channel === 'preview' ? requestHost : NO_BRANCH_HOST;
   // Escaped legacy addresses are not page routes. Check the same release that will answer before
   // consulting emergency restrictions or access rules, which could otherwise turn the old 404 into a challenge.
   const escaped = pathname.includes('%') ? await escapedRelease(state) : undefined;
-  // Preview only: which branch's code this request is for. Live ignores Host.
-  const host = state.channel === 'preview' ? requestHost : NO_BRANCH_HOST;
   // Access control: on a miss one pointer read pins the release for the emergency index check, the
   // decision and the response. Committed code and media are public and have their own eligibility proof below.
   const restriction = emergencyRestriction(state, pathname);

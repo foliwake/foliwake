@@ -6,7 +6,6 @@ import { test } from 'node:test';
 
 import { configFileProblems } from '../../dist/publish/code-config-checks.js';
 import { codeReleaseRecord } from '../../dist/publish/code-record.js';
-import { lookupWarnings } from '../../dist/publish/lookup-warnings.js';
 
 const T = { timeout: 30_000 };
 
@@ -52,14 +51,6 @@ test('an index at the address of a lookup, or among its records, refuses the cod
     assert.equal(problems.length, 1, problems.join('\n'));
     assert.match(problems[0], new RegExp(`has the address of the index ${index} of query\\.yaml`));
   }
-});
-
-test('code with a lookup is told that nothing publishes it yet', T, () => {
-  const [warning, ...more] = lookupWarnings(filesOf('/data/recipes'));
-  assert.equal(warning.code, 'LOOKUP_NOT_PUBLISHED');
-  assert.equal(warning.file, 'collections/recipes.json');
-  assert.equal(more.length, 0);
-  assert.deepEqual(lookupWarnings(new Map()), []);
 });
 
 test('the record of a code release says that it has a lookup; one without keeps its members', T, () => {

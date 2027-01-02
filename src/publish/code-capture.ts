@@ -46,7 +46,6 @@ import {
   optionalPropertyOf,
   propertyOf,
 } from './records.js';
-import { lookupWarnings } from './lookup-warnings.js';
 import { sitemapWarnings } from './sitemap-warnings.js';
 import type { PublisherSteps } from './step-types.js';
 import { knownCodeFileKeys } from './upload-session.js';
@@ -371,8 +370,7 @@ export function prepareCodeOp({ db, ts }: PublisherCore, steps: PrepareCodeSteps
       };
       if (intent.source_repository) out.sourceRepository = intent.source_repository;
       const sitemap = sitemapWarnings(captured.code, intent.live_origin ?? null, closedWithoutRules);
-      const lookups = lookupWarnings(captured.code.files);
-      const warnings = [...(captured.code.warnings ?? []), ...sitemap, ...lookups];
+      const warnings = [...(captured.code.warnings ?? []), ...sitemap];
       if (warnings.length) out.warnings = warnings;
       return out;
     });

@@ -940,6 +940,54 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 - `<target>.json` is purged when its version, or whether there is one, changes.
 - Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
 
+**Answers** (`GET` and `HEAD`, also on the plain preview host; branch hosts have none):
+
+| Address | Answer |
+|---|---|
+| `<target>.json` | `{"count","defaultLanguage","fields","languages","scopes","version"}` of the current version; `scopes` is `null` without scopes |
+| `<target>/<version>/<language>/<scope>.json` | the stored file: every record of the scope, sorted by key |
+| the same with `?keys=a,b` | those records in the asked order: 1 to 100 keys, one place for each, `null` for an unknown one; at most 5 MiB. An encoded comma (`%2C`) is a comma, and another address for caches |
+| `<target>/<version>/<language>/<scope>/<key>.json` | one record |
+| `<target>/<version>/<language>.json`, `…/<language>/<key>.json` | the same for a collection without scopes |
+
+- **Caching.** The current version is kept as an index is: `public, max-age=0`, `CDN-Cache-Control: max-age=300,
+  stale-if-error=86400`, and it has `X-Site-Generation`. Answers of a version are `public, max-age=86400` for browsers
+  and caches, and not `immutable`, because a version can be withdrawn: a purge of everything mutable drops them. Every
+  answer but an error has an `ETag` of the form `"l1-…"`, and `If-None-Match` gives `304`. Other query parameters are ignored, with one
+  exception: at a `.json` address in lower case a malformed or repeated `offset` or `limit` is the plain `400` of an index
+  (§3.7), which is answered before the release is read.
+- **Errors** are `{"error":{"code","message"}}`; clients decide by status and `code`:
+
+| Status | `code` | Kept by caches |
+|---|---|---|
+| 400 | `bad_keys`; `list_too_large`: the records asked for have more than 5 MiB | no |
+| 404 | `not_published`: nothing is current; `unknown_language`, `unknown_scope`, `unknown_key` | 60 s |
+| 404 | `unknown_version`: never live here, or misspelt | no |
+| 404 | `not_served`, with `X-Lookup-Unavailable: delivery`: a delivery that answers no lookups | no |
+| 410 | `withdrawn` | no |
+| 503 | `unavailable`, with `Retry-After: 30` | no |
+
+- **Which addresses are a lookup's.** Those that the release names: `<target>.json`, and every address below `<target>/`,
+  in which each mistake is one of the errors above. It is decided after the release is read, and an index or a page at the
+  address goes first. So a site without a lookup has all its addresses for itself. When the reference or the release cannot be read, nobody knows that the address is a
+  lookup's: the `503` is then that of any address, in HTML. A branch host answers all of them as it does an index (§3.7).
+- **An old version is proved in constant work**: the live reference, its site release, the history; then the version
+  object and one file. Only the reference is read for every request. The others are kept in memory by digest, a file as
+  three times its size, in the 64 MiB that indexes use; requests that miss together share one read.
+- **A request is answered as live was when it began**: the reference is read once, first. So an answer that is being
+  made while a version is withdrawn may still have that version.
+- A list is sent from the records in memory and never built whole; `HEAD` and `If-None-Match` send none of them.
+- A preview answers its own version, and all others by the history of live, so a withdrawal counts there at once: a
+  withdrawn version of its own is `410`, and its `<target>.json` is `not_published`. The history is that of the
+  collection, whatever address the preview gives its lookup.
+- A preview host answers a lookup at the address of its own preview only. New code there may move a lookup that was never
+  live; when the lookup goes live at the old address meanwhile, the preview host has the ordinary `404` at that one
+  until the next preview. Live is not affected.
+- A delivery with access rules, a response cache of its own or bounded reads (the Cloudflare Worker) answers every address
+  of a lookup `404 not_served` with `X-Lookup-Unavailable: delivery`. It reads the release, and its access rules come
+  first, but nothing of the lookup.
+- The provider of `readers` is never asked, and no answer depends on the reader.
+
 ## 4. The commit point
 
 **The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.

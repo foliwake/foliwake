@@ -320,7 +320,18 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   (`ENTITY_FILE_UNSUPPORTED`), block fields and a reference inside a reference do not work.
 - Tables are read, never written. They are CSV, JSON (an array of objects) and JSONL files of Git, folder and Drive
   sources, and Google Sheets. The `google-docs` connector reads Sheets only.
-- The collection output `lookup` is published and not answered yet; `code prepare` says so (`LOOKUP_NOT_PUBLISHED`).
+- **[Lookups](/guide/structured-content#lookups) are answered by Docker and your own server, not by the Cloudflare
+  Worker.** It answers `404` with `X-Lookup-Unavailable: delivery`. `code prepare` does not say so: code does not know
+  how it will be delivered.
+- All of a lookup is open data: [access rules](/guide/deploy-cloudflare-worker) do not close it, and it has no CORS headers. Ask it from a
+  server, or from a page on the same host.
+- New code never brings new data of a collection to live: it goes on with the data live has. Publish the collection for
+  itself, or name it when you prepare and commit a migration.
+- A lookup that was live keeps its address, also after it left the code: no index and no other lookup may have it. For
+  another address, make another collection. After a rollback to code that names an older address, pages go on, and the
+  collection is published again only when the code has the address that is live.
+- One answer with `?keys=` has at most 5 MiB.
+- A lookup without records is refused, so an empty table never replaces a full one by accident.
 - A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:

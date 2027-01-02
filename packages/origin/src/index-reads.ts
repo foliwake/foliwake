@@ -3,18 +3,19 @@ import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import { type IndexObject, indexKey, parseIndexObject, sitemapKey } from '@foliwake/release-formats/indexes';
 import { type BoundedMap, memoryOfRecord } from './bounded-map.js';
 import { Unavailable } from './errors.js';
+import type { LookupObject } from './lookup-reads.js';
 import { type ReadState, readObject } from './release-reads.js';
 
 export interface IndexReadState extends ReadState {
-  /** Indexes (parsed) and sitemaps (bytes) by digest, counted by the memory they hold. */
-  indexCache: BoundedMap<IndexObject | Buffer>;
+  /** Indexes (parsed), sitemaps (bytes) and the objects of lookups by digest, counted by the memory they hold. */
+  indexCache: BoundedMap<IndexObject | Buffer | LookupObject>;
 }
 
 // The index object of a manifest entry: read, digest-checked and parsed (503 otherwise), then cached.
 export async function readIndexObject(state: IndexReadState, target: string, digest: string): Promise<IndexObject> {
   const cacheKey = `index:${digest}`;
   const cached = state.indexCache.get(cacheKey);
-  if (cached && !Buffer.isBuffer(cached)) return cached;
+  if (cached !== undefined) return cached as IndexObject; // the key says the kind
   const result = await readObject(state, indexKey(digest, state.layout.prefix as '' | 'preview/'));
   if (result.status !== 'ok') throw new Unavailable(`index ${target} (${digest}) is missing`);
   if (digestBytes(result.body) !== digest) {

@@ -9,6 +9,7 @@ import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
 import { NotFound } from './errors.js';
 import { PREFIX_SCHEMA } from '@foliwake/release-formats/redirect-object';
+import { serveLookup } from './lookup-routes.js';
 import { answerRedirect } from './redirect-route.js';
 import { isRobotsRoute, serveRobots } from './robots-route.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
@@ -260,6 +261,8 @@ export async function servePage(
   const releases = await readPageReleases(state, siteRef);
   const entry = entryAt(releases.contentRelease.entries, pathname);
   if (!entry) {
+    const served = { ref: siteRef, release: releases.siteRelease };
+    if (await serveLookup(state, exchange, pathname, served)) return;
     const previewHeaders = state.channel === 'preview'
       ? { 'X-Preview-Release': siteRef.site_release, 'X-Code-Release': releases.siteRelease.code_release }
       : undefined;
