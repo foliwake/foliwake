@@ -101,6 +101,10 @@
       "types": "./dist/page-csp.d.ts",
       "default": "./dist/page-csp.js"
     },
+    "./readers-setting": {
+      "types": "./dist/readers-setting.d.ts",
+      "default": "./dist/readers-setting.js"
+    },
     "./redirect-object": {
       "types": "./dist/redirect-object.d.ts",
       "default": "./dist/redirect-object.js"

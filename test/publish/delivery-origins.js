@@ -48,7 +48,7 @@ export async function listen(t, options) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const { port } = server.address();
   const ask = (route, options) => request(port, route, options);
-  return { ask, logged };
+  return { ask, logged, port };
 }
 
 export const nodeOrigin = (t, store, options = {}) => listen(t, { store, liveUrl: ORIGIN, ...options });

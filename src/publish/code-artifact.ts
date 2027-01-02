@@ -65,6 +65,8 @@ export interface CodeArtifact {
   sitemap?: SiteConfig['sitemap'];
   /** the `languages` of the release's site.yaml; absent with no file or no `languages` */
   languages?: SiteConfig['languages'];
+  /** the `readers` of the release's site.yaml; absent with no file or no `readers` */
+  readers?: SiteConfig['readers'];
 }
 
 /** Code file reads of one verification in flight at most. */

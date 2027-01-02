@@ -56,7 +56,8 @@ test('a protected preview advertises the installed level while keeping its chall
   const server = await startOrigin({ store, port: 0, channel: 'preview', authToken: 'protected' });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   inventory(t)({ preview: ['http://127.0.0.1:' + server.address().port] });
-  assert.match(await check('preview', 2), /reported level 1/);
+  assert.equal(await check('preview', 2), null);
+  assert.match(await check('preview', 3), /reported level 2/);
 });
 
 test('level 1 makes zero listener requests throughout the publication and branch lifecycle', async (t) => {
@@ -81,7 +82,7 @@ test('the publisher and branch manager refuse a release above their own reader l
   const { publisher, branches, store, origin } = await siteContext(t);
   const init = done(await publisher.init());
   const record = await readJson(store, codeReleaseKey(init.codeRelease));
-  record.site_settings = { version: 1, min_reader: 2, config: DEFAULT_SITE_CONFIG };
+  record.site_settings = { version: 1, min_reader: 3, config: DEFAULT_SITE_CONFIG };
   const codeRelease = codeReleaseId(record);
   await store.putCreateOnly(codeReleaseKey(codeRelease), canonicalBytes(record));
   const code = { codeRelease, sourceRevision: init.sourceRevision };
@@ -89,10 +90,10 @@ test('the publisher and branch manager refuse a release above their own reader l
   await store.putCreateOnly(key, canonicalBytes(codeProvenanceRecord(codeRelease, init.sourceRevision, null)));
   const selected = await branches.select({ branch: 'feature', ...code });
   assert.equal(selected.code, 'BRANCH_SETTINGS_UNSUPPORTED');
-  assert.match(selected.message, /requires level 2.*supports level 1.*Update/);
+  assert.match(selected.message, /requires level 3.*supports level 2.*Update/);
   assert.equal(await branches.resolve('feature'), null);
   const promoted = await publisher.promoteCode(code);
-  assert.match(promoted.message, /requires level 2.*supports level 1.*Update/);
+  assert.match(promoted.message, /requires level 3.*supports level 2.*Update/);
   assert.equal((await readJson(store, 'refs/live.json')).site_release, init.siteRelease);
   assert.equal(origin.calls.length, 0);
 });

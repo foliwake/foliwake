@@ -10,6 +10,7 @@ import {
   createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
 import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
+import { listenerReaderLevel } from '@foliwake/release-formats/site-settings';
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { redirectTables } from './redirect-lookup.js';
@@ -197,6 +198,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     liveUrl: liveUrlOrigin(liveUrl),
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,
+    settingsLevel: listenerReaderLevel(responseCache !== null),
     log,
     reader: createRawReader(store),
     // Bounded, with limits or without, by the memory the parsed records hold: see bounded-map.ts.

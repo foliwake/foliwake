@@ -7,6 +7,7 @@ import { assetPrefixProblem } from './delivery-paths.js';
 import { LANGUAGE_FOLDERS_LIMIT, type LanguageSettings, folderProblem } from './language-settings.js';
 import { readAudienceTag } from './language-tags.js';
 import { globProblem } from './query.js';
+import { READERS_LEVEL, type ReadersSetting, rightProblem } from './readers-setting.js';
 import { REDIRECT_SOURCE_LIMIT, redirectSource } from './redirect-settings.js';
 import { CHROME_SLOTS, chromePathProblem } from './site-chrome.js';
 import {
@@ -19,8 +20,21 @@ import {
 import { HEAD_FILE_TYPES, headFileProblem, siteNameProblem, themeColorProblem } from './site-head.js';
 import { sitemapSettingTargetProblem } from './sitemap-setting.js';
 
-export let SETTINGS_READER_LEVEL = 1;
+export let SETTINGS_READER_LEVEL = READERS_LEVEL;
 export let SETTINGS_MIN_READER = 1;
+
+/** The level a listener that shares its answers between readers has: closed blocks are not served through one. */
+const SHARED_ANSWERS_LEVEL = READERS_LEVEL - 1;
+
+/** The reader level of a listener; `sharesAnswers`: it keeps answers in a cache that serves every reader. */
+export function listenerReaderLevel(sharesAnswers: boolean): number {
+  return sharesAnswers ? Math.min(SHARED_ANSWERS_LEVEL, SETTINGS_READER_LEVEL) : SETTINGS_READER_LEVEL;
+}
+
+/** The reader level a release with these settings asks for. */
+export function minReaderOf(config: SiteConfig): number {
+  return config.readers ? Math.max(READERS_LEVEL, SETTINGS_MIN_READER) : SETTINGS_MIN_READER;
+}
 
 /** Simulate a different build in this process. Restore both levels in test cleanup. */
 export function setSettingsLevelsForTest(reader: number, minimum: number) {
@@ -149,15 +163,25 @@ function redirectsOf(value: unknown) {
   });
 }
 
+function readersOf(value: unknown): ReadersSetting {
+  const { right } = fields(value, 'readers');
+  requireField(rightProblem(right) === null, 'readers.right');
+  return { right: right as string };
+}
+
 class UnsupportedReader extends Error {}
 
-export function requiredSettingsReader(release: { site_settings?: unknown }): number {
+/** The level the release asks for; thrown when it is above `supported`, the level of whoever reads it. */
+export function requiredSettingsReader(
+  release: { site_settings?: unknown },
+  supported: number = SETTINGS_READER_LEVEL,
+): number {
   if (!Object.hasOwn(release, 'site_settings')) return 1;
   const level = fields(release.site_settings, 'record').min_reader;
   requireField(typeof level === 'number' && Number.isSafeInteger(level) && level > 0, 'min_reader');
-  if (level > SETTINGS_READER_LEVEL) {
+  if (level > supported) {
     throw new UnsupportedReader(
-      `site_settings.min_reader requires level ${level}. This reader supports level ${SETTINGS_READER_LEVEL}. ` +
+      `site_settings.min_reader requires level ${level}. This reader supports level ${supported}. ` +
         'Update the publisher and every serving listener before trying again.',
     );
   }
@@ -194,13 +218,19 @@ function decode(value: unknown): SiteConfig {
   }
   if ('languages' in data) config.languages = languagesOf(data.languages);
   if ('redirects' in data) config.redirects = redirectsOf(data.redirects);
+  if ('readers' in data) config.readers = readersOf(data.readers);
   return config;
 }
 
 type InvalidSettings = (message: string, reason?: 'unsupported') => Error;
 
 /** Only a verified record without site_settings selects the legacy reader. */
-export function verifiedCodeSettings(id: string, value: unknown, invalid: InvalidSettings) {
+export function verifiedCodeSettings(
+  id: string,
+  value: unknown,
+  invalid: InvalidSettings,
+  supported: number = SETTINGS_READER_LEVEL,
+) {
   let actual: string;
   try {
     actual = codeReleaseId(value);
@@ -213,8 +243,10 @@ export function verifiedCodeSettings(id: string, value: unknown, invalid: Invali
   if (record?.schema !== 'code-release/1' || !files || typeof files !== 'object' || Array.isArray(files))
     throw invalid('not a code-release/1 record');
   try {
-    const minReader = requiredSettingsReader(record);
+    const minReader = requiredSettingsReader(record, supported);
     const settings = Object.hasOwn(record, 'site_settings') ? decode(record.site_settings) : null;
+    // A lower level would let a reader answer that does not know closed blocks.
+    requireField(!settings?.readers || minReader >= READERS_LEVEL, 'min_reader');
     return { record, settings, minReader };
   } catch (error) {
     if (error instanceof UnsupportedReader) throw invalid(error.message, 'unsupported');

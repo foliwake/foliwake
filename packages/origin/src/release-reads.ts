@@ -58,6 +58,8 @@ export interface ReadState {
    */
   readsInProgress: Map<string, Promise<unknown>>;
   limits: ReadLimits | null;
+  /** The reader level of this listener: it refuses a release that asks for more. */
+  settingsLevel: number;
   /** Descriptors already reported as unreadable, each logged once. */
   descriptorProblems: Set<string>;
   log: Log;
@@ -133,7 +135,7 @@ export function checkedSettings(state: ReadState, id: string, value: unknown): S
   const known = value && typeof value === 'object' ? state.siteConfigs.get(value) : undefined;
   if (known?.id === id) return known.settings;
   const invalid = (reason: string) => new Unavailable(`code-releases/${id}.json: ${reason}`);
-  const { record, settings } = verifiedCodeSettings(id, value, invalid);
+  const { record, settings } = verifiedCodeSettings(id, value, invalid, state.settingsLevel);
   state.siteConfigs.set(record, { id, settings });
   return settings;
 }

@@ -222,7 +222,7 @@ for (const [name, start] of BOTH) {
   });
 
   test(`${name} rejects a higher required reader and names the record`, async (t) => {
-    const { store, id } = await storedVariant(t, { ...future, min_reader: 2 });
+    const { store, id } = await storedVariant(t, { ...future, min_reader: 3 });
     const { ask, logged } = await start(t, store);
     assert.equal((await ask('/')).status, 503);
     assert.ok(
@@ -292,6 +292,8 @@ test('even at its correct ID a broken member cannot fall back to valid source or
     changed({ sitemap: {} }),
     changed({ blocks: {} }),
     changed({ chrome: { header: '/' } }),
+    changed({ readers: {} }),
+    changed({ readers: { right: 'Club' } }),
   ];
   for (const site_settings of invalid) {
     const record = { ...base, site_settings };

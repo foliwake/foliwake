@@ -12,7 +12,7 @@ import { type Digest, canonicalBytes, digestBytes } from '../shared/canonical.js
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import { type ComponentDescriptor, DESCRIPTOR_PATH, validateDescriptor } from '@foliwake/release-formats/descriptor';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
-import { SETTINGS_MIN_READER } from '@foliwake/release-formats/site-settings';
+import { minReaderOf } from '@foliwake/release-formats/site-settings';
 import { addBlockCatalog } from './block-catalog.js';
 import { checkCodeReferences } from './code-references.js';
 import { PublishError } from './errors.js';
@@ -127,7 +127,7 @@ export async function buildCodeRelease({ inputs, htmlContract }: { inputs: Reado
     shell: 'shell.json',
     component_assets: 'components/components.json',
     files: digests,
-    site_settings: { version: 1, min_reader: SETTINGS_MIN_READER, config: site.settings },
+    site_settings: { version: 1, min_reader: minReaderOf(site.settings), config: site.settings },
   };
   return { record, files, warnings, diagnostics: descriptorDiagnostics, settings: site.settings };
 }
