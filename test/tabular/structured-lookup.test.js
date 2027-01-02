@@ -151,6 +151,19 @@ test('no text of another language is put in; a required one refuses the lookup a
   assert.throws(() => recordsOf(many), /; and 10 more\./);
 });
 
+test('an empty text is null in every field, as a JSON source writes it; a json field keeps its value', T, () => {
+  const fields = ['cook', 'link', 'tags', 'title'];
+  const model = recipeModel((m) => {
+    m.fields.push({ name: 'cook', type: 'string', public: true }, { name: 'link', type: 'url', public: true });
+    return m;
+  });
+  const site = siteOf(recipes({ fields }), model);
+  const collection = site.collections.get('recipes');
+  const rows = [row('1', 'A', ALL, { cook: '', link: '', tags: { note: '' } })];
+  const [{ records }] = lookupRecords(site.models.get('recipe'), collection, lookupOf(collection), rows);
+  assert.deepEqual(records[0].fields, { cook: null, link: null, tags: { note: '' }, title: 'Suppe' });
+});
+
 test('without a scope there is one list for a language; a scope must fit an address', T, () => {
   const unscoped = recordsOf([row('1', 'A', ALL)], {}, (c) => ({ ...c, scope: undefined }));
   assert.deepEqual(
