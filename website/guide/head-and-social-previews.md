@@ -52,8 +52,8 @@ the first picture of the page.
 ### The first picture of the page, without naming it {#first-picture}
 
 With `pageImage: first` in `site.yaml`, a page without `image` uses the first picture of its text. Only a page without
-one uses the site's `image`. A picture that only decorates, `![ ](./images/line.png)`, is passed over. If the first
-picture of a page is the wrong one, name another in its `image`.
+one uses the site's `image`. A picture that only decorates, `![ ](./images/line.png)`, is passed over, and so is an SVG.
+If the first picture of a page is the wrong one, name another in its `image`.
 
 On a site with live pages, turning this on builds every page again: see
 [how, and what counts as the first picture](/reference/site-settings#page-image).

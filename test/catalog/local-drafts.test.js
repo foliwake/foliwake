@@ -164,7 +164,8 @@ const INVALID = {
   'two extensions': [() => Promise.all([put('signs/arm.png'), put('signs/arm.jpeg')]), /2 files are a draft/],
   'another spelling of the file': [() => put('signs/Arm!.png'), /not named/],
   'another spelling of the folder': [() => put('Signs_/arm.png').then(() => put('Sígns/arm.png')), /not named/],
-  'a format no page shows': [() => put('signs/arm.svg', '<svg/>'), /format SVG/],
+  'a format no page shows': [() => put('signs/arm.svgz', '<svg/>'), /format SVGZ/],
+  'an SVG that no browser draws': [() => put('signs/arm.svg', '<svg/>'), /is no SVG.*\(line 1\)/],
   'a link to a picture': [
     async () => {
       await mkdir(path.join(folder, DRAFTS, 'signs'), { recursive: true });

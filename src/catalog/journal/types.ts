@@ -49,7 +49,7 @@ export type CatalogChange =
 export type ItemChange = Exclude<CatalogChange, { op: 'epoch.open' }>;
 
 /** The schemas of entries (contract §3): each has every change of the one before with the same meaning, and more. */
-export type EntrySchema = 'catalog-entry/1' | 'catalog-entry/2' | 'catalog-entry/3';
+export type EntrySchema = 'catalog-entry/1' | 'catalog-entry/2' | 'catalog-entry/3' | 'catalog-entry/4';
 
 export interface CatalogEntry {
   schema: EntrySchema;

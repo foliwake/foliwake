@@ -153,9 +153,9 @@ create-only (an existing object must hold the same bytes) and its receipt writte
 
 ## Originals
 
-An image (`jpg`, also named `jpeg`, `png`, `webp`, `gif`, `avif`) sent to the whole-file PUT is an **original**: bytes
-of the `private` key class ([media-catalog.md](media-catalog.md) §8), stored create-only at `private/<sha256>.<ext>`,
-never at `media/`. No origin, read broker or public address reads that key.
+An image (`jpg`, also named `jpeg`, `png`, `webp`, `gif`, `avif`, `svg`) sent to the whole-file PUT is an **original**:
+bytes of the `private` key class ([media-catalog.md](media-catalog.md) §8), stored create-only at
+`private/<sha256>.<ext>`, never at `media/`. No origin, read broker or public address reads that key.
 
 - It is sent whole, also when it is larger than `partBytes`: its kind's limit bounds the body, the site's
   `files.limits.image` when it sets one, else 20 MiB, and never more than 64 MiB, the most a whole check holds, also
@@ -180,7 +180,9 @@ never at `media/`. No origin, read broker or public address reads that key.
   its pixel budget of 40 million pixels; the decoder must report the extension's type (an AVIF holds AV1). A refusal is
   `422 CONTENT_DATA_INVALID` (another type, damaged, cut short) or `CONTENT_DATA_TOO_LARGE` (too many pixels); nothing
   is stored. Other extensions that are no kind are
-  `FILE_KIND_NOT_ALLOWED` (SVG is never a kind).
+  `FILE_KIND_NOT_ALLOWED`.
+- An **SVG** has no pixels: the rules and the size of [media-catalog.md](media-catalog.md) §8.3 stand in for the decode,
+  on a check thread too, and its limit is 5 MB on every site. As a data file of a source an SVG is never taken.
 - Its receipt keeps the **facts** the decode found, in the entry of its format:
   `{"format": "png", "checker": 1, "facts": {"image": {"width": 300, "height": 200, "frames": 1}}}`. Width and height
   are as the image is shown (its EXIF orientation applied); `frames` is always 1. Nothing of its metadata is kept.
@@ -206,11 +208,11 @@ server answers `404 NOT_FOUND`.
 
 **The extension says what the caller wants**, and the server never tries another one:
 
-- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`; `mp4`): the
-  file has to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is
-  about the pages, and a site without the `files` setting takes these files too. One format is an exception: `mp4` is
-  refused (`FILE_KIND_NOT_ALLOWED`) unless `files.allow` names `video` ([media-catalog.md](media-catalog.md) §8.2). The
-  limit is the site's `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the
+- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`, `svg`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`;
+  `mp4`): the file has to pass the check of the format and is held to its limits. The site's `files.allow` is not asked,
+  since it is about the pages, and a site without the `files` setting takes these files too. One format is an exception:
+  `mp4` is refused (`FILE_KIND_NOT_ALLOWED`) unless `files.allow` names `video` ([media-catalog.md](media-catalog.md)
+  §8.2). The limit is the site's `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the
   installation, which holds on every site.
 - **`fwdl`**: a file of any content that is only ever downloaded. Nobody looks at its bytes. It has 1 to 5,000,000,000
   bytes; no setting changes that. It is stored at `media/<sha256>.fwdl` with a receipt of its own, `{"format": "fwdl"}`,

@@ -128,6 +128,9 @@ test('the page image wins: under the asset prefix, or a CDN URL as it is', () =>
   const cdn = { ...page, image: 'https://img.example.net/cdn-cgi/image/width=1600/media/abc.jpg' };
   assert.equal(image(socialTags(HEAD, cdn, place)), `<meta property="og:image" content="${cdn.image}">`);
   assert.equal(image(socialTags({ siteName: 'S' }, { ...page, image: undefined }, place)), undefined);
+  const drawn = { ...page, image: '/media/abc.svg' };
+  assert.match(image(socialTags(HEAD, drawn, place)), /styles\/social\.jpg/, 'no social network shows an SVG');
+  assert.equal(image(socialTags({ siteName: 'S' }, drawn, place)), undefined);
 });
 
 test('without a public address: no og:url, no og:image, a summary card', () => {

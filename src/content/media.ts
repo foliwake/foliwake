@@ -2,7 +2,8 @@
 // local server uses to serve /media/<path>.
 
 import path from 'node:path';
-import { IMAGE_CONTENT_TYPES, IMAGE_EXTENSIONS, isImageExtension } from '@foliwake/release-formats/constants';
+import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
+import { IMAGE_EXTENSIONS, isImageExtension } from '@foliwake/release-formats/constants';
 
 import type { FolderNames } from '../shared/folder-names.js';
 import { isArtReference, resolveArtReference } from './art-keys.js';
@@ -69,6 +70,7 @@ function fail(code: string, message: string, fix: string): ImageReferenceFailure
 }
 
 const TYPE_FIX = `Use one of: ${IMAGE_EXTENSIONS.join(', ')}.`;
+const SVG_FIX = `An SVG is shown from Media: add it there and write \`asset:<path>\`. Beside a page, ${TYPE_FIX.toLowerCase()}`;
 const CASE_FIX = 'Check the file name, its folder and its exact letter case.';
 
 /**
@@ -80,6 +82,7 @@ async function checkSegments(
   segments: readonly string[],
   label: string,
   names?: FolderNames,
+  isTaken: (extension: string) => boolean = isImageExtension,
 ): Promise<ImageReferenceCheck> {
   if (segments.some((segment) => segment.startsWith('.'))) {
     return fail(
@@ -89,19 +92,19 @@ async function checkSegments(
     );
   }
   const extension = path.extname(segments[segments.length - 1]).toLowerCase();
-  if (extension && !isImageExtension(extension)) {
-    return fail('CONTENT_IMAGE_TYPE', `Image type "${extension}" is not supported for ${label}.`, TYPE_FIX);
+  if (extension && !isTaken(extension)) {
+    const fix = extension === '.svg' ? SVG_FIX : TYPE_FIX;
+    return fail('CONTENT_IMAGE_TYPE', `Image type "${extension}" is not supported for ${label}.`, fix);
   }
   const found = await findExactFile(contentRoot, segments, names);
   if (!found.ok) return fileFailure(found, label);
-  if (!extension || !isImageExtension(extension)) {
-    // a non-empty extension is an image extension here (checked above)
+  if (!extension) {
     return fail('CONTENT_IMAGE_TYPE', `Image ${label} has no file extension.`, TYPE_FIX);
   }
   return {
     ok: true,
     absolutePath: found.realPath,
-    contentType: IMAGE_CONTENT_TYPES[extension],
+    contentType: CODE_ASSET_TYPES[extension] ?? 'application/octet-stream',
     source: segments.join('/'),
   };
 }
@@ -234,16 +237,18 @@ export function imageReferencePath({ contentRoot, sourceFile, reference }: Image
 /**
  * §5.2 rules for serving /media/<relativePath> locally. `relativePath` is the
  * already percent-decoded path below /media/, with `/` separators.
- *
+ * `isTaken`: which extensions the folder may have; by default those of a picture beside a page.
  */
 export async function resolveMediaFile({
   contentRoot,
   relativePath,
   names,
+  isTaken,
 }: {
   contentRoot: string;
   relativePath: unknown;
   names?: FolderNames | undefined;
+  isTaken?: ((extension: string) => boolean) | undefined;
 }): Promise<MediaFileResolution> {
   if (
     typeof relativePath !== 'string' ||
@@ -260,7 +265,7 @@ export async function resolveMediaFile({
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
     return { ok: false, code: 'CONTENT_IMAGE_PATH' };
   }
-  const result = await checkSegments(contentRoot, segments, JSON.stringify(relativePath), names);
+  const result = await checkSegments(contentRoot, segments, JSON.stringify(relativePath), names, isTaken);
   if (!result.ok) return { ok: false, code: result.code };
   return { ok: true, absolutePath: result.absolutePath, contentType: result.contentType };
 }

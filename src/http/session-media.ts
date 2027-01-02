@@ -12,6 +12,8 @@
 // thumbnail and the file of a version. Nothing else of the files API answers a session.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
+
 import { refusal } from '../core/errors.js';
 import type { Grant } from '../core/grants.js';
 import { type OriginalRequest, findOriginal } from '../core/media/original.js';
@@ -107,14 +109,16 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
 
   async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
     const signal = goneSignal(res);
-    const { etag, bytes } = await thumbnailOf({ runtime, grant }, asked);
+    const { etag, ext, bytes } = await thumbnailOf({ runtime, grant }, asked);
+    const policy = { ...codeFileHeaders(ext), 'X-Content-Type-Options': 'nosniff' };
+    const common = { ...PRIVATE_PICTURE, ...policy, ETag: etag };
     if (req.headers['if-none-match'] === etag) {
-      res.writeHead(304, { ...PRIVATE_PICTURE, ETag: etag });
+      res.writeHead(304, common);
       return void res.end();
     }
     const body = await bytes(signal);
-    const headers = { 'Content-Type': 'image/webp', 'Content-Length': String(body.byteLength), ETag: etag };
-    res.writeHead(200, { ...PRIVATE_PICTURE, ...headers });
+    const entity = { 'Content-Type': CODE_ASSET_TYPES[ext], 'Content-Length': String(body.byteLength) };
+    res.writeHead(200, { ...common, ...entity });
     res.end(body);
   }
 

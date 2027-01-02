@@ -25,6 +25,7 @@ const IMAGE = 'as_7k2m9x4q1c8v5b3n6d0f';
 const AUDIO = 'as_3q9v6c2x8m4k1b7n5d0h';
 const MANUAL = 'as_1d5h9m3r7w0b4f8k2p6t';
 const FILM = 'as_4t8w2c6j0n5r9x3g7k1m';
+const SIGN = 'as_6b1f5k9p3s7v2y4z8c0d';
 const UNKNOWN = 'as_9z9z9z9z9z9z9z9z9z9z';
 const AUTHOR = 'acct_0123456789abcdef';
 
@@ -32,6 +33,7 @@ const picture = (sha256, bytes) => ({ sha256, ext: 'png', bytes, class: 'private
 const download = (sha256, bytes, original) => ({ sha256, ext: 'fwdl', bytes, class: 'media', original });
 const sound = (sha256, bytes) => ({ sha256, ext: 'mp3', bytes, class: 'media' });
 const film = (sha256, bytes) => ({ sha256, ext: 'mp4', bytes, class: 'media' });
+const drawing = (sha256, bytes) => ({ sha256, ext: 'svg', bytes, class: 'private' });
 const ALT = 'A driver signals a left turn by arm.';
 
 const opening = (previous, lastSeq, lastEntry) => ({
@@ -380,7 +382,7 @@ const STOPS = [
   ],
   ['a trash without the revision seen', 'catalog-entry/2', { op: 'item.trash', item: IMAGE }],
   ['a purge, which is reserved', 'catalog-entry/2', onItem('item.purge', IMAGE, 4)],
-  ['a schema of later', 'catalog-entry/4', onItem('item.trash', IMAGE, 4)],
+  ['a schema of later', 'catalog-entry/5', onItem('item.trash', IMAGE, 4)],
 ];
 
 const filmAt = (at, version = film('6'.repeat(64), 104_857_600)) => ({
@@ -432,6 +434,41 @@ const VIDEO_STOPS = [
   ['a file stored as a video', 'catalog-entry/3', { ...filmAt('maneuvers/turn'), kind: 'file' }],
 ];
 
+const signAt = (at, version = drawing('a'.repeat(64), 2_048)) => ({
+  op: 'item.create',
+  item: SIGN,
+  kind: 'image',
+  path: at,
+  title: 'Stop',
+  version,
+});
+
+/** Requests after the chain of the videos, about a picture that is an SVG. */
+const SVG = [
+  ['an SVG at the name of a file', signAt('manuals/engine')],
+  ['an SVG', signAt('signs/stop')],
+  ['an edit of it', onItem('item.edit', SIGN, 1, { set: { fields: { alt: { en: 'Stop' } } } })],
+  ['a picture of pixels for it', onItem('version.add', SIGN, 2, { version: picture('b'.repeat(64), 900) })],
+  ['an SVG for a picture of pixels', onItem('version.add', IMAGE, 7, { version: drawing('c'.repeat(64), 901) })],
+  ['a trash of it', onItem('item.trash', SIGN, 3)],
+  ['a restore of it', onItem('item.restore', SIGN, 4)],
+  ['a download that is an SVG', onItem('version.add', SIGN, 5, { version: download('a'.repeat(64), 2_048, 'svg') })],
+  ['an SVG for a video', onItem('version.add', FILM, 7, { version: drawing('d'.repeat(64), 902) })],
+];
+
+/** Changes no reader takes in an entry of this schema, after the chain of the videos. */
+const SVG_STOPS = [
+  ['an SVG in /1', 'catalog-entry/1', signAt('signs/stop')],
+  ['an SVG in /2', 'catalog-entry/2', signAt('signs/stop')],
+  ['an SVG in /3', 'catalog-entry/3', signAt('signs/stop')],
+  [
+    'an SVG that origins could send',
+    'catalog-entry/4',
+    signAt('signs/stop', { ...drawing('e'.repeat(64), 1), class: 'media' }),
+  ],
+  ['an SVG of the kind file', 'catalog-entry/4', { ...signAt('signs/stop'), kind: 'file' }],
+];
+
 const keyed = (entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry);
 
 /** The entry of a change under another schema than a writer would give it. */
@@ -454,11 +491,23 @@ function chainVector(before, cases, firstMinute) {
   return { added, entries, state: { after_seq: state.seq, digest: digestRecord(state), items: state.items } };
 }
 
-/** Entries of all three schemas after the mixed chain. */
-function videoVector(journal) {
+/** Entries of the first three schemas after the mixed chain, with that chain before them. */
+function videoChain(journal) {
   const before = [...journal, ...chainVector(journal, MIXED, 1).added];
-  const { entries, state } = chainVector(before, VIDEO, MIXED.length + 1);
+  return { before, ...chainVector(before, VIDEO, MIXED.length + 1) };
+}
+
+function videoVector(journal) {
+  const { before, entries, state } = videoChain(journal);
   return { entries, state, stops: VIDEO_STOPS.map((stop) => stopAfter(before.at(-1), stop)) };
+}
+
+/** Entries of all four schemas after the chain of the videos. */
+function svgVector(journal) {
+  const video = videoChain(journal);
+  const before = [...video.before, ...video.added];
+  const { entries, state } = chainVector(before, SVG, MIXED.length + VIDEO.length + 1);
+  return { entries, state, stops: SVG_STOPS.map((stop) => stopAfter(before.at(-1), stop)) };
 }
 
 /**
@@ -488,6 +537,7 @@ function vectors() {
     'epochs.json': epochsVector(journal),
     'mixed.json': mixedVector(journal),
     'video.json': videoVector(journal),
+    'svg.json': svgVector(journal),
     'binding.json': { pages: [picturePage(state), recordingPage(state)] },
   };
 }
