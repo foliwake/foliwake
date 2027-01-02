@@ -18,9 +18,13 @@ export function mayDo(grant: Grant, site: CoreSite, action: Action): boolean {
   return membership !== null && roleAllows(membership.role, membership.live, action);
 }
 
-/** Refused for a sign-in key whose class may not read the site's status and pages, whatever its account may. */
-export function requireDetailKey({ keyMayCall = () => true }: CoreContext): void {
-  if (keyMayCall('sites.status') && keyMayCall('pages.list')) return;
+/** Whether the sign-in key is of a class that may read the site's status and pages, whatever its account may. */
+export const isDetailKey = ({ keyMayCall = () => true }: Pick<CoreContext, 'keyMayCall'>): boolean =>
+  keyMayCall('sites.status') && keyMayCall('pages.list');
+
+/** Refused for a key that is not. */
+export function requireDetailKey(ctx: Pick<CoreContext, 'keyMayCall'>): void {
+  if (isDetailKey(ctx)) return;
   throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may only work on pages.');
 }
 

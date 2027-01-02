@@ -18,14 +18,14 @@ import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseRecord, SiteReleaseLookup, SiteReleaseRecord } from './records.js';
 import { withdrawnEntry } from './withdraw-op.js';
 
-/** Whether two releases have the same lookups: another source alone is a difference, for code that comes later. */
-export function sameCurrentLookups({ lookups: a = {} }: ReleaseLookups, { lookups: b = {} }: ReleaseLookups): boolean {
+/** The lookups that two releases have otherwise: another source alone counts, for code that comes later. */
+export function differingLookups({ lookups: a = {} }: ReleaseLookups, { lookups: b = {} }: ReleaseLookups): string[] {
   const isSame = (name: string) => {
     const [one, other] = [ownValue(a, name), ownValue(b, name)];
     if (one?.version === undefined && other?.version === undefined) return true;
     return one?.target === other?.target && one?.source === other?.source && one?.version === other?.version;
   };
-  return [...Object.keys(a), ...Object.keys(b)].every(isSame);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((name) => !isSame(name)).sort();
 }
 
 const answersOf = ({ lookups = {} }: ReleaseLookups) =>

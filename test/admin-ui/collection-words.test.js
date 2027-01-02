@@ -22,8 +22,11 @@ const waiting = (more = {}) => ({
 });
 
 test('a collection that waits: its counts, its records and the command', () => {
-  assert.equal(collectionLine(waiting()), 'Recipes: 60 changed, 1 new');
-  assert.deepEqual(recordLines(waiting()), ['changed: home/soup, home/bread and 58 more', 'new: home/cake']);
+  assert.equal(collectionLine(waiting()), 'Recipes: 60 changed in any field, 1 new');
+  assert.deepEqual(recordLines(waiting()), [
+    'changed in any field: home/soup, home/bread and 58 more',
+    'new: home/cake',
+  ]);
   assert.equal(collectionLine(waiting({ isPublic: false })), 'Recipes: nothing public changed');
   assert.match(collectionLine(waiting({ isWithdrawn: true })), /was withdrawn and cannot be published/);
   const unread = waiting({ added: null, removed: null, changed: null });

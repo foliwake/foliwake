@@ -70,31 +70,21 @@ export default class CollectionWithdraw extends DirectCommand {
 
   /** Exactly the versions that were shown, over the live release they were read from. */
   private async withdrawn(site: CredentialedSite, plan: WithdrawalPlan, undo: boolean): Promise<PublishResult> {
-    const { openSitePublisher } = await import('../../../operations/site-content.js');
-    const { refreshTimeoutMs, settleCommitted } = await import('../../../operations/content-operation.js');
+    const { openPublisherFor } = await import('../../../operations/site-publishers.js');
+    const { completedWrite } = await import('../../../operations/content-operation.js');
     const { refuseWhilePaused } = await import('../../../operations/storage-move/publishing-hold.js');
     const { resultLines } = await import('../../render/lookup-withdrawal.js');
     await refuseWhilePaused(site.dbPath, site.id);
-    const opening = {
-      contentRoot: site.contentRoot,
-      sourceRoots: null,
-      config: site,
-      onProgress: undefined,
-      intent: 'use' as const,
-    };
-    const { publisher } = await openSitePublisher(opening);
+    const { publisher, close } = await openPublisherFor(site, { content: 'none' });
     try {
       const versions = plan.versions.map(({ version }) => version);
       const request = { collection: plan.collection, versions, undo, expectLive: plan.live, requestedBy: 'cli' };
-      const made = await publisher.withdraw(request);
-      const settled =
-        made.state === 'committed' ? await settleCommitted(publisher, made, refreshTimeoutMs(site)) : null;
-      const result = settled?.result ?? made;
-      for (const line of resultLines(result, settled?.refresh ?? null, undo)) this.log(line);
+      const { result, refresh } = await completedWrite(publisher, await publisher.withdraw(request), site);
+      for (const line of resultLines(result, refresh, undo)) this.log(line);
       if (!['committed', 'done', 'noop'].includes(result.state)) process.exitCode = 1;
       return result;
     } finally {
-      publisher.close();
+      await close();
     }
   }
 }

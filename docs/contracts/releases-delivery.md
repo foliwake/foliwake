@@ -890,7 +890,8 @@ lookup that only live had once is there with its `target` alone.
 **In a preview.** A full preview derives every lookup of its code from the snapshots its pages were pinned with. One that
 cannot be built keeps the version live has, and the answer says why. An update of some pages keeps the lookups of the
 preview it updates; `collections` in the request renews the named ones, with pages or alone. A lookup that was asked for
-by name refuses the operation when it cannot be built (`PUBLISH_LOOKUP_REFUSED`). Preparing a migration takes live's
+by name refuses the operation when it cannot be built (`PUBLISH_LOOKUP_REFUSED`), for instance when a required text is
+missing in one language. From a full preview that left it as it is on live, nothing new of it can be published. Preparing a migration takes live's
 present `source` of every lookup, projected by the new code; only the collections it names are read again. One that is not
 named and that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`).
 
@@ -943,8 +944,12 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
   `410` for them in every language, scope and key from the commit on. If the current version is among them, nothing is
   current until the next publication, also after an undoing. Every later release keeps the list. A publication or new code
   that would make a withdrawn version current is refused (`LOOKUP_VERSION_WITHDRAWN`). Undoing takes the versions out of
-  the list. A withdrawal clears everything mutable from the connected caches; an undoing clears nothing, because a `410`
-  is never kept. No stored file is deleted.
+  the list. No stored file is deleted.
+- **How fast a withdrawal is.** Each request that begins after the commit gets `410` from the origin. An answer that was
+  being made at that moment may still go out. Everything mutable is cleared from the connected caches right after the
+  commit, and once more when the settle delay is over (15 seconds by default), which drops an answer that came late. When
+  clearing fails, or an answer comes later still, a cache can hold a copy for up to a day. An undoing clears nothing,
+  because a `410` is never kept.
 - `<target>.json` is purged when its version, or whether there is one, changes.
 - Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
 
@@ -983,7 +988,9 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
   object and one file. Only the reference is read for every request. The others are kept in memory by digest, a file as
   three times its size, in the 64 MiB that indexes use; requests that miss together share one read.
 - **In core** `channels.preview` and `channels.publish` take `collections`, `channels.changes` (without `select`) and
-  `sites.status` tell what waits, at most 50 records of each kind by scope and key, and `channels.withdrawChanges` reads
+  `sites.status` tell what waits, at most 50 records of each kind by scope and key; a changed record is one with a change
+  in any field, also a private one. `channels.changes` leaves them out for a sign-in key that may only work on pages.
+  `channels.rollbackChanges` names the collections whose records go back too. `channels.withdrawChanges` reads
   what `channels.withdraw` would change. Publishing and withdrawing need `publish.live`, and a sign-in key that may only
   work on pages does neither (`KEY_FORBIDS`).
 - **A request is answered as live was when it began**: the reference is read once, first. So an answer that is being

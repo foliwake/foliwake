@@ -38,7 +38,8 @@ function keyText(ids: ReadonlyArray<{ scope: string; key: string }>): string {
 /** What waits in a lookup of the preview. */
 function changeLines(change: LookupChange): string[] {
   const head = `    waits in preview: ${change.isPublic ? change.preview : 'nothing public changed'}`;
-  const groups = { added: change.added, removed: change.removed, changed: change.changed };
+  // A changed record counts whatever changed in it, also a private field.
+  const groups = { added: change.added, removed: change.removed, 'changed in any field': change.changed };
   const filled = Object.entries(groups).filter(([, ids]) => ids.length > 0);
   return [head, ...filled.map(([word, ids]) => `      ${ids.length} ${word}: ${keyText(ids)}`)];
 }

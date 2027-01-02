@@ -104,7 +104,7 @@ export function pageList(pages: readonly string[]): string {
 
 /** The line under the title: the pages, the rebuilt site, or the version it undid. */
 export function versionSubtitle(entry: Entry, generations: Generations): string {
-  if (entry.event === 'code_release') return 'Content unchanged';
+  if (entry.event === 'code_release') return 'Page content unchanged';
   if (entry.event === 'site_migration') return 'Every page rebuilt';
   if (entry.event === 'rollback_full' || entry.event === 'rollback_code') {
     const undone = typeof entry.generation === 'number' ? entry.generation - 1 : null;

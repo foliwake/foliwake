@@ -3,68 +3,26 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createCliRuntime } from '../../dist/cli/core-runtime.js';
-import { closeCore, createCaller, createOperatorCaller } from '../../dist/core/index.js';
+import { createCaller, createOperatorCaller } from '../../dist/core/index.js';
 import { coreRouter } from '../../dist/core/router.js';
 import { createCallerFactory } from '../../dist/core/trpc.js';
 import { classMayCall } from '../../dist/http/key-classes.js';
 import { asRole, coreErrorOf } from '../core/helpers.js';
-import { createWorkspace } from '../integration/helpers.js';
-import { done, lookupCodeFiles, RECIPES, recipe, T } from './lookup-site.js';
+import { configuredSite } from './configured-site.js';
+import { recipe, T } from './lookup-site.js';
 
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
-const siteEntry = (folder) => ({
-  id: 'kitchen',
-  org: 'acme',
-  code: { root: './', repository: null },
-  sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
-  storage: { endpoint: `file:${folder}/store`, bucket: 'kitchen' },
-  stateDir: './.foliwake/kitchen',
-  liveHosts: ['kitchen.localhost'],
-  previewBaseHost: 'preview.kitchen.localhost',
-  collections: {},
-});
-const PAGE = '---\nid: help\npath: /help\ntitle: Help\n---\n\n# Help\n\nHow to cook.\n';
-
-async function site(t) {
-  const workspace = await createWorkspace();
-  t.after(() => workspace.remove());
-  const config = workspace.file('foliwake.config.json');
-  for (const folder of ['models', 'collections', 'content/data'])
-    await mkdir(workspace.file(folder), { recursive: true });
-  const rows = (next) => workspace.write('content/data/recipes.json', JSON.stringify(next));
-  for (const [file, text] of Object.entries(lookupCodeFiles())) await workspace.write(file, text);
-  await workspace.write('content/help.md', PAGE);
-  await workspace.write('foliwake.config.json', JSON.stringify({ version: 1, sites: [siteEntry(workspace.cwd)] }));
-  await rows(RECIPES);
-  await workspace.commit('site');
-  const runtime = createCliRuntime({ configFile: config, contentFolder: null, debug: false });
-  t.after(() => closeCore(runtime));
-  const publisher = await runtime.openPublisher('kitchen', { initialize: true });
-  done(await publisher.init({ requestedBy: 'test' }));
-  publisher.close();
-  const core = createOperatorCaller(runtime);
-  const finished = async (operation) => {
-    const wait = { site: 'kitchen', id: operation.id, until: 'delivery', timeoutMs: 60_000 };
-    const ended = await core.operations.wait(wait);
-    assert.equal(ended.state, 'succeeded', JSON.stringify(ended.error));
-    return ended.result;
-  };
-  return { config, rows, runtime, core, finished };
-}
-
 const keysOf = ({ added, changed, removed }) => [added.keys, changed.keys, removed.keys];
 
 test(
   'a collection through core: preview, changes, publication, status, withdrawing by command and back',
   T,
   async (t) => {
-    const { config, rows, runtime, core, finished } = await site(t);
+    const { config, rows, runtime, core, finished } = await configuredSite(t);
     const call = { site: 'kitchen' };
     const status = async () => core.sites.status({ ...call, operations: 'none' });
     const preview = async (pages, more = {}) => {
@@ -93,6 +51,10 @@ test(
     assert.deepEqual(detailed.collections, changes.collections);
     assert.deepEqual(keysOf((await status()).collections[0].waiting), keysOf(changes.collections[0]));
     await finished(await publish(second));
+    const { site_release: before, parent } = (await status()).live;
+    const plan = await core.channels.rollbackChanges({ ...call, before });
+    assert.deepEqual([plan.to, plan.pages, plan.code.changes, plan.collections], [parent, [], false, ['recipes']]);
+    assert.ok(!('collections' in (await core.channels.rollbackChanges({ ...call, to: before }))));
 
     const all = await core.channels.withdrawChanges({ ...call, collection: 'recipes' });
     const old = all.versions.find(({ version }) => version === live.version);
@@ -105,18 +67,22 @@ test(
       grant: asRole('acme', 'author'),
       keyMayCall: (procedure) => classMayCall('extension', procedure),
     });
+    const third = await preview([], { collections: ['recipes'], ...(await rows([recipe('soup', 'Waiting')])) });
+    const seen = await ofPages.channels.changes({ ...call, preview: third });
+    assert.deepEqual([seen.preview, 'collections' in seen], [third, false], 'a key of pages sees no key of a record');
+    assert.equal((await core.channels.changes({ ...call, preview: third })).collections.length, 1);
     for (const [caller, code] of [
       [asCi, 'ROLE_FORBIDS'],
       [asDeveloper, 'ROLE_FORBIDS'],
       [ofPages, 'KEY_FORBIDS'],
     ]) {
       assert.equal((await coreErrorOf(caller.channels.withdraw(mine))).coreError.code, code);
-      const publication = { ...call, pages: [], collections: ['recipes'], expect: { preview: second } };
+      const publication = { ...call, pages: [], collections: ['recipes'], expect: { preview: third } };
       assert.equal((await coreErrorOf(caller.channels.publish(publication))).coreError.code, code);
     }
 
     const { code_release: code } = (await status()).preview;
-    const commit = { ...call, expect: { preview: second, code }, collections: ['recipes'] };
+    const commit = { ...call, expect: { preview: third, code }, collections: ['recipes'] };
     const ofCode = (await coreErrorOf(asCi.migration.commit(commit))).coreError;
     assert.equal(ofCode.code, 'ROLE_FORBIDS', 'who may release code alone brings no new data');
 

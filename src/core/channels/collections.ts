@@ -23,6 +23,7 @@ export const waitingCollection = z.object({
   isWithdrawn: z.boolean(),
   added: records,
   removed: records,
+  /** Changed in any field, also in a private one. */
   changed: records,
 });
 

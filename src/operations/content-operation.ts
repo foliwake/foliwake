@@ -114,6 +114,16 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
   }
 }
 
+/** The result of a live write, with its own cache refresh when it was committed (null: there is none to wait for). */
+export async function completedWrite(
+  publisher: Pick<Publisher, 'settleInvalidation'>,
+  made: PublishResult,
+  config: CredentialedSite,
+): Promise<{ result: PublishResult; refresh: CacheRefresh | null }> {
+  if (made.state !== 'committed') return { result: made, refresh: null };
+  return settleCommitted(publisher, made, refreshTimeoutMs(config));
+}
+
 const OBJECT_WARNING_TEXT: Record<ObjectWarning['code'], string> = {
   RELEASE_OBJECT_MISSING: 'are gone from the store; live answers 503 for them until they are stored again',
   RELEASE_OBJECT_RECHECK_FAILED: 'could not be checked after the commit',

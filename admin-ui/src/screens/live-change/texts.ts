@@ -51,7 +51,8 @@ export function codeChangeText(code: RollbackChanges['code']): string {
 }
 
 /** Whether live already is that version: nothing would change. */
-export const changesNothing = (plan: RollbackChanges): boolean => plan.pages.length === 0 && !plan.code.changes;
+export const changesNothing = ({ pages, code, collections = [] }: RollbackChanges): boolean =>
+  pages.length + collections.length === 0 && !code.changes;
 
 /** The question and the button of a change after which live has no page. */
 export const TAKE_OFFLINE = 'Take the site offline';

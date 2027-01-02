@@ -9,7 +9,7 @@ export type CommittedOperation = 'publish' | 'unpublish' | 'withdraw' | 'rollbac
 const COMMITTED_HEADLINE: Record<CommittedOperation, string> = {
   publish: 'Release published',
   unpublish: 'Pages unpublished',
-  withdraw: 'Versions withdrawn',
+  withdraw: 'Withdrawn versions changed',
   rollback: 'Earlier release published again (rollback)',
   init: 'Site created',
   migrate: 'Site migrated',

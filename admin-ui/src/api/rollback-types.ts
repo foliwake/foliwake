@@ -7,6 +7,8 @@ export interface RollbackChanges {
   to: string;
   code: { changes: boolean; live: string; to: string };
   pages: RollbackPageChange[];
+  /** The collections whose records go back too (absent: none). */
+  collections?: string[];
   /** The pages of their own live serves after it (absent from older servers). */
   pagesAfter?: number;
 }

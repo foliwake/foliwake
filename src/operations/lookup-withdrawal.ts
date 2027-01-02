@@ -1,20 +1,14 @@
 // What withdrawing versions of a lookup would touch (docs/contracts/releases-delivery.md §3.10): read before it is
 // asked for, so that whoever confirms it has seen the versions, their dates and their records.
 import { type LookupHistory, type LookupMoment } from '@foliwake/release-formats/lookup-history';
-import {
-  lookupSummary,
-  type LookupVersion,
-  type LookupVersionId,
-  lookupVersionKey,
-  parseLookupVersion,
-} from '@foliwake/release-formats/lookups';
+import { lookupSummary, type LookupVersion, type LookupVersionId } from '@foliwake/release-formats/lookups';
 
+import { storedVersion } from '../collections/stored-lookups.js';
 import { PublishError } from '../publish/errors.js';
 import { readHistory } from '../publish/lookup-objects.js';
 import { createRecordReader, siteReleaseKey, type SiteReleaseRecord } from '../publish/records.js';
 import { pastLookup, versionsToChange } from '../publish/withdraw-op.js';
 import { mapBounded } from '../shared/bounded.js';
-import { digestBytes } from '../shared/canonical.js';
 import type { Store } from '../store/types.js';
 import { readChannelRef } from './preview-changes.js';
 
@@ -50,12 +44,6 @@ type Reads = Pick<Store, 'get'>;
 
 const VERSION_READS = 16;
 
-async function readVersion(store: Reads, id: LookupVersionId): Promise<LookupVersion | null> {
-  const object = await store.get(lookupVersionKey(id));
-  const isWhole = object.status === 'ok' && digestBytes(object.body) === `sha256:${id.slice('cp_'.length)}`;
-  return isWhole ? parseLookupVersion(object.body) : null;
-}
-
 /** Of the versions of a history, those that the query names and that are not yet as it asks. */
 function namedMoments(history: LookupHistory, { versions, undo }: WithdrawalQuery): LookupMoment[] {
   const all = history.versions.map((moment) => moment.version);
@@ -81,7 +69,7 @@ export async function withdrawalPlan(store: Reads, query: WithdrawalQuery): Prom
   const read = await mapBounded(namedMoments(history, query), VERSION_READS, async ({ version: id, at }) => ({
     id,
     at,
-    version: await readVersion(store, id),
+    version: await storedVersion(store, id),
   }));
   const chosen = field === undefined ? read : read.filter(({ id, version }) => hasField(id, version, field));
   const versions = chosen.map(({ id, at, version }) => ({

@@ -42,6 +42,7 @@ test('what a rollback changes, page by page and in the code', () => {
   assert.match(codeChangeText({ changes: false }), /stays as it is/);
   assert.equal(changesNothing(plan([])), true);
   assert.equal(changesNothing(plan([], true)), false, 'code alone is a change');
+  assert.equal(changesNothing({ ...plan([]), collections: ['recipes'] }), false, 'so are the records of a collection');
 });
 
 test('a role that may not is told why; an unknown answer leaves the server to decide', () => {

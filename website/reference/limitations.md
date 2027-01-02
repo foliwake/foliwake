@@ -326,7 +326,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - All of a lookup is open data: [access rules](/guide/deploy-cloudflare-worker) do not close it, and it has no CORS headers. Ask it from a
   server, or from a page on the same host.
 - **Withdrawing a version of a lookup takes it from live and from the connected caches, not from elsewhere.** A browser, an
-  app or a cache that Foliwake does not know may keep an answer for a day. The stored files stay in the storage. After a
+  app or a cache that Foliwake does not know may keep an answer for a day, and so may a connected cache whose clearing
+  failed. An answer that was being made at that moment may still go out. The stored files stay in the storage. After a
   withdrawal of the current version, or its `--undo`, nothing is current until you publish the collection again.
 - Versions are withdrawn, and a collection is published without pages, by command or API. The dashboard shows what waits
   and the command to run.
@@ -337,6 +338,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - A lookup that was live keeps its address, also after it left the code: no index and no other lookup may have it. For
   another address, make another collection. After a rollback to code that names an older address, pages go on, and the
   collection is published again only when the code has the address that is live.
+- The records that wait are counted as changed also when only a private field of them did.
 - One answer with `?keys=` has at most 5 MiB.
 - A lookup without records is refused, so an empty table never replaces a full one by accident.
 - A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.

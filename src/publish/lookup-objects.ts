@@ -1,11 +1,6 @@
 // The stored objects that the lookups of a live release need (docs/contracts/releases-delivery.md §3.10): the
 // history it carries on, and, right before each live write, everything that it newly names.
-import {
-  emptyHistory,
-  historyObject,
-  type LookupHistory,
-  parseLookupHistory,
-} from '@foliwake/release-formats/lookup-history';
+import { emptyHistory, historyObject, type LookupHistory } from '@foliwake/release-formats/lookup-history';
 import {
   LOOKUP_TYPE,
   lookupFileKey,
@@ -15,6 +10,7 @@ import {
 } from '@foliwake/release-formats/lookups';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
+import { storedHistory } from '../collections/stored-lookups.js';
 import { type Digest, digestBytes } from '../shared/canonical.js';
 import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
@@ -35,9 +31,7 @@ export async function readHistory(
   entry: SiteReleaseLookup | undefined,
 ): Promise<LookupHistory> {
   if (entry?.history === undefined) return emptyHistory(name);
-  const object = await store.get(lookupHistoryKey(entry.history));
-  const isWhole = object.status === 'ok' && digestBytes(object.body) === entry.history;
-  const history = isWhole ? parseLookupHistory(object.body, name) : null;
+  const history = await storedHistory(store, name, entry.history);
   if (history !== null) return history;
   const what = `The history of the lookup "${name}" (${entry.history}) is missing or damaged`;
   throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `${what}, so no release can carry it on. ${STILL}`);

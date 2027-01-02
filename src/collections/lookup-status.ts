@@ -2,19 +2,14 @@
 // §3.10): what is current, how many versions there are, and the records that wait in the preview. A record is named by
 // its key and scope, as its address has it; no value is told.
 import type { EntityId } from '@foliwake/tabular-core';
-import { isWithdrawn, type LookupHistory, parseLookupHistory } from '@foliwake/release-formats/lookup-history';
-import {
-  lookupHistoryKey,
-  lookupSummary,
-  type LookupVersionId,
-  lookupVersionKey,
-  parseLookupVersion,
-} from '@foliwake/release-formats/lookups';
+import { isWithdrawn, type LookupHistory } from '@foliwake/release-formats/lookup-history';
+import { lookupSummary, type LookupVersionId } from '@foliwake/release-formats/lookups';
 import type { SiteReleaseLookup, SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 
 import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { type LookupChange, lookupChange, waitingLookups } from './lookup-changes.js';
+import { storedHistory, storedVersion } from './stored-lookups.js';
 import { VersionUnavailable } from './stored-versions.js';
 
 type Reads = Pick<Store, 'get'>;
@@ -56,16 +51,12 @@ const told = (ids: readonly EntityId[]): ToldRecords => ({
   keys: ids.slice(0, KEYS_TOLD).map(nameOf),
 });
 
-async function historyOf(store: Reads, name: string, entry: SiteReleaseLookup | undefined) {
-  if (entry?.history === undefined) return null;
-  const object = await store.get(lookupHistoryKey(entry.history));
-  return object.status === 'ok' ? parseLookupHistory(object.body, name) : null;
-}
+const historyOf = async (store: Reads, name: string, entry: SiteReleaseLookup | undefined) =>
+  entry?.history === undefined ? null : storedHistory(store, name, entry.history);
 
 async function countOf(store: Reads, { version: id }: SiteReleaseLookup): Promise<number | null> {
   if (id === undefined) return null;
-  const object = await store.get(lookupVersionKey(id));
-  const version = object.status === 'ok' ? parseLookupVersion(object.body) : null;
+  const version = await storedVersion(store, id);
   return version === null ? null : lookupSummary(id, version).count;
 }
 
