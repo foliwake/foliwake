@@ -64,6 +64,14 @@ export interface LookupIntent {
   lookup_base?: Record<string, string | null>;
   /** What the prepared release newly names; looked at again before each live write. */
   lookup_objects?: LookupObjects[];
+  withdrawal?: LookupWithdrawal;
+}
+
+/** Versions of a lookup that live answers 410 for from the commit on, or with `undo` answers again. */
+export interface LookupWithdrawal {
+  collection: string;
+  versions: LookupVersionId[];
+  undo: boolean;
 }
 
 /** The history, and the version when it is new, that a release names for one lookup. */

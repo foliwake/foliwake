@@ -2,7 +2,8 @@
 // (History, the Undo of a publication) and taking a page off live (Pages). "Version" is the one noun
 // for a site release on every screen; release IDs appear only under Technical details.
 // Pure (no React): test/admin-ui/live-change-texts.test.js runs it in node.
-import type { RollbackChanges, SiteAccess } from '../../api/core';
+import type { SiteAccess } from '../../api/core';
+import type { RollbackChanges } from '../../api/rollback-types';
 import type { SiteView } from '../../api/types';
 
 type PageChange = RollbackChanges['pages'][number];

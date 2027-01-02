@@ -48,7 +48,7 @@ function releasedLookups({ readRecord }: Pick<PublisherCore, 'readRecord'>) {
       const next = reviewed.lookups?.[name];
       const isKnown = source === base.lookups?.[name]?.source || source === next?.source || next === undefined;
       if (isKnown) continue;
-      const why = `Collection "${name}" was published since this migration was prepared`;
+      const why = `Collection "${name}" was published or withdrawn since this migration was prepared`;
       throw new PublishError(
         'PUBLISH_SUPERSEDED',
         `${why}, and the preview does not hold it. Prepare it again and review it. ${STILL}`,

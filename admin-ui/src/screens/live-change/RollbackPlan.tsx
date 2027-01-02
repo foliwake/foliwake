@@ -4,7 +4,7 @@
 // is true: when neither a shared part nor the code changes.
 import type { ReactNode } from 'react';
 
-import type { RollbackChanges, RollbackPageChange } from '../../api/core';
+import type { RollbackChanges, RollbackPageChange } from '../../api/rollback-types';
 import { plural } from '../shared';
 import { NO_PAGE_LEFT, PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
 

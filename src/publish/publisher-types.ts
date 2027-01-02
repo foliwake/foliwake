@@ -8,6 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { FileCeilings } from '../files/size-limits.js';
+import type { CollectionOfSite } from '../collections/lookup-status.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import type { Store } from '../store/types.js';
@@ -42,6 +43,7 @@ import type {
   PreviewRequest,
   PromoteRequest,
   RollbackRequest,
+  WithdrawRequest,
 } from './publisher-requests.js';
 import type { UnpreviewRequest } from './unpreview.js';
 
@@ -309,6 +311,8 @@ export interface PublisherStatus {
     preview_mode: 'selected' | 'full' | 'migration' | null;
     /** A write of live whose outcome is open brings other redirects (`true` only). */
     redirects?: true;
+    /** The collections whose lookups it publishes, or whose versions it withdraws. */
+    collections?: string[];
     /** When the lists of this old operation were removed; its facts are here all the same. */
     details_removed_at?: string;
   }>;
@@ -317,6 +321,8 @@ export interface PublisherStatus {
   cache: { configured: boolean; target: string | null };
   /** What is pending, for each cache it is owed to. */
   pendingByCache: PendingForCache[];
+  /** The lookups of live, and what waits for them in the preview. */
+  collections: CollectionOfSite[];
 }
 
 /**
@@ -357,6 +363,8 @@ export interface Publisher {
   publish(request?: PagesRequest): Promise<PublishResult>;
   preview(request?: PreviewRequest): Promise<PublishResult>;
   unpublish(request?: PagesRequest): Promise<PublishResult>;
+  /** Withdraws versions of a lookup, or with `undo` answers them again (releases-delivery.md §3.10). */
+  withdraw(request?: WithdrawRequest): Promise<PublishResult>;
   /** Removes one page from the preview by its path (unpreview.ts); live is unchanged. */
   unpreview(request?: UnpreviewRequest): Promise<PublishResult>;
   rollback(request?: RollbackRequest): Promise<PublishResult>;

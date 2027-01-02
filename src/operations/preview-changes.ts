@@ -1,6 +1,7 @@
 // What a preview would change on live, page by page:
 // the pages of the preview's content release that live does not have, or has with
 // another rendering (entry digests), and the pages live has that the preview does not.
+import { waitingCollections, type WaitingCollection } from '../collections/lookup-status.js';
 import { asLiveEntry } from '../publish/preview-entries.js';
 import {
   PREVIEW_PREFIX,
@@ -97,10 +98,13 @@ export function changesBetween(preview: ChannelRelease | null, live: ChannelRele
   return { preview: preview?.id ?? null, live: live?.id ?? null, pages, onlyLive };
 }
 
-export async function previewChanges(site: CredentialedSite): Promise<PreviewChanges> {
+export async function previewChanges(
+  site: CredentialedSite,
+): Promise<PreviewChanges & { collections?: WaitingCollection[] }> {
   const store = openStore(site.store); // an S3 bucket or a local folder (file:), src/store/open.ts
   const [previewRef, liveRef] = await Promise.all([readChannelRef(store, 'preview'), readChannelRef(store, 'live')]);
   const preview = previewRef ? await readChannelRelease(store, 'preview', previewRef.site_release) : null;
   const live = liveRef ? await readChannelRelease(store, 'live', liveRef.site_release) : null;
-  return changesBetween(preview, live);
+  const collections = await waitingCollections(store, live?.sr ?? null, preview?.sr ?? null);
+  return { ...changesBetween(preview, live), ...(collections.length > 0 ? { collections } : {}) };
 }

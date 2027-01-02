@@ -106,6 +106,7 @@ const PUBLISHER_KINDS: Record<OperationKind, { group: Group; writesReference: bo
   preview: { group: 'previews', writesReference: true },
   content_publish: { group: 'publications', writesReference: true },
   unpublish: { group: 'publications', writesReference: true },
+  collection_withdraw: { group: 'publications', writesReference: true },
   rollback_full: { group: 'publications', writesReference: true },
   rollback_code: { group: 'publications', writesReference: true },
   code_release: { group: 'publications', writesReference: true },

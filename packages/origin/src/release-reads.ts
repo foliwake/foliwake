@@ -57,6 +57,8 @@ export interface ReadState {
    * requests that reach a cold origin together prove eligibility from the same few records.
    */
   readsInProgress: Map<string, Promise<unknown>>;
+  /** How often a stored object was waited for. The same number before and after some work: all of it was in memory. */
+  readsBegun: number;
   limits: ReadLimits | null;
   /** The reader level of this listener: it refuses a release that asks for more. */
   settingsLevel: number;
@@ -84,6 +86,7 @@ export function readObject(state: ReadState, key: string): Promise<GetResult> {
 }
 
 export function sharedRead<T>(state: ReadState, key: string, read: () => Promise<T>): Promise<T> {
+  state.readsBegun += 1;
   const reading = state.readsInProgress.get(key);
   if (reading) return reading as Promise<T>;
   const newRead = read().finally(() => state.readsInProgress.delete(key));

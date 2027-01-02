@@ -525,6 +525,22 @@ With a `scope`, it comes after the language: `/data/recipes/<version>/en/home.js
 - A server may keep a file in memory. Ask for it again with `If-None-Match` after an hour at the latest; on `410` the
   version was withdrawn, so delete the copy.
 
+### Withdraw a version {#withdraw-a-lookup-version}
+
+A published text is wrong and must not be read any more, also not by an app that kept its version. Publish the
+correction first, then withdraw the old version:
+
+```bash
+foliwake collection withdraw recipes                       # lists the versions, their dates and records
+foliwake collection withdraw recipes --version cp_5d0c…    # shows it again, asks, and withdraws it
+foliwake collection withdraw recipes --field hint          # every version that has the field `hint`
+```
+
+From then on the site answers `410` for it, in every language and for every record. A rollback of the site does not
+bring it back, and the same content cannot be published again. `--undo` takes a mistake back. If you withdraw the
+current version, nothing is current until the next publication. What a browser or an app holds already ends within a
+day.
+
 ## Changing a model {#changing-a-model}
 
 Models and collections are site code. Pages that are already live keep what they show until you publish them again,

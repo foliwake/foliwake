@@ -4,13 +4,13 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createReaderGrantVerifier, startOrigin, WORKER_READ_LIMITS } from '@foliwake/origin/server';
+import { createReaderGrantVerifier, WORKER_READ_LIMITS } from '@foliwake/origin/server';
 
 import { GRANT, grantFor, ISSUER, PUBLIC_KEYS, RESULT } from '../helpers/grant-fixture.js';
 import { done, lookupSite, PRIVATE_TEXT, recipe, recipesCollection, T, withSite } from './lookup-site.js';
+import { errorOf, served } from './serving.js';
 
 const by = { requestedBy: 'test' };
-const quiet = () => {};
 
 /** Publishes the lookup of the rows; its version. */
 async function published(site, rows = null) {
@@ -21,25 +21,6 @@ async function published(site, rows = null) {
   done(await site.publisher.publish({ ...by, pages: [], collections: ['recipes'], expect }));
   return (await site.entry('live')).version;
 }
-
-/** Runs `body` with a `get` of an origin over the store; the origin is closed whatever happens. */
-async function served(store, body, options = {}) {
-  const server = await startOrigin({ port: 0, log: quiet, store, ...options });
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const get = async (path, init = {}) => {
-    const response = await fetch(origin + path, { redirect: 'manual', ...init });
-    const text = await response.text();
-    return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
-  };
-  try {
-    return await body(get, origin);
-  } finally {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-  }
-}
-
-const errorOf = ({ status, json }) => [status, json().error.code];
 
 test(
   'the current version: its summary, its caching and its entity tag; before the first one 404 not_published',
@@ -204,12 +185,14 @@ test(
     const after = await readsOf(site.store, path);
     assert.deepEqual([after.status, after.warm], [200, 200]);
     assert.deepEqual(after.cold, before.cold);
+    // The reference comes last once more: nothing was withdrawn while the rest was read.
     assert.deepEqual(after.cold, [
       'get refs/live.json',
       'get site-releases/sr_….json',
       'get lookups/history/sha256/…',
       'get lookups/versions/….json',
       'get lookups/files/sha256/…',
+      'get refs/live.json',
     ]);
     assert.equal(after.repeat, 1, 'the live reference is read for every request');
   }),

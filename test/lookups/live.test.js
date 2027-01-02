@@ -8,31 +8,9 @@ import { HookCrash } from '../../dist/publish/errors.js';
 import { liveLookupSteps, lookupScope } from '../../dist/publish/live-lookups.js';
 
 import { assertNothingPrivate, done, recipe, RECIPES, recipesCollection, T, withSite } from './lookup-site.js';
+import { by, historyOf, previewed, publish, published } from './publishing.js';
 
-const by = { requestedBy: 'test' };
-
-/** A full preview of the given rows; its release ID. */
-async function previewed(site, rows = null) {
-  if (rows !== null) await site.writeRecipes(rows);
-  const result = await site.publisher.preview(by);
-  done(result);
-  return result.siteRelease;
-}
-
-const publish = (site, preview, more = {}) =>
-  site.publisher.publish({ ...by, pages: [], collections: ['recipes'], expect: { preview }, ...more });
-
-/** Publishes the lookup of the rows; its entry on live. */
-async function published(site, rows = null) {
-  done(await publish(site, await previewed(site, rows)));
-  return site.entry('live');
-}
-
-const history = async (site) => {
-  const { history: digest } = await site.entry('live');
-  return site.json(`lookups/history/sha256/${digest.slice('sha256:'.length)}`);
-};
-const versionsOf = async (site) => (await history(site)).versions.map((item) => item.version);
+const versionsOf = async (site) => (await historyOf(site)).versions.map((item) => item.version);
 
 async function newCode(site, { collection = recipesCollection(), model } = {}, message = 'new code') {
   const { workspace, publisher } = site;
@@ -60,7 +38,7 @@ test(
     assert.match(digest, /^sha256:/);
     assert.equal(live.content_release, before.content_release);
     assert.deepEqual(live.operation.collections, ['recipes']);
-    const { collection, versions, withdrawn } = await history(site);
+    const { collection, versions, withdrawn } = await historyOf(site);
     assert.deepEqual([collection, versions.map((v) => v.version), withdrawn], ['recipes', [reviewed.version], []]);
     await assertNothingPrivate(site);
     const again = await publish(site, preview);

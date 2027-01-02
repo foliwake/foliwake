@@ -25,9 +25,10 @@ import {
   answerLookupError,
   answerLookupUnsupported,
   answerOfVersion,
+  type LookupAnswer,
   type LookupErrorCode,
 } from './lookup-answers.js';
-import { readLookupFile, readLookupPast, readLookupVersion } from './lookup-reads.js';
+import { type LookupPast, readLookupFile, readLookupPast, readLookupVersion } from './lookup-reads.js';
 import { LIVE_LAYOUT, readChannelRef, readRef, readSiteRelease } from './release-reads.js';
 import type { Exchange } from './responses.js';
 import { isAssetRoute, isIndexPath, requestQuery } from './route-shapes.js';
@@ -77,16 +78,22 @@ function lookupAt({ lookups = {} }: SiteReleaseRecord, target: string): Named | 
   return found === undefined ? null : { name: found[0], entry: found[1] };
 }
 
-async function liveRelease(state: HandlerState): Promise<SiteReleaseRecord | null> {
-  const ref = await readRef(state, LIVE_LAYOUT);
-  return ref === null ? null : readSiteRelease(state, ref.site_release, LIVE_LAYOUT);
+const readLive = (state: HandlerState): Promise<SiteRefRecord | null> => readRef(state, LIVE_LAYOUT);
+
+/** What live, as `ref` names it, says of the versions at a target; null: no version was ever live there. */
+async function pastAt(state: HandlerState, ref: SiteRefRecord | null, target: string): Promise<LookupPast | null> {
+  const live = ref === null ? null : lookupAt(await readSiteRelease(state, ref.site_release, LIVE_LAYOUT), target);
+  const history = live?.entry.history;
+  return history === undefined ? null : readLookupPast(state, live!.name, history);
 }
 
 /** Null: the version is answered. A preview has its own version too; the history, withdrawals included, is live's. */
-async function refusalOf(state: HandlerState, { target, version }: LookupAddress): Promise<LookupErrorCode | null> {
-  const live = lookupAt((await liveRelease(state)) ?? ({} as SiteReleaseRecord), target);
-  const history = live?.entry.history;
-  const past = history === undefined ? null : await readLookupPast(state, live!.name, history);
+async function refusalOf(
+  state: HandlerState,
+  live: SiteRefRecord | null,
+  { target, version }: LookupAddress,
+): Promise<LookupErrorCode | null> {
+  const past = await pastAt(state, live, target);
   if (past?.withdrawn.has(version)) return 'withdrawn';
   if (past?.live.has(version)) return null;
   if (state.channel !== 'preview') return 'unknown_version';
@@ -122,27 +129,60 @@ function askedKeys(query: string): string[] | null | 'bad_keys' {
   return isGood ? keys : 'bad_keys';
 }
 
-async function answerPlace(state: HandlerState, exchange: Exchange, version: LookupVersion, place: Place) {
+/** What a version answers at a place. */
+async function answerAt(
+  state: HandlerState,
+  exchange: Exchange,
+  version: LookupVersion,
+  place: Place,
+): Promise<LookupAnswer | LookupErrorCode> {
   const { language, scope, key } = place;
   const files = version.files.filter((item) => item.language === language);
-  if (files.length === 0) return answerLookupError(state, exchange, 'unknown_language');
+  if (files.length === 0) return 'unknown_language';
   const file = files.find((item) => item.scope === scope);
-  if (file === undefined) return answerLookupError(state, exchange, 'unknown_scope');
+  if (file === undefined) return 'unknown_scope';
   const keys = key === null ? askedKeys(requestQuery(exchange.req)) : null;
-  if (keys === 'bad_keys') return answerLookupError(state, exchange, keys);
+  if (keys === 'bad_keys') return keys;
   const { digest } = file;
   const { bytes, records } = await readLookupFile(state, file, version.fields);
   if (key !== null) {
     const record = records.get(key);
-    if (record === undefined) return answerLookupError(state, exchange, 'unknown_key');
-    return answerOfVersion(state, exchange, { of: { digest, key }, body: Buffer.from(record, 'utf8') });
+    return record === undefined ? 'unknown_key' : { of: { digest, key }, body: Buffer.from(record, 'utf8') };
   }
-  if (keys === null) return answerOfVersion(state, exchange, { of: { digest }, body: bytes });
+  if (keys === null) return { of: { digest }, body: bytes };
   const list = lookupList(
     place,
     keys.map((asked) => records.get(asked) ?? null),
   );
-  answerOfVersion(state, exchange, { of: { digest, keys }, body: Buffer.from(list, 'utf8') });
+  return { of: { digest, keys }, body: Buffer.from(list, 'utf8') };
+}
+
+async function answerBelow(state: HandlerState, exchange: Exchange, { version: id, rest }: LookupAddress) {
+  const version = await readLookupVersion(state, id);
+  const place = placeOf(rest, version);
+  return typeof place === 'string' ? place : answerAt(state, exchange, version, place);
+}
+
+/** How often live may change while one answer is made. */
+const ATTEMPTS = 5;
+
+/**
+ * The answer as live has it at the end: a version that is withdrawn while the storage is read is not answered. When
+ * everything was in memory nothing can have happened in between, and live is asked once.
+ */
+async function settledAnswer(state: HandlerState, exchange: Exchange, address: LookupAddress) {
+  let live = await readLive(state);
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const before = state.readsBegun;
+    const refusal = await refusalOf(state, live, address);
+    if (refusal !== null) return refusal;
+    const answer = await answerBelow(state, exchange, address);
+    if (state.readsBegun === before) return answer;
+    const now = await readLive(state);
+    if (now?.site_release === live?.site_release) return answer;
+    live = now;
+  }
+  throw new Unavailable(`live changed ${ATTEMPTS} times while ${address.version} was read`);
 }
 
 /** GET, HEAD below `<target>/<version>/`. */
@@ -157,12 +197,9 @@ export function serveLookup(
     if (branchHost.explicit) return answerLookupUnsupported(state, exchange, 'branch-host');
     const address = lookupAddress(pathname);
     if (address === null) return answerLookupError(state, exchange, 'unknown_version');
-    const refusal = await refusalOf(state, address);
-    if (refusal !== null) return answerLookupError(state, exchange, refusal);
-    const version = await readLookupVersion(state, address.version);
-    const place = placeOf(address.rest, version);
-    if (typeof place === 'string') return answerLookupError(state, exchange, place);
-    await answerPlace(state, exchange, version, place);
+    const answer = await settledAnswer(state, exchange, address);
+    if (typeof answer === 'string') return answerLookupError(state, exchange, answer);
+    answerOfVersion(state, exchange, answer);
   });
 }
 
@@ -172,6 +209,13 @@ function lookupAbove(release: SiteReleaseRecord, pathname: string): Named | null
     pathname === `${entry.target}.json` || pathname.startsWith(`${entry.target}/`);
   const found = Object.entries(release.lookups ?? {}).find(([, entry]) => isIn(entry));
   return found === undefined ? null : { name: found[0], entry: found[1] };
+}
+
+/** A preview names no version that live has withdrawn. Live itself never does. */
+async function isGone(state: HandlerState, target: string, version: string): Promise<boolean> {
+  if (state.channel !== 'preview') return false;
+  const past = await pastAt(state, await readLive(state), target);
+  return past?.withdrawn.has(version) === true;
 }
 
 /**
@@ -190,7 +234,8 @@ export async function serveCurrentLookup(
   await answering(state, exchange, async () => {
     if (isDeliveryWithout(state)) return answerLookupUnsupported(state, exchange, 'delivery');
     if (pathname !== `${target}.json`) return answerLookupError(state, exchange, 'unknown_version');
-    if (id === undefined) return answerLookupError(state, exchange, 'not_published');
+    if (id === undefined || (await isGone(state, target, id)))
+      return answerLookupError(state, exchange, 'not_published');
     const version = await readLookupVersion(state, id);
     const body = canonicalBytes(lookupSummary(id, version));
     answerCurrent(state, exchange, ref.generation, { of: { current: id }, body });

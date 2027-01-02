@@ -72,6 +72,7 @@ export type {
 export type OperationKind =
   | 'content_publish'
   | 'unpublish'
+  | 'collection_withdraw'
   | 'rollback_full'
   | 'code_release'
   | 'rollback_code'

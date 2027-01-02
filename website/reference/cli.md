@@ -1034,6 +1034,33 @@ foliwake collection status --channel live --json
 foliwake collection status --preview
 ```
 
+### `foliwake collection withdraw`
+
+Withdraw versions of a collection's lookup from live, or take that back with --undo
+
+Live answers 410 for a withdrawn version in every language, scope and key, from the release that this command makes. Name the versions, or a field: then every version that has it. The command shows the versions with their dates and records, and asks. With neither it only lists them. The stored files stay, and so does everything else of the site. A withdrawn version cannot be published again before --undo, not by a rollback either. When the current version is withdrawn, the lookup has none until the next publication: publish the correction first.
+
+```text
+foliwake collection withdraw [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--field <name>` | every version that has this field |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+| `--undo` | answer withdrawn versions again |
+| `--version <cp_…>` | this version (several allowed) |
+| `--yes` | do not ask; needed without a terminal |
+
+```bash
+foliwake collection withdraw recipes
+foliwake collection withdraw recipes --field hint
+foliwake collection withdraw recipes --version cp_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --undo
+```
+
 ### `foliwake config trust`
 
 Trust a project configuration on this computer, so commands run in its folder may use it without --config

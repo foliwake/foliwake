@@ -233,6 +233,8 @@ export type ReleaseView =
         current: boolean;
         /** The code release the preview was rendered with. */
         code: string | null;
+        /** It has lookups of collections (`sites.status` tells them). Absent from older servers. */
+        hasCollections?: boolean;
         /** Live runs that code; otherwise publishing this preview is refused (PUBLISH_CODE_CHANGED). */
         codeCurrent: boolean;
         /** New code waiting in this preview for its release; publishing now builds pages on live code. */

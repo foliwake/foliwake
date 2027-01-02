@@ -42,6 +42,7 @@ import { redirectSteps } from './redirect-steps.js';
 import { languageLinkSteps } from './language-links.js';
 import { sitemapSteps } from './sitemap-steps.js';
 import { createUploadSession } from './upload-session.js';
+import { withdrawOp } from './withdraw-op.js';
 
 /** The facts of one publisher over its store and state database. */
 export function publisherCore(db: PublisherDatabase, settings: PublisherSettings): PublisherCore {
@@ -136,7 +137,7 @@ function tableOnlyChangeOf(collections: PublisherSettings['collections']) {
   return check === undefined ? null : check.bind(collections);
 }
 
-/** Content operations on live (publish, unpublish, rollback) and the checks of a reviewed preview. */
+/** Content operations on live (publish, unpublish, withdraw, rollback) and the checks of a reviewed preview. */
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
   const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data, collections } =
     settings;
@@ -164,6 +165,7 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
     ...steps,
     ...publishOp(core, steps),
     ...unpublishOp(steps),
+    ...withdrawOp(core, steps),
     ...rollbackOp(core, steps),
   };
 }

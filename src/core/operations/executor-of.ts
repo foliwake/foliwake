@@ -7,6 +7,7 @@ import { rollbackHandler, unpreviewHandler, unpublishHandler } from '../channels
 import { isPagePreview, previewPageHandler } from '../authors/preview-page.js';
 import { previewHandler } from '../channels/preview.js';
 import { publishHandler } from '../channels/publish.js';
+import { withdrawHandler } from '../channels/withdraw.js';
 import { codePrepareHandler, codeReleaseHandler, codeRollbackHandler } from '../code/handlers.js';
 import type { CoreRuntime } from '../runtime.js';
 import { createHandler } from '../sites/create.js';
@@ -21,6 +22,7 @@ import { type Executor, type Handler, createExecutor } from './executor.js';
 const HANDLERS = {
   sync: syncHandler,
   unpublish: unpublishHandler,
+  withdraw: withdrawHandler,
   unpreview: unpreviewHandler,
   rollback: rollbackHandler,
   create: createHandler,

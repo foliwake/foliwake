@@ -14,6 +14,7 @@ import { z } from 'zod';
 export const OPERATION_KINDS = [
   'sync',
   'unpublish',
+  'withdraw',
   'unpreview',
   'rollback',
   'create',

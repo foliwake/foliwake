@@ -52,9 +52,13 @@ function codeText(release: string | null, revision: string | null, { operations 
 
 function changeText(write: EngineOperation, status: EngineStatus): string {
   const { kind, pages, rollback_to: to, code_release: code, source_revision: revision } = write;
-  // A publication without a page is one of redirects alone.
-  if (kind === 'content_publish' && pages.length === 0) return 'Publication of redirects only';
-  if (kind === 'content_publish') return `Publication of ${pagesText(pages)}`;
+  const collections = write.collections?.join(', ');
+  if (kind === 'collection_withdraw') return `A change of the withdrawn versions of ${collections}`;
+  if (kind === 'content_publish' && pages.length === 0) {
+    return collections ? `Publication of ${collections}` : 'Publication of redirects only';
+  }
+  if (kind === 'content_publish')
+    return `Publication of ${pagesText(pages)}${collections ? `, and ${collections}` : ''}`;
   if (kind === 'unpublish') return `Taking off live ${pagesText(pages)}`;
   if (kind === 'rollback_full') return `Making ${versionText(to, status)} live again, its pages and its code`;
   if (kind === 'code_release') return `New ${codeText(code, revision, status)} for every live page`;
@@ -66,8 +70,8 @@ function changeText(write: EngineOperation, status: EngineStatus): string {
 }
 
 /** The redirects that go live with a change; a publication without pages is about nothing else. */
-function redirectsText({ kind, pages, redirects }: EngineOperation): string {
-  if (!redirects || (kind === 'content_publish' && pages.length === 0)) return '';
+function redirectsText({ kind, pages, redirects, collections }: EngineOperation): string {
+  if (!redirects || (kind === 'content_publish' && pages.length === 0 && !collections)) return '';
   return kind === 'content_publish' ? ', and redirects' : ', with a change of redirects';
 }
 

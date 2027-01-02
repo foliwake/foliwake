@@ -15,6 +15,7 @@ import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.j
 import { siteId, siteReleaseId } from '../release-ids.js';
 import { cursorSchema, pageSchema, selectSchema } from '../pages/schemas.js';
 import { DETAIL_PAGES_MAX, changeDetailSchema } from './change-detail-schema.js';
+import { collectionNames, waitingCollection } from './collections.js';
 
 const expectLive = z.strictObject({ live: siteReleaseId });
 
@@ -75,20 +76,26 @@ const bundle = z
 export const previewInput = z
   .strictObject({
     site: siteId,
-    /** null: every page. */
+    /** null: every page, and every lookup. */
     pages: z.array(z.string().refine(isValidId)).nullable(),
     includeRedirects: z.boolean().optional(),
+    /** Renews the lookups of these collections beside the named pages, or alone with `pages: []`. */
+    collections: collectionNames.optional(),
     expect: z.strictObject({ preview: siteReleaseId.nullable() }),
     code: z.strictObject({ bundle, commit }).nullable().optional(),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
-  .refine((input) => input.pages?.length !== 0 || input.includeRedirects);
+  .refine((input) => input.pages?.length !== 0 || input.includeRedirects || input.collections)
+  .refine((input) => input.pages !== null || !input.collections, {
+    message: 'A preview of every page renews every collection: name none, or name the pages.',
+  });
 
 /** What the preview operation stores as its input: the bundle stays in the site's state, by its hash. */
 export const previewWork = z.strictObject({
   site: siteId,
   pages: z.array(z.string()).nullable(),
   includeRedirects: z.boolean().optional(),
+  collections: collectionNames.optional(),
   expect: z.strictObject({ preview: siteReleaseId.nullable() }),
   /** `bundleId`: this operation's own bundle file (a retry with the same key names the same one). */
   code: z.strictObject({ commit, bundleId: z.string().regex(/^[0-9a-f]{64}$/) }).nullable(),
@@ -120,6 +127,8 @@ export const changesSchema = z.object({
   pages: z.array(z.object({ id: z.string(), path: z.string(), change: z.enum(['new', 'changed']) })),
   /** Pages on live that the preview does not have (publishing does not remove them); with `select`, in its folders. */
   onlyLive: z.array(z.object({ id: z.string(), path: z.string() })),
+  /** What waits in the lookups of collections; absent: nothing, or `select` was given, which is of pages. */
+  collections: z.array(waitingCollection).optional(),
   /** With `select`: exactly the pages a publication of it sends, in path order. */
   selected: z.array(pageSchema).optional(),
   /** With `detail` only. */
@@ -166,12 +175,14 @@ export const publishInput = z
     ...tableOptions,
     pages: z.array(z.string().refine(isValidId)).optional(),
     select: selectSchema.optional(),
+    /** The lookups of these collections go live as the reviewed preview has them; alone with `pages: []`. */
+    collections: collectionNames.optional(),
     expect: z.strictObject({ preview: siteReleaseId, live: siteReleaseId.optional() }),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
   .refine((input) => !input.redirectReview || (input.includeRedirects && !!input.expect.live))
   .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects)
-  .refine((input) => input.pages?.length !== 0 || input.includeRedirects)
+  .refine((input) => input.pages?.length !== 0 || input.includeRedirects || input.collections)
   .refine((input) => (input.pages === undefined) !== (input.select === undefined), {
     message: 'Give either pages or select.',
   });
@@ -184,10 +195,11 @@ export const publishWork = z
     site: siteId,
     ...tableOptions,
     pages: z.array(z.string()),
+    collections: collectionNames.optional(),
     expect: z.strictObject({ preview: siteReleaseId, live: siteReleaseId.optional() }),
     selected: z.array(selectedPage).optional(),
   })
-  .refine((input) => input.pages.length > 0 || input.includeRedirects);
+  .refine((input) => input.pages.length > 0 || input.includeRedirects || input.collections);
 
 /** The answer of `channels.publish`: the operation; with `select`, the pages it publishes. */
 export const publishAnswerSchema = channelOperationSchema.extend({ selected: z.array(selectedPage).optional() });

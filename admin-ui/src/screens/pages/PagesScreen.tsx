@@ -44,6 +44,7 @@ import { type PageRules, usePageRules } from './use-page-rules';
 import { usePageRoute } from './usePageRoute';
 import { usePublishFlow } from './use-publish-flow';
 import { usePublishFollow } from './usePublishFollow';
+import { WaitingCollections } from './WaitingCollections';
 
 const unknownPreviewOf = (path: SitePath): Job | null => unknownPreview(path.ops.jobs, path.view?.lastAttempt ?? null);
 
@@ -222,6 +223,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         sourceName={(id) => sources.find((s) => s.id === id)?.name ?? id}
       />
       <PreviewStatus site={site} release={path.release} view={view} />
+      <WaitingCollections core={core} site={site.id} view={view} />
       {view && !view.preview ? <EmptyPages /> : null}
       {view?.preview ? (
         <PagesSheet

@@ -32,6 +32,8 @@ export interface ContentOperationRequest {
   /** Publish: the reviewed version (required by the dashboard API). */
   expect?: ExpectedVersion | null;
   includeRedirects?: boolean;
+  /** The lookups it renews (preview) or publishes as reviewed, with the pages or alone (`pages: []`). */
+  collections?: string[];
   acceptRedirectOmissions?: boolean;
   expectLive?: string;
   redirectReview?: string;
@@ -211,6 +213,7 @@ function publishContent(
     inputs,
     ...precommit,
     ...(request.includeRedirects ? { includeRedirects: true } : {}),
+    ...(request.collections ? { collections: request.collections } : {}),
   };
   return phase(`publisher.${request.kind}`, () =>
     request.kind === 'publish'

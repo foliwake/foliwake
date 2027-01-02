@@ -22,7 +22,8 @@ import { retiredPages } from '../sources/retirement.js';
 
 const SHOWN_PAGES = 20;
 
-const goesBack = (kind: string): boolean => kind.startsWith('rollback_') || kind === 'unpublish';
+/** Operations that bring no page that was not live. */
+const BRINGS_NONE: ReadonlySet<string> = new Set(['unpublish', 'collection_withdraw', 'rollback_full', 'rollback_code']);
 
 /** The pages of `next` that a retired source owns and that are not live as they are there. */
 function broughtBack(
@@ -61,7 +62,7 @@ export function retiredPagesCheck({ db, site, readRecord }: PublisherCore) {
   }
 
   return async function refuseRetiredPages(intent: PublishIntent, target: IntentTarget): Promise<void> {
-    if (goesBack(intent.kind)) return;
+    if (BRINGS_NONE.has(intent.kind)) return;
     const owners = retiredPages(db.raw, site);
     if (owners.size === 0) return;
     const prefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';

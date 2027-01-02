@@ -9,7 +9,7 @@ import { createRecordCache, memoryOfRecord } from './record-memory.js';
 import type { ContentEntryMetadata } from './entry-metadata.js';
 import type { OperationRecords } from './operation-records.js';
 import type { SiteReleaseEligibility, SiteReleaseFiles } from './release-fields.js';
-import type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
+import type { SiteReleaseOperation, SourceRepository } from './release-fields.js';
 
 export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
 export type {
@@ -94,8 +94,7 @@ export interface SiteReleaseRecord extends SiteReleaseFiles {
   code_release: CodeReleaseId;
   html_contract: number;
   parent: SiteReleaseId | null;
-  /** `collections`: those whose lookups the operation published (release-fields.ts); absent: none. */
-  operation: { id: OperationId; kind: SiteReleaseOperationKind; pages: string[]; collections?: string[] };
+  operation: SiteReleaseOperation<OperationId>;
   /** init, promotion, code rollback: `git:<sha>`. */
   source_revision?: string;
   source_repository?: SourceRepository;

@@ -324,6 +324,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   how it will be delivered.
 - All of a lookup is open data: [access rules](/guide/access) do not close it, and it has no CORS headers. Ask it from a
   server, or from a page on the same host.
+- **Withdrawing a version of a lookup takes it from live and from the connected caches, not from elsewhere.** A browser, an
+  app or a cache that Foliwake does not know may keep an answer for a day. The stored files stay in the storage. After a
+  withdrawal of the current version, or its `--undo`, nothing is current until you publish the collection again.
+- Versions are withdrawn, and a collection is published without pages, by command or API. The dashboard shows what waits
+  and the command to run.
 - A lookup without records is refused, so an empty table never replaces a full one by accident.
 - A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells

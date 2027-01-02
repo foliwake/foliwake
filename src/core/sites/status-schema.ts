@@ -11,6 +11,8 @@
 //   repository identities.
 import { z } from 'zod';
 
+import { collectionOfSite } from '../channels/collections.js';
+
 // Stored records older than a field do not have it.
 const nullableString = z.string().nullable().default(null);
 const nullableNumber = z.number().nullable().default(null);
@@ -45,6 +47,8 @@ const operation = z.object({
   preview_mode: z.enum(['selected', 'full', 'migration']).nullable().default(null),
   /** A write of live whose outcome is open brings other redirects: recovery may bring them live. */
   redirects: z.literal(true).optional(),
+  /** The collections whose lookups it publishes, or whose versions it withdraws. */
+  collections: z.array(z.string()).optional(),
   /** When the lists of this old operation were removed (a time); what is listed here stays. */
   details_removed_at: z.string().optional(),
 });
@@ -186,6 +190,8 @@ export const siteStatusSchema = z.object({
   cache: z.object({ configured: z.boolean(), target: nullableString }),
   codeRollout,
   files: fileLimits.nullable().default(null),
+  /** The lookups of collections on live, and what waits for them in the preview. */
+  collections: z.array(collectionOfSite).default([]),
   /** Settings of the site that mean nothing any more, and what to do instead. */
   notes: z.array(z.string()).default([]),
 });

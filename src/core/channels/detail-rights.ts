@@ -21,7 +21,7 @@ export function mayDo(grant: Grant, site: CoreSite, action: Action): boolean {
 /** Refused for a sign-in key whose class may not read the site's status and pages, whatever its account may. */
 export function requireDetailKey({ keyMayCall = () => true }: CoreContext): void {
   if (keyMayCall('sites.status') && keyMayCall('pages.list')) return;
-  throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may not ask for the detail of changes.');
+  throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may only work on pages.');
 }
 
 export function detailRights({ grant: asked }: CoreContext, site: CoreSite): DetailRights {

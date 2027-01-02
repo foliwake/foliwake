@@ -4,7 +4,8 @@
 import type { HistoryEntry } from '../../api/types';
 import { ZONE } from './format';
 
-type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current'>;
+type Entry = Pick<HistoryEntry, 'event' | 'pages' | 'rollbackTo' | 'generation' | 'release' | 'current'> &
+  Pick<HistoryEntry, 'collections' | 'undo'>;
 
 const DAY_MS = 86_400_000;
 
@@ -61,6 +62,15 @@ function versionOf(release: string | null, generations: Generations): string {
   return typeof n === 'number' ? `version ${n}` : 'an earlier version';
 }
 
+const nameOf = (collection: string) => collection.charAt(0).toUpperCase() + collection.slice(1);
+
+/** «Recipes published», «Published 2 pages and recipes». */
+function publishedText(pages: number, collections: readonly string[]): string {
+  const names = collections.join(', ');
+  if (pages === 0) return names === '' ? 'Published' : `${nameOf(names)} published`;
+  return `Published ${plural(pages, 'page')}${names === '' ? '' : ` and ${names}`}`;
+}
+
 /** What a version did, in a few words: «Published 3 pages», «Made version 4 live again». */
 export function versionTitle(entry: Entry, generations: Generations): string {
   const count = entry.pages.length;
@@ -68,9 +78,11 @@ export function versionTitle(entry: Entry, generations: Generations): string {
     case 'init':
       return 'First version';
     case 'content_publish':
-      return count ? `Published ${plural(count, 'page')}` : 'Published';
+      return publishedText(count, entry.collections ?? []);
     case 'unpublish':
       return count ? `Took ${plural(count, 'page')} off` : 'Took pages off';
+    case 'collection_withdraw':
+      return entry.undo ? 'Versions answered again' : 'Versions withdrawn';
     case 'code_release':
       return 'Released code';
     case 'site_migration':
@@ -98,6 +110,7 @@ export function versionSubtitle(entry: Entry, generations: Generations): string 
     const undone = typeof entry.generation === 'number' ? entry.generation - 1 : null;
     return undone && undone > 0 ? `Undid version ${undone}` : '';
   }
+  if (entry.event === 'collection_withdraw') return pageList(entry.collections ?? []);
   return pageList(entry.pages);
 }
 

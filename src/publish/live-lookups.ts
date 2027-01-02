@@ -1,20 +1,20 @@
 // The lookups of a live release (docs/contracts/releases-delivery.md §3.10), made in one place for every operation that
 // writes one. What is current comes from the operation: live's own, the reviewed preview's, the source of live
 // projected by new code, or the release a rollback names. The history always comes from the live being replaced, and a
-// lookup with a history is never dropped, so whatever was answered stays answered.
-import { historyObject, isWithdrawn, type LookupHistory, withVersion } from '@foliwake/release-formats/lookup-history';
-import { LOOKUP_TYPE, lookupHistoryKey, LookupRefused, type LookupVersionId } from '@foliwake/release-formats/lookups';
-import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
+// lookup with a history is never dropped, so whatever was answered stays answered until it is withdrawn.
+import { isWithdrawn, type LookupHistory, withVersion } from '@foliwake/release-formats/lookup-history';
+import { LookupRefused, type LookupVersionId } from '@foliwake/release-formats/lookups';
 
 import { type Current, currentLookups, noteLookup, STILL } from './current-lookups.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LookupChoice, lookupCode } from './lookup-code.js';
-import { newObjects, readHistory } from './lookup-objects.js';
+import { newObjects, readHistory, storeHistory } from './lookup-objects.js';
 import { lookupField, type ReleaseLookups } from './lookup-steps.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseRecord, SiteReleaseLookup, SiteReleaseRecord } from './records.js';
+import { withdrawnEntry } from './withdraw-op.js';
 
 const answersOf = ({ lookups = {} }: ReleaseLookups) =>
   new Map(Object.values(lookups).map((entry) => [entry.target, entry.version ?? null]));
@@ -82,6 +82,7 @@ export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lo
   /** An entry of the new release. Live's own version is in live's history already, which then is not even read. */
   async function entryOf(intent: PublishIntent, name: string, next: Current[string], was?: SiteReleaseLookup) {
     const { target, choice } = next;
+    if (was && intent.withdrawal?.collection === name) return withdrawnEntry(core, intent, name, was);
     const kept = was?.history === undefined ? {} : { history: was.history };
     if (choice === null) return { target, ...kept };
     if (choice.version === was?.version) return { target, ...choice, ...kept };
@@ -90,9 +91,7 @@ export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lo
     if (allowed === null) return { target, ...kept };
     const after = extended(before, name, allowed.version);
     if (after === before) return { target, ...allowed, ...kept };
-    const { digest, bytes } = historyObject(after);
-    await putEntryObject(store, lookupHistoryKey(digest), bytes, LOOKUP_TYPE);
-    return { target, ...allowed, history: digest };
+    return { target, ...allowed, history: await storeHistory(store, after) };
   }
 
   /** Sets the lookups of a live release record and what its publication has to purge; nothing where there are none. */
@@ -114,9 +113,11 @@ export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lo
     refuseTakenTargets(entries);
     Object.assign(record, lookupField(entries));
     intent.lookup_objects = newObjects(live, entries);
+    const invalidation = required(intent.invalidation, 'invalidation', intent);
+    // Lists are kept by caches under addresses that nobody can name. A 410 is never kept, so an undoing clears nothing.
+    if (intent.withdrawal?.undo === false) invalidation.all_mutable = true;
     const changed = lookupScope(live, record);
     if (changed.length === 0) return;
-    const invalidation = required(intent.invalidation, 'invalidation', intent);
     invalidation.urls = [...new Set([...invalidation.urls, ...changed])].sort();
   }
 

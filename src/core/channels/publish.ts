@@ -49,7 +49,8 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
-  if (input.includeRedirects) requireDetailKey(ctx);
+  // Redirects and collections are of the whole site: a key that may only work on pages publishes neither.
+  if (input.includeRedirects || input.collections) requireDetailKey(ctx);
   if (!runsContent(ctx.runtime, 'publish'))
     throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
@@ -71,6 +72,7 @@ export const publishHandler: Handler = async (work) => {
     ...(options.redirectReview ? { redirectReview: options.redirectReview } : {}),
     ...(options.includeRedirects ? { includeRedirects: true } : {}),
     ...(options.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
+    ...(options.collections ? { collections: options.collections } : {}),
     pages,
     expect: { preview: expect.preview },
     requestedBy: work.principal,

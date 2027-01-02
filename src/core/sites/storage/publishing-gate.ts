@@ -11,6 +11,7 @@ import { storageRefusal } from './errors.js';
 /** The operations that write the site's storage: refused while publishing is paused. */
 export const GATED_KINDS: ReadonlySet<OperationKind> = new Set<OperationKind>([
   'unpublish',
+  'withdraw',
   'unpreview',
   'rollback',
   'preview',

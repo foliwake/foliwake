@@ -57,6 +57,7 @@ export const INTENT_FIELDS = {
   lookup_notes: 'fact',
   lookup_base: 'fact',
   lookup_objects: 'list',
+  withdrawal: 'fact',
   refresh_redirects: 'fact',
   changes_redirects: 'fact',
   previous_redirects: 'fact',

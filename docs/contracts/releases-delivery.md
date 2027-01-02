@@ -400,7 +400,7 @@ root and its parts together for every release that names it, including rollback 
 }
 ~~~
 
-- `kind` is one of `content_publish`, `unpublish`, `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
+- `kind` is one of `content_publish`, `unpublish`, `collection_withdraw` (§3.10), `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
 - `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`), and in older releases `sitemap` (`{digest, origin, urls}`, retired). Absent: no index (every release before the amendment).
@@ -903,7 +903,8 @@ entities in pages (§5.3 there); they run before anything is written.
 | code release | the `source` of live, projected by the new code | one that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`): a migration reads the collection again |
 | code rollback | the same | one that the code cannot read gives way to the version that was live with that code, and the answer says so |
 | migration | exactly the reviewed versions | a collection published since the migration was prepared, with a source the preview does not have, is `PUBLISH_SUPERSEDED` |
-| full rollback | those of the release it returns to | |
+| full rollback | those of the release it returns to | a withdrawn version is left out, and the answer says so |
+| withdrawal (`collection_withdraw`) | what live has, without the withdrawn ones | `operation.collections` has the name; `operation.undo: true` when versions are answered again |
 
 - A named collection that another operation published meanwhile is a conflict (`PUBLISH_CONFLICT`); the same version is
   satisfied. When new code waits in the preview, live code must make the same version of the source
@@ -915,6 +916,13 @@ entities in pages (§5.3 there); they run before anything is written.
   `history`. The address of such a lookup is refused to another collection (`LOOKUP_TARGET_TAKEN`).
 - Right before every live write, a recovery's included, the history, the version object and the files that the release
   newly names must be there with their digests (`PUBLISH_LOOKUP_DAMAGED`).
+- **Withdrawing.** A withdrawal names a collection, versions that were live and the live release they were read from;
+  it never rebases (`PUBLISH_SUPERSEDED`). Its release has the versions under `withdrawn` in the history, and live answers
+  `410` for them in every language, scope and key from the commit on. If the current version is among them, nothing is
+  current until the next publication, also after an undoing. Every later release keeps the list. A publication or new code
+  that would make a withdrawn version current is refused (`LOOKUP_VERSION_WITHDRAWN`). Undoing takes the versions out of
+  the list. A withdrawal clears everything mutable from the connected caches; an undoing clears nothing, because a `410`
+  is never kept. No stored file is deleted.
 - `<target>.json` is purged when its version, or whether there is one, changes.
 - Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
 
@@ -948,7 +956,14 @@ entities in pages (§5.3 there); they run before anything is written.
 - **An old version is proved in constant work**: the live reference, its site release, the history; then the version
   object and one file. Only the reference is read for every request. The others are kept in memory by digest, a file as
   three times its size, in the 64 MiB that indexes use; requests that miss together share one read.
-- A preview answers its own version, and all others by the history of live, so a withdrawal counts there at once.
+- **In core** `channels.preview` and `channels.publish` take `collections`, `channels.changes` (without `select`) and
+  `sites.status` tell what waits, at most 50 records of each kind by scope and key, and `channels.withdrawChanges` reads
+  what `channels.withdraw` would change. Publishing and withdrawing need `publish.live`, and a sign-in key that may only
+  work on pages does neither (`KEY_FORBIDS`).
+- **A request that is under way while a version is withdrawn** is answered as live is at its end: when anything but the
+  reference had to be read from the store, the reference is read once more, and a version withdrawn meanwhile is `410`.
+- A preview answers its own version, and all others by the history of live, so a withdrawal counts there at once: a
+  withdrawn version of its own is `410`, and its `<target>.json` is `not_published`.
 - A delivery with access rules, a response cache of its own or bounded reads (the Cloudflare Worker) answers every
   address below a version `404 not_served` with `X-Lookup-Unavailable: delivery`, before it reads anything, and
   `<target>.json` the same.

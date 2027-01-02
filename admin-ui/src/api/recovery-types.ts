@@ -37,6 +37,8 @@ export interface EngineOperation {
   source_revision: string | null;
   /** An open write of live that brings other redirects (absent: it does not, or an older server). */
   redirects?: true;
+  /** The collections it publishes, or whose versions it withdraws. */
+  collections?: string[];
 }
 
 export interface EngineStatus {

@@ -7,7 +7,7 @@
 // The button names the version, and confirms exactly the release the plan was read for.
 import { useEffect, useState } from 'react';
 
-import type { RollbackChanges, RollbackTarget } from '../../api/core';
+import type { RollbackChanges, RollbackTarget } from '../../api/rollback-types';
 import { PlanChanges } from './RollbackPlan';
 import { TAKE_OFFLINE, changesNothing, takesOffline } from './texts';
 import { useCore } from './use-live-change';

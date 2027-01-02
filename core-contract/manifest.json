@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "95cc0864c9d770e9",
+  "digest": "a30f92f2793bd856",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -25,6 +25,8 @@
     "channels.rollbackChanges": "query",
     "channels.unpreview": "mutation",
     "channels.unpublish": "mutation",
+    "channels.withdraw": "mutation",
+    "channels.withdrawChanges": "query",
     "code.deploy": "mutation",
     "code.prepare": "mutation",
     "code.release": "mutation",
