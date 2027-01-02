@@ -19,6 +19,6 @@ export function usableAsset(facts: AssetFacts, { reference, use, maxBytes }: Ass
   const { kind, bytes } = facts.version;
   if (facts.isTrashed) return trashedAsset(reference, use);
   if (use === 'file') return kind === PICTURE_KIND ? isAPicture(reference) : boundTo(facts);
-  if (kind !== PICTURE_KIND) return notAPicture(reference, kind);
+  if (kind !== PICTURE_KIND) return notAPicture(reference, facts.version);
   return bytes > maxBytes ? overLimit(reference, bytes, maxBytes) : boundTo(facts);
 }

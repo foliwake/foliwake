@@ -13,7 +13,8 @@ import { WHOLE_VALIDATION_MAX } from './limits.js';
 
 /**
  * Never a kind or a format: types a browser or an operating system runs or renders as a page, and the format of files
- * of the media catalog that are only downloaded: a page cannot link one as a data file, and no upload takes one.
+ * of the media catalog that are only downloaded: a page cannot link one as a data file, and no upload takes one. The
+ * one exception is an SVG as a picture (`PICTURE_ONLY`).
  */
 export const NEVER_KIND_EXTENSIONS: readonly string[] = Object.freeze([
   ...['.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.js', '.mjs', '.cjs', '.wasm'],
@@ -21,13 +22,18 @@ export const NEVER_KIND_EXTENSIONS: readonly string[] = Object.freeze([
   DOWNLOAD_ONLY_EXTENSION,
 ]);
 
+/** A picture, whose check refuses what a browser could run (svg/rules.ts); never a data file, which is not looked at. */
+const PICTURE_ONLY = '.svg';
+
 const extensionsOf = (format: FileFormat): string[] => [format.ext, ...(format.aliases ?? [])];
 
 function extensionProblems(kinds: readonly FileKind[]): string[] {
   const all = kinds.flatMap((kind) => kind.formats.flatMap(extensionsOf));
   const twice = all.filter((extension, i) => all.indexOf(extension) !== i);
   const badShape = all.filter((extension) => !/^\.[a-z0-9]+$/.test(extension));
-  const never = all.filter((extension) => NEVER_KIND_EXTENSIONS.includes(extension));
+  const ofPictures = kinds.filter((kind) => kind.variants).flatMap((kind) => kind.formats.flatMap(extensionsOf));
+  const isPicture = (extension: string) => extension === PICTURE_ONLY && ofPictures.includes(extension);
+  const never = all.filter((extension) => NEVER_KIND_EXTENSIONS.includes(extension) && !isPicture(extension));
   return [
     ...twice.map((extension) => `${extension} is in two formats`),
     ...badShape.map((extension) => `${extension} is not a lowercase extension with the dot`),

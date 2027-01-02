@@ -42,6 +42,8 @@ export type FileCheck = { ok: true; features?: number; facts?: FileFacts } | ({ 
 export interface FileFormat extends CheckedFormat {
   /** Canonical, lowercase, with the dot: the extension the stored key keeps. */
   readonly ext: string;
+  /** A limit of the format itself, on every site, when it is lower than that of its kind. */
+  readonly maxBytes?: number;
   /** True aliases only, folded to `ext` (`.jpeg` → `.jpg`). */
   readonly aliases?: readonly string[];
   /** For a data file: the type of the shared table (@foliwake/release-formats/data-files), which origins serve. */

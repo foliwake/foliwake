@@ -21,8 +21,15 @@ import { createMemoryStore } from '../../dist/store/memory.js';
 import { startUploadApi } from '../files/upload-helpers.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
 import { makeWorkspace } from '../publish/helpers.js';
-import { BRANCH_HOST, PREVIEW_HOST, PUBLISHED, downloadStore, watchedDownloads } from './download-site.js';
-import { LISTED_VIDEO } from './download-site.js';
+import {
+  BRANCH_HOST,
+  LISTED,
+  LISTED_SVG,
+  PREVIEW_HOST,
+  PUBLISHED,
+  downloadStore,
+  watchedDownloads,
+} from './download-site.js';
 import { request } from './ranges-only-site.js';
 import { current } from './service-token-fixture.js';
 import { loadWorker, setWorkerEnv } from './worker-runtime/register.js';
@@ -30,7 +37,6 @@ import { loadWorker, setWorkerEnv } from './worker-runtime/register.js';
 const PREVIEW_TOKEN = 'download-site-preview-token';
 const PREVIEW_LOGIN = { Authorization: `Basic ${Buffer.from(`preview:${PREVIEW_TOKEN}`).toString('base64')}` };
 const quiet = () => {};
-const LISTED = [...Object.values(PUBLISHED), LISTED_VIDEO];
 
 const listening = (server) =>
   new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -240,6 +246,9 @@ async function applicationProxyResponder() {
   const client = {
     async request(_channel, upstreamPath) {
       if (/\.fwdl$/i.test(upstreamPath)) reads.push(`fetch ${upstreamPath}`);
+      if (upstreamPath === LISTED_SVG.path) {
+        return new Response(LISTED_SVG.bytes, { headers: { 'Content-Type': 'image/svg+xml' } });
+      }
       return new Response('Not found', { status: 404 }); // as a site answers for an address no release lists
     },
   };

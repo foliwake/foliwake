@@ -22,6 +22,8 @@ export interface DescribedImage {
   srcset: ImageVariant[];
   /** The generated files behind `srcset` when they are not its URLs (a CDN resizes); absent: the srcset's own. */
   stored?: ImageVariant[];
+  /** A vector picture (vector.ts): one file for every size, so `srcset` is empty. */
+  isVector?: true;
 }
 
 /** A source image that cannot be used: CONTENT_IMAGE_* code and message. */

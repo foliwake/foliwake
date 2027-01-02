@@ -8,11 +8,12 @@ import { count, phase } from '../observability/timings.js';
 import { sha256Hex } from '../shared/canonical.js';
 import type { FolderNames } from '../shared/folder-names.js';
 import { type SourceImage, variantOf } from './encode.js';
-import { checkLimits, checkRelativePath, inspect, inspectBytes, sharpFailure } from './inspect.js';
+import { type InspectedImage, checkLimits, checkRelativePath, inspect, inspectBytes, sharpFailure } from './inspect.js';
 import type { BoundOriginal, MediaArtifact, PublishMediaOptions, PublishMediaProvider } from './publish-types.js';
 import type { ImageResize } from './resize.js';
 import type { ImageVariant, MediaDescription, MediaFailure, MediaLimits } from './types.js';
 import { type VariantCache, createVariantCache } from './variant-cache.js';
+import { type VectorImage, describedImage } from './vector.js';
 
 /** What variants are made with, and where the generated ones are listed. */
 interface VariantWork {
@@ -40,14 +41,27 @@ function offeredWidths(candidates: Candidate[]): Candidate[] {
   return kept.reverse();
 }
 
-/** Register only the files the browser can choose, after every encode has succeeded. */
+/** A vector picture is published as it is, also where a CDN resizes: it has no widths to ask for. */
+function vectorFile({ artifacts }: VariantWork, source: VectorImage): MediaDescription {
+  const { digest, ext, bytes, contentType, width } = source;
+  const key = `media/${digest}${ext}`;
+  artifacts.set(key, { key, bytes, contentType });
+  return describedImage(source, [{ width, url: `/${key}` }]);
+}
+
+/** The files of a source as a page shows them, to be uploaded with it. */
 async function variantsOf(
   work: VariantWork,
-  source: SourceImage | MediaFailure,
+  source: InspectedImage | MediaFailure,
   label: string,
 ): Promise<MediaDescription> {
-  const { cache, limits, resize, artifacts } = work;
   if (!source.ok) return { ok: false, code: source.code, message: source.message };
+  return source.format === 'svg' ? vectorFile(work, source) : encodedVariants(work, source, label);
+}
+
+/** Register only the files the browser can choose, after every encode has succeeded. */
+async function encodedVariants(work: VariantWork, source: SourceImage, label: string): Promise<MediaDescription> {
+  const { cache, limits, resize, artifacts } = work;
   const candidates: Candidate[] = [];
   // A CDN resizes: one encode at the source width, the last of `widths`.
   const encoded = resize.by === 'cdn' ? source.widths.slice(-1) : source.widths;
@@ -74,7 +88,7 @@ async function variantsOf(
     srcset.push({ width, url: `/${artifact.key}` });
   }
   const src = srcset[srcset.length - 1].url;
-  if (resize.by === 'engine') return { ok: true, width: source.width, height: source.height, src, srcset };
+  if (resize.by === 'engine') return describedImage(source, srcset);
   // A CDN resizes: srcset of its transform URLs of the one stored file, at the engine's widths.
   const cdnSrcset = source.widths.map((width) => ({ width, url: cdnImageUrl(resize.cdnBase, width, src) }));
   return { ok: true, width: source.width, height: source.height, src, srcset: cdnSrcset, stored: srcset };

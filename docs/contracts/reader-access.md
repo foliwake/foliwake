@@ -35,7 +35,8 @@ mark is the last word of the opening line. It is read on `blocks-v3` pages only,
 All but the last two are errors, in a preview and a sync too.
 
 **On a site with `readers`** the source is searched as its author reads it: after Unicode normalisation, without
-invisible and combining characters, with look-alike letters, character references and backslashes resolved.
+invisible and combining characters, with look-alike letters, character references and backslashes resolved. A line break
+between two letters behind a brace does not divide a word.
 
 - **A mark** is a brace, the word `access` or a spelling one letter away from it, and `=` or `:`. Wherever it stands it
   is read on the opening line of a block, or it is an error: in a sentence, in any code, in the front matter. Code is no

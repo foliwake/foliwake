@@ -10,10 +10,12 @@ import type { PageResult } from '../content/index.js';
 import { type CompiledReferences, type ReferenceMediaUpload, referenceMediaUploads } from './compilation-code.js';
 import type { MediaArtifact, PublishMediaProvider } from '../media/index.js';
 import type { ImageResize } from '../media/resize.js';
+import { VECTOR_EXTENSION } from '../media/vector.js';
 import { type Digest, digestBytes } from '../shared/canonical.js';
 import { pageInputDigest } from '../shared/page-inputs.js';
 import {
   type ContentEntry,
+  type ContentEntryMetadata,
   type KeyPrefix,
   HTML_TYPE,
   MARKDOWN_MAX_BYTES,
@@ -136,6 +138,16 @@ function previewMarkdownOf(keyPrefix: KeyPrefix, sourceBytes: Buffer): Digest | 
   return keyPrefix === PREVIEW_PREFIX && sourceBytes.length <= MARKDOWN_MAX_BYTES ? digestBytes(sourceBytes) : null;
 }
 
+// Only where a CDN resizes this page's images: the origin of its srcset URLs (preview serves them as /media/…). A page
+// whose pictures are all SVG has no such URL.
+function imageCdnRecord(
+  { media }: PageResult,
+  resize: ImageResize | undefined,
+): Pick<ContentEntryMetadata, 'image_cdn'> {
+  const isResized = resize?.by === 'cdn' && media.some(({ url }) => !url.endsWith(VECTOR_EXTENSION));
+  return isResized ? { image_cdn: resize.cdnBase } : {};
+}
+
 // `lang` only when the page declares one, so existing entries keep their digests.
 // `template`, `blocks` and `compiled_with` only on pages using them, so other entries keep their digests.
 function entryMetadataOf(context: SnapshotContext, page: PageResult): ContentEntry['metadata'] {
@@ -150,8 +162,7 @@ function entryMetadataOf(context: SnapshotContext, page: PageResult): ContentEnt
     ...codeProvenance(page, compilation.codeRelease),
     ...dialectRecord(page),
     ...problemsRecord(page.diagnostics),
-    // Only where a CDN resizes this page's images: the origin of its srcset URLs (preview serves them as /media/…).
-    ...(imageResize?.by === 'cdn' && page.media.length > 0 ? { image_cdn: imageResize.cdnBase } : {}),
+    ...imageCdnRecord(page, imageResize),
   };
 }
 

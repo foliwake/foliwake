@@ -1,10 +1,8 @@
 // The media catalog items of a preparation's pages (docs/contracts/media-catalog.md §7.4): each reference's item is
 // bound to its current version once per operation, or in a reviewed publication to what the review showed. The image
-// pipeline makes the variants from the private original of exactly that version, and an operation that cannot read the
+// pipeline makes the public files from the private original of exactly that version, and an operation that cannot read the
 // catalog or an original is refused with nothing changed. A linked file is not read: the store is asked whether it has
 // it, at its size, and it must be one that can be delivered.
-import type { ImageExtension } from '@foliwake/release-formats/constants';
-
 import {
   type AssetReading,
   CatalogUnreadable,
@@ -15,7 +13,7 @@ import {
   storedOriginals,
 } from '../catalog/index.js';
 import type { AssetPlace, BoundAsset, PageAssets } from '../content/page-assets.js';
-import type { MediaDescription, PublishMediaProvider } from '../media/index.js';
+import type { MediaDescription, PictureExtension, PublishMediaProvider } from '../media/index.js';
 import type { Store } from '../store/types.js';
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import type { PublishIntent } from './db.js';
@@ -83,7 +81,7 @@ function describeWith(media: PublishMediaProvider, originalOf: ReturnType<typeof
   return async (asset: BoundAsset, place: AssetPlace): Promise<MediaDescription> => {
     const { version } = asset;
     const label = JSON.stringify(place.reference);
-    const ext = `.${version.ext}` as ImageExtension; // the class of a picture's version: media/index.ts checks its bytes
+    const ext = `.${version.ext}` as PictureExtension; // the class of a picture's version: media/index.ts checks its bytes
     try {
       return await media.describeOriginal({ sha256: version.sha256, ext, label, read: () => originalOf(version) });
     } catch (error) {
