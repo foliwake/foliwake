@@ -14,7 +14,7 @@ import type { Listing } from './use-shown';
 import { useSettled, useViewer } from './use-viewer';
 import { onViewerKey } from './use-viewer-keys';
 import { isFit, percentOf } from './view-math';
-import { isReduced, reducedText, spokenState } from './viewer-words';
+import { isReduced, reducedText, shownAs, spokenState } from './viewer-words';
 
 import { useModal } from '@/components/drawer';
 import { Button } from '@/components/ui/button';
@@ -54,7 +54,7 @@ function Head({ viewing, title, site, onClose }: HeadProps) {
       <div className="grid min-w-0 flex-1">
         <h2 className="truncate font-semibold">{title}</h2>
         <p className="text-muted-foreground text-xs">
-          {version ? `Version ${n} · ${factsOf(version)} · shown as a compressed copy` : 'Reading its versions…'}
+          {version ? `Version ${n} · ${factsOf(version)} · ${shownAs(version)}` : 'Reading its versions…'}
         </p>
       </div>
       {version && item ? <DownloadButton download={download} item={item.id} version={n} isWide /> : null}

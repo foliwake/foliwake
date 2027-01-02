@@ -3,7 +3,7 @@
 // Every image is served only as `sharp` re-encodings of the source: EXIF
 // orientation applied, metadata stripped (sharp's default: no EXIF/XMP/IPTC,
 // colour converted to sRGB and the ICC profile dropped), same format as the
-// source. Widths are 480, 960, 1600 below the oriented original width, plus
+// source. A vector picture of Media (SVG) is the one exception: it is served as it is (./vector.ts). Widths are 480, 960, 1600 below the oriented original width, plus
 // the original width; never upscaled. GIF is one original-size re-encode.
 // The untouched original file is never returned by any function here.
 //
@@ -23,14 +23,21 @@
 //     all the same) and describes `srcset` as CDN transform URLs of that file.
 import path from 'node:path';
 
-import type { ImageExtension } from '@foliwake/release-formats/constants';
-
 import { localMediaUrl } from '../content/media.js';
 import type { FolderNames } from '../shared/folder-names.js';
-import { SHARP_VERSIONS, validateDecode, variantOf, type SourceImage } from './encode.js';
-import { checkLimits, checkRelativePath, classifySharpError, inspect, inspectBytes, sharpFailure } from './inspect.js';
+import { SHARP_VERSIONS, validateDecode, variantOf } from './encode.js';
+import {
+  type InspectedImage,
+  checkLimits,
+  checkRelativePath,
+  classifySharpError,
+  inspect,
+  inspectBytes,
+  sharpFailure,
+} from './inspect.js';
 import type { MediaDescription, MediaFailure, MediaLimits, MediaProvider } from './types.js';
 import { createVariantCache } from './variant-cache.js';
+import { type PictureExtension, describedImage, isPictureExtension } from './vector.js';
 
 export { DEFAULT_LIMITS, IMAGE_SIZES, VARIANT_WIDTHS, variantWidths } from './inspect.js';
 export { createPublishMediaProvider } from './publish-provider.js';
@@ -43,7 +50,11 @@ export type {
   MediaProvider,
 } from './types.js';
 
-export type VariantResult = { ok: true; bytes: Buffer; contentType: string } | { ok: false; code: string };
+export { describedImage, isPictureExtension } from './vector.js';
+export type { PictureExtension } from './vector.js';
+
+export type VariantResult =
+  { ok: true; bytes: Buffer; contentType: string; ext: PictureExtension } | { ok: false; code: string };
 
 export interface LocalMediaProvider extends MediaProvider {
   readonly kind: 'local';
@@ -52,7 +63,7 @@ export interface LocalMediaProvider extends MediaProvider {
   readonly stats: { cacheHits: number; cacheMisses: number };
   variant(request?: { relativePath?: string; width?: number }): Promise<VariantResult>;
   /** The same of bytes that are no file of the content root; `ext` with the dot. */
-  variantOfBytes(image: { bytes: Buffer; ext: ImageExtension; width: number }): Promise<VariantResult>;
+  variantOfBytes(image: { bytes: Buffer; ext: PictureExtension; width: number }): Promise<VariantResult>;
 }
 
 export type { BoundOriginal, MediaArtifact, PublishMediaProvider } from './publish-types.js';
@@ -74,6 +85,16 @@ function decodedOk(validated: unknown): boolean {
   return validated !== null && typeof validated === 'object' && 'ok' in validated && validated.ok === true;
 }
 
+const urlFor = (relativePath: string, width: number): string => `${localMediaUrl(relativePath)}?w=${width}`;
+
+interface LocalMediaOptions {
+  contentRoot?: string;
+  cacheDir?: string;
+  limits?: Partial<MediaLimits>;
+  /** The folder holds originals of Media, among which are vector pictures; a content folder has none. */
+  isOfMedia?: boolean;
+}
+
 /**
  * Local development provider.
  *
@@ -83,7 +104,9 @@ export function createLocalMediaProvider({
   contentRoot,
   cacheDir,
   limits,
-}: { contentRoot?: string; cacheDir?: string; limits?: Partial<MediaLimits> } = {}): LocalMediaProvider {
+  isOfMedia = false,
+}: LocalMediaOptions = {}): LocalMediaProvider {
+  const isTaken = isOfMedia ? isPictureExtension : undefined;
   if (typeof contentRoot !== 'string' || !path.isAbsolute(contentRoot))
     throw new TypeError('createLocalMediaProvider: `contentRoot` must be absolute');
   if (typeof cacheDir !== 'string' || !path.isAbsolute(cacheDir))
@@ -96,9 +119,9 @@ export function createLocalMediaProvider({
   async function describeSource(
     relativePath: string,
     names?: FolderNames,
-  ): Promise<{ source: SourceImage | MediaFailure }> {
-    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits, names });
-    if (!source.ok) return { source };
+  ): Promise<{ source: InspectedImage | MediaFailure }> {
+    const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits, names, isTaken });
+    if (!source.ok || source.format === 'svg') return { source };
     const memoKey = `${source.digest}|${source.format}|${activeLimits.maxBytes}|${activeLimits.maxPixels}|${SHARP_VERSIONS}`;
     let validated = DESCRIBE_MEMO.get(memoKey);
     if (!validated) {
@@ -114,19 +137,17 @@ export function createLocalMediaProvider({
     return { source };
   }
 
-  function urlFor(relativePath: string, width: number): string {
-    return `${localMediaUrl(relativePath)}?w=${width}`;
-  }
-
   /** The variant of an inspected image; width must be a described one. */
-  async function variantFrom(source: SourceImage | MediaFailure, width: number | undefined): Promise<VariantResult> {
+  async function variantFrom(source: InspectedImage | MediaFailure, width: number | undefined): Promise<VariantResult> {
     if (!source.ok) return { ok: false, code: source.code };
     if (width === undefined || !source.widths.includes(width)) return { ok: false, code: 'MEDIA_VARIANT_UNKNOWN' };
+    const { contentType, ext } = source;
+    if (source.format === 'svg') return { ok: true, bytes: source.bytes, contentType, ext };
     try {
       const { bytes, cached } = await variantOf(cache, source, width, activeLimits.maxPixels);
       if (cached) stats.cacheHits++;
       else stats.cacheMisses++;
-      return { ok: true, bytes, contentType: source.contentType };
+      return { ok: true, bytes, contentType, ext };
     } catch (error) {
       stats.cacheMisses++;
       return { ok: false, code: classifySharpError(error).code };
@@ -142,14 +163,8 @@ export function createLocalMediaProvider({
       checkRelativePath(relativePath);
       const { source } = await describeSource(relativePath, names);
       if (!source.ok) return { ok: false, code: source.code, message: source.message };
-      const largest = source.widths[source.widths.length - 1];
-      return {
-        ok: true,
-        width: source.width,
-        height: source.height,
-        src: urlFor(relativePath, largest),
-        srcset: source.widths.map((w) => ({ width: w, url: urlFor(relativePath, w) })),
-      };
+      const files = source.widths.map((width) => ({ width, url: urlFor(relativePath, width) }));
+      return describedImage(source, files);
     },
     /** Bytes for GET /media/<relativePath>?w=<width>; width must be a described variant. */
     async variant({ relativePath, width }: { relativePath?: string; width?: number } = {}): Promise<VariantResult> {

@@ -56,9 +56,12 @@ export function hasSocialPreview(head: SiteHead | null | undefined, page: Social
   return head?.siteName !== undefined || head?.image !== undefined || page.image !== undefined;
 }
 
+/** No social network shows an SVG: a page with one has the picture of the site there, like a page without any. */
+const isShownInPreviews = (image: string | undefined): image is string => image !== undefined && !/\.svg$/.test(image);
+
 // The absolute URL of the page's image (a CDN URL is one already), else of the site's; null without either.
 function imageUrl(head: SiteHead | null | undefined, page: SocialPage, place: PagePlace, address: string) {
-  if (page.image !== undefined) {
+  if (isShownInPreviews(page.image)) {
     const isAbsolute = /^https?:/.test(page.image);
     return new URL(isAbsolute ? page.image : place.assetPrefix + page.image, address).href;
   }
