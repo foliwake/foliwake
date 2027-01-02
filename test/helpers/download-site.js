@@ -41,6 +41,20 @@ export const LISTED_VIDEO = {
   path: `/media/${videoHash}.mp4`,
 };
 
+const LISTED_DRAWING = Buffer.from(`${SVG}<!-- a picture -->`);
+const svgHash = createHash('sha256').update(LISTED_DRAWING).digest('hex');
+
+/** An SVG that is listed as a picture, with a script that no check would let in: what an answer says has to do. */
+export const LISTED_SVG = {
+  bytes: LISTED_DRAWING,
+  etag: `"${svgHash}"`,
+  key: `media/${svgHash}.svg`,
+  path: `/media/${svgHash}.svg`,
+};
+
+/** What live and its preview list. */
+export const LISTED = [...Object.values(PUBLISHED), LISTED_VIDEO, LISTED_SVG];
+
 const marked = (where) => downloadOf(Buffer.from(`${HTML}<!-- ${where} -->`));
 
 /** Files by who lists them: an earlier live release, the current preview, an earlier preview, nobody. */
@@ -90,7 +104,7 @@ const branchRecords = {
 /** The store of the site. */
 export async function downloadStore() {
   const store = createMemoryStore();
-  const published = [...Object.values(PUBLISHED), LISTED_VIDEO].map(({ key }) => key);
+  const published = LISTED.map(({ key }) => key);
   const { liveBefore, preview, previewBefore } = ELSEWHERE;
   await putRecords(store, {
     ...chainRecords('', 'refs/live.json', [[liveBefore.key], published]),
@@ -98,7 +112,7 @@ export async function downloadStore() {
     [`code-releases/${CODE_RELEASE}.json`]: EMPTY_CODE,
     ...branchRecords,
   });
-  for (const { key, bytes } of [...Object.values(PUBLISHED), LISTED_VIDEO, ...Object.values(ELSEWHERE)]) {
+  for (const { key, bytes } of [...LISTED, ...Object.values(ELSEWHERE)]) {
     await store.putCreateOnly(key, bytes, 'application/octet-stream');
   }
   return store;

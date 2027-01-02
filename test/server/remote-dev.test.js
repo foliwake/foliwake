@@ -12,6 +12,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import { helpOf, parseDev } from '../helpers/dev-command-line.js';
+import { SAFE, svgHeaders } from '../helpers/svg.js';
 import {
   REMOTE_MEDIA_PATTERN,
   checkLocalRequest,
@@ -60,8 +61,8 @@ describe('route classification', () => {
   });
 
   test('the /media allowlist: 64 lowercase hex and an image extension only', () => {
-    for (const ext of ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif']) assert.ok(REMOTE_MEDIA_PATTERN.test(`/media/${HASH}.${ext}`), ext);
-    for (const p of [`/media/${HASH}.svg`, `/media/${HASH}.html`, `/media/${HASH.toUpperCase()}.png`, `/media/${HASH.slice(1)}.png`, `/media/${HASH}0.png`, `/media/${HASH}.png/x`, `/media/x/${HASH}.png`, '/media/images/a.jpg', `/media/${HASH}.PNG`, `/media/${HASH}`]) {
+    for (const ext of ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg']) assert.ok(REMOTE_MEDIA_PATTERN.test(`/media/${HASH}.${ext}`), ext);
+    for (const p of [`/media/${HASH}.svgz`, `/media/${HASH}.html`, `/media/${HASH.toUpperCase()}.png`, `/media/${HASH.slice(1)}.png`, `/media/${HASH}0.png`, `/media/${HASH}.png/x`, `/media/x/${HASH}.png`, '/media/images/a.jpg', `/media/${HASH}.PNG`, `/media/${HASH}`]) {
       assert.equal(REMOTE_MEDIA_PATTERN.test(p), false, p);
       assert.deepEqual(classifyRemoteRoute(p), { kind: 'not-found' }, p);
     }
@@ -384,6 +385,18 @@ describe('server boundaries (fake fetch, loopback only)', () => {
     });
     return new Response(body, { status: 200, headers: { 'Content-Type': contentType } });
   };
+
+  test('an SVG of the deployed site is passed on under the policy of every SVG', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+    const remote = await startServer(() => new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } }));
+    try {
+      const answer = await remote.get(`/media/${HASH}.svg`);
+      assert.deepEqual([answer.status, await answer.text()], [200, svg]);
+      assert.deepEqual(svgHeaders(answer.headers), SAFE);
+    } finally {
+      await remote.close();
+    }
+  });
 
   test('redirects whose path would leave the local origin are refused (page and media)', async () => {
     const locations = [

@@ -9,7 +9,6 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { stateDir } from '@foliwake/release-formats/brand';
-import { isImageExtension } from '@foliwake/release-formats/constants';
 
 import type { LocalPicture, LocalPictures } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
@@ -17,9 +16,12 @@ import { userCacheDir } from '../files/local/cache-dir.js';
 import { withTemporary } from '../files/local/folder.js';
 import { ORIGINAL_MAX_BYTES } from '../files/upload/originals.js';
 import {
+  type ImageVariant,
   type LocalMediaProvider,
   type MediaDescription,
   createLocalMediaProvider,
+  describedImage,
+  isPictureExtension,
   variantWidths,
 } from '../media/index.js';
 import { sha256Hex } from '../shared/canonical.js';
@@ -58,8 +60,10 @@ const fromPictures = (url: string): string => url.replace(/^\/media\//, PICTURES
 
 function shownFromHere(description: MediaDescription): MediaDescription {
   if (!description.ok) return description;
-  const srcset = description.srcset.map((variant) => ({ ...variant, url: fromPictures(variant.url) }));
-  return { ...description, src: fromPictures(description.src), srcset };
+  const here = (files: ImageVariant[]) => files.map((file) => ({ ...file, url: fromPictures(file.url) }));
+  const { src, srcset, stored } = description;
+  const files = { src: fromPictures(src), srcset: here(srcset), ...(stored ? { stored: here(stored) } : {}) };
+  return { ...description, ...files };
 }
 
 async function isKept(folder: string, version: AssetVersion): Promise<boolean> {
@@ -105,8 +109,8 @@ function laidOut({ version, size, draft }: LocalPicture): MediaDescription | nul
   const base = draft === null ? PICTURES : `${DRAFT_PICTURES}${draft}/`;
   const file = draft === null ? placeOf(version) : `${version.sha256}.${version.ext}`;
   const url = (width: number) => `${base}${file}?w=${width}`;
-  const srcset = variantWidths(size.width, version.ext).map((width) => ({ width, url: url(width) }));
-  return { ok: true, ...size, src: srcset.at(-1)!.url, srcset };
+  const files = variantWidths(size.width, version.ext).map((width) => ({ width, url: url(width) }));
+  return describedImage({ ...size, format: version.ext }, files);
 }
 
 const CATALOG_ADDRESS = new RegExp(`^${PICTURES}([0-9a-f]{2})/((?:\\1)[0-9a-f]{62})\\.([a-z0-9]{1,16})$`);
@@ -125,7 +129,12 @@ export function devPictures(cwd: string): DevPictures {
   const cacheDir = path.join(stateDir(cwd), 'cache', 'media');
   // Whether a picture is within the site's limit is said by the answer that lets it be shown.
   const limits = { maxBytes: ORIGINAL_MAX_BYTES };
-  const media: LocalMediaProvider = createLocalMediaProvider({ contentRoot: folder, cacheDir, limits });
+  const media: LocalMediaProvider = createLocalMediaProvider({
+    contentRoot: folder,
+    cacheDir,
+    limits,
+    isOfMedia: true,
+  });
   /** The originals being fetched, by place: each once, however many ask for it. */
   const fetching = new Map<string, Promise<void>>();
 
@@ -154,7 +163,7 @@ export function devPictures(cwd: string): DevPictures {
   async function sendDraft(res: ServerResponse, { version, read }: LocalPicture, { query, method }: PictureRequest) {
     const ext = `.${version.ext}`;
     const bytes = await read().catch(() => null);
-    if (bytes === null || !isImageExtension(ext)) throw new NotFound();
+    if (bytes === null || !isPictureExtension(ext)) throw new NotFound();
     await serveVariantOfBytes(res, media, { bytes, ext }, query, method);
   }
 

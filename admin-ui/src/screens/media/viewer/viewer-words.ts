@@ -10,8 +10,13 @@ export function originalSize({ width, height }: SizedVersion): Size | null {
   return width === null || height === null ? null : { width, height };
 }
 
+/** What the viewer draws: an SVG itself, of any other picture a copy. */
+export const shownAs = ({ ext }: SizedVersion): string =>
+  ext === 'svg' ? 'shown as it is' : 'shown as a compressed copy';
+
 /** Whether the copy has fewer pixels than the original. One whose size nobody knows may have, at the largest copy. */
 export function isReduced(version: SizedVersion, copy: Size): boolean {
+  if (version.ext === 'svg') return false;
   const original = originalSize(version);
   return original === null ? longSide(copy) >= DETAIL_SIDE : longSide(original) > longSide(copy);
 }

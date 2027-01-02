@@ -13,10 +13,12 @@ import type { PageResult } from './page.js';
 
 /** The picture found for a place, with the alt text that the author wrote there. */
 export function placedImage({ description, isStandIn }: FoundImage, written: MarkdownAlt): PlacedImage {
-  return { ...description, standsForPage: !isStandIn && !isDecorative(written) };
+  // Social networks, for which most pages have an image, show no vector picture; a page can still name one.
+  const mayStand = !isStandIn && !isDecorative(written) && !description.isVector;
+  return { ...description, standsForPage: mayStand };
 }
 
-/** Records the page image of a page: its URL, the largest variant, and its candidates. */
+/** Records the page image of a page: its URL, the largest variant, and its candidates: none of a vector picture. */
 export function setPageImage(result: PageResult, picture: DescribedImage): void {
   result.image = picture.src;
   result.imageSrcset = picture.srcset;

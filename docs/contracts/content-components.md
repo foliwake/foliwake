@@ -77,9 +77,10 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
   - Eligible: a Markdown picture, also in a link, a table, a list or a quote; a picture in an image field or in the text
     of a site block; the picture of a hero, a lesson step or a question. It may be a file beside the page, an art key or
     an item of the media catalog, and a GIF. A missing description (`![](…)`) does not exclude it.
-  - Not eligible: a picture the author marked as decorative (`![ ](…)`, `alt: ""` in YAML); a picture of an inline
-    reference or an entity (§3.7); a draft and a placeholder of local work; what is not in the body (a block shown as a
-    problem box, a link to a file, section metadata, the site's header and footer).
+  - Not eligible: an SVG of the media catalog, which social networks do not show; a picture the author marked as
+    decorative (`![ ](…)`, `alt: ""` in YAML); a picture of an inline reference or an entity (§3.7); a draft and a
+    placeholder of local work; what is not in the body (a block shown as a problem box, a link to a file, section
+    metadata, the site's header and footer).
   - Eligibility belongs to the place, not to the file: a file that is decorative at one place and content at a later one
     is chosen for the later one.
   - The choice adds no use, upload or input: the body, `media`, the source digest and the bindings of an entry are the
@@ -300,7 +301,8 @@ loading rules as any other content picture.
 ~~~
 
 Only the hero in this example has `data-field`. The candidate widths are 480, 960 and 1600 px below the oriented
-width, plus that width itself. A GIF has only its own width. The engine never upscales. The `width` and `height`
+width, plus that width itself. A GIF has only its own width. An SVG of the media catalog is one file for every size: it
+has neither `srcset` nor `sizes` (media-catalog.md §8.3). The engine never upscales. The `width` and `height`
 attributes give the dimensions after EXIF orientation.
 
 In engine previews and publications, `src` is always the full-width re-encode. Starting there, consider smaller
@@ -693,6 +695,7 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 
   **For consumers (the site's block code, the Next reader).** The quote is a child of the `<li>`, placed right after the answer's text with no space between. So the answer's text is the `<li>`'s content without the quote; `li.textContent` includes the quote, so it is no longer the answer's text. A consumer that knows nothing of the key shows the quote inside the answer before it is answered, so consumers update before content uses it. No other field of the block can have the quote's name, so `[data-field="why"]` finds only quotes under answers.
 
+- **Any sign in an argument (2027-01-02).** Whatever word the `pattern` of an `argument` takes is carried to `data-argument` as it was written, escaped as attribute text, also with a quotation mark, a backtick, an angle bracket or more than 128 characters. Before, such a word stopped the whole build. A word that the pattern does not take is `BLOCKS_ARGUMENT_INVALID` on its page, as it was.
 - **Closed blocks (2027-01-01).** A last word that begins with `{access` is not the word of the block but its mark ([reader-access.md](reader-access.md) §2), on every site. Before, it could be the argument of a block that takes one.
 - **`$schema` (2026-11-10).** A definition file `components/<name>/<name>.json` may have a top-level `"$schema"` string naming the JSON Schema for editors (`site-kit/block-1.schema.json`, generated from the validator's tables in `src/content/pack.ts` by `src/blocks/schema.ts`; a test keeps them equal). The engine removes it when it reads the folder, before the pack is assembled, so it is in no signature, no `blocks.json` and no code release ID beyond the file's own bytes. A non-string value stays `Unknown key`. Deploy order as for `label`: an older engine refuses the key.
 - **block-kit (2026-11-10; replaced 2026-11-12).** The engine ships `site-kit/block-kit.js`, the module `foliwake` of block JavaScript (`defineBlock(name, (fields, ctx) => …)`, `html` of the vendored lit-html; website/guide/write-a-block.md). A block imports it by the bare specifier `foliwake`, which every composed page maps to `<codeBase>_foliwake/block-kit.js` with an import map (releases-delivery.md §3.2); `fields` reads exactly the HTML of this section. `site-kit/block-kit-1.js` (relative import `../../_foliwake/block-kit-1.js`) stays, unchanged, for sites that still import it until they migrate (served by `foliwake dev`, added to a release whose scripts name it); the new kit is not offered under the old name.
@@ -775,7 +778,8 @@ Image references appear in the hero `image.src` field and in Markdown `![alt](pa
    (C0, DEL or C1), written as it is or as an escape such as `%0D`, → `CONTENT_IMAGE_PATH` (2026-12-15).
 3. The resolved real path (symlinks followed) MUST be inside the real path of the content root → otherwise `CONTENT_IMAGE_OUTSIDE_ROOT`.
 4. It MUST be an existing regular file whose on-disk name matches the reference case exactly, even on case-insensitive filesystems → otherwise `CONTENT_IMAGE_NOT_FOUND`.
-5. Allowed extensions (case-insensitive): `.jpg .jpeg .png .gif .webp .avif` → otherwise `CONTENT_IMAGE_TYPE`. SVG is excluded in version 1 because direct navigation to an SVG can run script.
+5. Allowed extensions (case-insensitive): `.jpg .jpeg .png .gif .webp .avif` → otherwise `CONTENT_IMAGE_TYPE`. An SVG
+   beside a page is refused; one of the media catalog is shown (media-catalog.md §8.3).
 6. Markdown `![](x.jpg)` with empty alt → `CONTENT_IMAGE_ALT_MISSING` warning, rendered with `alt=""`. One or more
    ordinary spaces (U+0020) and nothing else between the brackets, `![ ](x.jpg)`, are the explicit decorative choice
    (2026-12-15): no warning, and the HTML has `alt=""`, without the spaces. Other blanks (a tab, a line break, a
@@ -796,7 +800,7 @@ The body hash covers the mapped URLs. File size and decode limits are deferred.
 
 **Media provider.** Content generation receives a media provider (`src/media`) instead of `mediaUrl`: `describe(source) → {ok, width, height, src, srcset: [{width, url}]}` or `{ok: false, code, message}`. The path rules 1–6 above still run first, in `src/content`.
 
-7. Every image is served only as `sharp` re-encodings in its own format (EXIF orientation applied; EXIF, XMP, IPTC and ICC metadata stripped). The original file is never served or published. Variant widths and the `<img>` form are in 4.2.
+7. Every image is served only as `sharp` re-encodings in its own format (EXIF orientation applied; EXIF, XMP, IPTC and ICC metadata stripped). The original file is never served or published, but for an SVG of the media catalog, which is published as it is (media-catalog.md §8.3). Variant widths and the `<img>` form are in 4.2.
 8. Limits: the file is at most its image limit (20 MiB by default; a site with `files` may lower it with
    `files.limits.image.maxBytes`, an installation may raise its ceiling, §5.3 registry v2 amendment) and decodes to at most 40 megapixels (every frame counts), otherwise `CONTENT_IMAGE_TOO_LARGE`. A file that cannot be fully decoded, or whose content is not the format its extension names, → `CONTENT_IMAGE_DECODE`. Both are errors at the reference's position (for the hero, field `image.src`).
 9. Local mode uses `/media/<encoded path>?w=<width>` for each variant and requires `w`. Publication uses
@@ -1221,7 +1225,7 @@ Checked by the `page check` command.
 | `/components/components.json` | The local descriptor, below (`no-store`) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Local working-directory file, as above (`no-store`) |
 | `/templates/<name>/…/<code file>` | A local template asset, below (`no-store`); never forwarded |
-| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300` |
+| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif\|svg)` | Fetched from the remote origin; `Cache-Control: private, max-age=300`; an SVG with the policy of SVG code files |
 | `/media/<64 lowercase hex>.(geojson\|mp3\|csv\|json\|txt\|fwix\|zip\|fwdl)`, also under an asset prefix | The file of the remote origin as it comes, below; any other `/media` path is 404 locally |
 | `/code/**` | 404: deployed code is never loaded in local development |
 | `/_dev/diagnostics`, `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Local (target, descriptor diagnostics; `--watch` endpoints as above) |

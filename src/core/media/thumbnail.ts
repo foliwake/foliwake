@@ -2,7 +2,7 @@
 // after the access check. Made at the request and kept nowhere: the tag of the answer follows from the original's hash,
 // so a browser that still has the picture is answered without a read of the original.
 import { type ItemVersion, isPictureVersion } from '../../catalog/index.js';
-import { type ThumbnailProfile, THUMBNAIL_VERSION, encodeThumbnail } from '../../media/thumbnail.js';
+import { type ThumbnailProfile, THUMBNAIL_VERSION, thumbnailBytes, thumbnailExtension } from '../../media/thumbnail.js';
 import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
 import { openMedia } from './access.js';
@@ -20,7 +20,9 @@ export interface ThumbnailRequest {
 export interface Thumbnail {
   /** Names the picture: the same original, profile and encoder give the same tag. */
   etag: string;
-  /** Its WebP bytes; `signal`: nobody waits for them any more. */
+  /** What it is: a WebP picture, or an SVG, which is shown itself. */
+  ext: '.webp' | '.svg';
+  /** Its bytes; `signal`: nobody waits for them any more. */
   bytes(signal: AbortSignal): Promise<Buffer>;
 }
 
@@ -38,7 +40,8 @@ export async function thumbnailOf(ctx: CoreContext, request: ThumbnailRequest): 
   const version = requireVersion(requireItem(media, state, `~${request.item}`, 'read'), request.version);
   requirePicture(version);
   const etag = `"${THUMBNAIL_VERSION}-${request.profile}-${version.sha256}"`;
+  const ext = `.${version.ext}`;
   const bytes = (signal: AbortSignal) =>
-    encodeThumbnail(() => originalBytes(media.store, version, signal), { profile: request.profile, signal });
-  return { etag, bytes };
+    thumbnailBytes(() => originalBytes(media.store, version, signal), { profile: request.profile, ext, signal });
+  return { etag, ext: thumbnailExtension(ext), bytes };
 }

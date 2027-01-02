@@ -1,6 +1,6 @@
 // Pages bound to pictures of a media catalog, for the storage graph tests: the entry's binding and its uses record as
 // the publisher makes them (src/catalog/asset-binding.ts), and the private originals behind them. A picture is
-// `{ item, n, as, file, bytes }`: the item's number, the version, the reference as written, the number of its file.
+// `{ item, n, as, file, bytes, ext }`: the item's number, the version, the reference as written, the number of its file.
 import { assetBinding, objectKeyOf } from '../../dist/catalog/index.js';
 import { HEX } from './graph-site.js';
 
@@ -9,9 +9,9 @@ export const itemId = (n) => `as_${String(n).padStart(20, '0')}`;
 
 export const picture = (item, n, over = {}) => ({ item, n, as: `asset:p/${item}`, file: item * 100 + n, ...over });
 
-const versionOf = ({ file, bytes = 40 + (file % 10) }) => ({
+const versionOf = ({ file, bytes = 40 + (file % 10), ext = 'png' }) => ({
   sha256: HEX(file),
-  ext: 'png',
+  ext,
   kind: 'image',
   bytes,
   class: 'private',

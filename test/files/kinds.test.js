@@ -102,10 +102,11 @@ test('key classes: data files are media, image originals private; the rules hold
   const classes = Object.fromEntries(FILE_KINDS.map((kind) => [kind.id, kind.keyClass]));
   const data = { geojson: 'media', audio: 'media', text: 'media', indexed: 'media', video: 'media' };
   assert.deepEqual(classes, { ...data, image: 'private' });
-  for (const extension of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']) {
+  for (const extension of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.svg']) {
     assert.equal(originalKindFor(extension)?.id, 'image', extension);
   }
-  for (const extension of ['.mp3', '.geojson', '.csv', '.fwix', '.svg']) assert.equal(originalKindFor(extension), null);
+  for (const extension of ['.mp3', '.geojson', '.csv', '.fwix', '.svgz', '.html'])
+    assert.equal(originalKindFor(extension), null);
   const sha = 'ab'.repeat(32);
   assert.equal(storedKeyOf('private', sha, '.png'), `private/${sha}.png`);
   assert.equal(storedKeyOf('media', sha, '.mp3'), `media/${sha}.mp3`);

@@ -6,12 +6,13 @@ import { OPTION_ID_PATTERN } from './schemas.js';
 /** The sanitizer's attribute rules, by tag. */
 export type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
-const BLOCK_WORD = /^[^\s<>"'`]{1,128}$/;
+const VARIANT_WORD = /^[^\s<>"'`]{1,128}$/;
 const NAMED_ROOT = new Set<unknown>(['className', 'dataComponent']);
 
 /**
  * The root elements of blocks (`tags`): the names of the page's blocks and the word after a name. Whatever else `rules`
- * allow on such a tag stays.
+ * allow on such a tag stays. An argument is any word that the block's own pattern takes (block-variants.ts). It is
+ * literal text, escaped when serialized, so nothing but its name is checked here.
  */
 export function blockRootAllowances(
   rules: AttributeRules,
@@ -21,8 +22,8 @@ export function blockRootAllowances(
   const root: AttributeRules[string] = [
     ['className', ...names],
     ['dataComponent', ...names],
-    ['dataVariant', BLOCK_WORD],
-    ['dataArgument', BLOCK_WORD],
+    ['dataVariant', VARIANT_WORD],
+    'dataArgument',
   ];
   const isNamed = (entry: string | unknown[]) => Array.isArray(entry) && NAMED_ROOT.has(entry[0]);
   const others = (tag: string) => (rules[tag] ?? []).filter((entry) => !isNamed(entry));
