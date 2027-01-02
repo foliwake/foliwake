@@ -5,6 +5,7 @@ import {
   LOOKUP_TYPE,
   lookupFileKey,
   lookupHistoryKey,
+  lookupMediaKeys,
   lookupVersionKey,
   parseLookupVersion,
 } from '@foliwake/release-formats/lookups';
@@ -37,6 +38,11 @@ export async function readHistory(
   throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `${what}, so no release can carry it on. ${STILL}`);
 }
 
+/** Whether the store has an object, without reading it where the store can tell. */
+export async function hasObject(store: Pick<Store, 'get' | 'head'>, key: string): Promise<boolean> {
+  return (store.head === undefined ? await store.get(key) : await store.head(key)).status === 'ok';
+}
+
 /** Stores a history; its digest, as an entry names it. */
 export async function storeHistory(store: Store, history: LookupHistory): Promise<Digest> {
   const { digest, bytes } = historyObject(history);
@@ -58,7 +64,12 @@ export function newObjects(
   });
 }
 
-export function lookupObjects({ store }: PublisherCore, { forEachBounded }: ReturnType<typeof boundedUploads>) {
+export interface LookupObjectSteps extends ReturnType<typeof boundedUploads> {
+  /** FOLIWAKE_VERIFY_EXISTING: what the store has already is read and compared, not only asked for. */
+  verifyExisting: boolean;
+}
+
+export function lookupObjects({ store }: PublisherCore, { forEachBounded, verifyExisting }: LookupObjectSteps) {
   /** The stored object of a digest, whole, or a refusal before the live write. */
   async function requireObject(name: string, key: string, digest: string): Promise<Buffer> {
     const object = await store.get(key);
@@ -69,6 +80,14 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
     );
   }
 
+  /** A public file of a picture, named by its hash: asked for, and read only when the publisher verifies everything. */
+  async function requireThere(name: string, key: string): Promise<void> {
+    const digest = `sha256:${key.slice('media/'.length, key.lastIndexOf('.'))}`;
+    if (verifyExisting) return void (await requireObject(name, key, digest));
+    if (await hasObject(store, key)) return;
+    throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `The lookup "${name}" shows ${key}, which is missing. ${STILL}`);
+  }
+
   /** Before every live write, a recovery's included: what the release newly names is there, with its digests. */
   async function requireLookups({ lookup_objects: objects = [] }: PublishIntent): Promise<void> {
     for (const { name, history, current } of objects) {
@@ -76,10 +95,11 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
       if (current === undefined) continue;
       const { version } = current;
       const bytes = await requireObject(name, lookupVersionKey(version), `sha256:${version.slice('cp_'.length)}`);
-      const files = parseLookupVersion(bytes)?.files ?? [];
+      const { files = [], media = [] } = parseLookupVersion(bytes) ?? {};
       await forEachBounded(files, async ({ digest }) => {
         await requireObject(name, lookupFileKey(digest), digest);
       });
+      await forEachBounded(lookupMediaKeys(media), (key) => requireThere(name, key));
     }
   }
 

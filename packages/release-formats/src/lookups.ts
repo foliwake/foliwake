@@ -5,6 +5,9 @@ import { canonicalBytes, canonicalValueJson, digestBytes, hexOf } from '@foliwak
 import type { Digest } from '@foliwake/versioned-repository/canonical';
 
 import { digestOr, exactMembers, isCount, jsonOf, sortedTexts } from './lookup-checks.js';
+import { type LookupMedia, parseLookupMedia } from './lookup-pictures.js';
+
+export * from './lookup-pictures.js';
 
 export const LOOKUP_VERSION_SCHEMA = 'lookup-version/1';
 export const LOOKUP_TYPE = 'application/json';
@@ -60,8 +63,8 @@ export interface LookupVersion {
   defaultLanguage: string;
   scoped: boolean;
   files: LookupFile[];
-  /** The stored pictures its records show. None can be shown yet. */
-  media: never[];
+  /** The pictures its records show, by their names in the source. */
+  media: LookupMedia[];
 }
 
 export interface BuiltLookup {
@@ -94,8 +97,15 @@ function fileOf(part: LookupPart): { entry: LookupFile; bytes: Buffer } {
   return { entry: { language, scope, digest: digestBytes(bytes), bytes: bytes.length, count: records.length }, bytes };
 }
 
-/** The objects of a version. `parts`: sorted by language, then scope, each language with the same scopes. */
-export function buildLookup(parts: readonly LookupPart[], defaultLanguage: string): BuiltLookup {
+/**
+ * The objects of a version. `parts`: sorted by language, then scope, each language with the same scopes. `media`: the
+ * pictures in them, sorted by their names.
+ */
+export function buildLookup(
+  parts: readonly LookupPart[],
+  defaultLanguage: string,
+  media: readonly LookupMedia[] = [],
+): BuiltLookup {
   const first = parts.find((part) => part.records.length > 0)?.records[0];
   if (first === undefined) throw new LookupRefused('it has no records, and a lookup needs at least one');
   if (parts.length > LOOKUP_LIMITS.files) {
@@ -109,7 +119,7 @@ export function buildLookup(parts: readonly LookupPart[], defaultLanguage: strin
     defaultLanguage,
     scoped: parts[0]!.scope !== null,
     files: files.map(({ entry }) => entry),
-    media: [],
+    media: [...media],
   };
   const versionBytes = canonicalBytes(version);
   const id: LookupVersionId = `cp_${hexOf(digestBytes(versionBytes))}`;
@@ -147,7 +157,8 @@ export function parseLookupVersion(bytes: Uint8Array): LookupVersion | null {
   const value = exactMembers(jsonOf(bytes), ['defaultLanguage', 'fields', 'files', 'media', 'schema', 'scoped']);
   if (value === null || value.schema !== LOOKUP_VERSION_SCHEMA || typeof value.scoped !== 'boolean') return null;
   const fields = sortedTexts(value.fields);
-  if (fields === null || fields.length === 0 || !Array.isArray(value.media) || value.media.length > 0) return null;
+  const media = parseLookupMedia(value.media);
+  if (fields === null || fields.length === 0 || media === null) return null;
   if (!Array.isArray(value.files) || value.files.length === 0 || value.files.length > LOOKUP_LIMITS.files) return null;
   const files = value.files.map(parsedFile);
   if (files.includes(null) || !areWholeFiles(files as LookupFile[], value.scoped)) return null;
@@ -160,7 +171,7 @@ export function parseLookupVersion(bytes: Uint8Array): LookupVersion | null {
     defaultLanguage: defaultLanguage as string,
     scoped,
     files: list,
-    media: [],
+    media,
   };
 }
 

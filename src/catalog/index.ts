@@ -50,6 +50,7 @@ export {
   keptName,
 } from './page-assets.js';
 export { AssetIndex, type AssetName, nameOf } from './references.js';
+export { usableAsset } from './usable.js';
 export {
   type AssetReading,
   CatalogUnreadable,

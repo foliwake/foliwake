@@ -86,7 +86,7 @@ export function currentLookups(core: PublisherCore, steps: ReturnType<typeof loo
     for (const [name, { target }] of lookups?.outputs ?? []) {
       if (Object.hasOwn(current, name)) continue;
       const was = choiceOf(ownValue(live.lookups, name));
-      const outcome = was === null ? null : await lookupOfSource(lookups!, name, was.source);
+      const outcome = was === null ? null : await lookupOfSource(lookups!, name, was);
       if (outcome === null || outcome.kind === 'chosen') {
         current[name] = { target, choice: outcome?.choice ?? null };
         continue;

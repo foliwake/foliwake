@@ -341,7 +341,15 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - The records that wait are counted as changed also when only a private field of them did.
 - One answer with `?keys=` has at most 5 MiB.
 - A lookup without records is refused, so an empty table never replaces a full one by accident.
-- A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
+- A lookup shows no field of type `ref` or `file`. For a picture of the media catalog write its name, `asset:dishes/soup`,
+  in a `string` or `json` field; for one from elsewhere, its address in a `url` field.
+- **The media catalog does not count the pictures that only a lookup shows.** `foliwake asset usage` and `unused`, and the
+  dashboard, name such an item as unused. Look at your collections before you put one in the trash: live keeps its
+  picture, but the next preview of the collection is refused until the item is restored.
+- A lookup shows pictures of the catalog, not recordings, videos or other files. Their alt texts are not in it: give the
+  text in a field of the collection.
+- When only pictures were replaced, `collection status` and the dashboard say that the collection waits, and name no record.
+- A name inside Markdown, such as `![](asset:dishes/soup)`, is not replaced in a lookup.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:
   some 5,000 entities with three texts of 300 Latin letters. Other scripts take two or three times as much.

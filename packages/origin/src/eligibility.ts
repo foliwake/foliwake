@@ -28,6 +28,7 @@ import {
 } from './chain-walks.js';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
+import { learnLookupMedia, noteLookups } from './lookup-reads.js';
 import {
   LIVE_LAYOUT,
   RELEASE_ID_PATTERN,
@@ -120,6 +121,7 @@ function keepMediaOf(state: HandlerState, contentRelease: ContentReleaseRecord):
 
 async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
   keepMediaOf(state, await readContentRelease(state, siteRelease.content_release));
+  noteLookups(state, siteRelease);
 }
 
 /** What one committed release of this channel proves: its media and, on live, its code. */
@@ -220,15 +222,23 @@ export async function walkBranch(state: HandlerState, label: BranchLabel, knownR
 // origin gets in three or four reads (reference, site, content and, on live or for a migration preview, code
 // release). Only then a walk of the whole history, which proves everything older and is not walked again once
 // it completed. Misses that arrive together each start a walk; they share each record read, not the walk.
-async function isEligible(state: HandlerState, check: () => boolean): Promise<boolean> {
+// `learnMore`: what is read only when the releases themselves prove nothing; a failure of it, if there was one.
+type LearnMore = () => Promise<Unavailable | null>;
+async function isEligible(state: HandlerState, check: () => boolean, learnMore?: LearnMore): Promise<boolean> {
   if (check()) return true;
   const siteRef = await readRef(state, state.layout);
   // A reference that names no release is no reference, as in releasesOfChain().
   if (!siteRef?.site_release) return check();
   const isLearnedNow = await learnedCurrentRelease(state, siteRef.site_release);
   if (isLearnedNow && check()) return true;
+  await learnMore?.();
+  if (check()) return true;
   await walkCommitted(state, siteRef);
-  return check();
+  if (check()) return true;
+  const failure = await learnMore?.();
+  const isProved = check();
+  if (failure && !isProved) throw failure;
+  return isProved;
 }
 
 /** Learns the release a reference names, unless a walk already did. True when it was learned now. */
@@ -320,14 +330,11 @@ function declaresFile(state: HandlerState, codeReleaseId: string, filePath: stri
 export async function eligibleMediaKey(state: HandlerState, keys: readonly string[]): Promise<string | null> {
   if (state.limits) return eligibleMediaKeyWithinLimits(state, keys);
   const isAnyProved = (): boolean => firstProvedMedia(state, keys) !== null;
-  return (await isEligible(state, isAnyProved)) ? firstProvedMedia(state, keys) : null;
+  const isProved = await isEligible(state, isAnyProved, () => learnLookupMedia(state));
+  return isProved ? firstProvedMedia(state, keys) : null;
 }
 
-export function isLiveCodeEligible(
-  state: HandlerState,
-  codeReleaseId: string,
-  filePath: string,
-): Promise<boolean> {
+export function isLiveCodeEligible(state: HandlerState, codeReleaseId: string, filePath: string): Promise<boolean> {
   if (state.limits) return isLiveCodeEligibleWithinLimits(state, codeReleaseId, filePath);
   return isEligible(state, () => state.liveCode.has(codeReleaseId) && declaresFile(state, codeReleaseId, filePath));
 }

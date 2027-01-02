@@ -6,6 +6,7 @@ import {
   type LookupFile,
   lookupFileKey,
   lookupHistoryKey,
+  lookupMediaKeys,
   type LookupVersion,
   type LookupVersionId,
   lookupVersionKey,
@@ -13,9 +14,11 @@ import {
   parseLookupVersion,
 } from '@foliwake/release-formats/lookups';
 import { type Digest, digestBytes } from '@foliwake/versioned-repository/canonical';
+import type { SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 
 import { memoryOfRecord } from './bounded-map.js';
 import { Unavailable } from './errors.js';
+import type { HandlerState } from './handler-state.js';
 import type { IndexReadState } from './index-reads.js';
 import { readObject, sharedRead } from './release-reads.js';
 
@@ -86,6 +89,34 @@ export async function readLookupVersion(state: IndexReadState, id: LookupVersion
   };
   const digest: Digest = `sha256:${id.slice('cp_'.length)}`;
   return (await lookupObject(state, { key: lookupVersionKey(id), digest, parse })).version;
+}
+
+type PictureState = Pick<HandlerState, 'eligibleMedia' | 'unreadLookups'>;
+
+/** Keeps which lookup versions a committed release has. Nothing is read of them before a picture is asked for. */
+export function noteLookups({ unreadLookups }: PictureState, { lookups = {} }: SiteReleaseRecord): void {
+  for (const { version } of Object.values(lookups)) {
+    if (version !== undefined) unreadLookups.add(version);
+  }
+}
+
+/**
+ * Learns the pictures of the noted versions. One that cannot be read stays noted and hides no other; the first such
+ * failure is returned, for a picture that nothing else proves.
+ */
+export async function learnLookupMedia(state: IndexReadState & PictureState): Promise<Unavailable | null> {
+  let failure: Unavailable | null = null;
+  for (const version of [...state.unreadLookups]) {
+    try {
+      const { media } = await readLookupVersion(state, version);
+      for (const key of lookupMediaKeys(media)) state.eligibleMedia.add(key);
+      state.unreadLookups.delete(version);
+    } catch (error) {
+      if (!(error instanceof Unavailable)) throw error;
+      failure ??= error;
+    }
+  }
+  return failure;
 }
 
 export async function readLookupFile(
