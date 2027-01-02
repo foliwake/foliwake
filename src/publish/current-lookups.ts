@@ -36,7 +36,38 @@ export function noteLookup(intent: PublishIntent, text: string): void {
   intent.lookup_notes = [...(intent.lookup_notes ?? []), text];
 }
 
-export function currentLookups({ readRecord }: PublisherCore, steps: ReturnType<typeof lookupCode>) {
+/** What a release that exists already had: the reviewed migration preview, or the one a rollback returns to. */
+function releasedLookups({ readRecord }: Pick<PublisherCore, 'readRecord'>) {
+  /** A migration takes the versions that were reviewed; data published meanwhile must be the same. */
+  async function ofMigration(intent: PublishIntent, live: ReleaseLookups): Promise<Current> {
+    const { preview } = required(intent.migration, 'migration', intent);
+    const reviewed = await readRecord('site-release', siteReleaseKey(preview, PREVIEW_PREFIX));
+    if (!reviewed.lookups && !live.lookups) return {};
+    const base = await readRecord('site-release', siteReleaseKey(reviewed.live_site_release!));
+    for (const [name, { source }] of Object.entries(live.lookups ?? {})) {
+      const next = reviewed.lookups?.[name];
+      const isKnown = source === base.lookups?.[name]?.source || source === next?.source || next === undefined;
+      if (isKnown) continue;
+      const why = `Collection "${name}" was published since this migration was prepared`;
+      throw new PublishError(
+        'PUBLISH_SUPERSEDED',
+        `${why}, and the preview does not hold it. Prepare it again and review it. ${STILL}`,
+      );
+    }
+    return currentOf(reviewed.lookups);
+  }
+
+  async function ofEarlierRelease(intent: PublishIntent): Promise<Current> {
+    const release = required(intent.rollback_to, 'rollback_to', intent) as SiteReleaseId;
+    return currentOf((await readRecord('site-release', siteReleaseKey(release))).lookups);
+  }
+
+  return { ofMigration, ofEarlierRelease };
+}
+
+export function currentLookups(core: PublisherCore, steps: ReturnType<typeof lookupCode>) {
+  const { readRecord } = core;
+  const { ofMigration, ofEarlierRelease } = releasedLookups(core);
   const { lookupsOfCode, lookupOfSource } = steps;
 
   /** A content operation: what live has, with the versions the operation publishes. */
@@ -78,30 +109,6 @@ export function currentLookups({ readRecord }: PublisherCore, steps: ReturnType<
       noteLookup(intent, `${why}. The version that was live with that code is live again, if there was one.`);
     }
     return current;
-  }
-
-  /** A migration takes the versions that were reviewed; data published meanwhile must be the same. */
-  async function ofMigration(intent: PublishIntent, live: ReleaseLookups): Promise<Current> {
-    const { preview } = required(intent.migration, 'migration', intent);
-    const reviewed = await readRecord('site-release', siteReleaseKey(preview, PREVIEW_PREFIX));
-    if (!reviewed.lookups && !live.lookups) return {};
-    const base = await readRecord('site-release', siteReleaseKey(reviewed.live_site_release!));
-    for (const [name, { source }] of Object.entries(live.lookups ?? {})) {
-      const next = reviewed.lookups?.[name];
-      const isKnown = source === base.lookups?.[name]?.source || source === next?.source || next === undefined;
-      if (isKnown) continue;
-      const why = `Collection "${name}" was published since this migration was prepared`;
-      throw new PublishError(
-        'PUBLISH_SUPERSEDED',
-        `${why}, and the preview does not hold it. Prepare it again and review it. ${STILL}`,
-      );
-    }
-    return currentOf(reviewed.lookups);
-  }
-
-  async function ofEarlierRelease(intent: PublishIntent): Promise<Current> {
-    const release = required(intent.rollback_to, 'rollback_to', intent) as SiteReleaseId;
-    return currentOf((await readRecord('site-release', siteReleaseKey(release))).lookups);
   }
 
   function wantedLookups(intent: PublishIntent, live: ReleaseLookups, code: CodeRecord): Promise<Current> {
