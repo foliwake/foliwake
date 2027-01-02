@@ -897,7 +897,8 @@ A version is the projection of its `source` by the code of its release, so what 
 from the store when the code's rules can read it (§6.8 there). That holds for an operation that is tried again over other
 live code too. It records for each named collection the target, source, version and code of its choice and of what it
 started from. When another preview was saved meanwhile, the same choice there is no conflict, an untouched start is
-replaced, and anything else is `PUBLISH_CONFLICT`.
+replaced, and anything else is `PUBLISH_CONFLICT`. When live code no longer has the lookup of a named collection, the
+update is refused (`PUBLISH_BAD_REQUEST`), never saved without it.
 
 The files are written before the version object, and both before the release record. The checks for credentials and for
 marks of closed blocks are those of entities in pages (§5.3 there); they run before anything is written.
