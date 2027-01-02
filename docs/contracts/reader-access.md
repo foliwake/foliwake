@@ -60,6 +60,10 @@ backslashes and the emphasis that the source wrote, with the same rule, and ever
 site without `readers` that is so for a mark on an opening line only. The engine does it, in a sync, an author's view, a
 preview and a publication; a plugin has no rule of its own.
 
+**A collection** takes no mark either, on a site with `readers`: its documents are searched like such a page, and of a
+table the public texts ([structured-content.md](structured-content.md) §5.3, §5.7). The collection is then
+`ACCESS_UNSUPPORTED`, and so is each page that references it.
+
 ## 3. Two bodies
 
 Both versions are compiled from one reading of the file. The page cache may read the file once more, to know its digest.

@@ -19,6 +19,7 @@ import { liveStateSteps } from './live-state.js';
 import { commitMigrationOp, migrationReview, migrationTarget, prepareMigrationOp } from './migration-op.js';
 import { migrationPreviewBuild, migrationPreviewCommit, pendingStep, unpreviewStep } from './migration-preview.js';
 import { dataLimit } from './data-limit.js';
+import { documentRules } from './document-collections.js';
 import { storeBlobs } from '../files/pointed.js';
 import { pinPrepare } from './pin-prepare.js';
 import { previewChecks, previewCopies } from './preview-compose.js';
@@ -93,8 +94,8 @@ type Shared = ReturnType<typeof sharedSteps>;
 
 /** Code capture and the code operations: init, prepare, promote, its rebase, rollback. */
 export function codeOperations(core: PublisherCore, shared: Shared, settings: PublisherSettings) {
-  const { cwd, repository, sourcePlugins } = settings;
-  const rules = codeRules({ sourcePlugins, policyOf: shared.policyOf });
+  const { cwd, repository, sourcePlugins, collections } = settings;
+  const rules = { ...codeRules({ sourcePlugins, policyOf: shared.policyOf }), ...documentRules(core, collections) };
   const capture = codeCapture(core, { ...shared, ...rules, cwd, repository });
   const provenance = codeProvenance(core, shared);
   const steps = { ...shared, ...rules, ...capture, ...provenance };

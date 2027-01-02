@@ -11,7 +11,7 @@ import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
 import { workingTreePictures } from './code-pictures.js';
 import { loadPageEntities, type PageEntities, unresolvedEntities } from './page-entities.js';
-import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
+import { workingTreeCollectionFiles, workingTreeCollections } from './site-code.js';
 import { siteReading } from './reading.js';
 import { folderTables } from './table-source.js';
 
@@ -30,7 +30,7 @@ export async function workingTreeEntities(
 ): Promise<PageEntities | null> {
   if (site.collections !== true) return null;
   try {
-    const code = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
+    const code = await workingTreeCollections(site.codeRoot, await workingTreeCollectionFiles(site.codeRoot));
     const reading = siteReading(site);
     const pictures = code === null ? null : await workingTreePictures(site.codeRoot, code.collections.keys());
     const tables = contentFolder === null ? reading.tables(null) : folderTables(contentFolder);

@@ -28,12 +28,21 @@ export interface PresenceProblem {
  * a folder).
  */
 export async function exactEntry({ root, names }: EntryPlace, relative: string): Promise<EntryKind | null> {
+  const info = await exactStat({ root, names }, relative);
+  return info && entryKindOf(info);
+}
+
+export async function exactFolder(place: EntryPlace, relative: string): Promise<boolean> {
+  return (await exactStat(place, relative))?.isDirectory() === true;
+}
+
+async function exactStat({ root, names }: EntryPlace, relative: string): Promise<Stats | null> {
   let dir = root;
   const segments = relative.split('/');
   for (const [i, segment] of segments.entries()) {
     const info = await exactChild(names, dir, segment);
     if (info === null) return null;
-    if (i === segments.length - 1) return entryKindOf(info);
+    if (i === segments.length - 1) return info;
     if (info.isSymbolicLink() || !info.isDirectory()) return null;
     dir = path.join(dir, segment);
   }

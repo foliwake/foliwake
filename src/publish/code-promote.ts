@@ -7,6 +7,7 @@ import { type CodeArtifact, assertCompatible, assertTemplateRules, isCodeRelease
 import { codeArtifactWarnings } from './compilation-code.js';
 import type { codeProvenance, codeRules } from './code-capture.js';
 import type { PublishIntent } from './db.js';
+import type { documentRules } from './document-collections.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import { normalizeSourceRevision } from './git.js';
@@ -223,6 +224,7 @@ export type PromoteSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<ReturnType<typeof provenanceResolution>, 'resolveProvenance'> &
   Pick<ReturnType<typeof codeProvenance>, 'provenanceRepository'> &
   Pick<Order, 'setCodeBase' | 'orderPromotion'> &
+  Pick<ReturnType<typeof documentRules>, 'refuseReleasedDocuments' | 'refuseDroppedDocuments'> &
   Target;
 
 /** `code release`: a prepared code release made live with the current live content. */
@@ -260,7 +262,9 @@ export function promoteOp({ db, ts }: PublisherCore, steps: PromoteSteps) {
       if (sourceRepository) intent.source_repository = sourceRepository;
       db.saveIntent(intent, ts());
       const artifact = await liveCode.verify(intent.operation_id, codeRelease);
+      await steps.refuseReleasedDocuments(artifact);
       const live = await requireLive();
+      await steps.refuseDroppedDocuments(artifact, live.sr.code_release);
       refuseOtherLive(intent, expectLive, live);
       setCodeBase(intent, live);
       db.saveIntent(intent, ts());

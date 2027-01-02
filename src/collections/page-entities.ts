@@ -17,7 +17,9 @@ import {
   TabularError,
 } from '@foliwake/tabular-core';
 
+import { refuseMarkedTable } from './access-marks.js';
 import { scopeOfRow } from './entity-rows.js';
+import type { CodeCollections } from './site-code.js';
 import { CollectionProblem, type CollectionTables } from './table-source.js';
 
 /** A collection version a page can be built from, for the compiling code: its version and entities by scope and key. */
@@ -110,13 +112,16 @@ function checkSecrets(table: RawTable, model: Model, collection: Collection, lea
 
 async function pageCollection(
   tables: CollectionTables,
-  model: Model,
+  site: CodeCollections,
   collection: Collection,
   leaksSecret: LeaksSecret | null,
 ): Promise<PageCollection> {
+  const { readers } = site;
+  const model = site.models.get(collection.model)!;
   try {
-    const table = await tables.read(collection, model);
+    const table = await tables.read(collection, model, readers);
     checkSecrets(table, model, collection, leaksSecret);
+    refuseMarkedTable(table, model, collection, readers);
     const derived = derive(table, model, collection);
     const { version, mapping } = derived;
     const entities = entitiesOf(model, collection, version);
@@ -131,7 +136,7 @@ async function pageCollection(
  * site's credential values (null: none to check, a site without credentials); `pictures`: the code's pictures.
  */
 export async function loadPageEntities(
-  site: CollectionSite | null,
+  site: CodeCollections | null,
   tables: CollectionTables,
   defaultLanguage: string,
   leaksSecret: LeaksSecret | null = null,
@@ -140,8 +145,7 @@ export async function loadPageEntities(
   if (site === null || site.collections.size === 0) return null;
   const collections = new Map<string, PageCollection>();
   for (const collection of [...site.collections.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const model = site.models.get(collection.model)!;
-    collections.set(collection.name, await pageCollection(tables, model, collection, leaksSecret));
+    collections.set(collection.name, await pageCollection(tables, site, collection, leaksSecret));
   }
   return { collections, defaultLanguage, pictures };
 }

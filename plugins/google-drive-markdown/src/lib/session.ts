@@ -30,7 +30,10 @@ import type { SettleTiming } from './settle.js';
 import { CHILD_FIELDS } from './tree.js';
 
 /** What every step of a session shares (built once by createSession). */
+import { listCollectionDocuments, readCollectionDocument } from './read-collection-document.js';
+
 export type Session = {
+  collectionDocumentRoot?: ((path: string) => string | null) | undefined;
   sourceId: string;
   settings: DriveSettings;
   drive: ReturnType<typeof createDriveClient>;
@@ -126,6 +129,7 @@ function openSession(settings: DriveSettings, ctx: SessionContext, settle: Settl
     settle,
     sheetPaths: new Set((ctx.tables ?? []).map((table) => table.path)),
     tableFilePaths: new Set(ctx.tableFiles ?? []),
+    collectionDocumentRoot: ctx.collectionDocumentRoot,
   };
   return { session, tokens };
 }
@@ -179,6 +183,17 @@ export function createSession(settings: DriveSettings, ctx: SessionContext, sett
     async readMedia(request, op) {
       assertOpen();
       return readMedia(session, scanOf(request.scanId), request, op);
+    },
+
+    async listCollectionDocuments(scanId, root, op) {
+      assertOpen();
+      checkOperation(op);
+      return listCollectionDocuments(session, scanOf(scanId), root);
+    },
+
+    async readCollectionDocument(request, op) {
+      assertOpen();
+      return readCollectionDocument(session, scanOf(request.scanId), request, op);
     },
 
     async readTable(request, op) {

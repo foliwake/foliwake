@@ -14,6 +14,7 @@ import {
   parseRawTable,
   type RawTable,
   readTable,
+  tableDigest,
   TABLE_LIMITS,
   tableFormatOf,
   TabularError,
@@ -25,31 +26,37 @@ import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
 import { snapshotReadError } from '../sources/snapshot-records.js';
 import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
+import type { CodeReaders } from './access-marks.js';
+import { CollectionProblem } from './collection-problem.js';
 import { tableKey } from './requests.js';
 import { tableFile } from './table-read.js';
+import { readFolderDocuments } from './document-folder.js';
+import { checkFolderDocumentRoots, checkSnapshotDocumentRoots } from './document-roots.js';
+import type { DocumentReading } from './document-records.js';
+import { readSnapshotDocuments } from './document-snapshot.js';
 
-/** A refusal with its code; the message names files, rows and columns, never a value. */
-export class CollectionProblem extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { CollectionProblem };
 
 /** A table can be read directly or through a collection model. */
 type TableSource = Pick<Collection, 'from'>;
 
 export interface CollectionTables {
   raw(from: Collection['from'], columns: ColumnRequest[]): Promise<RawTable>;
-  read(collection: Collection, model: Model): Promise<RawTable>;
+  /** `readers`: of the code that reads it; its documents are searched for marks of closed blocks. */
+  read(collection: Collection, model: Model, readers: CodeReaders): Promise<RawTable>;
+  /** Refuses when the documents of a collection are not where it declares them, so nothing keeps them private. */
+  requireDocuments(collection: Collection): Promise<void>;
+  /** Whether a working folder holds them: without the collection they would be ordinary content there at once. */
+  hasOpenDocuments(collection: Collection): Promise<boolean>;
   /** Where a collection's table is read: a folder, or a source's selected snapshot. */
   from(collection: TableSource): 'folder' | 'snapshot';
 }
 
 /** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. A folder holds no Sheets. */
 export function checkTableFile(collection: TableSource): void {
+  if (collection.from.documents) {
+    throw new CollectionProblem('COLLECTION_TABLE_INVALID', 'a document collection needs its model to be read');
+  }
   if (tableFormatOf(collection.from.path) === null) {
     const why = `${collection.from.path} is not a .csv, .json or .jsonl file, and a folder holds no Google Sheets`;
     throw new CollectionProblem('COLLECTION_TABLE_INVALID', why);
@@ -87,6 +94,13 @@ function sourceOf(site: Site, collection: TableSource): SourceConfig {
 }
 
 type SnapshotId = `ss_${string}`;
+
+/** The documents of a collection that a snapshot keeps: its folder and the digest of each file. */
+async function snapshotDocuments(site: Site, source: SourceConfig, snapshot: SnapshotId, { from }: TableSource) {
+  const manifest = await readManifest(site, source.id, snapshot);
+  checkSnapshotDocumentRoots(source.id, manifest, [from.path]);
+  return { folder: snapshotDir(site, source.id, snapshot), files: manifest.collection_documents![from.path]! };
+}
 
 async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
   const manifest = await readManifest(site, source.id, snapshot);
@@ -127,6 +141,16 @@ async function safely<T>(collection: TableSource, read: () => Promise<T>): Promi
   }
 }
 
+/** Whether a folder holds the documents of a collection, where its code declares them. */
+const holdsDocuments = (folder: string, root: string): Promise<boolean> =>
+  checkFolderDocumentRoots(folder, [root]).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof SourceError) return false;
+      throw error;
+    },
+  );
+
 /**
  * The tables of a configured site, for one operation. With `pinned` (the snapshots the operation pinned its pages
  * with), a snapshot-mode source's table is read from exactly that snapshot, never from a later selection; without
@@ -148,6 +172,11 @@ export function siteTables(
     }
     return selections.get(source.id)!;
   };
+  const snapshotOf = async (source: SourceConfig): Promise<SnapshotId> => {
+    const snapshot = await selected(source);
+    if (snapshot !== null) return snapshot;
+    throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+  };
   const read = async (collection: TableSource, columns: () => ColumnRequest[], physical = false) => {
     const source = sourceOf(site, collection);
     if (isWorkingFolder(source)) {
@@ -156,16 +185,39 @@ export function siteTables(
       return folderTable(root, source.id, collection, columns(), physical, observe);
     }
     checkSnapshotTable(collection);
-    const snapshot = await selected(source);
-    if (snapshot === null) {
-      throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
-    }
-    return snapshotTable(site, source, snapshot, collection);
+    return snapshotTable(site, source, await snapshotOf(source), collection);
+  };
+  const readDocuments = async (reading: DocumentReading) => {
+    const { collection } = reading;
+    const source = sourceOf(site, collection);
+    if (isWorkingFolder(source)) return readFolderDocuments(await openWorkingFolder(source), reading);
+    const { folder, files } = await snapshotDocuments(site, source, await snapshotOf(source), collection);
+    return readSnapshotDocuments(folder, files, reading);
+  };
+  const hasOpenDocuments = async ({ from }: Collection): Promise<boolean> => {
+    const source = site.sources.find(({ id }) => id === from.source);
+    if (!source?.enabled || !isWorkingFolder(source)) return false;
+    return holdsDocuments(await openWorkingFolder(source), from.path);
+  };
+  const requireDocuments = async (collection: Collection) => {
+    const source = sourceOf(site, collection);
+    if (!source.enabled) return; // no page comes from it either
+    if (isWorkingFolder(source)) {
+      await checkFolderDocumentRoots(await openWorkingFolder(source), [collection.from.path]);
+    } else await snapshotDocuments(site, source, await snapshotOf(source), collection);
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
     raw: (from, columns) => safely({ from }, () => read({ from }, () => columns, true)),
-    read: (collection, model) => safely(collection, () => read(collection, () => columnRequests(model, collection))),
+    read: (collection, model, readers) =>
+      safely(collection, async () => {
+        if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
+        const table = await readDocuments({ collection, model, readers });
+        observe?.(tableDigest(table));
+        return table;
+      }),
+    requireDocuments: (collection) => safely(collection, () => requireDocuments(collection)),
+    hasOpenDocuments: (collection) => safely(collection, () => hasOpenDocuments(collection)),
   };
 }
 
@@ -174,18 +226,29 @@ export function siteTables(
  * nothing from it); a combined one holds each source under `<source>/`.
  */
 export function folderTables(root: string, sourceRoots: readonly string[] | null = null): CollectionTables {
-  const raw = async (from: Collection['from'], columns: ColumnRequest[], physical = true) => {
-    checkTableFile({ from });
-    const { source } = from;
+  const folderOf = (source: string): string => {
     if (sourceRoots !== null && !sourceRoots.includes(source)) {
       throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
     }
-    const folder = sourceRoots === null ? root : path.join(root, source);
-    return safely({ from }, () => folderTable(folder, source, { from }, columns, physical));
+    return sourceRoots === null ? root : path.join(root, source);
+  };
+  const raw = async (from: Collection['from'], columns: ColumnRequest[], physical = true) => {
+    checkTableFile({ from });
+    return safely({ from }, () => folderTable(folderOf(from.source), from.source, { from }, columns, physical));
   };
   return {
     from: () => 'folder',
     raw,
-    read: (collection, model) => raw(collection.from, columnRequests(model, collection), false),
+    read: (collection, model, readers) =>
+      collection.from.documents
+        ? safely(collection, () =>
+            readFolderDocuments(folderOf(collection.from.source), { collection, model, readers }),
+          )
+        : raw(collection.from, columnRequests(model, collection), false),
+    requireDocuments: (collection) =>
+      safely(collection, async () =>
+        checkFolderDocumentRoots(folderOf(collection.from.source), [collection.from.path]),
+      ),
+    hasOpenDocuments: async ({ from }) => holdsDocuments(folderOf(from.source), from.path),
   };
 }

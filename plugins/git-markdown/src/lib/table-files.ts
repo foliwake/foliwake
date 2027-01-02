@@ -44,14 +44,16 @@ export async function readTableFile(
   request: ReadTableFileRequest,
   op: OperationContext,
   named: NamedTables,
+  collection = false,
 ): Promise<TableFileResult> {
   const fail = failureOf(tools, request);
   const file = tools.repoPath(request.path);
   if (!named.all.includes(request.path) || !safeRelativePath(request.path) || isHidden(request.path)) {
-    return fail('SOURCE_INVALID_OUTPUT', `${file} is not a table file of this site's collections`);
+    return fail('SOURCE_INVALID_OUTPUT', `${file} is not a file of this site's collections`);
   }
   const scan = tools.scanOf(request.scanId);
-  const entry = scan.index.byPath.get(request.path);
+  const files = collection ? scan.index.collectionDocuments : scan.index.byPath;
+  const entry = files.get(request.path);
   if (!entry || entry.type === 'tree')
     return fail('SOURCE_ITEM_MISSING', `${file} is not in the repository`, 'missing');
   if (entry.type !== 'blob' || entry.mode === MODE_LINK) {

@@ -1,10 +1,11 @@
 // `foliwake collection check` and `show` (docs/contracts/structured-content.md §5.5): the models and collections of
 // the working tree, each derived from its table as a sync would keep it. A working folder's table is read from the
 // folder; any other source's from its selected snapshot. Nothing is written, nothing upstream is read.
-import { type Collection, type CollectionSite, type Derived, derive, TabularError } from '@foliwake/tabular-core';
+import { type Collection, type Derived, derive, TabularError } from '@foliwake/tabular-core';
 
 import type { Site } from '../sites/config.js';
-import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
+import { refuseMarkedTable } from './access-marks.js';
+import { type CodeCollections, workingTreeCollectionFiles, workingTreeCollections } from './site-code.js';
 import { CollectionProblem, siteTables } from './table-source.js';
 
 export { CollectionProblem };
@@ -24,7 +25,7 @@ export interface CollectionInspection {
   /** The site setting `collections` is on: syncs read the tables. */
   enabled: boolean;
   /** The code's models and collections, or null when it has none or they are refused. */
-  site: CollectionSite | null;
+  site: CodeCollections | null;
   /** Why the files are refused (the code release would be refused too); null when they are not. */
   codeProblem: { code: string; message: string } | null;
   collections: CollectionReport[];
@@ -41,7 +42,7 @@ function problemOf(error: unknown): { code: string; message: string } {
 
 async function inspectOne(
   tables: ReturnType<typeof siteTables>,
-  code: CollectionSite,
+  code: CodeCollections,
   collection: Collection,
 ): Promise<CollectionReport> {
   const report: CollectionReport = {
@@ -56,7 +57,9 @@ async function inspectOne(
   try {
     const model = code.models.get(collection.model)!;
     report.from = tables.from(collection);
-    report.derived = derive(await tables.read(collection, model), model, collection);
+    const table = await tables.read(collection, model, code.readers);
+    refuseMarkedTable(table, model, collection, code.readers);
+    report.derived = derive(table, model, collection);
   } catch (error) {
     report.problem = problemOf(error);
   }
@@ -72,7 +75,7 @@ export async function inspectCollections(site: Site, only: string | null = null)
     collections: [],
   };
   try {
-    inspection.site = collectionSiteOf(await workingTreeCollectionFiles(site.codeRoot));
+    inspection.site = await workingTreeCollections(site.codeRoot, await workingTreeCollectionFiles(site.codeRoot));
   } catch (error) {
     inspection.codeProblem = problemOf(error);
     return inspection;

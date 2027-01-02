@@ -18,8 +18,10 @@
 // - a document path other than the snapshot's → `changed` (moved or renamed);
 // - not in the snapshot → `new`; in the snapshot but no longer listed → `removed`.
 // A snapshot made from another upstream, configuration or plugin version proves nothing about an item: each one it
-// holds is `unknown`, as a sync reads them all. A pinned source's collection tables are entries of their own.
+// holds is `unknown`, as a sync reads them all. The documents of collections and a pinned source's collection tables
+// are entries of their own.
 // The editor's name (`modifiedBy`) and the time (`modifiedAt`) are passed through for display only.
+import { documentChanges, type KeptDocuments } from '../collections/pending-documents.js';
 import { type ListedTables, tableChanges } from '../collections/pending-tables.js';
 import { collectionSyncOptions } from '../collections/sync-options.js';
 import type { CredentialedSite, Site } from '../sites/config-types.js';
@@ -48,7 +50,7 @@ export interface PendingChange {
   modifiedAt: string | null;
   /** Display only (never stored, never logged): the editor's display name, ≤ 80 characters. */
   modifiedBy: { name: string } | null;
-  /** The entry is a table that collections read, not a page (absent: a page). */
+  /** The entry is a table or a document that collections read, not a page (absent: a page). */
   table?: true;
 }
 
@@ -148,7 +150,7 @@ export interface SourcePending {
 
 const NONE: PendingCounts = Object.freeze({ changed: 0, new: 0, removed: 0, unknown: 0 });
 
-type SnapshotBase = PendingBase & { manifest: SnapshotManifest };
+type SnapshotBase = PendingBase & { manifest: SnapshotManifest; documents: KeptDocuments };
 
 /** The selected snapshot of a source as a pending base (null: nothing selected yet, every listed item is new). */
 export async function pendingBase(site: Pick<SourceSite, 'stateDir'>, sourceId: string): Promise<SnapshotBase | null> {
@@ -157,7 +159,9 @@ export async function pendingBase(site: Pick<SourceSite, 'stateDir'>, sourceId: 
   const manifest = await readManifest(site, sourceId, selection.snapshot);
   const { record } = await readAcquisitionRecord(snapshotDir(site, sourceId, selection.snapshot), manifest, selection.snapshot);
   const { items, consistency } = manifest;
-  return { items, consistency, fingerprints: record?.fingerprints?.items ?? null, edits: record?.edits, manifest };
+  const documents = { files: manifest.collection_documents ?? {}, fingerprints: record?.documents ?? {} };
+  const fingerprints = record?.fingerprints?.items ?? null;
+  return { items, consistency, fingerprints, edits: record?.edits, manifest, documents };
 }
 
 /** Whether a sync of the source runs now in any process (read-only; false when the database does not exist). */
@@ -188,20 +192,29 @@ function siteOptions(site: PendingSite): Pick<PendingOptions, 'dataExtensions' |
   return { ...dataSyncOptions(site.data), ...(collections ? { collections } : {}) };
 }
 
+type Inputs = Pick<Extract<ListedSource, { ok: true }>, 'tables' | 'documents'>;
+
 const OTHER_BASE =
   'the source or its settings are not the ones the selected snapshot was made with; ' +
   'the next fetch reads everything again';
 
-/** The waiting tables of a source as entries. */
-function tableEntries(tables: ListedTables | null, base: SnapshotBase | null, other: boolean): PendingChange[] {
-  if (tables === null) return [];
-  const compared = other ? { now: new Map(), complete: false } : tables;
-  const unnamed = { pageId: null, modifiedAt: null, modifiedBy: null, table: true as const };
-  return tableChanges(compared, base?.manifest.tables ?? {}).map((change) => ({
-    nativeId: `table:${change.path}`,
-    ...change,
-    ...unnamed,
-  }));
+const NO_DOCUMENTS: KeptDocuments = { files: {}, fingerprints: {} };
+const NOT_A_PAGE = { pageId: null, modifiedAt: null, modifiedBy: null, table: true as const };
+
+/** The waiting tables and documents of collections as entries. */
+function inputEntries(listed: Inputs, base: SnapshotBase | null, other: boolean): PendingChange[] {
+  const { tables, documents = new Map() } = listed;
+  const compared = tables !== null && other ? { now: new Map(), complete: false } : tables;
+  const now = other ? new Map([...documents.keys()].map((root) => [root, null])) : documents;
+  const changed = compared === null ? [] : tableChanges(compared, base?.manifest.tables ?? {});
+  return [
+    ...changed.map((change) => ({ nativeId: `table:${change.path}`, ...change, ...NOT_A_PAGE })),
+    ...documentChanges(now, base?.documents ?? NO_DOCUMENTS).map((change) => ({
+      nativeId: `document:${change.path}`,
+      ...change,
+      ...NOT_A_PAGE,
+    })),
+  ];
 }
 
 /** Whether the snapshot was made from another upstream, configuration or plugin version than the source has now. */
@@ -244,7 +257,7 @@ export async function sourcePending(
   }
   const other = base !== null && madeOtherwise(base, listed.binding, source, options.registry);
   const pages = pendingChanges(listed.items, base && { ...base, other });
-  const changes = [...pages.changes, ...tableEntries(listed.tables, base, other)].sort(latestFirst);
+  const changes = [...pages.changes, ...inputEntries(listed, base, other)].sort(latestFirst);
   const [code, reason] = other ? ['SCOPED_BASELINE_INCOMPATIBLE', OTHER_BASE] : [null, null];
   return answer('ok', code, reason, { counts: countsOf(changes), changes });
 }

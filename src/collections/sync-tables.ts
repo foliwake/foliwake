@@ -203,7 +203,7 @@ export async function keepBaseTables(baseline: Baseline, tmp: string, budget: Sn
 export interface FinalSnapshot {
   tmp: string;
   files: Readonly<Record<string, unknown>>;
-  tables: TablesOutcome;
+  tables: TablesOutcome | null;
   max: number;
 }
 
@@ -219,14 +219,15 @@ async function sizeOf(file: string): Promise<number> {
 export async function checkFinalSnapshot(job: JobContext, final: FinalSnapshot): Promise<void> {
   const files = job.tables?.requests.filter((request) => request.format !== 'sheet') ?? [];
   const reserved = new Set(files.map((request) => request.path));
-  const input = Object.keys(final.files).find((file) => reserved.has(file));
+  const input = Object.keys(final.files).find((file) => reserved.has(file) || job.documents?.rootOf(file));
   if (input !== undefined) {
-    const why = `${job.redact(input)} is the private table of a collection; it cannot be a page's media`;
+    const why = `${job.redact(input)} is a private collection input; it cannot be a page's media`;
     throw new JobFailure('CONTENT_DATA_IS_COLLECTION_INPUT', why, 'rejected');
   }
   let bytes = 0;
   for (const file of Object.keys(final.files)) bytes += await sizeOf(path.join(final.tmp, 'files', ...file.split('/')));
-  for (const digest of new Set(Object.values(final.tables.tables))) bytes += await sizeOf(tableFile(final.tmp, digest));
+  for (const digest of new Set(Object.values(final.tables?.tables ?? {})))
+    bytes += await sizeOf(tableFile(final.tmp, digest));
   if (bytes > final.max) {
     throw new JobFailure('SOURCE_LIMIT_EXCEEDED', `the snapshot with its tables has ${bytes} bytes, over ${final.max}`);
   }

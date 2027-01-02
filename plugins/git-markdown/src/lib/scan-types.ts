@@ -25,6 +25,7 @@ export type Index = {
   pin: RepositoryPin;
   /** Every entry, byte-exact path → entry. */
   byPath: Map<string, RepositoryEntry>;
+  collectionDocuments: Map<string, RepositoryEntry>;
   /** Folder-relative gitlink paths. */
   submodules: string[];
   /**

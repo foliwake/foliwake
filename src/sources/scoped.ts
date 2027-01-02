@@ -136,6 +136,8 @@ export interface AcquisitionRecord {
   confirmed_by?: Record<string, number>;
   /** Incremental sync: the content fingerprints this snapshot was acquired with (absent: none recorded, the next sync reads every item). */
   fingerprints?: AcquisitionFingerprints;
+  /** Root → path below it → the fingerprint a collection's document was listed with (structured-content.md §5.7). */
+  documents?: Record<string, Record<string, string>>;
   /** Native ID → the `editFingerprint` listed when the item was read: for the pending check, never for a sync. */
   edits?: Record<string, string>;
 }
@@ -162,7 +164,7 @@ export function acquisitionRecordText(record: AcquisitionRecord): string {
   const fp = record.fingerprints;
   const fingerprints = fp ? { authoring_default: fp.authoring_default, items: sortedMap(fp.items)!, media: sortedMap(fp.media)! } : undefined;
   const edits = record.edits ? { edits: sortedMap(record.edits)! } : {};
-  return canonicalJson({ schema: ACQUISITION_SCHEMA, snapshot: record.snapshot, access: record.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits });
+  return canonicalJson({ schema: ACQUISITION_SCHEMA, snapshot: record.snapshot, access: record.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits, ...documentsIn(record) });
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -179,6 +181,9 @@ function isDiagnostic(value: unknown): value is SourceDiagnostic {
  * item has an entry, every recorded file is in the manifest, every image a
  * document references is recorded. null: missing or not usable.
  */
+/** The member `documents`, only when the source has documents of collections. */
+const documentsIn = ({ documents }: Pick<AcquisitionRecord, 'documents'>) => (documents ? { documents } : {});
+
 export async function readAcquisitionRecord(snapshotDir: string, manifest: Pick<SnapshotManifest, 'items' | 'files'>, snapshot: SnapshotId): Promise<{ record: AcquisitionRecord | null; problem: string | null }> {
   let parsed: unknown;
   try {
@@ -212,7 +217,11 @@ export async function readAcquisitionRecord(snapshotDir: string, manifest: Pick<
     return { record: null, problem: 'the acquisition record has malformed edits' };
   }
   const edits = parsed.edits === undefined ? {} : { edits: parsed.edits };
-  return { record: { schema: ACQUISITION_SCHEMA, snapshot, access: parsed.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits }, problem: null };
+  if (parsed.documents !== undefined && !(isRecord(parsed.documents) && Object.values(parsed.documents).every(strings))) {
+    return { record: null, problem: 'the acquisition record has malformed documents' };
+  }
+  const documents = documentsIn(parsed as Pick<AcquisitionRecord, 'documents'>);
+  return { record: { schema: ACQUISITION_SCHEMA, snapshot, access: parsed.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits, ...documents }, problem: null };
 }
 
 /** Every local image a document references must be among the item's recorded media (null: consistent). */

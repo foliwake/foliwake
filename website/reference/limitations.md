@@ -320,7 +320,21 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - Tables are read, never written. They are CSV, JSON (an array of objects) and JSONL files of Git, folder and Drive
   sources, and Google Sheets. The `google-docs` connector reads Sheets only.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
-  in the columns that are read: delete the empty ones.
+  in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:
+  some 5,000 entities with three texts of 300 Latin letters. Other scripts take two or three times as much.
+- [Documents of a collection](/guide/structured-content#document-collections) come from Markdown folders, Git and Google
+  Drive. A project folder that `foliwake preview` sends to a server cannot hold them: its sync is refused
+  (`COLLECTION_DOCUMENTS_UNSUPPORTED`). Connect the repository instead.
+- A source has at most 20,000 such documents, apart from its pages. A sync of single pages of such a source looks
+  through the whole source and reads every page.
+- A text in such a document cannot have a line that is nothing but the title of one of its sections, not in code either.
+- New code cannot read documents from a folder that holds live pages, their pictures or a table of live code: the sync
+  keeps those and warns. Put the documents into a folder of their own.
+- **A collection cannot close a text for some readers**: a public field is public for everybody. On a site with
+  `readers`, a mark (`{access=…}`) in a document, or in a public field of a table, refuses the collection
+  (`ACCESS_UNSUPPORTED`). A table or an index that a page offers as a file is not searched: it is sent as it is.
+- `foliwake dev` leaves out the documents of a folder that you declare while it runs, but says only at its next start
+  that a folder is missing.
 - A table of a project folder counts against the 500 KB that one `foliwake preview` may send.
 - A Google Docs connection made with an OAuth token from before Sheets needs [a new
   consent](/guide/structured-content#google-sheets-consent).

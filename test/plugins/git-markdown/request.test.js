@@ -135,6 +135,7 @@ test('the connector source has no transport of its own: no process, socket, HTTP
     'art-scope',
     'art-tree-listing',
     'art-tree',
+    'collection-documents',
     'data-files',
     'data-media',
     'descriptor',

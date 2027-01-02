@@ -10,7 +10,14 @@ import { readManifest, type SnapshotId, type SnapshotManifest, type SourceSite }
 
 /** A manifest without what a table-only sync may change. */
 function pageInputs(manifest: SnapshotManifest): unknown {
-  const { tables: _tables, revision: _revision, created_at: _created, items, ...rest } = manifest;
+  const {
+    tables: _tables,
+    collection_documents: _documents,
+    revision: _revision,
+    created_at: _created,
+    items,
+    ...rest
+  } = manifest;
   const pages = items.map(({ revision: _itemRevision, observed: _observed, ...item }) => item);
   return { ...rest, items: pages };
 }

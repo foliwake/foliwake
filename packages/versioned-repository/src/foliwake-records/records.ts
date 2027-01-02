@@ -79,6 +79,8 @@ export interface CodeReleaseRecord {
   shell: string;
   component_assets: string;
   site_settings?: unknown;
+  /** Its collections read private documents (structured-content.md §5.7); absent: none does. */
+  collection_documents?: true;
   files: Record<string, Digest>;
 }
 

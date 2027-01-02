@@ -87,11 +87,29 @@ export type TableResult =
       retryAfterMs: number | null;
     };
 
+/** One document of a collection root as the scan lists it. */
+export interface CollectionDocumentItem {
+  /** Source-relative, below the root. */
+  path: string;
+  /**
+   * Covers everything `readCollectionDocument` reads for it: while it is equal to the one listed for the selected
+   * snapshot, the engine keeps those bytes and does not read the document. Null: read at every sync.
+   */
+  fingerprint: string | null;
+}
+
 /**
  * The optional table methods. A session without `readTableFile` reads no table files, and one without `readTable`
  * no Sheets: a collection of the live code that names one fails the sync.
  */
 export interface TableReading {
+  /**
+   * Every file below `root`, a root that `SessionContext.collectionDocumentRoot` gave, in this scan of the whole
+   * source. Throws a coded error when the root is not a folder spelled exactly so.
+   */
+  listCollectionDocuments?(scanId: string, root: string, op: OperationContext): Promise<CollectionDocumentItem[]>;
+  /** Reads a listed document: UTF-8 Markdown with a revision. Several are read at once (`concurrentReads`). */
+  readCollectionDocument?(request: ReadTableFileRequest, op: OperationContext): Promise<TableFileResult>;
   readTableFile?(request: ReadTableFileRequest, op: OperationContext): Promise<TableFileResult>;
   readTable?(request: ReadTableRequest, op: OperationContext): Promise<TableResult>;
 }

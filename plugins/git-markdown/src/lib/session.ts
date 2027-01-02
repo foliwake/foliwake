@@ -23,6 +23,7 @@ import { codedError, isRepositoryFailure } from './failures.js';
 import { indexFolder } from './folder-index.js';
 import { MAX_PATH } from './paths.js';
 import { readMedia } from './read-media.js';
+import { listedDocuments } from './collection-documents.js';
 import { readTableFile } from './table-files.js';
 import { readPage } from './read-page.js';
 import type { Index, PageItem, Scan } from './scan-types.js';
@@ -213,6 +214,19 @@ export function createSession(
     async readMedia(request, op) {
       assertOpen();
       return readMedia(tools, request, op);
+    },
+    async listCollectionDocuments(scanId, root, op) {
+      assertOpen();
+      const pre = tools.precheck(op);
+      if (pre) throw codedError(pre.code, pre.message, { retryable: pre.retryable });
+      if (tools.collectionDocumentRoot(root) !== root)
+        throw codedError('SOURCE_INVALID_OUTPUT', 'unknown collection root');
+      return listedDocuments(tools, tools.scanOf(scanId).index.collectionDocuments, root);
+    },
+    async readCollectionDocument(request, op) {
+      assertOpen();
+      const all = tools.collectionDocumentRoot(request.path) ? [request.path] : [];
+      return readTableFile(tools, request, op, { all, waiting: [] }, true);
     },
     async readTableFile(request, op) {
       assertOpen();

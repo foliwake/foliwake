@@ -3,6 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { checkFolderDocumentRoots, documentRootOf } from '../collections/document-roots.js';
 import type { KnownFiles } from '../content/known-files.js';
 import type { Digest } from '../shared/canonical.js';
 import { mountFolder } from '../shared/mounts.js';
@@ -60,9 +61,15 @@ export class PinnedPages {
     return markdown;
   }
 
-  /** Copies a working folder to `target` and reads its pages. */
-  async addFolder(source: SourceConfig, target: string): Promise<void> {
-    const markdown = this.addTree(target, await copyWorkingFolder(source, target));
+  /** Copies a working folder to `target` and reads its pages; `reserved`: the roots of collections' documents. */
+  async addFolder(source: SourceConfig, target: string, reserved: readonly string[] = []): Promise<void> {
+    const copied = await copyWorkingFolder(source, target);
+    await checkFolderDocumentRoots(target, reserved);
+    const isDocument = documentRootOf(reserved);
+    const markdown = this.addTree(
+      target,
+      copied.filter((file) => isDocument(file) === null),
+    );
     const own = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
     const pages = markdown.filter((file) => own?.(file)?.kind !== 'ignore'); // an ignored file has no identity
     this.folders.push({ source, files: await readPages(target, pages) });

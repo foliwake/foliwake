@@ -17,6 +17,7 @@ import {
   textAt,
 } from './json-reader.js';
 import { collectionNameProblem, FIELD_NAME, FIELD_NAME_RULE, NAME, NAME_RULE, SOURCE_ID } from './names.js';
+import { type DocumentMapping, documentMappingAt } from './document-config.js';
 import { type Output, outputsAt } from './outputs.js';
 
 export const COLLECTION_SCHEMA = 'foliwake-collection/1';
@@ -31,6 +32,8 @@ export interface CollectionSource {
   path: string;
   /** Sheets only: the tab; null is the first tab. */
   tab: string | null;
+  /** A folder of collection documents with one `<language>.md` in each record folder. */
+  documents?: DocumentMapping;
 }
 
 /** P2: which rows are public. */
@@ -69,15 +72,22 @@ function sourcePathAt(value: Json | undefined, path: string): string {
 }
 
 function fromAt(value: Json | undefined, path: string): CollectionSource {
-  const object = objectAt(value, path, ['path'], ['source', 'tab']);
+  const object = objectAt(value, path, ['path'], ['source', 'tab', 'documents']);
   const source = has(object, 'source')
     ? matchAt(object.source, member(path, 'source'), SOURCE_ID, 'the id of a content source of this site')
     : PRIMARY_SOURCE;
-  return {
+  const from: CollectionSource = {
     source,
     path: sourcePathAt(object.path, member(path, 'path')),
     tab: has(object, 'tab') ? textAt(object.tab, member(path, 'tab'), 100) : null,
   };
+  if (has(object, 'documents')) {
+    if (has(object, 'tab')) throw invalid(member(path, 'tab'), 'cannot be used with a document folder');
+    if (from.path.split('/').some((segment) => segment.startsWith('.')))
+      throw invalid(member(path, 'path'), 'a document folder cannot contain hidden path segments');
+    from.documents = documentMappingAt(object.documents, member(path, 'documents'));
+  }
+  return from;
 }
 
 /** A column name, or a JSON pointer (it starts with "/") of at most 8 segments for JSON sources. */

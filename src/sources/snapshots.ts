@@ -17,7 +17,7 @@
 // touches preview/live refs, buckets or branch selections.
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-
+import { reservePlacedDocumentPages } from '../collections/document-roots.js';
 import { createPin } from '../shared/pins.js';
 import { type SourceConfig, SourceError } from './config.js';
 import {
@@ -94,7 +94,7 @@ export async function resolveContentRoot(site: SourceSite, options: ContentRootO
   refuseBoundProblems(before, sources);
   const stale = await staleSources(site);
   if (sources.length === 1) {
-    const opened = { registry, persistIdentity, reader, now, before, stale, readInPlace };
+    const opened = { registry, persistIdentity, reader, now, before, stale, readInPlace, documentRoots: options.documentRoots };
     const single = await singleSourceRoot(site, sources[0], opened);
     if (single) return single;
   }
@@ -113,11 +113,11 @@ export async function resolveContentRoot(site: SourceSite, options: ContentRootO
     // Pins the folders and snapshots, decides identities and checks everything; returns the new bindings.
     const build = async (state: IdentityState, verified: boolean) => {
       const pinned = new PinnedPages();
-      const placed = await placeSources(site, { root, pinned, readInPlace });
+      const placed = await placeSources(site, { root, pinned, readInPlace, documentRoots: options.documentRoots });
       ({ included, notReread } = placed);
       const rows = await bindPinnedPages(site, pinned, { state, verified, persistIdentity, now });
       // Ownership, isolation and published paths over the combined pages (front matter and image references, lexically).
-      mapper = pageMapperOf(placed.mapped);
+      mapper = reservePlacedDocumentPages(pageMapperOf(placed.mapped), options.documentRoots, included);
       const scanned = { included, files: pinned.markdown, digests: pinned.digests };
       const paths = await scanCombinedPages(site, dir, mapper, scanned);
       known = readInPlace ? pinned.knownBelow(root) : null;

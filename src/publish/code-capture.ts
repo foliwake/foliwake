@@ -20,6 +20,7 @@ import {
 } from './code.js';
 import { refusePolicyChange } from './compilation-policy.js';
 import type { PublishIntent } from './db.js';
+import type { documentRules } from './document-collections.js';
 import { PublishError } from './errors.js';
 import { messageOf } from './facts.js';
 import { type GitRevision, captureRevision } from './git.js';
@@ -90,11 +91,15 @@ export function codeRules({ sourcePlugins, policyOf }: CodeRuleSteps) {
 }
 
 export type CaptureSteps = Pick<PublisherSteps, 'progress' | 'hook'> &
-  Pick<CodeRules, 'refuseDefaultForSources'> & { cwd: string; repository: PublisherOptions['repository'] | null };
+  Pick<CodeRules, 'refuseDefaultForSources'> &
+  Pick<ReturnType<typeof documentRules>, 'refuseCapturedDocuments'> & {
+    cwd: string;
+    repository: PublisherOptions['repository'] | null;
+  };
 
 /** A code release captured from a pinned clean revision, with the repository binding it records. */
 export function codeCapture({ db, ts }: PublisherCore, steps: CaptureSteps) {
-  const { cwd, repository, progress, hook, refuseDefaultForSources } = steps;
+  const { cwd, repository, progress, hook, refuseDefaultForSources, refuseCapturedDocuments } = steps;
 
   // Pins `rev`, refuses dirty inputs, reads the inputs from that commit and
   // validates the release (contract §3.2 + shared descriptor rules). Nothing
@@ -115,6 +120,7 @@ export function codeCapture({ db, ts }: PublisherCore, steps: CaptureSteps) {
       );
     }
     refuseDefaultForSources(code.settings.authoring);
+    refuseCapturedDocuments(code.files);
     const cdId = codeReleaseId(code.record);
     intent.code_release = cdId;
     db.saveIntent(intent, ts());

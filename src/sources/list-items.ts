@@ -8,6 +8,7 @@
 import { mkdir } from 'node:fs/promises';
 
 import { type ListedTables, listTables, planTables } from '../collections/pending-tables.js';
+import { type ListedDocuments, listWaitingDocuments } from '../collections/pending-documents.js';
 import { tablePlanOf } from './acquire.js';
 
 import { type CheckOptions, withCheckJob } from './check-job.js';
@@ -21,11 +22,17 @@ import type { SourceSite } from './snapshots.js';
 import { validateItemBatch, validateScanHandle } from './validate.js';
 
 /**
- * What `listSourceItems` answers: the complete discovery (mapping-ignored items dropped) and, of a source pinned to a
- * revision, the tables collections read from it (null: not compared); or why there is none.
+ * What `listSourceItems` answers: the complete discovery (mapping-ignored items dropped), the documents collections
+ * read from the source and, of a source pinned to a revision, their tables (null: not compared); or why there is none.
  */
+interface Listed extends Pick<ScanHandle, 'binding' | 'consistency'> {
+  ok: true;
+  items: ItemDescriptor[];
+  tables: ListedTables | null;
+  documents?: ListedDocuments;
+}
 export type ListedSource =
-  | (Pick<ScanHandle, 'binding' | 'consistency'> & { ok: true; items: ItemDescriptor[]; tables: ListedTables | null })
+  | Listed
   | { ok: false; code: string; message: string; retryAfterMs: number | null };
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -68,7 +75,8 @@ export async function listSourceItems(site: SourceSite, sourceId: string, option
       const { binding, consistency, scanId } = scan;
       const pinned = consistency === 'immutable-revision';
       const tables = pinned ? await listTables(check.job, active, scanId, planned) : null;
-      return { ok: true, binding, consistency, items: listed.items, tables };
+      const documents = await listWaitingDocuments(check.job, active, scanId);
+      return { ok: true, binding, consistency, items: listed.items, tables, documents };
     } catch (error) {
       const failure = check.failure(error);
       return failed(failure.code, redact(failure.message), failure.retryAfterMs ?? check.retryAfterMs());

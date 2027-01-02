@@ -1,7 +1,7 @@
 # Structured content
 
-Some facts appear on many pages: a list of events, the names of places, the signs of a road code. Write them once,
-in a table, and let pages refer to them. Foliwake calls one row of such a table an **entity**.
+Some facts appear on many pages. Write them once in a table or a folder of documents, and let pages refer to them.
+Foliwake calls one structured record an **entity**.
 
 This page uses one example throughout: the history of how the map of Australia was divided into colonies. Its table
 of events has one row per event, with a key, a year and a title.
@@ -20,7 +20,7 @@ Foliwake content has four things. [Architecture and concepts](/guide/concepts#pa
 Three words go with entities:
 
 - A **model** says which fields an entity has, and their types. The developer writes it.
-- A **collection** is a named set of entities of one model, read from one table.
+- A **collection** is a named set of entities of one model, read from one input.
 - A **reference** like `events:queensland-1859` points at one entity from the text of a page.
 
 ## Turn it on {#turn-it-on}
@@ -73,7 +73,8 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
 }
 ```
 
-- `from` names the source and the table file in it, or a [Google Sheet and its tab](#google-sheets).
+- `from` names the source and a [table file](#table) in it, a [Google Sheet and its tab](#google-sheets), or a
+  [folder of documents](#document-collections).
 - `rows` says which rows are public: all of them, as here, or only those where a field has a value:
   `"rows": { "when": { "field": "ready", "equals": true } }`. A row whose `ready` is `false` (or another value) is
   left out and not checked. A row that has values but no value in `ready` fails the sync, in CSV, JSON and Sheets
@@ -83,6 +84,86 @@ A collection is a JSON file in the site's code, `collections/<name>.json`. Its n
   `"fields": { "title": "Title (en)" }`.
 
 `models/` and `collections/` hold only these files. Both folders travel with each code release and are never served.
+
+## Documents instead of a table {#document-collections}
+
+Long texts are hard to write in a table. A collection can read a folder of Markdown documents instead: a folder for
+each entity, and in it one document for each language. Everything else stays: the model, the rules about public rows,
+and the references on pages.
+
+The example has a model of places with the key `id`, a localized text `name`, a number `elevation` and a private
+`open`.
+
+```json
+{
+  "schema": "foliwake-collection/1",
+  "model": "place",
+  "from": {
+    "source": "content",
+    "path": "place-records",
+    "documents": {
+      "primaryLanguage": "en",
+      "languages": ["en", "fr"],
+      "metadata": { "elevation": "meters" },
+      "sections": { "name": { "en": "Name", "fr": "Nom" } },
+      "defaults": { "open": true }
+    }
+  },
+  "rows": { "when": { "field": "open", "equals": true } }
+}
+```
+
+The document `content/place-records/stone-bridge/en.md` belongs to the place `stone-bridge`:
+
+```markdown
+---
+meters: 304
+---
+
+# Name
+
+Stone Bridge
+```
+
+Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
+
+- **Every language has its document.** Front matter stands only in the one of the `primaryLanguage`, since its values
+  are the same in every language. `defaults` gives a value to entities that do not name one.
+- **A heading names a localized field.** The text up to the next heading is its value. Where a title occurs on several
+  levels, write `{ "heading": "Name", "depth": 1 }`. With `"headingStyle": "atx"` only `#` headings count, so a line of
+  dashes below a text makes no heading.
+- **Mistakes stop the sync, with the file and line:** an unknown heading or front matter name, a heading twice and a
+  missing required text. Name headings that only structure the document in `ignoreHeadings`, by language. With
+  `{ "heading": "Sources", "depth": 2, "allowContent": true }` their text is left out too.
+- **A line that says only the title of a section must be its heading.** With `**Notes**` or `#Notes` instead of `# Notes`
+  the private notes would be a part of the public text above. Such a line is refused, also in a list, a quote or code,
+  and so is a code fence that is never closed. The word inside a sentence is fine.
+- **A required text is required in every language.** A missing translation stops the sync, so no page shows another
+  language in its place. Leave `required` out for texts that may be missing. (In a table, one language is enough.)
+- Front matter can hold lists and nested objects for a `json` field. Lists keep their order.
+- Entities are in the order of their folders' names.
+
+**No closed texts.** A collection has no text for members only. On a site with [closed blocks](/guide/closed-blocks), a
+document with a mark such as `{access=club.read}` stops the sync, and the message names the file, the line and the field.
+In a table a mark in a public field is an error on each page that shows the collection.
+
+**The folder is private.** No document in it becomes a page, also one with the front matter of a page. Foliwake refuses
+previews, publications and code releases when the site does not have the setting [`collections`](#turn-it-on)
+(`COLLECTION_DOCUMENTS_OFF`), and when the folder is not there, spelled exactly as in `path`, or holds no entity
+(`COLLECTION_DOCUMENTS_MISSING`). Use the folder for these documents only: a picture in it is refused.
+
+- **Check `path` yourself when several folders hold documents.** Foliwake cannot know that `path` names the wrong one:
+  the documents in the other folder are ordinary content then, and pages where their front matter makes them.
+- **Move the documents out of the content before you take the collection out of the code.** Without the collection their
+  folder is ordinary content again. A release of such code is refused while a working folder still holds them
+  (`COLLECTION_DOCUMENTS_LEFT`). Git and Drive are not checked: the next sync reads what is there.
+
+Documents are read from Markdown folders, Git and Google Drive. In a Drive folder whose source has `"docs": "read"`, a
+Google Docs document named `en` can take the place of `en.md`. Use heading styles for the headings and a
+[`page` table](/guide/connect-google-drive) for the front matter.
+
+With a connected source, [sync against the new code](#adopt) before you preview it. Later syncs read only the documents
+that changed, and `foliwake source pending` names them.
 
 ## The table {#table}
 

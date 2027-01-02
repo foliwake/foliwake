@@ -6,6 +6,8 @@ import type { Derived, TableLimits } from '@foliwake/tabular-core';
 import type { CodeReleaseId } from '../publish/records.js';
 import type { CredentialedSite } from '../sites/config.js';
 import type { CollectionConfigs } from './requests.js';
+import type { DocumentLimits } from './document-listing.js';
+import { documentsOffProblem, workingDocumentSite } from './document-roots.js';
 
 /** The options of a source sync about collections (part of SyncOptions). */
 export interface CollectionSyncOptions {
@@ -14,8 +16,12 @@ export interface CollectionSyncOptions {
    * once per job before its session opens. Absent, or null: the sync reads no table files (the setting is off).
    */
   collections?: () => Promise<CollectionConfigs | null>;
+  /** With the setting off: why the site's code refuses a sync, which would read its private documents as pages. */
+  documentsProblem?: () => Promise<string | null>;
   /** Writes a version the sync derived to the site's store; absent: versions are derived but not written. */
   collectionVersions?: (derived: Derived) => Promise<void>;
+  /** The limits of documents (tests); default DOCUMENT_LIMITS. */
+  documentLimits?: DocumentLimits;
   /** The limits of table files (tests); default TABLE_LIMITS. */
   tableLimits?: TableLimits;
   /**
@@ -33,17 +39,23 @@ export interface CollectionSyncOptions {
 }
 
 /**
- * The collection options of a sync of `config`; empty when the setting is off or the store credentials are missing.
+ * The collection options of a sync of `config`; without the setting only the refusal of code that reads documents, and
+ * nothing when the store credentials are missing.
  * `prepared`: the code a migration sync checks pages against (`sync --code`); its tables are read as waiting code's.
  */
 export function collectionSyncOptions(
   config: CredentialedSite,
   prepared: CodeReleaseId | null = null,
-): Omit<CollectionSyncOptions, 'tableLimits' | 'tableSeams'> {
-  if (!config.collections || config.missingCredentials.length > 0) return {};
+): Omit<CollectionSyncOptions, 'tableLimits' | 'documentLimits' | 'tableSeams'> {
+  const working = () => workingDocumentSite(config.codeRoot);
+  if (!config.collections) return { documentsProblem: async () => documentsOffProblem(await working(), false) };
+  if (config.missingCredentials.length > 0) return {};
   const store = async () => (await import('../store/index.js')).openStore(config.store);
   return {
-    collections: async () => (await import('./code-configs.js')).readCollectionConfigs(await store(), prepared),
+    collections: async () => {
+      const configs = await (await import('./code-configs.js')).readCollectionConfigs(await store(), prepared);
+      return { ...configs, workingDocuments: await working() };
+    },
     collectionVersions: async (derived) => (await import('./version-store.js')).writeVersion(await store(), derived),
   };
 }

@@ -29,13 +29,15 @@ import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';
 import type { OperationContext } from 'foliwake/plugin-api';
 
 import { MAX_ENTRIES, type Entry, type Row, type TableFiles, type TreeContext } from './tree-entry.js';
-import { walkFolder, type Duplicate, type Folder, type WalkState } from './tree-walk.js';
+import { duplicatesFailure, walkFolder, type Duplicate, type Folder, type WalkState } from './tree-walk.js';
 
 export { MAX_ENTRIES, docPath, entryOf, extensionOf, safeName } from './tree-entry.js';
 export type { Entry, EntryKind, TableFiles, TreeContext } from './tree-entry.js';
 
 export type TreeListing = {
   byPath: Map<string, Entry>;
+  collectionDocuments?: Map<string, Entry>;
+  documentProblems?: WalkState['documentProblems'];
   /** skipped items, already safe to show */
   warnings: string[];
   /** hidden items skipped */
@@ -70,22 +72,9 @@ const PAGE_SIZE = 1000; // Drive's maximum for files.list
 
 type Children = Map<string, Row[]>;
 
-/** Refuses a tree with equal names in one folder, naming each with every copy (file ID and modified time). */
+/** Refuses a tree with equal names in one folder. */
 function refuseDuplicates(duplicates: Duplicate[]) {
-  if (duplicates.length === 0) return;
-  // Each name with every copy (its file ID and modified time), so the author can tell which one to remove.
-  const named = duplicates.slice(0, 5).map((d) => `${d.shown} (${d.copies.join('; ')})`);
-  const list = `${named.join(', ')}${duplicates.length > 5 ? ` and ${duplicates.length - 5} more` : ''}`;
-  throw new SourceFailure(
-    'SOURCE_UNSUPPORTED',
-    `Drive holds more than one item with the same name in one folder: ${list}; the content is ambiguous`,
-    {
-      fix:
-        'Rename or delete the extra copies in Google Drive ' +
-        '(Drive allows equal names; a file system, and Foliwake, do not). ' +
-        'Drive for desktop may show them as "name (1).md".',
-    },
-  );
+  if (duplicates.length > 0) throw duplicatesFailure(duplicates);
 }
 
 /**
@@ -143,7 +132,19 @@ export async function listTree(
   }
   const { sheets, tableFiles } = state;
   const hidden = state.counts.hidden;
-  return { byPath, warnings, hidden, folders, mode, collisions, sheets, tableFiles, root: root.id };
+  return {
+    byPath,
+    warnings,
+    hidden,
+    folders,
+    mode,
+    collisions,
+    sheets,
+    tableFiles,
+    root: root.id,
+    ...(state.documentProblems ? { documentProblems: state.documentProblems } : {}),
+    ...(state.collectionDocuments ? { collectionDocuments: state.collectionDocuments } : {}),
+  };
 }
 
 /** Adds the non-trashed files of one listed page to the children of their parents in `found`. */

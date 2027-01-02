@@ -29,6 +29,7 @@ import { snapshotItemsOf } from './acquire-items.js';
 import type { ReadSteps, SnapshotFiles } from './acquire-read.js';
 import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
+import type { DocumentsOutcome } from '../collections/document-sync.js';
 import type { TablesOutcome } from '../collections/sync-tables.js';
 import type { PageAssets } from '../content/page-assets.js';
 import { type NameProblemOnPage, namedItems, namesOfSync, noLongerShown } from './sync-assets.js';
@@ -47,6 +48,7 @@ export async function materialize(
   files: SnapshotFiles,
   unretain: ReadSteps['unretain'],
   tables: TablesOutcome | null = null,
+  privateDocuments: DocumentsOutcome | null = null,
 ): Promise<Complete> {
   const { source } = job;
   const { scan, diagnostics, retained, requests, outcome, replace, listedModifiedAt } = found;
@@ -65,6 +67,7 @@ export async function materialize(
   }
   const { snapshotItems, pageImages } = await snapshotItemsOf(site, job, found, files, built);
   if (tables) diagnostics.push(...tables.diagnostics);
+  if (privateDocuments) diagnostics.push(...privateDocuments.diagnostics);
   attachClaimants(diagnostics, built.pages, documents, listedModifiedAt);
   for (const p of replacementProblems(replace.replacements, snapshotItems))
     diagnostics.push(diag(source, 'sync', 'SOURCE_PAGE_REPLACE_MISMATCH', p.message, { nativeId: p.nativeId }));
@@ -83,6 +86,7 @@ export async function materialize(
     snapshotItems,
     tables,
     named.assets,
+    withFiles(privateDocuments),
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
   const itemsAtSelect = async () =>
@@ -196,6 +200,10 @@ async function renderSource(
   return { built, linkCache };
 }
 
+/** Documents to record; null without any, so that the snapshot is the one of a source that has none. */
+const withFiles = (documents: DocumentsOutcome | null): DocumentsOutcome | null =>
+  Object.keys(documents?.files ?? {}).length > 0 ? documents : null;
+
 // ---- manifest (the snapshot stays in tmp until it is selected)
 async function snapshotRecord(
   site: SourceSite,
@@ -206,6 +214,7 @@ async function snapshotRecord(
   snapshotItems: SnapshotItem[],
   tables: TablesOutcome | null,
   named: SnapshotManifest['assets'] | null,
+  privateDocuments: DocumentsOutcome | null,
 ): Promise<{
   snapshot: SnapshotId;
   identity: Omit<SnapshotManifest, 'created_at'>;
@@ -249,6 +258,7 @@ async function snapshotRecord(
     files,
     // Raw tables of collections (structured-content.md §5.4): only when the sync read some, so others are unchanged.
     ...(tables && Object.keys(tables.tables).length > 0 ? { tables: tables.tables } : {}),
+    ...(privateDocuments ? { collection_documents: privateDocuments.files } : {}),
     // Sheet tabs read without a revision marker (§5.6): only when there are some.
     ...(tables?.unmarked ? { tables_without_revision: tables.unmarked } : {}),
     // Items of the media catalog (media-catalog.md §6.1): only when the pages name some, so others are unchanged.
@@ -269,6 +279,7 @@ async function snapshotRecord(
     };
   const fingerprints = fingerprintsOf(snapshotItems, byNative, mediaFingerprints, files, authoringDefault);
   if (fingerprints) record.fingerprints = fingerprints;
+  if (privateDocuments) record.documents = privateDocuments.fingerprints;
   const edits = editsOf(snapshotItems, found);
   if (Object.keys(edits).length > 0) record.edits = edits;
   const confirmedIds = plan ? [...confirmed].filter((id) => retained.has(id)).sort(compare) : [];

@@ -4,6 +4,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { KnownFiles } from '../content/known-files.js';
+import type { DocumentRoots } from '../collections/document-roots.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { buildSite } from '../content/site.js';
 import type { Digest } from '../shared/canonical.js';
@@ -69,6 +70,8 @@ export interface ResolvedContentRoot {
 }
 
 export interface ContentRootOptions {
+  /** Trusted site-code roots excluded before pages are validated or assigned an identity. */
+  documentRoots?: DocumentRoots | undefined;
   /** Plugins (preservesLayout of a single remote source); null: not loaded. */
   registry: PluginRegistry | null;
   /** Bind and reserve new identities (preview/publish); read-only commands do not. */

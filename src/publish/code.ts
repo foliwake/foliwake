@@ -8,12 +8,12 @@ import { makeDiagnostic } from '../content/diagnostics.js';
 import { PACK_SCHEMA } from '../content/pack.js';
 import { filesTree, siteCodeOf } from '../content/site-code.js';
 import { withEngineFiles } from '../blocks/site-kit.js';
-import { type Digest, canonicalBytes, digestBytes } from '../shared/canonical.js';
+import { canonicalBytes } from '../shared/canonical.js';
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import { type ComponentDescriptor, DESCRIPTOR_PATH, validateDescriptor } from '@foliwake/release-formats/descriptor';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
-import { minReaderOf } from '@foliwake/release-formats/site-settings';
 import { addBlockCatalog } from './block-catalog.js';
+import { codeReleaseRecord } from './code-record.js';
 import { checkCodeReferences } from './code-references.js';
 import { PublishError } from './errors.js';
 import { configFileProblems } from './code-config-checks.js';
@@ -119,16 +119,7 @@ export async function buildCodeRelease({ inputs, htmlContract }: { inputs: Reado
   checkCodeReferences(files, problems);
   if (problems.length) return { problems, warnings, diagnostics: descriptorDiagnostics };
 
-  const digests: Record<string, Digest> = {};
-  for (const [file, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) digests[file] = digestBytes(bytes);
-  const record: CodeReleaseRecord = {
-    schema: 'code-release/1',
-    html_contract: htmlContract,
-    shell: 'shell.json',
-    component_assets: 'components/components.json',
-    files: digests,
-    site_settings: { version: 1, min_reader: minReaderOf(site.settings), config: site.settings },
-  };
+  const record = codeReleaseRecord(files, htmlContract, site.settings);
   return { record, files, warnings, diagnostics: descriptorDiagnostics, settings: site.settings };
 }
 
