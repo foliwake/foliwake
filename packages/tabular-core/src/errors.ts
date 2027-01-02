@@ -13,7 +13,9 @@ export type TabularErrorCode =
   | 'COLLECTION_KEY_DUPLICATE'
   | 'COLLECTION_HEADER'
   | 'COLLECTION_NEEDS_SYNC'
-  | 'COLLECTION_TOO_LARGE';
+  | 'COLLECTION_TOO_LARGE'
+  | 'LOOKUP_TEXT_MISSING'
+  | 'LOOKUP_REFUSED';
 
 export class TabularError extends Error {
   readonly code: TabularErrorCode;

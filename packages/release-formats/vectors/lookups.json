@@ -1,0 +1,95 @@
+{
+  "defaultLanguage": "en",
+  "parts": [
+    {
+      "language": "de",
+      "scope": "A",
+      "records": [
+        {
+          "key": "10",
+          "fields": {
+            "title": "Suppe",
+            "minutes": 5,
+            "tags": {
+              "2": {
+                "z": null,
+                "a": 1e+21
+              },
+              "10": [
+                0.5,
+                "b",
+                "a"
+              ]
+            }
+          }
+        },
+        {
+          "key": "2",
+          "fields": {
+            "title": "Suppe \"2\" € ",
+            "minutes": null,
+            "tags": null
+          }
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "scope": "A",
+      "records": [
+        {
+          "key": "10",
+          "fields": {
+            "title": "Soup",
+            "minutes": 5,
+            "tags": {
+              "2": {
+                "z": null,
+                "a": 1e+21
+              },
+              "10": [
+                0.5,
+                "b",
+                "a"
+              ]
+            }
+          }
+        },
+        {
+          "key": "2",
+          "fields": {
+            "title": "Soup \"2\" € ",
+            "minutes": null,
+            "tags": null
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "files": [
+      "{\"language\":\"de\",\"records\":[{\"fields\":{\"minutes\":5,\"tags\":{\"10\":[0.5,\"b\",\"a\"],\"2\":{\"a\":1e+21,\"z\":null}},\"title\":\"Suppe\"},\"key\":\"10\"},{\"fields\":{\"minutes\":null,\"tags\":null,\"title\":\"Suppe \\\"2\\\" € \"},\"key\":\"2\"}],\"scope\":\"A\"}",
+      "{\"language\":\"en\",\"records\":[{\"fields\":{\"minutes\":5,\"tags\":{\"10\":[0.5,\"b\",\"a\"],\"2\":{\"a\":1e+21,\"z\":null}},\"title\":\"Soup\"},\"key\":\"10\"},{\"fields\":{\"minutes\":null,\"tags\":null,\"title\":\"Soup \\\"2\\\" € \"},\"key\":\"2\"}],\"scope\":\"A\"}"
+    ],
+    "version": "{\"defaultLanguage\":\"en\",\"fields\":[\"minutes\",\"tags\",\"title\"],\"files\":[{\"bytes\":225,\"count\":2,\"digest\":\"sha256:d61b5d67419ac92d5f8d29bec8a123a3a325776973246c57c19bdbce48ea625c\",\"language\":\"de\",\"scope\":\"A\"},{\"bytes\":223,\"count\":2,\"digest\":\"sha256:e1fe6dfee7e94a594dab2a6d82ba9bac26f4a89073fff522aea1ac2ddd104ebb\",\"language\":\"en\",\"scope\":\"A\"}],\"media\":[],\"schema\":\"lookup-version/1\",\"scoped\":true}",
+    "id": "cp_d25c07cb1963a36766bd5d73029c0a96286f777288b80163e463324ad2d5b11d",
+    "summary": {
+      "count": 2,
+      "defaultLanguage": "en",
+      "fields": [
+        "minutes",
+        "tags",
+        "title"
+      ],
+      "languages": [
+        "de",
+        "en"
+      ],
+      "scopes": [
+        "A"
+      ],
+      "version": "cp_d25c07cb1963a36766bd5d73029c0a96286f777288b80163e463324ad2d5b11d"
+    },
+    "history": "sha256:08a729bb45b92c331e659490212432884d274534ec04954eef63905ecf9abc90"
+  }
+}

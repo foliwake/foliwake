@@ -6,6 +6,7 @@ import { looksPersonal } from '../personal.js';
 import { displayFields } from './display.js';
 import type { Collection } from './collection.js';
 import { inFile, invalid, item, member, notPublic } from './json-reader.js';
+import { checkLookup, checkLookupTargets } from './lookup-output.js';
 import type { ModelField } from './model-field.js';
 import { fieldOf, fieldPath, type Model } from './model.js';
 import type { Output } from './outputs.js';
@@ -97,12 +98,13 @@ function outputPath(index: number): string {
   return item('$.outputs', index);
 }
 
-function checkOutput(output: Output, model: Model, path: string): void {
+function checkOutput(output: Output, collection: Collection, model: Model, path: string): void {
   output.fields.forEach((name, i) => {
     const at = item(member(path, 'fields'), i);
     if (!fieldAtPath(model, name, at).public)
       throw notPublic(at, `"${name}" is exported, so it must say "public": true`);
   });
+  if (output.format === 'lookup') checkLookup(output, collection, model, path);
 }
 
 function checkCollection(collection: Collection, models: ReadonlyMap<string, Model>): void {
@@ -113,7 +115,7 @@ function checkCollection(collection: Collection, models: ReadonlyMap<string, Mod
   checkPersonalColumns(collection, model);
   checkRows(collection, model);
   checkScope(collection, model);
-  collection.outputs.forEach((output, i) => checkOutput(output, model, outputPath(i)));
+  collection.outputs.forEach((output, i) => checkOutput(output, collection, model, outputPath(i)));
 }
 
 /** A `ref` field names a collection with keys and a display: a reference shows the target's display. */
@@ -180,6 +182,7 @@ export function checkCollectionSite(models: Model[], collections: Collection[]):
       checkDocumentRoot(collection, collections);
     });
   }
+  checkLookupTargets(collections);
   for (const model of models) inFile(`models/${model.name}.json`, () => checkRefs(model, site));
   return site;
 }

@@ -81,6 +81,8 @@ export interface CodeReleaseRecord {
   site_settings?: unknown;
   /** Its collections read private documents (structured-content.md §5.7); absent: none does. */
   collection_documents?: true;
+  /** Its collections have a lookup (§3.10); absent: none has, and nobody reads them to learn that. */
+  lookups?: true;
   files: Record<string, Digest>;
 }
 

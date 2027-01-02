@@ -59,6 +59,8 @@ export {
   isRelativeFilePath,
   urlValueProblem,
 } from './structured/file-values.js';
+export { isLookupAddress, type LookupOutput, lookupOf } from './structured/lookup-output.js';
+export { type LookupRecords, lookupRecords } from './structured/lookup-records.js';
 export { FIELD_TYPES, type FieldType, type ModelField } from './structured/model-field.js';
 export { fieldOf, type Model, parseModel } from './structured/model.js';
 export { KEY, RESERVED_COLLECTIONS } from './structured/names.js';

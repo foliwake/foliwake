@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 
 // Input is `unknown` on purpose: typed records (interfaces) are checked here at
 // runtime, which is what makes the encoding canonical.
-function serialize(value: unknown): string {
+function serialize(value: unknown, numberText: (value: number) => string): string {
   if (value === null) return 'null';
   switch (typeof value) {
     case 'boolean':
@@ -14,10 +14,9 @@ function serialize(value: unknown): string {
     case 'string':
       return JSON.stringify(value);
     case 'number':
-      if (!Number.isSafeInteger(value)) throw new TypeError(`Canonical JSON allows safe integers only, got ${value}`);
-      return String(value);
+      return numberText(value);
     case 'object': {
-      if (Array.isArray(value)) return `[${value.map(serialize).join(',')}]`;
+      if (Array.isArray(value)) return `[${value.map((item) => serialize(item, numberText)).join(',')}]`;
       const proto = Object.getPrototypeOf(value);
       if (proto !== Object.prototype && proto !== null) throw new TypeError('Canonical JSON allows plain objects only');
       // RFC 8785 sorts keys by UTF-16 code units, which is JS's default sort.
@@ -26,7 +25,7 @@ function serialize(value: unknown): string {
       return `{${keys
         .map((key) => {
           if (record[key] === undefined) throw new TypeError(`Canonical JSON: key "${key}" is undefined`);
-          return `${JSON.stringify(key)}:${serialize(record[key])}`;
+          return `${JSON.stringify(key)}:${serialize(record[key], numberText)}`;
         })
         .join(',')}}`;
     }
@@ -38,12 +37,27 @@ function serialize(value: unknown): string {
 /** `sha256:<64 hex>`: digest of bytes or of a record's canonical bytes. */
 export type Digest = `sha256:${string}`;
 
+function safeInteger(value: number): string {
+  if (!Number.isSafeInteger(value)) throw new TypeError(`Canonical JSON allows safe integers only, got ${value}`);
+  return String(value);
+}
+
+function finiteNumber(value: number): string {
+  if (!Number.isFinite(value)) throw new TypeError(`JSON has no number ${value}`);
+  return JSON.stringify(value);
+}
+
 export function canonicalJson(value: unknown): string {
-  return serialize(value);
+  return serialize(value, safeInteger);
+}
+
+/** The same form for a JSON value that authors wrote: any finite number, as RFC 8785 writes it. */
+export function canonicalValueJson(value: unknown): string {
+  return serialize(value, finiteNumber);
 }
 
 export function canonicalBytes(value: unknown): Buffer {
-  return Buffer.from(serialize(value), 'utf8');
+  return Buffer.from(canonicalJson(value), 'utf8');
 }
 
 export function sha256Hex(bytes: string | Uint8Array): string {

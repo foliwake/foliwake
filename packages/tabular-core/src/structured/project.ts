@@ -37,6 +37,8 @@ export interface ProjectOptions {
   language: string;
   /** The site's default language, the fallback of a localized value. */
   defaultLanguage: string;
+  /** A localized value is the text of exactly `language`: none takes its place. An empty text is null, in any field. */
+  isExact?: boolean;
   /** Resolves `ref` values; needed only when a projected field is a `ref`. */
   target?: RefResolver;
 }
@@ -48,11 +50,12 @@ function refused(name: string): TabularError {
   return new TabularError('COLLECTION_NOT_PUBLIC', `"${name}" is not a public field of this model`);
 }
 
-/** The page's language, then its primary subtag, then the site's default language; else null. */
+/** The page's language, then its primary subtag, then the site's default language; else null. Exact: only the first. */
 export function pickLanguage(value: JsonValue, options: ProjectOptions): JsonValue {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const primary = options.language.split('-')[0]!;
-  for (const language of [options.language, primary, options.defaultLanguage]) {
+  if (options.isExact) return Object.hasOwn(value, options.language) ? value[options.language] || null : null;
+  const fallbacks = [options.language.split('-')[0]!, options.defaultLanguage];
+  for (const language of [options.language, ...fallbacks]) {
     if (Object.hasOwn(value, language) && value[language] !== null) return value[language]!;
   }
   return null;
@@ -112,6 +115,7 @@ function projectedRef(field: ModelField, key: JsonValue, options: ProjectOptions
 
 function projectedValue(field: ModelField, value: JsonValue, options: ProjectOptions): JsonValue {
   if (field.localized) return pickLanguage(value, options);
+  if (options.isExact && value === '' && field.type !== 'json') return null;
   if (field.type === 'json' && field.paths !== null) return cutJson(value, field.paths);
   if (field.type === 'ref') return projectedRef(field, value, options);
   return value;

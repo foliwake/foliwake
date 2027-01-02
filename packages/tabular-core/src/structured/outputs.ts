@@ -1,6 +1,7 @@
-// A collection's `outputs` (docs/contracts/structured-content.md §3.5): files made from its rows. Every output lists
-// its `fields`; there is no "all fields" default. Building outputs comes with later slices; their shape, their
-// field lists and their key parts are checked now, so no output can be declared that the rule would refuse later.
+// A collection's `outputs` (docs/contracts/structured-content.md §3.5): what is made from its rows. Every output lists
+// its `fields`; there is no "all fields" default. A `lookup` is built (lookup-output.ts). The files come with later
+// slices; their shape, their field lists and their key parts are checked now, so no output can be declared that the
+// rule would refuse later.
 import {
   has,
   intAt,
@@ -16,12 +17,14 @@ import {
   objectAt,
   uniqueAt,
 } from './json-reader.js';
+import { type LookupOutput, lookupAt } from './lookup-output.js';
 import { FIELD_NAME, FIELD_NAME_RULE } from './names.js';
 
 export type OutputKeyPart =
   { kind: 'field'; field: string } | { kind: 'geo'; lat: string; lng: string; bits: number; name: string };
 
 export type Output =
+  | LookupOutput
   | { format: 'json'; target: string; fields: string[] }
   | { format: 'fwix'; name: string; tag: string; fields: string[]; key: OutputKeyPart[] };
 
@@ -72,7 +75,11 @@ function outputAt(value: Json, path: string): Output {
     const target = matchAt(object.target, member(path, 'target'), TARGET, 'a site path ending in ".json"');
     return { format: 'json', target, fields: outputFieldsAt(object, path) };
   }
-  if (value.format !== 'fwix') throw invalid(member(path, 'format'), 'must be "json" or "fwix"');
+  if (value.format === 'lookup') {
+    const object = objectAt(value, path, ['format', 'target', 'languages', 'defaultLanguage'], ['fields']);
+    return { ...lookupAt(object, path), fields: outputFieldsAt(object, path) };
+  }
+  if (value.format !== 'fwix') throw invalid(member(path, 'format'), 'must be "lookup", "json" or "fwix"');
   const object = objectAt(value, path, ['format', 'name', 'tag', 'key'], ['fields']);
   const fields = outputFieldsAt(object, path);
   const at = member(path, 'key');
@@ -91,7 +98,7 @@ function outputAt(value: Json, path: string): Output {
 export function outputsAt(value: Json | undefined, path: string): Output[] {
   const outputs = listAt(value, path, 1, OUTPUTS).map((o, i) => outputAt(o, item(path, i)));
   uniqueAt(
-    outputs.map((o) => (o.format === 'json' ? o.target : o.name)),
+    outputs.map((o) => (o.format === 'fwix' ? o.name : o.target)),
     path,
   );
   return outputs;

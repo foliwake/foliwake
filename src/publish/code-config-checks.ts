@@ -5,7 +5,8 @@ import { ACCESS_FILE, parseAccessConfig } from '@foliwake/release-formats/access
 import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
 import { ROBOTS_FILE, robotsFileProblem } from '@foliwake/release-formats/robots-file';
 
-import { codePictureOf, collectionFilesProblem, isCollectionFile } from '../collections/site-code.js';
+import { lookupAddressProblems } from '../collections/lookup-addresses.js';
+import { checkedCollectionSite, codePictureOf, isCollectionFile } from '../collections/site-code.js';
 
 /** The model and collection files among a release's files, as text. */
 export function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, string> {
@@ -40,8 +41,10 @@ function pictureFolderProblems(files: ReadonlyMap<string, Buffer>): string[] {
 export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[] {
   const problems: string[] = [];
   const query = files.get(QUERY_FILE);
+  let indexes: string[] = [];
   if (query !== undefined) {
     const { problems: invalid = [], ...read } = parseQueryConfig(query);
+    indexes = read.config?.indices.map((index) => index.target) ?? [];
     problems.push(...invalid, ...('moved' in read && read.moved ? [read.moved] : []));
   }
   const access = files.get(ACCESS_FILE);
@@ -49,8 +52,9 @@ export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[]
   const robots = files.get(ROBOTS_FILE);
   const robotsProblem = robots === undefined ? null : robotsFileProblem(robots);
   if (robotsProblem !== null) problems.push(robotsProblem);
-  const collections = collectionFilesProblem(collectionFilesOf(files));
-  if (collections !== null) problems.push(collections);
+  const collections = checkedCollectionSite(collectionFilesOf(files));
+  if ('problem' in collections) problems.push(collections.problem);
+  else problems.push(...lookupAddressProblems(collections.site, indexes));
   problems.push(...sharedNameProblems(files), ...pictureFolderProblems(files));
   return problems;
 }
