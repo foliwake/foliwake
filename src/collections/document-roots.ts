@@ -1,6 +1,9 @@
 // The folders a site's code reads collections from (`from.documents`): private in every way content is opened. A page
 // mapper leaves them out before pages are checked or given an ID; what cannot be kept private is refused: a site
 // without the setting `collections`, a declared folder that is not there, a snapshot that holds its files as pages.
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
+
 import { type Collection, type CollectionSite, TabularError } from '@foliwake/tabular-core';
 
 import type { PageMapper } from '../content/page-mapping.js';
@@ -101,8 +104,8 @@ export function documentRootsBelow(roots: DocumentRoots, sourceRoots: readonly s
 /** The roots are matched case-insensitively for exclusion and exactly for document reads. */
 export function documentRootOf(roots: readonly string[]): (path: string) => string | null {
   const folded = roots.map((root) => [root, root.toLowerCase()] as const);
-  return (path) => {
-    const candidate = path.toLowerCase();
+  return (relative) => {
+    const candidate = relative.toLowerCase();
     return folded.find(([, root]) => candidate === root || candidate.startsWith(`${root}/`))?.[0] ?? null;
   };
 }
@@ -131,16 +134,37 @@ const missingRoot = (root: string): string =>
   `there is no folder ${root}, spelled exactly so, for a collection that reads its documents; create it, or correct ` +
   '"from.path" (a folder under another name would be published as pages)';
 
-/** Refuses a folder that lacks a declared root: a misspelt one would leave the real documents among the pages. */
+const emptyRoot = (root: string): string =>
+  `the folder ${root} holds no record of a collection, a folder with a Markdown document; add one, or correct ` +
+  '"from.path" (the documents in another folder would be published as pages)';
+
+/** `<record>/<language>.md`, below a root. */
+const RECORD_DOCUMENT = /^[^/.][^/]*\/[^/.][^/]*\.md$/;
+
+/** Whether a folder has one record at least; the first is enough. */
+async function hasRecord(folder: string): Promise<boolean> {
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const names = await readdir(path.join(folder, entry.name));
+    if (names.some((name) => RECORD_DOCUMENT.test(`${entry.name}/${name}`))) return true;
+  }
+  return false;
+}
+
+/**
+ * Refuses a folder that lacks a declared root, or has one without a record: where it names another folder than the one
+ * of the documents, these would stay among the pages.
+ */
 export async function checkFolderDocumentRoots(folder: string, roots: readonly string[]): Promise<void> {
   const place = { root: folder, names: new FolderNames() };
   for (const root of roots) {
-    if (await exactFolder(place, root)) continue;
-    throw refused('COLLECTION_DOCUMENTS_MISSING', missingRoot(root));
+    if (!(await exactFolder(place, root))) throw refused('COLLECTION_DOCUMENTS_MISSING', missingRoot(root));
+    if (await hasRecord(path.join(folder, ...root.split('/')))) continue;
+    throw refused('COLLECTION_DOCUMENTS_MISSING', emptyRoot(root));
   }
 }
 
-/** Refuses a snapshot taken before a root was declared, or without it: its files may be there as pages. */
+/** Refuses a snapshot taken before a root was declared, or without a record of it: its files may be there as pages. */
 export function checkSnapshotDocumentRoots(
   source: string,
   manifest: Pick<SnapshotManifest, 'files' | 'collection_documents'>,
@@ -148,7 +172,8 @@ export function checkSnapshotDocumentRoots(
 ): void {
   if (!roots.length) return;
   const kept = manifest.collection_documents ?? {};
-  const missing = roots.find((root) => !Object.hasOwn(kept, root));
+  const isKept = (root: string) => Object.keys(kept[root] ?? {}).some((name) => RECORD_DOCUMENT.test(name));
+  const missing = roots.find((root) => !isKept(root));
   const isPublic = Object.keys(manifest.files).some(documentRootOf(roots));
   if (missing === undefined && !isPublic) return;
   const what =

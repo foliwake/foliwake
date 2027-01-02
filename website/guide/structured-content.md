@@ -144,10 +144,16 @@ Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
 document with a mark such as `{access=club.read}` stops the sync, and the message names the file, the line and the field.
 In a table a mark in a public field is an error on each page that shows the collection.
 
-**The folder is private.** No document in it becomes a page, also one with the front matter of a page. So that this can
-never fail silently, Foliwake refuses previews, publications and code releases when the site does not have the setting
-[`collections`](#turn-it-on) (`COLLECTION_DOCUMENTS_OFF`), or when the folder is not there, spelled exactly as in `path`
+**The folder is private.** No document in it becomes a page, also one with the front matter of a page. Foliwake refuses
+previews, publications and code releases when the site does not have the setting [`collections`](#turn-it-on)
+(`COLLECTION_DOCUMENTS_OFF`), and when the folder is not there, spelled exactly as in `path`, or holds no entity
 (`COLLECTION_DOCUMENTS_MISSING`). Use the folder for these documents only: a picture in it is refused.
+
+- **Check `path` yourself when several folders hold documents.** Foliwake cannot know that `path` names the wrong one:
+  the documents in the other folder are ordinary content then, and pages where their front matter makes them.
+- **Move the documents out of the content before you take the collection out of the code.** Without the collection their
+  folder is ordinary content again. A release of such code is refused while a working folder still holds them
+  (`COLLECTION_DOCUMENTS_LEFT`). Git and Drive are not checked: the next sync reads what is there.
 
 Documents are read from Markdown folders, Git and Google Drive. In a Drive folder whose source has `"docs": "read"`, a
 Google Docs document named `en` can take the place of `en.md`. Use heading styles for the headings and a

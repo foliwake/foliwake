@@ -828,12 +828,16 @@ working folder, one or several sources, a selected snapshot, a folder given with
 - Without the site setting `collections` nothing would read the documents, so code that declares them is refused
   (`COLLECTION_DOCUMENTS_OFF`) by `code prepare`, a code release, a preview, a publication, a migration, a sync and
   every command that opens the site's content.
-- A root that is not there, spelled exactly so, may be a misspelt one, whose real documents would be pages. A code
+- A root that is not there, spelled exactly so, or that holds no record (a folder with a Markdown document), may be the
+  wrong one, and the real documents would be pages. A wrong folder that holds records cannot be told from the right one. A code
   release, a preview, a publication and a migration are refused (`COLLECTION_DOCUMENTS_MISSING`), and so is a snapshot
   that no sync took with the root (`COLLECTION_NEEDS_SYNC` for a command that opens the content). `code prepare` does
   not ask for the root: the documents of new code are read by `source sync --code`, which needs the prepared code. A
   disabled source is not asked either, since no page comes from it.
-- A code rollback is never refused for this; the next preview or publication is.
+- Without the collection in the code its folder is ordinary content again. A code release without it is refused
+  (`COLLECTION_DOCUMENTS_LEFT`) while an enabled working folder still holds the documents. Of a synced source the
+  selected snapshot keeps them private, and the next sync reads the folder as content.
+- A code rollback is never refused for any of this; the next preview or publication is.
 
 **Acquisition.** The plugin is told the roots in `create()` (`SessionContext.collectionDocumentRoot`). It lists the
 whole source, leaves the roots out of its items, and gives their files to the engine (`listCollectionDocuments`,
@@ -1228,7 +1232,8 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |
 | `COLLECTION_DOCUMENTS_OFF` | code reads documents, and the site does not have the setting `collections` (§5.7) |
-| `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so (§5.7) |
+| `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so, or holds no record (§5.7) |
+| `COLLECTION_DOCUMENTS_LEFT` | a code release drops a collection of documents, and a working folder still holds them (§5.7) |
 | `COLLECTION_DOCUMENTS_UNSUPPORTED` | the source's plugin reads no documents of collections (§5.7) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `ACCESS_UNSUPPORTED` | on a site with `readers`, a document (§5.7) or a public text of a table (§5.3) has the mark of a closed block |
