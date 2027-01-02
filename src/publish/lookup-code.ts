@@ -16,7 +16,7 @@ import { pinnedEntities } from '../collections/stored-versions.js';
 import { writeVersion } from '../collections/version-store.js';
 import * as timings from '../observability/timings.js';
 import type { PublisherCore } from './publisher-core.js';
-import { type CodeReleaseId, codeReleaseKey, optionalPropertyOf } from './records.js';
+import { type CodeReleaseId, type CodeReleaseRecord, codeReleaseKey, optionalPropertyOf } from './records.js';
 import type { boundedUploads } from './receipts.js';
 
 /** A version of a collection, and the version of the lookup made from it. */
@@ -44,9 +44,10 @@ export function lookupCode(
   const { store, readStoredRecord } = core;
   const known = new Map<CodeReleaseId, CodeLookups>();
 
-  /** Null: the code has none, as its record says, so nothing more is read. */
-  async function lookupsOfCode(code: CodeReleaseId): Promise<CodeLookups | null> {
-    if (optionalPropertyOf(await readStoredRecord(codeReleaseKey(code)), 'lookups') !== true) return null;
+  /** Null: the code has none, as its record says, so nothing more is read. `knownRecord`: the record, when it is at hand. */
+  async function lookupsOfCode(code: CodeReleaseId, knownRecord?: CodeReleaseRecord): Promise<CodeLookups | null> {
+    const record = knownRecord ?? (await readStoredRecord(codeReleaseKey(code)));
+    if (optionalPropertyOf(record, 'lookups') !== true) return null;
     const found = known.get(code);
     if (found !== undefined) return found;
     const site = (await readCodeCollections(store, code, readStoredRecord))!;

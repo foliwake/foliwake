@@ -13,7 +13,10 @@ import type { liveStateSteps } from './live-state.js';
 import type { PublishResult } from './publisher-types.js';
 import type { boundedUploads, writeReceipts } from './receipts.js';
 import type { languageLinkSteps } from './language-links.js';
+import type { liveLookupSteps } from './live-lookups.js';
+import type { lookupObjects } from './lookup-objects.js';
 import type { lookupCode } from './lookup-code.js';
+import type { lookupSelection } from './lookup-selection.js';
 import type { previewLookups } from './lookup-steps.js';
 import type { sitemapSteps } from './sitemap-steps.js';
 import type { UploadSession } from './upload-session.js';
@@ -30,6 +33,9 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof sitemapSteps> &
   ReturnType<typeof lookupCode> &
   ReturnType<typeof previewLookups> &
+  ReturnType<typeof liveLookupSteps> &
+  ReturnType<typeof lookupObjects> &
+  ReturnType<typeof lookupSelection> &
   ReturnType<typeof languageLinkSteps> &
   ReturnType<typeof dataLimit> &
   ReturnType<typeof publicFiles> &

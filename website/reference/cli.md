@@ -2434,6 +2434,7 @@ foliwake publish [PAGES] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--collection <name>` | publish the lookup of this collection (several allowed) as the reviewed preview has it, with the named pages or alone; needs --expect |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--content <value>` | this folder instead of the site's content sources; refused when they need the page ledger |
 | `--debug` | print the underlying error, paths included, on stderr |

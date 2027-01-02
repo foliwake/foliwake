@@ -894,6 +894,30 @@ is projected again from the store when the code's rules can read it (§6.8 there
 object, and both before the release record. The checks for credentials and for marks of closed blocks are those of
 entities in pages (§5.3 there); they run before anything is written.
 
+**On live.** Every operation that writes a live release makes its lookups in one place:
+
+| Operation | What is current | |
+|---|---|---|
+| publication of pages, unpublication | what live has | |
+| publication with `collections` | `source` and `version` of the reviewed preview (`expect` is required); the content source is not asked again | no page is rendered for it; pages named too go live in the same commit, and `operation.collections` has the names |
+| code release | the `source` of live, projected by the new code | one that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`): a migration reads the collection again |
+| code rollback | the same | one that the code cannot read gives way to the version that was live with that code, and the answer says so |
+| migration | exactly the reviewed versions | a collection published since the migration was prepared, with a source the preview does not have, is `PUBLISH_SUPERSEDED` |
+| full rollback | those of the release it returns to | |
+
+- A named collection that another operation published meanwhile is a conflict (`PUBLISH_CONFLICT`); the same version is
+  satisfied. When new code waits in the preview, live code must make the same version of the source
+  (`PUBLISH_PREVIEW_CHANGED`).
+- **The history always comes from the live release that is replaced**, and a version that goes live is added to it. So
+  the history that committed live names lists exactly what was live, later versions than a rollback's included, and a
+  prepared release that was lost is in no history.
+- A lookup with a history is never dropped: when its collection or output leaves the code, its entry keeps `target` and
+  `history`. The address of such a lookup is refused to another collection (`LOOKUP_TARGET_TAKEN`).
+- Right before every live write, a recovery's included, the history, the version object and the files that the release
+  newly names must be there with their digests (`PUBLISH_LOOKUP_DAMAGED`).
+- `<target>.json` is purged when its version, or whether there is one, changes.
+- Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
+
 ## 4. The commit point
 
 **The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.

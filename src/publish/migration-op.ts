@@ -135,7 +135,7 @@ function objectToLive(
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
   Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'liveRedirects'> &
-  Pick<PublisherSteps, 'releaseSitemap' | 'noteLeftOutPages'>;
+  Pick<PublisherSteps, 'releaseSitemap' | 'noteLeftOutPages' | 'liveLookups'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
@@ -198,6 +198,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     await steps.liveRedirects(intent, srRecord, live, entries, redirects);
     await steps.releaseSitemap(intent, srRecord, live, entries);
     await steps.noteLeftOutPages(intent, { code: srRecord.code_release, entries });
+    await steps.liveLookups(intent, srRecord, live.sr, artifact.record);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

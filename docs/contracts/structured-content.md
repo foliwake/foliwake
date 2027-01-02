@@ -15,7 +15,7 @@ site code, a `ref` it shows is a use of its own, and scoped and localized values
 shown values changed are found through a usage index, without reading page bodies, and shown as "data updated" on the
 Pages answers and by `foliwake collection status` (§6.9). Pictures beside a table, block fields, outputs and row pages
 come with later changes, each of which amends this
-document. The output `lookup` is checked with the code and built by a preview (§5.8); publishing it comes next.
+document. The output `lookup` is checked with the code and published (§5.8); answering it comes next.
 
 Foliwake content has four things:
 
@@ -1244,7 +1244,7 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
 | `LOOKUP_TEXT_MISSING` | a required localized field has no text in a language of the lookup (§5.8) |
-| `LOOKUP_NOT_PUBLISHED` | a warning of `code prepare`: this version builds a lookup in a preview and does not publish it yet |
+| `LOOKUP_NOT_PUBLISHED` | a warning of `code prepare`: this version publishes a lookup and does not answer it yet |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4); a document breaks a rule of §5.7 |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |

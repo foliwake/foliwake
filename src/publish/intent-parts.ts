@@ -4,6 +4,8 @@
 import type { LeftOutReport } from '@foliwake/release-formats/language-changes';
 
 import type { Digest } from '../shared/canonical.js';
+import type { LookupVersionId } from '@foliwake/release-formats/lookups';
+
 import type { LookupChoice } from './lookup-code.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
@@ -58,6 +60,17 @@ export interface LookupIntent {
   lookups?: Record<string, LookupChoice>;
   /** What is to be known of the lookups; told with the result. */
   lookup_notes?: string[];
+  /** Publish: the `source` that live had of each named collection when the operation began; null: none. */
+  lookup_base?: Record<string, string | null>;
+  /** What the prepared release newly names; looked at again before each live write. */
+  lookup_objects?: LookupObjects[];
+}
+
+/** The history, and the version when it is new, that a release names for one lookup. */
+export interface LookupObjects {
+  name: string;
+  history: Digest;
+  version?: LookupVersionId;
 }
 
 export interface SitemapIntent {

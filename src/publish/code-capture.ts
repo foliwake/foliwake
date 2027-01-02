@@ -258,6 +258,7 @@ export function codeUpload({ store, db, ts }: PublisherCore, steps: CodeUploadSt
 
 export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'readLiveRef' | 'upload'> &
   Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'commitLoop' | 'rememberSettings' | 'releaseSitemap'> &
+  Pick<PublisherSteps, 'liveLookups'> &
   Pick<Capture, 'resolveRepository' | 'captureCode'> &
   Pick<ReturnType<typeof codeUpload>, 'uploadCode'>;
 
@@ -271,7 +272,7 @@ const NOTHING_BEFORE = { sr: {} };
 // committed and clean.
 export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps) {
   const { newIntent, guarded, terminal, readLiveRef, resolveRepository, captureCode, uploadCode } = steps;
-  const { upload, prepareIndexes, uploadIndexes, commitLoop, rememberSettings, releaseSitemap } = steps;
+  const { upload, prepareIndexes, uploadIndexes, commitLoop, rememberSettings, releaseSitemap, liveLookups } = steps;
 
   async function init({
     rev = 'HEAD',
@@ -323,6 +324,7 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       Object.assign(srRecord, indexFields(builtIndexes));
       rememberSettings({ id: cdId, ...captured.code.settings });
       await releaseSitemap(intent, srRecord, NOTHING_BEFORE, crRecord.entries);
+      await liveLookups(intent, srRecord, {}, captured.code.record);
       await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
       db.saveIntent(intent, ts(), 'prepared');
       return commitLoop(intent);

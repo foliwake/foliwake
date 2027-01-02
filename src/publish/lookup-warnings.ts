@@ -1,4 +1,4 @@
-// What `code prepare` says of a lookup: this version builds it in a preview and does not publish it yet.
+// What `code prepare` says of a lookup: this version publishes it and does not answer it yet.
 import { collectionSiteOf } from '../collections/site-code.js';
 import { lookupsOf } from '../collections/lookup-addresses.js';
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -13,7 +13,7 @@ export function lookupWarnings(files: ReadonlyMap<string, Buffer>): Diagnostic[]
     column: 1,
     component: null,
     field: 'outputs',
-    message: `The lookup ${output.target} is built by a preview, and this version of Foliwake does not publish it yet.`,
-    fix: 'Nothing has to be done: a later version publishes it.',
+    message: `The lookup ${output.target} is published, and this version of Foliwake does not answer it yet.`,
+    fix: 'Nothing has to be done: a later version answers it.',
   }));
 }

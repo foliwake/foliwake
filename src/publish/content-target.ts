@@ -13,6 +13,7 @@ import { PublishError } from './errors.js';
 import { firstById, required } from './facts.js';
 import type { IndexBuild } from './indexes.js';
 import type { LinkedChange } from './language-links.js';
+import { classifyLookups } from './lookup-selection.js';
 import { type ReleaseIndexes, indexFields, indexScope } from './index-steps.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -128,7 +129,7 @@ function pageChanges(intent: PublishIntent, live: LiveState): Omit<TargetBasis, 
 
 /** The selected pages against live: one in conflict (and where it moved), or whether all are satisfied. */
 export type Classification =
-  | { conflict: string; moved?: { from: string | null; to: string | null }; allSatisfied?: undefined }
+  | { conflict: string; isCollection?: true; moved?: { from: string | null; to: string | null }; allSatisfied?: undefined }
   | { allSatisfied: boolean; conflict?: undefined; moved?: undefined };
 
 // For each selected page: satisfied (live already equals the snapshot, path
@@ -139,6 +140,9 @@ export function classifySelected(intent: PublishIntent, live: LiveState): Classi
   const selectedTable = intent.redirect_selection;
   const requested = selectedTable?.occupied?.result ?? selectedTable?.manifest?.digest;
   let allSatisfied = !selectedTable || requested === live.sr.redirects?.digest;
+  const collections = classifyLookups(intent, live.sr);
+  if (collections.conflict !== null) return { conflict: collections.conflict, isCollection: true };
+  allSatisfied &&= collections.allSatisfied;
   const snapshotOf = firstById(intent.snapshot ?? []);
   for (const selected of intent.selected) {
     const found = findEntry(live.cr, selected.page_id);
@@ -220,7 +224,7 @@ function linkedChange(live: LiveState, { codeRelease, crRecord, urls, allHtml }:
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
-  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects' | 'releaseSitemap'>,
+  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects' | 'releaseSitemap' | 'liveLookups'>,
 ) {
   const { store, db, site, ts } = core;
   const { upload, uploadIndexes, verifyIndexes } = steps;
@@ -251,6 +255,7 @@ export function targetRecords(
   ): Promise<void> {
     const { crId, srId } = saveTarget(intent, live, basis);
     const isRollback = basis.kind === 'rollback_full';
+    const named = intent.collections?.length ? { collections: [...intent.collections] } : {};
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
@@ -258,7 +263,7 @@ export function targetRecords(
       code_release: basis.codeRelease,
       html_contract: basis.crRecord.html_contract,
       parent: live.srId,
-      operation: { id: intent.operation_id, kind: basis.kind, pages: isRollback ? [] : [...intent.pages] },
+      operation: { id: intent.operation_id, kind: basis.kind, pages: isRollback ? [] : [...intent.pages], ...named },
       created_at: ts(),
     };
     // Set by rollbackBasis for rollback_full.
@@ -270,6 +275,7 @@ export function targetRecords(
     }
     await steps.liveRedirects(intent, srRecord, live, basis.crRecord.entries);
     await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries);
+    await steps.liveLookups(intent, srRecord, live.sr);
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
@@ -280,7 +286,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'releaseSitemap' | 'refreshLinkedPages'> &
+  Pick<PublisherSteps, 'releaseSitemap' | 'refreshLinkedPages' | 'liveLookups'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */

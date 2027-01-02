@@ -36,6 +36,11 @@ export interface PagesRequest {
   acceptRedirectOmissions?: boolean;
   redirectReview?: string;
   pages?: string[];
+  /**
+   * Publish: the lookups of these collections go live as `expect.preview` has them (releases-delivery.md §3.10), with
+   * the pages in one release, or alone with `pages: []`.
+   */
+  collections?: string[];
   requestedBy?: string | null;
   /**
    * The reviewed version for publish or for unpublish with redirects. When given, publish is

@@ -59,7 +59,7 @@ export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<Publis
         intent,
         'conflict',
         'PUBLISH_CONFLICT',
-        `Page "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
+        `${outcome.isCollection ? 'Collection' : 'Page'} "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
       );
     }
     if (outcome.allSatisfied && !isSitemapDue(intent, live.sr)) {

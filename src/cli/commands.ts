@@ -328,7 +328,7 @@ async function runOperationOn(name: string, { args, options, config }: CommandCo
         refuseStale(content, args, options, 'live');
         refusePublishedPathClashes(content, args, 'live');
         const expect = requireExpect(options, config, args);
-        const result = await publisher.publish({ pages: args, requestedBy: 'cli', ...(expect ? { expect } : {}), ...(inputs ? { inputs } : {}) });
+        const result = await publisher.publish({ pages: args, requestedBy: 'cli', ...(expect ? { expect } : {}), ...(inputs ? { inputs } : {}), ...collectionsOf(options) });
         if (!SUCCESS.has(result.state) && REVIEW_AGAIN_CODES.has(result.code ?? '') && !options.json) {
           console.error(`Review the preview again: \`${C} preview ${args.join(' ')}\`, check it, then \`${C} publish ${args.join(' ')} --expect <new preview release>\`.`);
         }

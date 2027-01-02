@@ -13,7 +13,10 @@ import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
 import { reviewedBindings } from './reviewed-bindings.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
+import { liveLookupSteps } from './live-lookups.js';
+import { lookupObjects } from './lookup-objects.js';
 import { lookupCode } from './lookup-code.js';
+import { lookupSelection } from './lookup-selection.js';
 import { previewLookups } from './lookup-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
@@ -87,6 +90,9 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...indexObjects(store, forEachBounded),
     ...lookups,
     ...previewLookups(core, lookups),
+    ...lookupSelection(core, lookups),
+    ...liveLookupSteps(core, lookups),
+    ...lookupObjects(core, { forEachBounded }),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...languageLinkSteps(core, { ...compilation, closedWithoutRules }),
     ...codeDeclarations(store),
