@@ -39,7 +39,7 @@ import {
   withoutMarkdown,
 } from './records.js';
 import { refuseEntriesWithProblems } from './release-problems.js';
-import { checkInputs } from './request-checks.js';
+import { checkCollections, checkInputs } from './request-checks.js';
 import type { PublisherSteps } from './step-types.js';
 import { referencedObjects, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
@@ -76,12 +76,14 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
     codeRelease,
     add,
     remove,
+    collections,
     sourceRevision,
     requestedBy,
     inputs: inputsRequest,
   }: PrepareMigrationRequest = {}): Promise<PublishResult> {
     const intent = newIntent('preview', { requestedBy, channel: 'preview' });
     intent.preview_mode = 'migration';
+    intent.keeps_live_lookups = true;
     progress(intent, 'validating');
     return guarded(intent, async () => {
       if (!isCodeReleaseId(codeRelease))
@@ -89,6 +91,7 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
       intent.code_release = codeRelease;
       if (sourceRevision != null || db.provenanceOf(codeRelease).length === 1)
         intent.source_revision = await resolveProvenance(codeRelease, sourceRevision);
+      intent.collections = checkCollections(collections);
       const added = checkPageList(add, 'add');
       const removed = checkPageList(remove, 'remove');
       const inputs = checkInputs(inputsRequest);

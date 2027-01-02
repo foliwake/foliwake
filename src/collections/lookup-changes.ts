@@ -4,6 +4,7 @@
 import { type DiffSide, diffVersions, type EntityId } from '@foliwake/tabular-core';
 import type { SiteReleaseLookup } from '@foliwake/versioned-repository/foliwake-records';
 
+import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { storedDiffSide } from './stored-versions.js';
 
@@ -43,7 +44,7 @@ async function changeOf(
 export async function lookupChanges(store: Pick<Store, 'get'>, live: Lookups, preview: Lookups) {
   const waiting = Object.entries(preview).filter(
     ([name, { source, version }]) =>
-      source !== undefined && (source !== live[name]?.source || version !== live[name]?.version),
+      source !== undefined && (source !== ownValue(live, name)?.source || version !== ownValue(live, name)?.version),
   );
-  return Promise.all(waiting.map(([name, entry]) => changeOf(store, name, live[name], entry)));
+  return Promise.all(waiting.map(([name, entry]) => changeOf(store, name, ownValue(live, name), entry)));
 }

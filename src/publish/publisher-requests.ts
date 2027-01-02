@@ -95,6 +95,11 @@ export interface PrepareMigrationRequest {
   add?: string[];
   /** Live pages that leave the site with the migration. */
   remove?: string[];
+  /**
+   * Read the lookups of these collections again. The others are live's data under the new code; one that the code cannot
+   * read refuses the migration.
+   */
+  collections?: string[];
   /** The commit the code was prepared from, recorded on the preview (default: its only known one). */
   sourceRevision?: string | null;
   requestedBy?: string | null;

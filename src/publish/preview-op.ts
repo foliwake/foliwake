@@ -194,7 +194,7 @@ export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSte
 }
 
 export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewBase' | 'walkChain' | 'requireLive'> &
-  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles' | 'policyOf'> &
+  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles' | 'policyOf' | 'recheckLookups'> &
   Pick<ReturnType<typeof previewContent>, 'writePreviewContent'> &
   Pick<ReturnType<typeof previewSiteRelease>, 'preparePreviewSiteRelease'> & {
     composePreview: (
@@ -270,6 +270,7 @@ export function rebasePreviewOp(core: PublisherCore, steps: RebasePreviewSteps) 
     intent.live_base = { generation: live.ref.generation, site_release: live.srId };
     let composition: PreviewComposition;
     try {
+      await steps.recheckLookups(intent);
       composition = await composePreview(intent, live, { recheck: true });
     } catch (error) {
       if (error instanceof PublishError && (error.code === 'PUBLISH_CONFLICT' || error.code === 'PUBLISH_PATH_TAKEN'))

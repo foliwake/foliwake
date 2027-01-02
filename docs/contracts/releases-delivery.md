@@ -889,10 +889,18 @@ its projection by the code of this release. Both are absent while nothing is cur
 **In a preview.** A full preview derives every lookup of its code from the snapshots its pages were pinned with. One that
 cannot be built keeps the version live has, and the answer says why. An update of some pages keeps the lookups of the
 preview it updates; `collections` in the request renews the named ones, with pages or alone. A lookup that was asked for
-by name, or that a migration needs, refuses the operation (`PUBLISH_LOOKUP_REFUSED`). A version that other code projected
-is projected again from the store when the code's rules can read it (§6.8 there). The files are written before the version
-object, and both before the release record. The checks for credentials and for marks of closed blocks are those of
-entities in pages (§5.3 there); they run before anything is written.
+by name refuses the operation when it cannot be built (`PUBLISH_LOOKUP_REFUSED`). Preparing a migration takes live's
+present `source` of every lookup, projected by the new code; only the collections it names are read again. One that is not
+named and that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`).
+
+A version is the projection of its `source` by the code of its release, so what other code projected is projected again
+from the store when the code's rules can read it (§6.8 there). That holds for an operation that is tried again over other
+live code too. It records for each named collection the target, source, version and code of its choice and of what it
+started from. When another preview was saved meanwhile, the same choice there is no conflict, an untouched start is
+replaced, and anything else is `PUBLISH_CONFLICT`.
+
+The files are written before the version object, and both before the release record. The checks for credentials and for
+marks of closed blocks are those of entities in pages (§5.3 there); they run before anything is written.
 
 ## 4. The commit point
 

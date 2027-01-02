@@ -4,7 +4,7 @@
 import type { LeftOutReport } from '@foliwake/release-formats/language-changes';
 
 import type { Digest } from '../shared/canonical.js';
-import type { LookupChoice } from './lookup-code.js';
+import type { LookupState } from './lookup-moves.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
 import type { SitemapReport } from './sitemap-report.js';
@@ -55,7 +55,11 @@ export interface LookupIntent {
   /** The collections the request names: a preview renews their lookups, a publication takes them live. */
   collections?: string[];
   /** The versions this operation brings, by collection: derived by a preview, or taken from the reviewed one. */
-  lookups?: Record<string, LookupChoice>;
+  lookups?: Record<string, LookupState>;
+  /** What the release it started from had of each named collection: live's, or the updated preview's; null: none. */
+  lookup_base?: Record<string, LookupState | null>;
+  /** Preparing a migration: a lookup that is not named is live's data under the new code, or refuses it. */
+  keeps_live_lookups?: true;
   /** What is to be known of the lookups; told with the result. */
   lookup_notes?: string[];
 }
