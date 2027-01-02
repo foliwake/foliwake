@@ -6,7 +6,7 @@ import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
 import { ROBOTS_FILE, robotsFileProblem } from '@foliwake/release-formats/robots-file';
 
 import { lookupAddressProblems } from '../collections/lookup-addresses.js';
-import { codePictureOf, collectionFilesProblem, collectionSiteOf, isCollectionFile } from '../collections/site-code.js';
+import { checkedCollectionSite, codePictureOf, isCollectionFile } from '../collections/site-code.js';
 
 /** The model and collection files among a release's files, as text. */
 export function collectionFilesOf(files: ReadonlyMap<string, Buffer>): Map<string, string> {
@@ -52,10 +52,9 @@ export function configFileProblems(files: ReadonlyMap<string, Buffer>): string[]
   const robots = files.get(ROBOTS_FILE);
   const robotsProblem = robots === undefined ? null : robotsFileProblem(robots);
   if (robotsProblem !== null) problems.push(robotsProblem);
-  const collectionFiles = collectionFilesOf(files);
-  const collections = collectionFilesProblem(collectionFiles);
-  if (collections !== null) problems.push(collections);
-  else problems.push(...lookupAddressProblems(collectionSiteOf(collectionFiles), indexes));
+  const collections = checkedCollectionSite(collectionFilesOf(files));
+  if ('problem' in collections) problems.push(collections.problem);
+  else problems.push(...lookupAddressProblems(collections.site, indexes));
   problems.push(...sharedNameProblems(files), ...pictureFolderProblems(files));
   return problems;
 }

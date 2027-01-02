@@ -121,12 +121,11 @@ export async function releaseCollectionFiles(
 }
 
 /** The message of a refusal of the files, or null when they parse and fit together. */
-export function collectionFilesProblem(files: CollectionFiles): string | null {
+export function checkedCollectionSite(files: CollectionFiles): { site: CollectionSite | null } | { problem: string } {
   try {
-    collectionSiteOf(files);
-    return null;
+    return { site: collectionSiteOf(files) };
   } catch (error) {
-    if (error instanceof TabularError) return `${error.code}: ${error.message}`;
+    if (error instanceof TabularError) return { problem: `${error.code}: ${error.message}` };
     throw error;
   }
 }

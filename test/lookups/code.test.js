@@ -42,6 +42,8 @@ test('the address of a lookup follows the rules of an index', T, () => {
   assert.deepEqual(configFileProblems(filesOf('/data/recipes', '/data/pages.json')), []);
   const [reserved] = configFileProblems(filesOf('/media/recipes'));
   assert.match(reserved, /^COLLECTION_CONFIG_INVALID: collections\/recipes\.json: the lookup \/media\/recipes /);
+  const [records] = configFileProblems(filesOf('/code'));
+  assert.match(records, /the lookup \/code is under the reserved prefix \/code/, 'its records would be code files');
 });
 
 test('an index at the address of a lookup, or among its records, refuses the code', T, () => {
