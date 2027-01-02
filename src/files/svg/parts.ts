@@ -2,8 +2,8 @@
 // that name one another can ask a browser for billions of shapes. So whatever an element names counts as a part of it,
 // each time it is named. Only the names that elements have themselves are seen, not those a style sheet gives them.
 import { SvgRefusal } from './refusal.js';
-import { localName, unescapedCss } from './rules.js';
-import type { SvgElement } from './scan.js';
+import { isStyling, unescapedCss } from './rules.js';
+import type { XmlAttribute, XmlElement } from './xml.js';
 
 /** What a browser draws at once without stopping the page; the viewer of drawings in the dashboard has the same. */
 export const PARTS_MAX = 100_000;
@@ -25,13 +25,24 @@ function decodedId(id: string): string {
   }
 }
 
-function namesIn({ attributes }: SvgElement): string[] {
-  return [...attributes].flatMap(([name, value]) => {
-    const address = value.trim();
-    if (localName(name) === 'href') return address.startsWith('#') ? [decodedId(address.slice(1))] : [];
-    if (!/[\\(]/.test(value)) return [];
-    return [...unescapedCss(value).matchAll(NAMED_IN_CSS)].map(([, id]) => decodedId(id!));
-  });
+const XLINK = 'http://www.w3.org/1999/xlink';
+
+/** The address an element goes by: `xlink:href` is for older browsers, and counts for nothing beside `href`. */
+function addressOf(attributes: XmlAttribute[]): string {
+  const addresses = attributes.filter(({ local }) => local === 'href');
+  const address = addresses.find(({ uri }) => uri === '') ?? addresses.find(({ uri }) => uri === XLINK);
+  return address?.value.trim() ?? '';
+}
+
+function namedInCss({ value }: XmlAttribute): string[] {
+  if (!/[\\(]/.test(value)) return [];
+  return [...unescapedCss(value).matchAll(NAMED_IN_CSS)].map(([, id]) => decodedId(id!));
+}
+
+function namesIn({ attributes }: XmlElement): string[] {
+  const address = addressOf(attributes);
+  const named = address.startsWith('#') ? [decodedId(address.slice(1))] : [];
+  return [...named, ...attributes.filter(isStyling).flatMap(namedInCss)];
 }
 
 const tooMany = (): SvgRefusal => {
@@ -40,19 +51,20 @@ const tooMany = (): SvgRefusal => {
 };
 
 export class SvgParts {
-  private readonly root: Part = { parts: [], names: [] };
-  private readonly open: Part[] = [this.root];
+  private root: Part | null = null;
+  private readonly open: Part[] = [];
   private readonly byId = new Map<string, Part>();
   private count = 0;
 
-  enter(element: SvgElement): void {
+  enter(element: XmlElement): void {
     this.count += 1;
     if (this.count > PARTS_MAX) throw tooMany();
     const part: Part = { parts: [], names: namesIn(element) };
-    const id = element.attributes.get('id');
+    const id = element.attributes.find(({ name }) => name === 'id')?.value;
     // Of two elements with one id a browser takes the first.
     if (id !== undefined && !this.byId.has(id)) this.byId.set(id, part);
-    this.open.at(-1)!.parts.push(part);
+    this.root ??= part;
+    this.open.at(-1)?.parts.push(part);
     this.open.push(part);
   }
 
@@ -65,7 +77,7 @@ export class SvgParts {
     const drawn = new Map<Part, number>();
     const isOpen = new Set<Part>();
     // Each part after those it holds or names, without calls in calls: names can lead to names without end.
-    const waiting = [this.root];
+    const waiting = this.root === null ? [] : [this.root];
     while (waiting.length > 0) {
       const part = waiting.at(-1)!;
       // Named more than once, and counted since.

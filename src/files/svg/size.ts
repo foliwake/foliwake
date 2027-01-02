@@ -18,7 +18,12 @@ const UNITS: Readonly<Record<string, number>> = {
   q: 2.4 / 2.54,
 };
 
-const LENGTH = /^\+?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d{1,2})?(px|pt|pc|in|cm|mm|q)?$/i;
+const NUMBER = '[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?';
+const SPACE = '[ \\t\\r\\n\\f]';
+const BETWEEN = `(?:,${SPACE}*|${SPACE}+(?:,${SPACE}*)?)`;
+
+const LENGTH = new RegExp(`^(${NUMBER})(px|pt|pc|in|cm|mm|q)?$`, 'i');
+const VIEW_BOX = new RegExp(`^${Array(4).fill(`(${NUMBER})`).join(BETWEEN)}$`, 'i');
 
 /** A browser's layout has no use for more. */
 const SIDE_MAX = 100_000;
@@ -27,14 +32,18 @@ const SIDE_MAX = 100_000;
 function pixelsOf(length: string | undefined): number | null {
   const match = LENGTH.exec(length?.trim() ?? '');
   if (match === null) return null;
-  const [, number, power = '', unit = ''] = match;
-  const pixels = Number(`${number}${power}`) * UNITS[unit.toLowerCase()]!;
+  const [, number, unit = ''] = match;
+  const pixels = Number(number) * UNITS[unit.toLowerCase()]!;
   return pixels > 0 ? pixels : null;
 }
 
 function viewBoxOf(text: string | undefined): SvgSize | null {
-  const [, , width = 0, height = 0, ...more] = (text?.trim() ?? '').split(/[ \t\r\n,]+/).map(Number);
-  return more.length === 0 && width > 0 && height > 0 ? { width, height } : null;
+  const numbers =
+    VIEW_BOX.exec(text?.trim() ?? '')
+      ?.slice(1)
+      .map(Number) ?? [];
+  const [, , width = 0, height = 0] = numbers;
+  return numbers.every(Number.isFinite) && width > 0 && height > 0 ? { width, height } : null;
 }
 
 const SHAPE_KEPT_FROM = 16;
