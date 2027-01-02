@@ -28,7 +28,6 @@ import { FAVICON_PATH, serveFavicon } from './favicon.js';
 import { type HandlerState, type SiteHandlerOptions, createHandlerState } from './handler-state.js';
 import type { BranchHost } from './hosts.js';
 import { indexCacheQuery, serveIndex } from './index-routes.js';
-import { isLookupPath, serveLookup } from './lookup-routes.js';
 import { markdownPagePath, serveMarkdownRoute } from './markdown-pages.js';
 import { servePage } from './pages.js';
 import { servePlainRoute } from './plain-pages.js';
@@ -100,7 +99,6 @@ async function answerRoute(
   if (isTraversalPath(pathname) || isPrivateKeyRoute(pathname)) throw new NotFound();
   // Preview only: which branch's code this request is for. Live ignores Host.
   const host = state.channel === 'preview' ? requestHost : NO_BRANCH_HOST;
-  if (isLookupPath(pathname)) return serveLookup(state, exchange, pathname, host);
   // Escaped legacy addresses are not page routes. Check the same release that will answer before
   // consulting emergency restrictions or access rules, which could otherwise turn the old 404 into a challenge.
   const escaped = pathname.includes('%') ? await escapedRelease(state) : undefined;

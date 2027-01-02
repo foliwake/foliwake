@@ -324,6 +324,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   how it will be delivered.
 - All of a lookup is open data: [access rules](/guide/access) do not close it, and it has no CORS headers. Ask it from a
   server, or from a page on the same host.
+- New code never brings new data of a collection to live: it goes on with the data live has. Publish the collection for
+  itself, or name it when you prepare and commit a migration.
+- A lookup that was live keeps its address. For another address, make another collection.
+- One answer with `?keys=` has at most 5 MiB.
 - A lookup without records is refused, so an empty table never replaces a full one by accident.
 - A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells

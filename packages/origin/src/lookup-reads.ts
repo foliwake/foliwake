@@ -25,13 +25,15 @@ export interface LookupPast {
   withdrawn: ReadonlySet<string>;
 }
 
-/** A file as it is stored, and the text of each of its records. */
+/** A file as it is stored, and each of its records as it is answered. */
 export interface LookupRecords {
   bytes: Buffer;
-  records: ReadonlyMap<string, string>;
+  records: ReadonlyMap<string, Buffer>;
+  fields: readonly string[];
 }
 
-export type LookupObject = { past: LookupPast } | { version: LookupVersion } | { file: LookupRecords };
+export type LookupObject =
+  { past: LookupPast; collection: string } | { version: LookupVersion } | { file: LookupRecords };
 
 /** A file is kept as its bytes, its keys and the text of each record: about three times its size. */
 const MEMORY_PER_FILE_BYTE = 3;
@@ -69,9 +71,12 @@ const pastOf = ({ versions, withdrawn }: LookupHistory): LookupPast => ({
 export async function readLookupPast(state: IndexReadState, collection: string, digest: Digest): Promise<LookupPast> {
   const parse = (bytes: Buffer) => {
     const history = parseLookupHistory(bytes, collection);
-    return history === null ? null : { past: pastOf(history) };
+    return history === null ? null : { past: pastOf(history), collection };
   };
-  return (await lookupObject(state, { key: lookupHistoryKey(digest), digest, parse })).past;
+  const key = lookupHistoryKey(digest);
+  const kept = await lookupObject(state, { key, digest, parse });
+  if (kept.collection === collection) return kept.past;
+  throw new Unavailable(`${key} is the history of another collection`);
 }
 
 export async function readLookupVersion(state: IndexReadState, id: LookupVersionId): Promise<LookupVersion> {
@@ -91,8 +96,14 @@ export async function readLookupFile(
   const { digest } = file;
   const parse = (bytes: Buffer) => {
     const records = parseLookupFile(bytes, file, fields);
-    return records === null ? null : { file: { bytes, records } };
+    if (records === null) return null;
+    const parts = new Map([...records].map(([key, text]) => [key, Buffer.from(text, 'utf8')]));
+    return { file: { bytes, records: parts, fields } };
   };
   const memoryOf = (bytes: number) => bytes * MEMORY_PER_FILE_BYTE;
-  return (await lookupObject(state, { key: lookupFileKey(digest), digest, parse, memoryOf })).file;
+  const key = lookupFileKey(digest);
+  const kept = (await lookupObject(state, { key, digest, parse, memoryOf })).file;
+  const isAsListed = kept.bytes.length === file.bytes && kept.records.size === file.count;
+  if (isAsListed && String(kept.fields) === String(fields)) return kept;
+  throw new Unavailable(`${key} is not the file that the version lists`);
 }

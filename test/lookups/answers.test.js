@@ -4,13 +4,13 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createReaderGrantVerifier, startOrigin, WORKER_READ_LIMITS } from '@foliwake/origin/server';
+import { createReaderGrantVerifier, WORKER_READ_LIMITS } from '@foliwake/origin/server';
 
 import { GRANT, grantFor, ISSUER, PUBLIC_KEYS, RESULT } from '../helpers/grant-fixture.js';
 import { done, lookupSite, PRIVATE_TEXT, recipe, recipesCollection, T, withSite } from './lookup-site.js';
+import { errorOf, served } from './serving.js';
 
 const by = { requestedBy: 'test' };
-const quiet = () => {};
 
 /** Publishes the lookup of the rows; its version. */
 async function published(site, rows = null) {
@@ -21,25 +21,6 @@ async function published(site, rows = null) {
   done(await site.publisher.publish({ ...by, pages: [], collections: ['recipes'], expect }));
   return (await site.entry('live')).version;
 }
-
-/** Runs `body` with a `get` of an origin over the store; the origin is closed whatever happens. */
-async function served(store, body, options = {}) {
-  const server = await startOrigin({ port: 0, log: quiet, store, ...options });
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const get = async (path, init = {}) => {
-    const response = await fetch(origin + path, { redirect: 'manual', ...init });
-    const text = await response.text();
-    return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
-  };
-  try {
-    return await body(get, origin);
-  } finally {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(resolve));
-  }
-}
-
-const errorOf = ({ status, json }) => [status, json().error.code];
 
 test(
   'the current version: its summary, its caching and its entity tag; before the first one 404 not_published',
@@ -137,7 +118,6 @@ test(
       [`${below}/de/home.json?keys=a b`, 400, 'bad_keys'],
       [`${below}/de/home.json?keys=${many}`, 400, 'bad_keys'],
       [`/data/recipes/${never}/de/home.json`, 404, 'unknown_version'],
-      [`/data/other/${version}/de/home.json`, 404, 'unknown_version'],
       ['/data/recipes/cp_12/de/home.json', 404, 'unknown_version'],
       ['/data/recipes/cp_12/de/HOME/1.json', 404, 'unknown_version'],
     ];
@@ -150,6 +130,8 @@ test(
         assert.equal(answer.headers.get('cdn-cache-control'), isShort ? 'max-age=60' : null, path);
         if (!isShort) assert.equal(answer.headers.get('cache-control'), 'no-store', path);
       }
+      const elsewhere = await get(`/data/other/${version}/de/home.json`);
+      assert.match(elsewhere.headers.get('content-type'), /^text\/plain/, 'no lookup has this address');
       assert.equal((await get(`${below}/de/home.json`, { method: 'POST' })).status, 405);
       const exactly = await get(`${below}/de/home.json?keys=${many.slice(0, many.lastIndexOf(','))}`);
       assert.equal(exactly.json().records.length, 100);
@@ -204,12 +186,14 @@ test(
     const after = await readsOf(site.store, path);
     assert.deepEqual([after.status, after.warm], [200, 200]);
     assert.deepEqual(after.cold, before.cold);
+    // The reference comes last once more: nothing was withdrawn while the rest was read.
     assert.deepEqual(after.cold, [
       'get refs/live.json',
       'get site-releases/sr_….json',
       'get lookups/history/sha256/…',
       'get lookups/versions/….json',
       'get lookups/files/sha256/…',
+      'get refs/live.json',
     ]);
     assert.equal(after.repeat, 1, 'the live reference is read for every request');
   }),
@@ -320,7 +304,7 @@ test(
 );
 
 test(
-  'a delivery with bounded reads answers no lookup, says so, and reads nothing for an address of a version',
+  'a delivery with bounded reads answers no lookup, says so, and reads nothing of it',
   T,
   withSite({}, async (site) => {
     const version = await published(site);
@@ -330,7 +314,7 @@ test(
       async (get) => {
         site.store.log.length = 0;
         const records = await get(`/data/recipes/${version}/en/home.json`);
-        assert.deepEqual(site.store.log, []);
+        assert.ok(!JSON.stringify(site.store.log).includes('lookups/'), 'only the release, which names the lookup');
         for (const answer of [records, await get('/data/recipes.json')]) {
           assert.deepEqual(errorOf(answer), [404, 'not_served']);
           assert.equal(answer.headers.get('x-lookup-unavailable'), 'delivery');
@@ -342,6 +326,119 @@ test(
     );
   }),
 );
+
+const SEGMENT = `cp_${'0123456789abcdef'.repeat(4)}`;
+const FRONT = (title, path) => `---\nid: ${title}\npath: ${path}\ntitle: ${title}\n---\n\n# ${title}\n`;
+
+test(
+  'a site without a lookup keeps every address: a page and an index whose segment looks like a version',
+  T,
+  async () => {
+    const query = `version: 1\nindices:\n  all:\n    include: ["/**"]\n    target: /docs/${SEGMENT}/intro.json\n    properties: [title]\n`;
+    const files = { 'content/intro.md': FRONT('intro', `/docs/${SEGMENT}/intro`), 'query.yaml': query };
+    const site = await lookupSite({ code: { collection: null }, files });
+    try {
+      done(await site.publisher.publish({ ...by, pages: ['intro'] }));
+      await served(site.store, async (get) => {
+        const page = await get(`/docs/${SEGMENT}/intro`);
+        assert.deepEqual([page.status, page.text.includes('intro')], [200, true]);
+        assert.equal((await get(`/docs/${SEGMENT}/intro.json`)).json().data[0].title, 'intro');
+        for (const path of [`/docs/${SEGMENT}/other.json`, `/docs/${SEGMENT}/Other.json`, `/docs/CP_1/en.json`]) {
+          const answer = await get(path);
+          assert.equal(answer.status, 404);
+          assert.ok(!answer.headers.get('content-type').includes('json'), path);
+        }
+      });
+    } finally {
+      await site.close();
+    }
+  },
+);
+
+test(
+  'below the address of a lookup every wrong address is told in JSON; an encoded comma is a comma',
+  T,
+  withSite({ rows: [recipe('Soup', 'Capital'), recipe('bread', 'Bread')] }, async (site) => {
+    const version = await published(site);
+    await served(site.store, async (get) => {
+      const wrong = [
+        `/CP_${version.slice(3)}/en.json`,
+        '/cp_1/en/home.json',
+        '/en/home/Soup.json',
+        `/${SEGMENT}/en.json`,
+      ];
+      for (const path of wrong)
+        assert.deepEqual(errorOf(await get(`/data/recipes${path}`)), [404, 'unknown_version'], path);
+      const below = `/data/recipes/${version}/en/home`;
+      assert.equal((await get(`${below}/Soup.json`)).json().fields.title, 'Capital', 'a key may have capital letters');
+      assert.deepEqual(errorOf(await get(`${below}/soup.json`)), [404, 'unknown_key']);
+      const plain = await get(`${below}.json?keys=Soup,bread`);
+      assert.equal((await get(`${below}.json?keys=Soup%2Cbread`)).text, plain.text);
+    });
+  }),
+);
+
+const KIB = 1024;
+
+test('a list of 100 large records is not built for HEAD or If-None-Match, and a list has a limit', T, async () => {
+  const text = (i) => `${i} `.padEnd(40 * KIB, 'x');
+  const rows = Array.from({ length: 100 }, (_, i) => recipe(`r${i}`, `R${i}`, { hint: { en: text(i) } }));
+  const site = await lookupSite({
+    rows,
+    code: { collection: recipesCollection({ languages: ['en'], fields: ['hint'] }) },
+  });
+  try {
+    const version = await published(site);
+    await served(site.store, async (get) => {
+      const below = `/data/recipes/${version}/en/home.json`;
+      const list = `${below}?keys=${rows
+        .map((row) => row.id)
+        .reverse()
+        .join(',')}`;
+      const whole = await get(list);
+      assert.deepEqual(
+        whole.json().records.map((record) => record.key),
+        rows.map((row) => row.id).reverse(),
+      );
+      assert.equal(whole.headers.get('content-length'), String(Buffer.byteLength(whole.text)));
+      assert.ok(whole.text.length > 4_000_000);
+      const before = process.memoryUsage().arrayBuffers;
+      let peak = 0;
+      const ask = async (init) => {
+        const { status } = await get(list, init);
+        peak = Math.max(peak, process.memoryUsage().arrayBuffers - before);
+        return status;
+      };
+      const heads = await Promise.all(Array.from({ length: 50 }, () => ask({ method: 'HEAD' })));
+      const same = { headers: { 'If-None-Match': whole.headers.get('etag') } };
+      const unchanged = await Promise.all(Array.from({ length: 50 }, () => ask(same)));
+      assert.deepEqual([...new Set(heads), ...new Set(unchanged)], [200, 304]);
+      assert.ok(peak < 20 * KIB * KIB, `${peak} bytes for 100 answers without a body; their bodies are 400 MiB`);
+      const repeated = `${below}?keys=${Array.from({ length: 100 }, (_, i) => `r${i % 2}`).join(',')}`;
+      assert.equal((await get(repeated)).status, 200);
+    });
+  } finally {
+    await site.close();
+  }
+});
+
+test('a list over the limit is refused with the limit, also when it repeats one record', T, async () => {
+  const rows = [recipe('soup', 'Soup', { hint: { en: 'x'.repeat(60 * KIB) } })];
+  const site = await lookupSite({ rows });
+  try {
+    const version = await published(site);
+    await served(site.store, async (get) => {
+      const list = (times) => `/data/recipes/${version}/en/home.json?keys=${Array(times).fill('soup').join(',')}`;
+      assert.equal((await get(list(80))).status, 200);
+      const refused = await get(list(90));
+      assert.deepEqual(errorOf(refused), [400, 'list_too_large']);
+      assert.match(refused.json().error.message, /at most 5242880 bytes/);
+      assert.equal(refused.headers.get('cache-control'), 'no-store');
+    });
+  } finally {
+    await site.close();
+  }
+});
 
 const LANGUAGES = ['en', 'de', 'fr'];
 const inAll = (text) => Object.fromEntries(LANGUAGES.map((language) => [language, `${text} (${language})`]));
