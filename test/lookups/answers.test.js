@@ -4,8 +4,9 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { startOrigin, WORKER_READ_LIMITS } from '@foliwake/origin/server';
+import { createReaderGrantVerifier, startOrigin, WORKER_READ_LIMITS } from '@foliwake/origin/server';
 
+import { GRANT, grantFor, ISSUER, PUBLIC_KEYS, RESULT } from '../helpers/grant-fixture.js';
 import { done, lookupSite, PRIVATE_TEXT, recipe, recipesCollection, T, withSite } from './lookup-site.js';
 
 const by = { requestedBy: 'test' };
@@ -290,6 +291,31 @@ test(
         assert.equal((await get(path)).status, 200);
       });
     }
+  }),
+);
+
+test(
+  'a grant means nothing to a lookup: with the header the answer is the ordinary one',
+  T,
+  withSite({}, async (site) => {
+    const version = await published(site);
+    const path = `/data/recipes/${version}/en/home/soup.json`;
+    const readerGrants = createReaderGrantVerifier({ issuer: ISSUER, keys: PUBLIC_KEYS });
+    await served(
+      site.store,
+      async (get) => {
+        for (const address of [path, '/data/recipes.json']) {
+          const plain = await get(address);
+          for (const grant of [await grantFor(address), 'not-a-grant']) {
+            const answer = await get(address, { headers: { [GRANT]: grant } });
+            assert.deepEqual([answer.status, answer.text], [200, plain.text]);
+            assert.equal(answer.headers.get('cache-control'), plain.headers.get('cache-control'));
+            assert.equal(answer.headers.get(RESULT), null);
+          }
+        }
+      },
+      { readerGrants },
+    );
   }),
 );
 

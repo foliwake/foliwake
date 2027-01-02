@@ -1,5 +1,5 @@
-// The answers of a lookup (docs/contracts/releases-delivery.md §3.10): JSON in every case, its caching, and the errors an
-// app decides by.
+// The answers of a lookup (docs/contracts/releases-delivery.md §3.10): JSON in every case, its caching, and the errors
+// an app decides by.
 import { canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
 
 import { cacheTagHeader } from './cache-tags.js';

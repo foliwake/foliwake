@@ -1,5 +1,5 @@
-// A lookup in site code (docs/contracts/structured-content.md §3.5): its address follows the rules of a query index, and
-// no index of query.yaml stands there.
+// A lookup in site code (docs/contracts/structured-content.md §3.5): its address follows the rules of a query index,
+// and no index of query.yaml stands there.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

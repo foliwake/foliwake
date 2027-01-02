@@ -68,7 +68,8 @@ export function currentLookups({ readRecord }: PublisherCore, steps: ReturnType<
         current[name] = { target, choice: outcome?.choice ?? null };
         continue;
       }
-      const why = `The lookup of collection "${name}" cannot be made from its live version by this code: ${outcome.message}`;
+      const what = `The lookup of collection "${name}" cannot be made from its live version by this code`;
+      const why = `${what}: ${outcome.message}`;
       if (intent.kind !== 'rollback_code') {
         const way = 'Prepare a migration, which reads the collection again';
         throw new PublishError('PUBLISH_COLLECTION_RULES_CHANGED', `${why}. ${way}. ${STILL}`);
@@ -89,8 +90,11 @@ export function currentLookups({ readRecord }: PublisherCore, steps: ReturnType<
       const next = reviewed.lookups?.[name];
       const isKnown = source === base.lookups?.[name]?.source || source === next?.source || next === undefined;
       if (isKnown) continue;
-      const why = `Collection "${name}" was published since this migration was prepared, and the preview does not hold it`;
-      throw new PublishError('PUBLISH_SUPERSEDED', `${why}. Prepare it again and review it. ${STILL}`);
+      const why = `Collection "${name}" was published since this migration was prepared`;
+      throw new PublishError(
+        'PUBLISH_SUPERSEDED',
+        `${why}, and the preview does not hold it. Prepare it again and review it. ${STILL}`,
+      );
     }
     return currentOf(reviewed.lookups);
   }

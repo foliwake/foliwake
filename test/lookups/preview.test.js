@@ -1,5 +1,5 @@
-// The lookups of a preview (docs/contracts/releases-delivery.md §3.10): which preview derives one, which keeps one, what
-// is refused and how it is told, and that nothing private and no other language gets into what is stored.
+// The lookups of a preview (docs/contracts/releases-delivery.md §3.10): which preview derives one, which keeps one,
+// what is refused and how it is told, and that nothing private and no other language gets into what is stored.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

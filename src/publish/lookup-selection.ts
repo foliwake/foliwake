@@ -1,5 +1,6 @@
-// The lookups that a publication names (docs/contracts/releases-delivery.md §3.10): exactly the versions of the reviewed
-// preview go live. The content source is not asked again, so a later change of the collection is never published unseen.
+// The lookups that a publication names (docs/contracts/releases-delivery.md §3.10): exactly the versions of the
+// reviewed preview go live. The content source is not asked again, so a later change of the collection is never
+// published unseen.
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';

@@ -129,7 +129,12 @@ function pageChanges(intent: PublishIntent, live: LiveState): Omit<TargetBasis, 
 
 /** The selected pages against live: one in conflict (and where it moved), or whether all are satisfied. */
 export type Classification =
-  | { conflict: string; isCollection?: true; moved?: { from: string | null; to: string | null }; allSatisfied?: undefined }
+  | {
+      conflict: string;
+      isCollection?: true;
+      moved?: { from: string | null; to: string | null };
+      allSatisfied?: undefined;
+    }
   | { allSatisfied: boolean; conflict?: undefined; moved?: undefined };
 
 // For each selected page: satisfied (live already equals the snapshot, path
@@ -224,7 +229,10 @@ function linkedChange(live: LiveState, { codeRelease, crRecord, urls, allHtml }:
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
-  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects' | 'releaseSitemap' | 'liveLookups'>,
+  steps: Pick<
+    PublisherSteps,
+    'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects' | 'releaseSitemap' | 'liveLookups'
+  >,
 ) {
   const { store, db, site, ts } = core;
   const { upload, uploadIndexes, verifyIndexes } = steps;
