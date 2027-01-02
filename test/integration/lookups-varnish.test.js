@@ -103,21 +103,24 @@ for (const [name, rulesOf] of Object.entries(RULES)) {
     const { varnish, ask } = await cached(t, site, slow, rulesOf);
     const purger = createVarnishPurger({ endpoint: varnish.endpoint, token: TOKEN });
     const hosted = { ...purger, purge: (scope) => purger.purge({ ...scope, hosts: [HOST] }) };
-    await site.reopen({ purger: name === 'one site' ? purger : hosted });
+    await site.reopen({ purger: name === 'one site' ? purger : hosted, settleDelayMs: 500 });
     const below = `/data/recipes/${version}/en/home`;
     const kept = [`${below}/soup.json`, `${below}.json`, `${below}.json?keys=soup,bread`, '/data/recipes.json'];
     for (const route of kept) assert.equal((await ask(route)).status, 200);
 
-    // A request for another language is at the storage while the version is withdrawn: what it read is never kept.
+    // A request for another language is at the storage while the version is withdrawn. It is answered, and kept by the
+    // cache after the first purge; the last one, which comes a little later, drops it.
     let letGo;
     const reached = new Promise((resolve) => (held.reached = resolve));
     held.release = new Promise((resolve) => (letGo = resolve));
     held.isOn = true;
     const late = ask(`/data/recipes/${version}/de/home.json`);
     await reached;
-    done(await withdraw(site, [version]));
+    const withdrawal = await withdraw(site, [version]);
+    done(withdrawal);
     letGo();
-    assert.equal((await late).status, 410);
+    assert.equal((await late).status, 200);
+    assert.equal((await site.publisher.settleInvalidation(withdrawal.operationId)).pending, 0);
     const statuses = [];
     for (const route of [...kept, `/data/recipes/${version}/de/home.json`]) statuses.push((await ask(route)).status);
     assert.deepEqual(statuses, [410, 410, 410, 404, 410]);

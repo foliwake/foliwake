@@ -22,6 +22,7 @@ import { STILL } from './current-lookups.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LookupObjects } from './intent-parts.js';
+import { choiceOf } from './lookup-moves.js';
 import type { ReleaseLookups } from './lookup-steps.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { boundedUploads } from './receipts.js';
@@ -54,10 +55,12 @@ export function newObjects(
   { lookups = {} }: ReleaseLookups,
   entries: Record<string, SiteReleaseLookup>,
 ): LookupObjects[] {
-  return Object.entries(entries).flatMap(([name, { version, history }]) => {
+  return Object.entries(entries).flatMap(([name, entry]) => {
     const was = ownValue(lookups, name);
-    if (history === undefined || (version === was?.version && history === was?.history)) return [];
-    return [{ name, history, ...(version === undefined ? {} : { version }) }];
+    const { history } = entry;
+    const current = entry.version === was?.version ? null : choiceOf(entry);
+    if (history === undefined || (current === null && history === was?.history)) return [];
+    return [{ name, history, ...(current === null ? {} : { current }) }];
   });
 }
 
@@ -74,9 +77,10 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
 
   /** Before every live write, a recovery's included: what the release newly names is there, with its digests. */
   async function requireLookups({ lookup_objects: objects = [] }: PublishIntent): Promise<void> {
-    for (const { name, history, version } of objects) {
+    for (const { name, history, current } of objects) {
       await requireObject(name, lookupHistoryKey(history), history);
-      if (version === undefined) continue;
+      if (current === undefined) continue;
+      const { version } = current;
       const bytes = await requireObject(name, lookupVersionKey(version), `sha256:${version.slice('cp_'.length)}`);
       const files = parseLookupVersion(bytes)?.files ?? [];
       await forEachBounded(files, async ({ digest }) => {

@@ -2,10 +2,10 @@
 // source snapshots an operation was pinned with, the version a publication was reviewed against, the
 // pages a preview left out, and what an operation records of redirects and of sitemaps.
 import type { LeftOutReport } from '@foliwake/release-formats/language-changes';
-
-import type { Digest } from '../shared/canonical.js';
 import type { LookupVersionId } from '@foliwake/release-formats/lookups';
 
+import type { Digest } from '../shared/canonical.js';
+import type { LookupChoice } from './lookup-code.js';
 import type { LookupState } from './lookup-moves.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
@@ -51,7 +51,6 @@ export interface SkippedPage {
   }>;
 }
 
-/** The sitemap facts of an operation: read once when it is created, so a restart or a rebase builds with the same. */
 /** What an operation records of lookups, the public parts of collections (releases-delivery.md §3.10). */
 export interface LookupIntent {
   /** The collections the request names: a preview renews their lookups, a publication takes them live. */
@@ -76,13 +75,15 @@ export interface LookupWithdrawal {
   undo: boolean;
 }
 
-/** The history, and the version when it is new, that a release names for one lookup. */
+/** What a release newly names for one lookup. */
 export interface LookupObjects {
   name: string;
   history: Digest;
-  version?: LookupVersionId;
+  /** The version it makes current. */
+  current?: LookupChoice;
 }
 
+/** The sitemap facts of an operation: read once when it is created, so a restart or a rebase builds with the same. */
 export interface SitemapIntent {
   /**
    * The origin of the site's live address (`liveUrl`), for the sitemap of site.yaml. Absent: none was configured, or an

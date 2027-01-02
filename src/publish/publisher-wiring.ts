@@ -68,7 +68,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   const uploadSession = (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting });
   // Who closes every page when the code has no access rules: a delivery by a Worker.
   const closedWithoutRules = deliveryCeiling !== null;
-  const lookups = lookupCode(core, settings.collections, { forEachBounded });
+  const indexes = indexBuilds(core);
+  const lookups = { ...lookupCode(core, settings.collections, { forEachBounded }), ...indexes };
   const steps = {
     closedWithoutRules,
     ...compilation,
@@ -87,7 +88,6 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store, compilation.rememberSettings),
-    ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
     ...lookups,
     ...previewLookups(core, lookups),

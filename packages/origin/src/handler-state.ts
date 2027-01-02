@@ -265,7 +265,6 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     redirectTables: redirectTables(store, records, channel === 'preview' ? 'preview/' : ''),
     bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
     readsInProgress: new Map(),
-    readsBegun: 0,
     descriptorProblems: new Set(),
     refusedSitemap: null,
     indexCache: createRecordCache(readLimits?.indexCacheBytes),

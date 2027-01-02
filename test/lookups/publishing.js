@@ -30,3 +30,16 @@ export async function withdraw(site, versions, more = {}) {
   const { site_release: expectLive } = await site.json('refs/live.json');
   return site.publisher.withdraw({ ...by, collection: 'recipes', versions, expectLive, ...more });
 }
+
+/** Prepares the code after some of its files changed: texts by name, or values that become JSON. */
+export async function preparedCode(site, files) {
+  for (const [file, content] of Object.entries(files)) {
+    await site.workspace.write(file, typeof content === 'string' ? content : JSON.stringify(content));
+  }
+  await site.workspace.commit('new code');
+  const prepared = await site.publisher.prepareCode(by);
+  done(prepared);
+  return prepared.codeRelease;
+}
+
+export const promote = (site, codeRelease) => site.publisher.promoteCode({ ...by, codeRelease });

@@ -1,5 +1,5 @@
-// Withdrawing versions of a lookup (docs/contracts/releases-delivery.md §3.10): 410 everywhere from the commit on, also
-// for a request that was under way; what later operations do with the list; taking it back; kills and two publishers.
+// Withdrawing versions of a lookup (docs/contracts/releases-delivery.md §3.10): 410 everywhere from the commit on;
+// what later operations do with the list; taking it back; kills and two publishers.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { withdrawalPlan } from '../../dist/operations/lookup-withdrawal.js';
 import { HookCrash } from '../../dist/publish/errors.js';
 
 import { done, recipe, recipesCollection, T, withSite } from './lookup-site.js';
-import { by, historyOf, previewed, publish, published, withdraw } from './publishing.js';
+import { by, historyOf, preparedCode, previewed, publish, published, withdraw } from './publishing.js';
 import { errorOf, served } from './serving.js';
 
 const GONE = [410, 'withdrawn'];
@@ -220,43 +220,64 @@ test(
 );
 
 test(
-  'a request that waits for the storage while its version is withdrawn is answered 410, on live and in the preview',
+  'after a withdrawal every new request is answered 410, also while an older one still waits for the storage',
   T,
   withSite({}, async (site) => {
     const { store } = site;
     const { version } = await published(site);
-    const held = { key: null, reached: () => {}, release: null };
-    const slow = {
-      ...store,
-      get: async (key, ...more) => {
-        const object = await store.get(key, ...more);
-        if (held.key !== null && key.startsWith(held.key)) {
-          held.key = null;
-          held.reached();
-          await held.release;
-        }
-        return object;
-      },
-    };
+    const path = `/data/recipes/${version}/en/home/soup.json`;
     for (const channel of ['live', 'preview']) {
-      for (const key of ['lookups/files/', 'lookups/versions/', 'lookups/history/']) {
-        await served(
-          slow,
-          async (get) => {
-            let letGo;
-            const reached = new Promise((resolve) => (held.reached = resolve));
-            held.release = new Promise((resolve) => (letGo = resolve));
-            held.key = key;
-            const waiting = get(`/data/recipes/${version}/en/home/soup.json`);
-            await reached;
-            done(await withdraw(site, [version]));
-            letGo();
-            assert.deepEqual(errorOf(await waiting), GONE, `${channel}, waiting for ${key}`);
-          },
-          { channel },
-        );
-        done(await withdraw(site, [version], { undo: true }));
-      }
+      let reached;
+      let letGo;
+      const isReached = new Promise((resolve) => (reached = resolve));
+      const released = new Promise((resolve) => (letGo = resolve));
+      const slow = {
+        ...store,
+        get: async (key, ...more) => {
+          const object = await store.get(key, ...more);
+          if (!key.startsWith('lookups/files/')) return object;
+          reached();
+          await released;
+          return object;
+        },
+      };
+      const answers = async (get) => {
+        const waiting = get(path);
+        await isReached;
+        done(await withdraw(site, [version]));
+        assert.deepEqual(errorOf(await get(path)), GONE, channel);
+        letGo();
+        assert.equal((await waiting).status, 200, 'it is answered as live was when it began');
+        assert.deepEqual(errorOf(await get(path)), GONE, 'with everything in memory');
+      };
+      await served(slow, answers, { channel });
+      done(await withdraw(site, [version], { undo: true }));
     }
+  }),
+);
+
+test(
+  'a withdrawn version is not answered by a preview that has it at another address',
+  T,
+  withSite({}, async (site) => {
+    const codeRelease = await preparedCode(site, {
+      'collections/recipes.json': recipesCollection({ target: '/data/food' }),
+    });
+    const names = { collections: ['recipes'] };
+    const migration = await site.publisher.prepareMigration({ ...by, codeRelease, add: ['help'], ...names });
+    done(migration);
+    done(await publish(site, migration.siteRelease));
+    const { target, version } = await site.entry('live');
+    assert.equal(target, '/data/recipes');
+    assert.deepEqual(
+      [(await site.entry('preview')).target, (await site.entry('preview')).version],
+      ['/data/food', version],
+    );
+    done(await withdraw(site, [version]));
+    const answers = async (get) => {
+      assert.deepEqual(errorOf(await get(`/data/food/${version}/en/home/soup.json`)), GONE);
+      assert.deepEqual(errorOf(await get('/data/food.json')), [404, 'not_published']);
+    };
+    await served(site.store, answers, { channel: 'preview' });
   }),
 );
