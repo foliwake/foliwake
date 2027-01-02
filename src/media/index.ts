@@ -79,9 +79,15 @@ function decodedOk(validated: unknown): boolean {
  *
  * `contentRoot` and `cacheDir` are required absolute paths (checked at run time).
  */
-export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { contentRoot?: string; cacheDir?: string; limits?: Partial<MediaLimits> } = {}): LocalMediaProvider {
-  if (typeof contentRoot !== 'string' || !path.isAbsolute(contentRoot)) throw new TypeError('createLocalMediaProvider: `contentRoot` must be absolute');
-  if (typeof cacheDir !== 'string' || !path.isAbsolute(cacheDir)) throw new TypeError('createLocalMediaProvider: `cacheDir` must be absolute');
+export function createLocalMediaProvider({
+  contentRoot,
+  cacheDir,
+  limits,
+}: { contentRoot?: string; cacheDir?: string; limits?: Partial<MediaLimits> } = {}): LocalMediaProvider {
+  if (typeof contentRoot !== 'string' || !path.isAbsolute(contentRoot))
+    throw new TypeError('createLocalMediaProvider: `contentRoot` must be absolute');
+  if (typeof cacheDir !== 'string' || !path.isAbsolute(cacheDir))
+    throw new TypeError('createLocalMediaProvider: `cacheDir` must be absolute');
   const checkedRoot: string = contentRoot; // the checked values, for the functions below
   const cache = createVariantCache({ dir: cacheDir });
   const activeLimits = checkLimits(limits);
@@ -157,4 +163,3 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
     },
   };
 }
-
