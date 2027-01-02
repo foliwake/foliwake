@@ -183,7 +183,7 @@ The value is one JWT in its compact form, of at most 2048 bytes:
 | `iat`, `exp` | Required, in seconds. `exp - iat` is at most 120; sign for 60. Clocks may differ by 5 seconds |
 
 - Sign one grant for each request. It names no person. Keep it out of addresses, browsers and logs.
-- GET and HEAD give the same headers. Only a page and its `.plain.html` look at a grant.
+- Do not send `Range`: only a `200` is a yes. GET and HEAD give the same headers. Only a page and its `.plain.html` look at a grant.
 - It names no release: the answer is the page that is live now. After a rollback that is the page of the older release,
   with its right.
 - It opens no path. A site with access rules ([releases-delivery.md](releases-delivery.md) §8.6.7) needs its service
@@ -204,7 +204,7 @@ The `403` is `Forbidden` as text and names no reason.
 **A `200` without the header is not a yes.** It comes from a server that does not know grants, from a site without keys,
 from a proxy that removed the header, or from a cache. Treat it as an error, never as the member's page.
 
-Other answers have no such header: `404`, a redirect, `401` of a closed path or of a proxy, a `403` of an emergency
+Other answers have no such header: `404`, `500`, a redirect, `401` of a closed path or of a proxy, a `403` of an emergency
 restriction, and `503`. That one also stands for a full body that is missing or damaged, and for live code that does not
 declare the right of the page.
 
@@ -218,8 +218,8 @@ previews, branch hosts and the website history.
 The form, the length, the algorithm and the `kid` are checked before any signature. The log has the page and the reason,
 and nothing of the grant: one line a minute for each site and reason, with the number of refusals since the last line.
 
-Whoever gets hold of a grant can read that one page of that one site until it ends, at most 125 seconds after it was
-signed, as often as they ask. There is no list of used grants.
+Whoever gets hold of a grant can read that one page of that one site until it ends, at most 130 seconds after it was
+signed (120, and 5 for each clock), as often as they ask. There is no list of used grants.
 
 ### 7.4 Keys
 
@@ -229,7 +229,8 @@ signed, as often as they ask. There is no list of used grants.
 {"club":{"issuer":"club-app","keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"club-app-2027-01"}]}}
 ```
 
-A site has 1 to 10 public ES256 keys, each with its own `kid`. Any other value stops the start, and its message does not
+A site has 1 to 10 public ES256 keys, each with its own `kid`. Name each site once: of a site that is named twice JSON
+keeps only the last. Any other value stops the start, and its message does not
 show the value. Keys of a site that the server does not have are named in one line of the log. They are read at the
 start only: to add or remove a key, start the server again with the new value.
 

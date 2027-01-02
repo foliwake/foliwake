@@ -206,7 +206,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - An app that embeds your pages gets the public version, unless it sends the reader's own cookie on or asks with
   [a signed grant](/guide/closed-blocks#apps). Then it must not cache the answer. Foliwake cannot see a cache inside the
   app. Our packages do not sign grants yet: make them with a JOSE library.
-- **Whoever gets hold of a grant can read its one page for up to 125 seconds**, as often as they ask. Keep grants out of
+- **Whoever gets hold of a grant can read its one page for up to 130 seconds**, as often as they ask. Keep grants out of
   the logs of your proxies.
 - Changing the keys for grants needs a restart. They are not in the dashboard, and count for every closed page of their
   site.

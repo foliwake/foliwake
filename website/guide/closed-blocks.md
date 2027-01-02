@@ -202,7 +202,8 @@ FOLIWAKE_READER_KEYS='{"club":{"issuer":"club-app","keys":[{"kty":"EC","crv":"P-
 
 With `foliwake docker`, add this line to the instance's `.env`, above the block `managed by foliwake docker`, and run
 `foliwake docker update`. A `restart` does not read the file again. With plain Docker, give it with `-e`. The server
-does not start with a value that it cannot use, and says what is wrong.
+does not start with a value that it cannot use, and says what is wrong. Name each site once: of a site that is named
+twice only the last entry counts, and a key that you believe removed may still be the one in use.
 
 ### 3. Sign a grant for each request
 
