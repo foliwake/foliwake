@@ -65,12 +65,54 @@ test('live and preview send it under the sandbox policy, for every method and ra
         assert.deepEqual(svgHeaders(answer.headers), SAFE, `${host} ${method} ${JSON.stringify(more)}`);
       }
     }
-    const refused = await request(port, `/private/${hashOf(SIGN)}.svg`, { host, headers: auth });
-    assert.equal(refused.status, 404);
   };
   await listening('live', { liveHosts: ['signs.localhost'] }, (port) => ask(port, 'signs.localhost', {}));
   const preview = { previewBaseHost: 'preview.signs.localhost', authToken: PREVIEW_TOKEN };
   await listening('preview', preview, (port) => ask(port, 'preview.signs.localhost', previewAuth));
+});
+
+/** `store`, and the keys every read asked of it. */
+function watched(store) {
+  const asked = [];
+  const reads = ['get', 'getIfNoneMatch', 'head', 'getStream', 'readBounded'];
+  const view = new Proxy(store, {
+    get(target, name) {
+      const member = target[name];
+      if (typeof member !== 'function') return member;
+      return (...args) => {
+        if (reads.includes(name)) asked.push(args[0]);
+        return member.apply(target, args);
+      };
+    },
+  });
+  return { view, asked };
+}
+
+test('its private key is answered 404 and never kept, before anything is read', T, async () => {
+  const hash = hashOf(SIGN);
+  const { view, asked } = watched(site.store);
+  const refusedOn = (host, auth) => async (port) => {
+    asked.length = 0; // a listener that starts reads whose storage it is
+    for (const at of [`/private/${hash}.svg`, `/private/derived/thumb-v1/${hash}/small.svg`]) {
+      for (const options of [{}, { method: 'HEAD' }, { headers: { range: 'bytes=0-9' } }]) {
+        const answer = await request(port, at, { host, ...options, headers: { ...auth, ...options.headers } });
+        assert.equal(answer.status, 404, at);
+        assert.match(answer.headers['cache-control'], /no-store/, at);
+        assert.ok(!answer.body.includes('<svg'), at);
+      }
+    }
+    assert.deepEqual(asked, [], 'nothing was read');
+  };
+  const live = { store: view, liveHosts: ['signs.localhost'] };
+  await listening('live', live, refusedOn('signs.localhost', {}));
+  const preview = { store: view, previewBaseHost: 'preview.signs.localhost', authToken: PREVIEW_TOKEN };
+  await listening('preview', preview, refusedOn('preview.signs.localhost', previewAuth));
+  // Control: any other path there is looked for.
+  await listening('live', live, async (port) => {
+    asked.length = 0;
+    await request(port, `/private/${hash}`, { host: 'signs.localhost' });
+    assert.notDeepEqual(asked, []);
+  });
 });
 
 test('the social preview of a page with an SVG as its image names no picture', T, async () => {
@@ -87,11 +129,15 @@ test('where a CDN resizes pictures an SVG stays the one file of the site', T, as
   const other = await assetSite({ pages: {}, options: { imageResize: resize } });
   try {
     await other.editor.createFile('signs/stop', SIGN, AS_PICTURE);
+    await other.editor.create('signs/go', await picture(60, 40, { r: 1, g: 200, b: 2 }), 'Go.');
     await other.write('signs', '![Stop](asset:signs/stop)');
+    await other.write('both', '![Stop](asset:signs/stop)\n\n![Go](asset:signs/go)');
     await previewed(other);
-    const { signs } = await other.entries('preview');
+    const { signs, both } = await other.entries('preview');
     assert.deepEqual(signs.media, [KEY]);
     assert.doesNotMatch(await other.body(signs), /cdn-cgi/);
+    assert.equal('image_cdn' in signs.metadata, false, 'the page needs nothing of the CDN');
+    assert.equal(both.metadata.image_cdn, resize.cdnBase);
   } finally {
     await other.close();
   }

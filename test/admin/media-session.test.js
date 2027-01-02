@@ -252,6 +252,12 @@ test('an SVG is its own small picture, with the policy that lets it run and load
     assert.deepEqual(svgHeaders(headers), SAFE);
     assert.ok(body.equals(drawing));
     const again = from(author, { 'if-none-match': headers.get('etag') });
-    assert.equal((await send('GET', thumbPath(sign, { profile }), { headers: again })).status, 304);
+    const unchanged = await send('GET', thumbPath(sign, { profile }), { headers: again });
+    assert.equal(unchanged.status, 304);
+    assert.deepEqual(
+      svgHeaders(unchanged.headers).slice(1),
+      SAFE.slice(1),
+      'its policy, with the type of what is kept',
+    );
   }
 });

@@ -16,27 +16,40 @@ const { bytes, etag, path: at } = LISTED_SVG;
 
 after(cleanupAll);
 
-/** Every responder of the table has a line here: whether it sends the picture. */
+/** What a range of ten bytes and a browser that has the file are answered: by parts, or with the whole file again. */
+const IN_PARTS = { range: 206, known: 304 };
+const WHOLE = { range: 200, known: 200 };
+
+/** Every responder of the table has a line here: how it sends the picture; null: it does not. */
 const SENDS = {
-  'the live listener': true,
-  'the preview listener': true,
-  'a branch host': true,
-  'the preview behind the one-port gate': true,
-  'the Worker over its read broker': true,
-  'foliwake dev --remote': true,
-  'an origin that cannot stream': true,
-  'the history viewer': true,
-  'the review of an integration': true,
+  'the live listener': IN_PARTS,
+  'the preview listener': IN_PARTS,
+  'a branch host': IN_PARTS,
+  'the preview behind the one-port gate': IN_PARTS,
+  'the Worker over its read broker': IN_PARTS,
+  'foliwake dev --remote': WHOLE,
+  'an origin that cannot stream': WHOLE,
+  'the history viewer': { range: 200, known: 304 },
+  'the review of an integration': WHOLE,
   // By its hash an original is sent by nobody, and `foliwake dev` shows the pictures of its own folder.
-  'the files API': false,
-  'the dashboard': false,
-  'foliwake dev': false,
-  'the media proxy of an application': true,
+  'the files API': null,
+  'the dashboard': null,
+  'foliwake dev': null,
+  'the media proxy of an application': WHOLE,
 };
 
 test('every responder is accounted for', () => {
   assert.deepEqual(Object.keys(SENDS).sort(), Object.keys(RESPONDERS).sort());
 });
+
+/** The requests of the table, each with the status and the bytes it is answered. */
+const requestsOf = ({ range, known }) => [
+  ['GET', {}, 200, bytes],
+  ['GET', {}, 200, bytes], // this one may come from a cache
+  ['HEAD', {}, 200, Buffer.alloc(0)],
+  ['GET', { Range: 'bytes=0-9' }, range, range === 206 ? bytes.subarray(0, 10) : bytes],
+  ['GET', { 'If-None-Match': etag }, known, known === 304 ? Buffer.alloc(0) : bytes],
+];
 
 for (const [name, sends] of Object.entries(SENDS)) {
   describe(name, T, () => {
@@ -47,24 +60,17 @@ for (const [name, sends] of Object.entries(SENDS)) {
     after(() => responder?.close());
 
     test(sends ? 'sends it with the policy, each time' : 'does not send it', async () => {
-      for (const [method, headers] of [
-        ['GET', {}],
-        ['GET', {}], // the second may come from a cache
-        ['HEAD', {}],
-        ['GET', { Range: 'bytes=0-9' }],
-      ]) {
+      for (const [method, headers, status, body] of requestsOf(sends ?? WHOLE)) {
         const answer = await responder.ask(at, { method, headers });
-        const what = `${method} ${JSON.stringify(headers)}: ${answer.status}`;
-        if (!sends) {
+        const what = `${method} ${JSON.stringify(headers)}`;
+        if (sends === null) {
           assertNotSent(answer, bytes, what);
           continue;
         }
-        assert.ok([200, 206].includes(answer.status), what);
+        assert.equal(answer.status, status, what);
         assert.deepEqual(svgHeaders(answer.headers), SAFE, what);
-        if (method === 'GET' && answer.status === 200) assert.ok(answer.body.equals(bytes), what);
+        assert.ok(answer.body.equals(body), `${what}: ${answer.body.length} bytes`);
       }
-      const known = await responder.ask(at, { headers: { 'If-None-Match': etag } });
-      if (known.status === 304) assert.equal(known.body.length, 0);
     });
   });
 }

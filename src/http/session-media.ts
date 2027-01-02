@@ -110,17 +110,15 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
   async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
     const signal = goneSignal(res);
     const { etag, ext, bytes } = await thumbnailOf({ runtime, grant }, asked);
+    const policy = { ...codeFileHeaders(ext), 'X-Content-Type-Options': 'nosniff' };
+    const common = { ...PRIVATE_PICTURE, ...policy, ETag: etag };
     if (req.headers['if-none-match'] === etag) {
-      res.writeHead(304, { ...PRIVATE_PICTURE, ETag: etag });
+      res.writeHead(304, common);
       return void res.end();
     }
     const body = await bytes(signal);
-    const type = {
-      ...codeFileHeaders(ext),
-      'Content-Type': CODE_ASSET_TYPES[ext],
-      'X-Content-Type-Options': 'nosniff',
-    };
-    res.writeHead(200, { ...PRIVATE_PICTURE, ...type, 'Content-Length': String(body.byteLength), ETag: etag });
+    const entity = { 'Content-Type': CODE_ASSET_TYPES[ext], 'Content-Length': String(body.byteLength) };
+    res.writeHead(200, { ...common, ...entity });
     res.end(body);
   }
 
