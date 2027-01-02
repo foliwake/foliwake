@@ -256,7 +256,7 @@ test('live code that does not declare the right of the page is 503 for a grant',
 });
 
 // The release has no access.yaml, so with access control every path is closed.
-test('the door and the version: a service token opens the path, a grant the closed blocks, neither the other', async (t) => {
+test('a service token opens the path, a grant the closed blocks, and neither does what the other does', async (t) => {
   const site = await clubSite(t);
   await write(site, {});
   await reviewed(site, await preview(site));
@@ -385,7 +385,7 @@ test('a listener with a shared cache has no keys: its answer to a grant never cl
   }
 });
 
-test('a site without keys: the header changes no answer and no read, and keys change none without the header', async (t) => {
+test('without keys the header changes no answer and no read, and without the header keys change none', async (t) => {
   const site = await openClub(t);
   const answersOf = async (options, headersFor) => {
     const { ask } = await nodeOrigin(t, site.store, options);

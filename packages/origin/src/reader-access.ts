@@ -1,14 +1,14 @@
 // Which version of a page a request gets. A page with closed blocks has two bodies in its release: the public one
 // (`entry.body`) and the full one (`entry.full`). This is the only place that chooses between them, for the page and
-// its `.plain.html`, GET and HEAD. Whenever anything is unsure the choice is the public version, or for a request with a
-// grant an error.
+// its `.plain.html`, GET and HEAD. Whenever anything is unsure the choice is the public version, or an error for a
+// request with a grant.
 //
 // Live asks the site's provider who the reader is. An application server that has checked its own member sends a grant
-// instead (reader-grant.ts): on a site with keys for grants it alone decides, and the provider is not asked. It gets the
-// full version or a refusal, never the public version in its place.
+// instead (reader-grant.ts): on a site with keys for grants it alone decides, and the provider is not asked. The answer
+// is the full version, the only one, or a refusal, and never the public version in place of the full one.
 //
-// A preview looks at neither. With a password it is for authors, who get the full version, or with `?version=public` the
-// guest's. Without one it has the public version only.
+// A preview looks at neither. With a password it is for authors, who get the full version, or with `?version=public`
+// the guest's. Without one it has the public version only.
 //
 // Without a grant, a page without closed blocks is answered here at once: nothing is read and no provider is asked.
 import type { IncomingMessage } from 'node:http';
