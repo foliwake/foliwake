@@ -239,6 +239,12 @@ export const REFUSED = {
     'behind the sign': `{access=\nclub.read} ${SECRET}`,
     'in the right': `{access=club.\nread}\n\n${SECRET}`,
     'on an opening line': block(':::explanation {\naccess=club.read}'),
+    'in the word': `{acc\ness=club.read}\n\n${SECRET}`,
+    'in the word, as one paragraph': `:::explanation {ac\ncess=club.read}\n${SECRET}\n:::`,
+    'in the word, with Windows line ends': block(':::anything {ac\r\ncess=club.read}'),
+    'in the word, a hard one': `{ac\\\ncess=club.read}\n\n${SECRET}`,
+    'in the word, in a list': `- {ac\n  cess=club.read} ${SECRET}`,
+    'in the word, in a quote': `> {ac\n> cess=club.read} ${SECRET}`,
   }),
   'a mark in other letters': {
     ...letters(UNREAD, LETTERS),
@@ -271,7 +277,6 @@ export const TOLD = {
 /** What is shown, although its author may have meant to close something: the limitations of the site say so. */
 export const NOT_FOUND = {
   'broken up in both words': under('{acc**ess**=club.**read**}'),
-  'a line break in the word': `{acc\ness=club.read}\n\n${SECRET}`,
   'a reference without its end': under('&#123access=club.read}'),
   'two wrong letters that are not known': under('{ꓮꓚcess=ꓚlub.read}'),
   'another bracket': under('【access club.read】'),
@@ -322,6 +327,7 @@ export const HARMLESS = {
   'a fence of a page with one that is not closed': `${jsx()}\n\nText\n\n${F}sh\nls`,
   'Windows line ends': jsx().replaceAll('\n', '\r\n'),
   'a setting in a fence': `${F}yaml\nreaders:\n  right: club.read\naccess: club.read\n${F}`,
+  'a set over two lines': 'The set {access,\nrefresh} and {remote\naccess}.',
   'a container of another program': ':::note{title="x"}',
   'an argument in braces': ':::anything {scene}\n\nA.\n\n:::',
   'an argument with a longer word': ':::anything remote-access:on\n\nA.\n\n:::',
