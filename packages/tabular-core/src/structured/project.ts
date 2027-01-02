@@ -37,7 +37,7 @@ export interface ProjectOptions {
   language: string;
   /** The site's default language, the fallback of a localized value. */
   defaultLanguage: string;
-  /** A localized value is the text of exactly `language`, or null, also for an empty one: none takes its place. */
+  /** A localized value is the text of exactly `language`: none takes its place. An empty text is null, in any field. */
   isExact?: boolean;
   /** Resolves `ref` values; needed only when a projected field is a `ref`. */
   target?: RefResolver;
@@ -115,6 +115,7 @@ function projectedRef(field: ModelField, key: JsonValue, options: ProjectOptions
 
 function projectedValue(field: ModelField, value: JsonValue, options: ProjectOptions): JsonValue {
   if (field.localized) return pickLanguage(value, options);
+  if (options.isExact && value === '' && field.type !== 'json') return null;
   if (field.type === 'json' && field.paths !== null) return cutJson(value, field.paths);
   if (field.type === 'ref') return projectedRef(field, value, options);
   return value;
