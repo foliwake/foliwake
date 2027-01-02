@@ -28,6 +28,7 @@ import {
 } from './chain-walks.js';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
+import { lookupMediaOf } from './lookup-reads.js';
 import {
   LIVE_LAYOUT,
   RELEASE_ID_PATTERN,
@@ -120,6 +121,7 @@ function keepMediaOf(state: HandlerState, contentRelease: ContentReleaseRecord):
 
 async function learnMedia(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
   keepMediaOf(state, await readContentRelease(state, siteRelease.content_release));
+  for (const key of await lookupMediaOf(state, siteRelease)) state.eligibleMedia.add(key);
 }
 
 /** What one committed release of this channel proves: its media and, on live, its code. */
@@ -323,11 +325,7 @@ export async function eligibleMediaKey(state: HandlerState, keys: readonly strin
   return (await isEligible(state, isAnyProved)) ? firstProvedMedia(state, keys) : null;
 }
 
-export function isLiveCodeEligible(
-  state: HandlerState,
-  codeReleaseId: string,
-  filePath: string,
-): Promise<boolean> {
+export function isLiveCodeEligible(state: HandlerState, codeReleaseId: string, filePath: string): Promise<boolean> {
   if (state.limits) return isLiveCodeEligibleWithinLimits(state, codeReleaseId, filePath);
   return isEligible(state, () => state.liveCode.has(codeReleaseId) && declaresFile(state, codeReleaseId, filePath));
 }

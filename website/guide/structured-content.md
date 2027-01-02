@@ -523,6 +523,10 @@ With a `scope`, it comes after the language: `/data/recipes/<version>/en/home.js
   must have a text in every language of the lookup, or the lookup is not built; the message names the record. A preview
   of the whole site then goes on, and says which lookup stays as it is on live; `foliwake preview --collection` is
   refused.
+- **Pictures of the media catalog.** Write the name of an item, `asset:dishes/soup`, in a `string` field or anywhere in a
+  `json` field. The record then has `{"src","srcset","type","width","height"}`: addresses on the site's own host, which
+  stay for good. A picture that you replace in the catalog shows after the next preview and publication; earlier versions
+  keep theirs. A name that leads nowhere refuses the lookup, and the message says in which record.
 - **Errors** are `{"error":{"code":"…","message":"…"}}`. Decide by the status and the code. `503` is temporary.
 - A server may keep a file in memory. Ask for it again with `If-None-Match` after an hour at the latest; on `410` the
   version was withdrawn, so delete the copy.

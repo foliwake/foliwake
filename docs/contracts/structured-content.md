@@ -902,6 +902,9 @@ The rows of a version become the records of a lookup (§3.5), once for each of i
   and two keys of one scope that differ only in case are refused (`COLLECTION_KEY_DUPLICATE`), as in every collection.
 - Languages times scopes are at most 64. More are refused before any record is made.
 - A message about a lookup names a record by its key and scope. They are public there, so this is the one exception to P7.
+- A value that is the name of a catalog item, `asset:<path>`, in a `string` field or at any depth of a `json` field,
+  becomes its picture ([releases-delivery.md](releases-delivery.md) §3.10). Text that only contains such a name, and
+  Markdown, stay as they are written.
 - A lookup without records is refused.
 
 The files, the version `cp_…` and the history are in [releases-delivery.md](releases-delivery.md) §3.10.

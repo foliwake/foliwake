@@ -6,6 +6,7 @@ import {
   type LookupFile,
   lookupFileKey,
   lookupHistoryKey,
+  lookupMediaKeys,
   type LookupVersion,
   type LookupVersionId,
   lookupVersionKey,
@@ -13,9 +14,11 @@ import {
   parseLookupVersion,
 } from '@foliwake/release-formats/lookups';
 import { type Digest, digestBytes } from '@foliwake/versioned-repository/canonical';
+import type { SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 
 import { memoryOfRecord } from './bounded-map.js';
 import { Unavailable } from './errors.js';
+import type { HandlerState } from './handler-state.js';
 import type { IndexReadState } from './index-reads.js';
 import { readObject, sharedRead } from './release-reads.js';
 
@@ -86,6 +89,19 @@ export async function readLookupVersion(state: IndexReadState, id: LookupVersion
   };
   const digest: Digest = `sha256:${id.slice('cp_'.length)}`;
   return (await lookupObject(state, { key: lookupVersionKey(id), digest, parse })).version;
+}
+
+/** The public files of the pictures in the lookups of a release. A delivery with limits answers no lookups. */
+export async function lookupMediaOf(
+  state: IndexReadState & Pick<HandlerState, 'limits'>,
+  { lookups = {} }: SiteReleaseRecord,
+): Promise<string[]> {
+  if (state.limits !== null) return [];
+  const keys: string[] = [];
+  for (const { version } of Object.values(lookups)) {
+    if (version !== undefined) keys.push(...lookupMediaKeys((await readLookupVersion(state, version)).media));
+  }
+  return keys;
 }
 
 export async function readLookupFile(

@@ -861,7 +861,7 @@ A lookup is the public part of one collection, answered as JSON ([structured-con
 | Key | Content |
 |---|---|
 | `lookups/files/sha256/<hex>` | the records of one language and scope, as they are answered: `{"language","records":[{"fields","key"}],"scope"}`; `scope` is `null` for a collection without scopes |
-| `lookups/versions/<hex>.json` | `{schema:"lookup-version/1", fields, defaultLanguage, scoped, files:[{language, scope, digest, bytes, count}], media:[]}` |
+| `lookups/versions/<hex>.json` | `{schema:"lookup-version/1", fields, defaultLanguage, scoped, files:[{language, scope, digest, bytes, count}], media:[{reference, version, picture}]}` |
 | `lookups/history/sha256/<hex>` | `{schema:"lookup-history/1", collection, versions:[{version, at}], withdrawn:[{version, at}]}` |
 
 All three are canonical JSON (§5), a file with the numbers its author wrote, as RFC 8785 writes them. `fields` is
@@ -871,6 +871,28 @@ sorted, `files` by language, then scope.
 included record, from another set of records, fields, languages or scopes, and from another default language. It does not
 come from private fields, the order of rows or of `fields`, the mapping, the address of the lookup, or site code that
 gives the same values.
+
+**Pictures.** A value `asset:<path>` or `asset:~<id>` names an item of the media catalog
+([media-catalog.md](media-catalog.md) §6), where it is the whole value of a `string` field, or a whole text at any depth
+of a `json` field. In the record it is the picture that the item is at the preview:
+
+```json
+{ "height": 600, "src": "/media/<sha256>.jpg", "srcset": [{ "src": "/media/<sha256>.jpg", "width": 480 }],
+  "type": "image/jpeg", "width": 900 }
+```
+
+- `src` is the largest file and `srcset` every width, the smallest first, as on a page; for an SVG it is empty. The
+  addresses are paths on the site's own host, public and permanent. Where a CDN resizes, those of `srcset` are the CDN's.
+- A preview asks the catalog which version a name means now; `media` of the version object keeps each name with that
+  version, `<item id>@<n>`, and its picture, sorted by name. Whatever makes the records of a stored version again (a
+  publication, new code, a recovery) takes the pictures from there and does not ask the catalog. A picture that is
+  replaced in the catalog gives a new version of the lookup at the next preview.
+- A name that means no picture that can be shown (no such item, in the trash, a file, over the limit of an image, on a
+  site without a catalog) refuses the lookup, and the message has the record, the field and the name. New code that shows
+  a name the stored version has no picture of is refused as code that cannot read the source.
+- The files are written before the version object. Before a live write the store is asked whether it has each of them.
+- A file is delivered when a committed release of the channel has it in a page, or in the version a lookup had in it. So
+  the pictures of earlier versions stay, also those of a withdrawn one.
 
 `versions` of the history lists every version that was live, in the order they first were, and `withdrawn` those that are
 not answered any more. A reader refuses an object that is not exactly in its format. Golden vectors:

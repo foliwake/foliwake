@@ -16,6 +16,7 @@ import { indexBuilds, indexObjects } from './index-steps.js';
 import { liveLookupSteps } from './live-lookups.js';
 import { lookupObjects } from './lookup-objects.js';
 import { lookupCode } from './lookup-code.js';
+import { lookupPictures } from './lookup-pictures.js';
 import { lookupSelection } from './lookup-selection.js';
 import { previewLookups } from './lookup-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
@@ -69,7 +70,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   // Who closes every page when the code has no access rules: a delivery by a Worker.
   const closedWithoutRules = deliveryCeiling !== null;
   const indexes = indexBuilds(core);
-  const lookups = { ...lookupCode(core, settings.collections, { forEachBounded }), ...indexes };
+  const pictures = lookupPictures(core, settings);
+  const lookups = { ...lookupCode(core, settings.collections, { forEachBounded, ...pictures }), ...indexes };
   const steps = {
     closedWithoutRules,
     ...compilation,

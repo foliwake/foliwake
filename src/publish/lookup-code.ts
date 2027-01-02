@@ -16,6 +16,7 @@ import { pinnedEntities } from '../collections/stored-versions.js';
 import { writeVersion } from '../collections/version-store.js';
 import * as timings from '../observability/timings.js';
 import type { LookupState } from './lookup-moves.js';
+import type { lookupPictures } from './lookup-pictures.js';
 import type { PublisherCore } from './publisher-core.js';
 import { type CodeReleaseId, type CodeReleaseRecord, codeReleaseKey, optionalPropertyOf } from './records.js';
 import type { boundedUploads } from './receipts.js';
@@ -66,9 +67,10 @@ function codeLookups({ store, readStoredRecord }: PublisherCore) {
 export function lookupCode(
   core: PublisherCore,
   reading: Pick<CollectionReading, 'secrets'> | null,
-  { forEachBounded }: ReturnType<typeof boundedUploads>,
+  steps: ReturnType<typeof boundedUploads> & ReturnType<typeof lookupPictures>,
 ) {
   const { store } = core;
+  const { forEachBounded, picturesNow, picturesOfVersion } = steps;
   const lookupsOfCode = codeLookups(core);
 
   /** The files first, then the version that names them. Objects that are there already are compared, not replaced. */
@@ -89,7 +91,8 @@ export function lookupCode(
     stored: readonly LookupChoice[],
   ): Promise<LookupOutcome> {
     if (reading === null || entities === null) return { kind: 'refused', code: 'COLLECTIONS_OFF', message: NOT_READ };
-    const projection = projectLookup(entities.collections.get(name), outputs.get(name)!);
+    const pictures = picturesNow(stored.map((item) => item.version));
+    const projection = await projectLookup(entities.collections.get(name), outputs.get(name)!, pictures);
     if (projection.kind === 'refused') return projection;
     const { bound, built } = projection;
     const same = stored.find((item) => item.source === bound.version.id && item.version === built.id);
@@ -97,34 +100,42 @@ export function lookupCode(
     return { kind: 'chosen', choice };
   }
 
-  /** The lookup of a stored version under this code. Refused when the code's rules cannot read that version. */
-  async function lookupOfSource(code: CodeLookups, name: string, source: string): Promise<LookupOutcome> {
+  /**
+   * The lookup of a stored version under this code, with the pictures that `version` shows. Refused when the code's rules
+   * cannot read that version.
+   */
+  async function lookupOfSource(
+    code: CodeLookups,
+    name: string,
+    { source, version }: LookupChoice,
+  ): Promise<LookupOutcome> {
     if (reading === null) return { kind: 'refused', code: 'COLLECTIONS_OFF', message: NOT_READ };
     const rules = codeCollection(code.site, name);
     const fit = await versionFit(store, name, source, rules);
     if (!fit.fits) return { kind: 'refused', code: 'COLLECTION_RULES_CHANGED', message: fit.why };
     const at = pinnedEntities(store, code.site, nothingElse, await reading.secrets());
     const entities = await at({ [name]: { version: source, mapping: rules!.mapping } });
-    const projection = projectLookup(entities.collections.get(name), code.outputs.get(name)!);
+    const pictures = picturesOfVersion(version);
+    const projection = await projectLookup(entities.collections.get(name), code.outputs.get(name)!, pictures);
     return projection.kind === 'refused' ? projection : { kind: 'chosen', choice: await writeLookup(projection) };
   }
 
   /** A choice as `code` makes it: what that code made already, else its source projected again. */
   async function choiceUnder(code: CodeReleaseId, lookups: CodeLookups, name: string, state: LookupState) {
     const made: LookupOutcome = { kind: 'chosen', choice: { source: state.source, version: state.version } };
-    return state.code === code ? made : lookupOfSource(lookups, name, state.source);
+    return state.code === code ? made : lookupOfSource(lookups, name, state);
   }
 
   /**
    * Why `code` does not make this version of its source now; null: it does. The code may be another than the one that
    * made it, and a value may have become a credential of the site since.
    */
-  async function whyNotMade(code: CodeReleaseId, name: string, { source, version }: LookupChoice) {
+  async function whyNotMade(code: CodeReleaseId, name: string, choice: LookupChoice) {
     const lookups = await lookupsOfCode(code);
     if (lookups?.outputs.has(name) !== true) return 'this code has no such lookup';
-    const outcome = await lookupOfSource(lookups, name, source);
+    const outcome = await lookupOfSource(lookups, name, choice);
     if (outcome.kind === 'refused') return outcome.message;
-    return outcome.choice.version === version ? null : 'its records or its fields are others';
+    return outcome.choice.version === choice.version ? null : 'its records or its fields are others';
   }
 
   return { lookupsOfCode, lookupNow, lookupOfSource, choiceUnder, whyNotMade };

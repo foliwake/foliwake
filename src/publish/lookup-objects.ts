@@ -5,6 +5,7 @@ import {
   LOOKUP_TYPE,
   lookupFileKey,
   lookupHistoryKey,
+  lookupMediaKeys,
   lookupVersionKey,
   parseLookupVersion,
 } from '@foliwake/release-formats/lookups';
@@ -69,6 +70,13 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
     );
   }
 
+  /** A public file of a picture, named by its hash: only asked for, never read. */
+  async function requireThere(name: string, key: string): Promise<void> {
+    const found = store.head === undefined ? await store.get(key) : await store.head(key);
+    if (found.status === 'ok') return;
+    throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `The lookup "${name}" shows ${key}, which is missing. ${STILL}`);
+  }
+
   /** Before every live write, a recovery's included: what the release newly names is there, with its digests. */
   async function requireLookups({ lookup_objects: objects = [] }: PublishIntent): Promise<void> {
     for (const { name, history, current } of objects) {
@@ -76,10 +84,11 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
       if (current === undefined) continue;
       const { version } = current;
       const bytes = await requireObject(name, lookupVersionKey(version), `sha256:${version.slice('cp_'.length)}`);
-      const files = parseLookupVersion(bytes)?.files ?? [];
+      const { files = [], media = [] } = parseLookupVersion(bytes) ?? {};
       await forEachBounded(files, async ({ digest }) => {
         await requireObject(name, lookupFileKey(digest), digest);
       });
+      await forEachBounded(lookupMediaKeys(media), (key) => requireThere(name, key));
     }
   }
 
