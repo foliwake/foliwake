@@ -125,9 +125,10 @@ export function previewLookups(core: PublisherCore, steps: ReturnType<typeof loo
     return outcome.choice;
   }
 
-  /** The field of a preview release. Without lookups in its code nothing is read. */
+  /** The field of a preview release. Without lookups in its code nothing is read. A name the code lost is refused. */
   async function lookupsOfPreview(intent: PublishIntent, code: CodeReleaseId): Promise<ReleaseLookups> {
     const lookups = await lookupsOfCode(code);
+    checkLookupNames(intent.collections ?? [], lookups, code);
     const entries: Record<string, SiteReleaseLookup> = {};
     for (const [name, { target }] of lookups?.outputs ?? []) {
       const renewed = await renewedChoice(intent, lookups!, name, code);
