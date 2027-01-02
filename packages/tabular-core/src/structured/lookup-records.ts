@@ -32,24 +32,40 @@ function hasText(value: unknown, language: string): boolean {
   return Object.hasOwn(value, language) && Boolean((value as Record<string, unknown>)[language]);
 }
 
-/** Every required localized field has a text in every language of the lookup. */
-function refuseMissingTexts(model: Model, collection: Collection, output: LookupOutput, rows: readonly EntityRow[]) {
+interface MissingText {
+  row: EntityRow;
+  name: string;
+  language: string;
+}
+
+/** Each text that a required localized field lacks, one at a time: a table may lack a million of them. */
+function* missingTexts(model: Model, output: LookupOutput, rows: readonly EntityRow[]): Iterable<MissingText> {
   const required = output.fields.filter((name) => {
     const field = fieldOf(model, name);
     return field?.localized === true && field.required;
   });
-  const missing = rows.flatMap((row) =>
-    required.flatMap((name) => {
-      const languages = output.languages.filter((language) => !hasText(valueOf(row, name), language));
-      return languages.map(
-        (language) => `${nameOf(model, collection, row)}: field "${name}" has no text in "${language}"`,
-      );
-    }),
-  );
-  if (missing.length === 0) return;
-  const more = missing.length > LISTED ? `; and ${missing.length - LISTED} more` : '';
+  for (const row of rows) {
+    for (const name of required) {
+      const value = valueOf(row, name);
+      const without = output.languages.filter((language) => !hasText(value, language));
+      for (const language of without) yield { row, name, language };
+    }
+  }
+}
+
+/** Every required localized field has a text in every language of the lookup. The first ones without are named. */
+function refuseMissingTexts(model: Model, collection: Collection, output: LookupOutput, rows: readonly EntityRow[]) {
+  const named: string[] = [];
+  let count = 0;
+  for (const { row, name, language } of missingTexts(model, output, rows)) {
+    count += 1;
+    if (count > LISTED) continue;
+    named.push(`${nameOf(model, collection, row)}: field "${name}" has no text in "${language}"`);
+  }
+  if (count === 0) return;
+  const more = count > LISTED ? `; and ${count - LISTED} more` : '';
   const rule = 'A required text must be there in every language of the lookup';
-  throw new TabularError('LOOKUP_TEXT_MISSING', `${missing.slice(0, LISTED).join('; ')}${more}. ${rule}`);
+  throw new TabularError('LOOKUP_TEXT_MISSING', `${named.join('; ')}${more}. ${rule}`);
 }
 
 function byScope(collection: Collection, rows: readonly EntityRow[]): [string, EntityRow[]][] {
@@ -66,12 +82,23 @@ function byScope(collection: Collection, rows: readonly EntityRow[]): [string, E
   return [...scopes].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
-/** The records of a lookup by language and scope, both sorted. `rows`: the entities of a version, in any order. */
+/** Before any record is made: a collection with many scopes would make the same records again and again. */
+function refuseManyFiles(languages: number, scopes: number, maxFiles: number): void {
+  if (languages * scopes <= maxFiles) return;
+  const files = `its languages times its scopes are ${languages * scopes} files`;
+  throw new TabularError('LOOKUP_REFUSED', `${files}, and at most ${maxFiles} are allowed`);
+}
+
+/**
+ * The records of a lookup by language and scope, both sorted. `rows`: the entities of a version, in any order.
+ * `maxFiles`: how many pairs of language and scope a version may have.
+ */
 export function lookupRecords(
   model: Model,
   collection: Collection,
   output: LookupOutput,
   rows: readonly EntityRow[],
+  maxFiles = Infinity,
 ): LookupRecords[] {
   refuseMissingTexts(model, collection, output, rows);
   const keyOf = (row: EntityRow) => valueOf(row, model.key!) as string;
@@ -79,6 +106,7 @@ export function lookupRecords(
     scope,
     its.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)),
   ]);
+  refuseManyFiles(output.languages.length, scopes.length, maxFiles);
   const fields = [...output.fields].sort();
   return [...output.languages].sort().flatMap((language) =>
     scopes.map(([scope, its]) => ({

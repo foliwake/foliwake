@@ -278,7 +278,8 @@ Key parts and geo inputs are exported too, so each must be one of the output's `
 A `lookup` shows the public part of the collection to apps, as JSON at the site's own address. Its model has a key, and
 the scope field of its collection is public. Its fields are of any type but `ref` and `file`. `<target>.json` follows
 the path rules of a query index ([releases-delivery.md](releases-delivery.md) §3.7); it is no target of `query.yaml` and
-no output of this or another collection, and none of those lies below `<target>/`.
+no output of this or another collection, and none of those lies below `<target>/`. The same rules hold for the addresses
+below it, so `/code` is refused: its records would lie among the files of the site's code.
 
 ### 3.6 Checks of one site
 
@@ -890,12 +891,15 @@ The rows of a version become the records of a lookup (§3.5), once for each of i
 
 - A record is `{ "fields": { … }, "key": "…" }` with exactly the fields of the output, as `project` gives them (§5.2).
   `null` stands for an empty one.
-- **No text of another language is put in.** A localized value is the text of exactly the asked language, else `null`:
+- **No text of another language is put in.** A localized value is the text of exactly the asked language, else `null`, also
+  for an empty text:
   the fallbacks of §5.2 do not apply. A localized field that the model calls `required` has a text in every language of
   the lookup, or the whole lookup is refused (`LOOKUP_TEXT_MISSING`), also when it is read from a table, where one
   language is enough for the collection itself.
 - Records are grouped by scope and sorted by key, both by UTF-16 code units. The order of the source changes nothing.
-- A scope is a part of an address, so it has the characters of a key (§2.6).
+- A scope is a part of an address, so it has the characters of a key (§2.6). Upper and lower case differ in an address,
+  and two keys of one scope that differ only in case are refused (`COLLECTION_KEY_DUPLICATE`), as in every collection.
+- Languages times scopes are at most 64. More are refused before any record is made.
 - A message about a lookup names a record by its key and scope. They are public there, so this is the one exception to P7.
 - A lookup without records is refused.
 

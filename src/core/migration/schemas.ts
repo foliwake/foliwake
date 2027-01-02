@@ -6,6 +6,11 @@ import { z } from 'zod';
 import { isValidId } from '../../content/paths.js';
 import { codeReleaseId, sequence, siteId, siteReleaseId, sourceRevision } from '../release-ids.js';
 
+/** As the files of `collections/` are named. */
+const collectionNames = z
+  .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+  .min(1)
+  .max(100);
 const pageIds = z.array(z.string().refine((value) => isValidId(value))).max(10000);
 
 export const migrationPrepareInput = z.strictObject({
@@ -18,6 +23,8 @@ export const migrationPrepareInput = z.strictObject({
   add: pageIds.optional(),
   /** Live pages that leave the site with it. */
   remove: pageIds.optional(),
+  /** Read the lookups of these collections again; the others are live's data under the new code. */
+  collections: collectionNames.optional(),
 });
 
 export const migrationCommitInput = z.strictObject({
@@ -25,6 +32,8 @@ export const migrationCommitInput = z.strictObject({
   site: siteId,
   /** The preview and its code as reviewed: anything else is refused. */
   expect: z.strictObject({ preview: siteReleaseId, code: codeReleaseId }),
+  /** The lookups of these collections go live as the preview has them: new data, which needs `publish.live`. */
+  collections: collectionNames.optional(),
   /** Deployment ordering: an older one than live code's is refused as superseded. */
   sequence: sequence.optional(),
 });

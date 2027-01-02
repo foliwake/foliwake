@@ -15,6 +15,7 @@ import type { CodeCollections } from '../collections/site-code.js';
 import { pinnedEntities } from '../collections/stored-versions.js';
 import { writeVersion } from '../collections/version-store.js';
 import * as timings from '../observability/timings.js';
+import type { LookupState } from './lookup-moves.js';
 import type { PublisherCore } from './publisher-core.js';
 import { type CodeReleaseId, type CodeReleaseRecord, codeReleaseKey, optionalPropertyOf } from './records.js';
 import type { boundedUploads } from './receipts.js';
@@ -32,6 +33,9 @@ export interface CodeLookups {
   site: CodeCollections;
   outputs: ReadonlyMap<string, LookupOutput>;
 }
+
+/** Codes whose lookups are kept: live's, the preview's and those of a few branches and rollbacks. */
+const KNOWN_CODES = 8;
 
 const NOT_READ = 'the site does not have the setting `collections`';
 const nothingElse: PageEntities = { collections: new Map(), defaultLanguage: 'en' };
@@ -55,6 +59,7 @@ export function lookupCode(
     if (found !== undefined) return found;
     const site = (await readCodeCollections(store, code, readStoredRecord))!;
     const lookups = { site, outputs: new Map(lookupsOf(site).map(({ name, output }) => [name, output])) };
+    if (known.size >= KNOWN_CODES) known.delete(known.keys().next().value!);
     known.set(code, lookups);
     return lookups;
   }
@@ -97,5 +102,11 @@ export function lookupCode(
     return projection.kind === 'refused' ? projection : { kind: 'chosen', choice: await writeLookup(projection) };
   }
 
-  return { lookupsOfCode, lookupNow, lookupOfSource };
+  /** A choice as `code` makes it: what that code made already, else its source projected again. */
+  async function choiceUnder(code: CodeReleaseId, lookups: CodeLookups, name: string, state: LookupState) {
+    const made: LookupOutcome = { kind: 'chosen', choice: { source: state.source, version: state.version } };
+    return state.code === code ? made : lookupOfSource(lookups, name, state.source);
+  }
+
+  return { lookupsOfCode, lookupNow, lookupOfSource, choiceUnder };
 }

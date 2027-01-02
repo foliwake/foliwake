@@ -128,6 +128,8 @@ test('the parsers read what was built and refuse anything else', T, () => {
   }
   assert.equal(parseLookupVersion(Buffer.from('{')), null);
   assert.equal(parseLookupFile(Buffer.from('null'), version.files[0], version.fields), null);
+  const longer = { ...version.files[0], bytes: version.files[0].bytes + 1 };
+  assert.equal(parseLookupFile(Buffer.from(expected.files[0]), longer, version.fields), null, 'another size');
 });
 
 const idOf = (n) => `cp_${n.toString(16).padStart(64, '0')}`;
@@ -141,6 +143,8 @@ test('the history: each version once, withdrawn and back, golden digest', T, () 
   const withdrawn = withWithdrawn(two, [idOf(1)], LATER);
   assert.ok(wasLive(withdrawn, idOf(1)) && isWithdrawn(withdrawn, idOf(1)) && !isWithdrawn(withdrawn, idOf(2)));
   assert.equal(withWithdrawn(withdrawn, [idOf(1)], AT), withdrawn);
+  assert.deepEqual(withWithdrawn(two, [idOf(1), idOf(1)], LATER), withdrawn, 'named twice, withdrawn once');
+  assert.throws(() => withWithdrawn(two, [idOf(3)], LATER), /was never live/);
   assert.throws(() => withVersion(withdrawn, idOf(1), LATER), /was withdrawn/);
   assert.deepEqual(withoutWithdrawn(withdrawn, [idOf(1)]), two);
   assert.equal(withoutWithdrawn(two, [idOf(1)]), two);
