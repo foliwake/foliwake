@@ -100,10 +100,12 @@ export function lookupSelection({ readRecord }: PublisherCore, steps: ReturnType
     names: string[],
     { reviewed, live }: { reviewed: SiteReleaseRecord; live: LiveState },
   ): Promise<void> {
-    const ended = Object.keys(live.sr.lookups ?? {}).filter((name) => ownValue(reviewed.lookups, name) === undefined);
-    if (names.length + ended.length === 0) return;
+    const onLive = Object.keys(live.sr.lookups ?? {});
+    if (names.length + onLive.length === 0) return;
     const code = compiledBy(reviewed);
-    checkLookupNames(names, await lookupsOfCode(code), code);
+    const lookups = await lookupsOfCode(code);
+    checkLookupNames(names, lookups, code);
+    const ended = onLive.filter((name) => lookups?.outputs.has(name) !== true);
     const base = await readRecord('site-release', siteReleaseKey(reviewed.live_site_release!));
     for (const name of ended) refuseSuperseded(name, { base, choice: null, live: live.sr });
     if (names.length === 0) return;

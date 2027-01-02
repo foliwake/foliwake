@@ -884,7 +884,8 @@ its record keeps its bytes:
 ```
 
 `source` is the private version of the collection ([structured-content.md](structured-content.md) §4.5), and `version`
-its projection by the code of this release. Both are absent while nothing is current. A preview has no `history`.
+its projection by the code of this release. Both are absent while nothing is current. A preview has no `history`; a
+lookup that only live had once is there with its `target` alone.
 
 **In a preview.** A full preview derives every lookup of its code from the snapshots its pages were pinned with. One that
 cannot be built keeps the version live has, and the answer says why. An update of some pages keeps the lookups of the
