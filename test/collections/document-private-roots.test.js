@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import { rename } from 'node:fs/promises';
 import { test } from 'node:test';
 
-import { documentRoots, editedDocumentRoots, siteDocumentRoots } from '../../dist/collections/document-roots.js';
+import {
+  checkSnapshotDocumentRoots,
+  documentRoots,
+  editedDocumentRoots,
+  siteDocumentRoots,
+} from '../../dist/collections/document-roots.js';
 import { collectionSyncOptions } from '../../dist/collections/sync-options.js';
 import { contentFolderRoot, openSiteContentRoot } from '../../dist/operations/site-content.js';
 import { createDevSite } from '../../dist/server/dev-site.js';
@@ -21,7 +26,18 @@ import {
   placesConfig,
   ROOT,
 } from './document-records.js';
-import { codeOf, collection, done, entitySite, MODEL, page, previewed, publishReviewed, T } from './entity-site.js';
+import {
+  codeOf,
+  collection,
+  done,
+  entitySite,
+  MODEL,
+  page,
+  previewed,
+  publishReviewed,
+  T,
+  writeCode,
+} from './entity-site.js';
 
 const CODE = { model: PLACE_MODEL, config: placesConfig() };
 const PAGES = { guide: 'Near `events:place-39`.', about: 'An ordinary page.' };
@@ -109,6 +125,52 @@ for (const [what, root] of Object.entries({
     }
   });
 }
+
+test('a folder without a record is refused like one that is not there', T, async () => {
+  const decoy = {
+    'content/decoy/readme.md': 'A note.',
+    'content/decoy/photos/lake.jpg': 'JPG',
+    'content/decoy/.old/en.md': english('Lake'),
+    [`content/${ROOT}/draft.md`]: asPage('draft'),
+  };
+  const site = await placesSite({ ...CODE, config: placesConfig({ path: 'decoy' }) }, { ...files(2), ...decoy });
+  try {
+    const empty = /the folder decoy holds no record of a collection/;
+    refused(await site.publisher.preview({ requestedBy: 'test' }), 'COLLECTION_DOCUMENTS_MISSING', empty);
+    assert.equal(await site.preview('draft'), null);
+    await assert.rejects(openSiteContentRoot(configured(site, true)), { code: 'COLLECTION_DOCUMENTS_MISSING' });
+  } finally {
+    await site.close();
+  }
+});
+
+test('a snapshot without a record of the root is refused like one without the root', () => {
+  const check = (kept) => () => checkSnapshotDocumentRoots('places', { files: {}, collection_documents: kept }, [ROOT]);
+  for (const kept of [undefined, {}, { [ROOT]: {} }, { [ROOT]: { 'readme.md': 'sha256:0' } }]) {
+    assert.throws(check(kept), { code: 'COLLECTION_NEEDS_SYNC', message: /does not hold the documents of/ });
+  }
+  assert.doesNotThrow(check({ [ROOT]: { 'lake/en.md': 'sha256:0' } }));
+});
+
+test('code without the collection goes live only after its folder left the content', T, async () => {
+  const site = await placesSite(CODE, files(2));
+  try {
+    done(await site.publisher.publish({ pages: ['about'], requestedBy: 'test' }));
+    const by = { requestedBy: 'test' };
+    const old = (await site.json(`site-releases/${(await site.json('refs/live.json')).site_release}.json`))
+      .code_release;
+    await writeCode(site.workspace, { model: MODEL, config: collection() });
+    await site.workspace.commit('a table instead');
+    const { codeRelease } = await site.publisher.prepareCode(by);
+    const left = /no longer has the collection "events", and place-records still holds its private documents/;
+    refused(await site.publisher.promoteCode({ ...by, codeRelease }), 'COLLECTION_DOCUMENTS_LEFT', left);
+    await rename(site.workspace.file(`content/${ROOT}`), site.workspace.file(ROOT));
+    done(await site.publisher.promoteCode({ ...by, codeRelease }));
+    done(await site.publisher.rollbackCode({ ...by, to: old }));
+  } finally {
+    await site.close();
+  }
+});
 
 test('opening the content, a folder in its place and a sync refuse the code without the setting', T, async () => {
   const site = await placesSite(CODE, files(2));

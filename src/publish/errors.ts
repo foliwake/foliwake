@@ -131,6 +131,7 @@ export type PublishErrorCode =
   | 'RELEASE_RECORD_TOO_LARGE'
   | 'COLLECTION_DOCUMENTS_OFF'
   | 'COLLECTION_DOCUMENTS_MISSING'
+  | 'COLLECTION_DOCUMENTS_LEFT'
   | TemplateCode
   | `CODE_${string}`;
 

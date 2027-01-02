@@ -200,3 +200,22 @@ test(
     assert.equal((await readSelection(site, SOURCE)).snapshot, first.snapshot);
   },
 );
+
+test('two pages with one ID are CONTENT_ID_DUPLICATE beside documents too', { timeout: 60_000 }, async (t) => {
+  const dir = await tempDir('document-duplicate');
+  t.after(() => removeDir(dir));
+  const forge = await startForge();
+  t.after(() => forge.close());
+  const project = 'acme/place-records';
+  const documents = { [`${RECORD}/en.md`]: ENGLISH, [`${RECORD}/fr.md`]: FRENCH };
+  await forge.repos.create(project, { 'about.md': PAGE, 'again.md': PAGE, ...documents }, { branch: 'demo' });
+  const registry = await loadRegistry({ env: { FOLIWAKE_PLUGINS: installed.registryFile } });
+  const settings = { repository: `https://github.com/${project}`, branch: 'demo' };
+  const source = { id: SOURCE, plugin: 'git-markdown', owns: ['/places'], settings };
+  const site = makeSite({ dir, sources: [source], registry });
+  const transport = { testSeams: { acquisition: forge.seam }, acquisition: { idleMs: 5000 } };
+  const result = await syncSource(site, SOURCE, options(registry, transport));
+  assert.equal(result.code, 'CONTENT_ID_DUPLICATE', JSON.stringify(result));
+  assert.match(result.message, /about\.md/);
+  assert.match(result.message, /again\.md/);
+});

@@ -28,8 +28,9 @@ import {
 import type { Discovered } from './acquire-discovery.js';
 import { addRedirectRequests } from '../redirects/requests.js';
 import { tableRequests } from '../collections/requests.js';
-import { planDocumentSync } from '../collections/document-plan.js';
-import { acquireDocuments } from '../collections/document-sync.js';
+import { hasLiveRoot, planDocumentSync, planWithoutDocuments } from '../collections/document-plan.js';
+import { acquireDocuments, keepBaseDocuments } from '../collections/document-sync.js';
+import { liveInputsOf } from '../collections/live-inputs.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
 import { discover } from './acquire-discovery.js';
@@ -54,7 +55,7 @@ export interface Complete {
   readIds: string[];
   /** Kept items confirmed by an unchanged content fingerprint (verified like read ones). */
   confirmedIds: string[];
-  /** The raw tables were kept from the base snapshot (a scoped sync): it selects only onto that base. */
+  /** The raw tables, or the documents of collections, were kept from the base snapshot (a scoped sync): it selects only onto that base. */
   keptTables?: boolean;
   /** What is wrong now with the catalog items its pages show, asked inside the lease of the selection. */
   itemsAtSelect(): Promise<SourceDiagnostic[]>;
@@ -121,7 +122,7 @@ export async function acquire(
     );
     const opened = { active, registered, ctx: withDocuments(job, active, ctx), state, filesDir, base: ctx.plan };
     const once = (complete: boolean): Promise<Complete> => acquireOnce(site, job, opened, complete);
-    result = await once(job.documents !== undefined).catch(async (error: unknown) => {
+    result = await once(hasLiveRoot(job.documents)).catch(async (error: unknown) => {
       if (!(error instanceof RelistNeeded)) throw error;
       // A scoped listing (unlisted.ts) could not decide alone: everything is listed, as a full discovery does.
       diagnostics.length = 0;
@@ -152,16 +153,14 @@ export async function acquire(
 }
 
 /**
- * What a sync of a source with documents of collections does otherwise: it lists the whole source, so a requested
+ * What a sync of a source with documents of live collections does otherwise: it lists the whole source, so a requested
  * scope reads every page (an incremental sync still keeps the unchanged ones).
  */
 function withDocuments(job: JobContext, active: CheckedSession, ctx: AcquireContext): AcquireContext {
   if (job.documents === undefined) return ctx;
-  if (!active.has('listCollectionDocuments') || !active.has('readCollectionDocument')) {
-    const message = `plugin "${job.source.plugin}" reads no documents of collections`;
-    throw new JobFailure('COLLECTION_DOCUMENTS_UNSUPPORTED', message, 'rejected');
-  }
-  if (!ctx.report?.requested) return ctx;
+  const isAble = active.has('listCollectionDocuments') && active.has('readCollectionDocument');
+  if (!isAble) job.documents = planWithoutDocuments(job.documents, job.source.plugin);
+  if (!hasLiveRoot(job.documents) || !ctx.report?.requested) return ctx;
   const message = 'collections read documents of this source, which needs a listing of the whole source';
   ctx.report.fallback ??= { code: 'SCOPED_UNSUPPORTED', message };
   return { ...ctx, plan: null };
@@ -189,11 +188,11 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
     return unretain(ids, why);
   };
   const budget = { used: steps.bytes, max: ctx.maxSnapshotBytes };
-  const documents = await documentsOf(job, opened, found.scan, budget);
+  const documents = await documentsOf(job, opened, found, budget);
   const available = { ...budget, max: budget.max - (documents?.bytes ?? 0) };
   const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget: available });
   const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables, documents);
-  if (tables?.kept) done.keptTables = true;
+  if (tables?.kept || documents?.kept) done.keptTables = true;
   // After the link closure: the final files and tables, together, against the budget and the reserved inputs.
   const final = { tmp: ctx.tmp, files: done.identity.files, max: available.max, tables };
   if (tables || documents) await checkFinalSnapshot(job, final);
@@ -209,9 +208,9 @@ export async function tablePlanOf(
   if (refused !== null) throw new JobFailure('COLLECTION_DOCUMENTS_OFF', refused, 'rejected');
   const configured = job.options.collections ? await raced(job, job.options.collections()) : null;
   const configs = configured ?? { live: null, waiting: null };
-  job.documents = planDocumentSync(configs, job.source.id);
   const { requests, problems } = tableRequests(configs, job.source.id);
   if (redirects) addRedirectRequests(requests, redirects, job.source.id);
+  job.documents = planDocumentSync(configs, job.source.id, await liveInputsOf(job, configs, requests));
   const codeProblems = [
     ...(configs.problems ?? []).map((message) => ({ role: 'waiting' as const, message })),
     ...(configs.preparedProblems ?? []).map((message) => ({ role: 'prepared' as const, message })),
@@ -221,11 +220,15 @@ export async function tablePlanOf(
   return { live, waiting, ...(prepared ? { prepared } : {}), requests, problems, codeProblems };
 }
 
+/** Whether a sync of named items is still one after discovery. */
+const isScoped = ({ report }: AcquireContext): boolean => !!report?.requested && report.fallback === null;
+
 /** The documents of collections, kept from the selected snapshot where they are unchanged; null without any. */
-async function documentsOf(job: JobContext, opened: Opened, scan: ScanHandle, budget: SnapshotBudget) {
+async function documentsOf(job: JobContext, opened: Opened, { scan, scope }: Discovered, budget: SnapshotBudget) {
   const { documents: plan } = job;
   if (!plan) return null;
   const { active: session, base, ctx, registered } = opened;
+  if (scope.plan && isScoped(ctx)) return keepBaseDocuments(job, plan, scope.plan, ctx.tmp);
   const concurrency = registered.descriptor.capabilities.concurrentReads ?? 1;
   const from = { session, scan, tmp: ctx.tmp, budget, base, concurrency };
   return phase('collections.documents', () => acquireDocuments(job, plan, from));
@@ -244,12 +247,11 @@ async function tablesOf(
   files: { written: ReadonlyMap<string, unknown>; budget: SnapshotBudget },
 ): Promise<TablesOutcome | null> {
   const plan = found.scope.plan;
-  const scoped = ctx.report?.requested && plan && ctx.report.fallback === null;
-  const outcome = scoped
-    ? await keepBaseTables(plan.baseline, ctx.tmp, files.budget)
-    : job.tables
-      ? await acquireTables(job, session, { ...found.scan, tmp: ctx.tmp, budget: files.budget }, job.tables)
-      : null;
+  const outcome =
+    plan && isScoped(ctx)
+      ? await keepBaseTables(plan.baseline, ctx.tmp, files.budget)
+      : job.tables
+        ? await acquireTables(job, session, { ...found.scan, tmp: ctx.tmp, budget: files.budget }, job.tables)
+        : null;
   return outcome;
 }
-
