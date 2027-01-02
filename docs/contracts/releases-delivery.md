@@ -943,8 +943,8 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 | withdrawal (`collection_withdraw`) | what live has, without the withdrawn ones | `operation.collections` has the name; `operation.undo: true` when versions are answered again |
 
 - **When live moved on**, one rule decides for each named collection, the same as for a preview: live has the chosen target,
-  source and version already, and there is nothing to do; live still has the target and source it had at the start, and the same
-  version where the code is the same, and the choice is taken; or somebody else changed them, and it is a conflict (`PUBLISH_CONFLICT`). When new code waits in the preview, live code must make the same version of the source
+  source and version already, and there is nothing to do; live still has the target, source and version it had at the start, and the
+  choice is taken (a preview also where other live code made the version of the same source); or somebody else changed them, and it is a conflict (`PUBLISH_CONFLICT`). When new code waits in the preview, live code must make the same version of the source
   (`PUBLISH_PREVIEW_CHANGED`).
 - **The history always comes from the live release that is replaced**, and a version that goes live is added to it. So
   the history that committed live names lists exactly what was live, later versions than a rollback's included, and a

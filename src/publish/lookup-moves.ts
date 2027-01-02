@@ -26,15 +26,24 @@ export function stateOf(release: SiteReleaseRecord | undefined, name: string): L
 export type LookupMove = 'satisfied' | 'take' | 'conflict';
 
 /**
- * `base`: what the release had when `choice` was made; `now`: what it has now. Another source there is a change by
- * somebody else, and the choice would undo it unseen. Another version of the same source is the work of other code, or,
- * with the same code, other pictures, which is a change by somebody else too.
+ * `base`: what the release had when `choice` was made; `now`: what it has now. Another source, version or address there
+ * is a change that the choice would undo unseen: records or pictures of another publisher, or the work of other code.
  * No choice: the operation ends the lookup.
  */
 export function lookupMove(base: LookupState | null, choice: LookupState | null, now: LookupState | null): LookupMove {
-  const isThere = now?.source === choice?.source && now?.version === choice?.version && now?.target === choice?.target;
-  if (isThere) return 'satisfied';
-  const isSameRecords = now?.source === base?.source && now?.target === base?.target;
-  const isSameVersion = now?.version === base?.version || now?.code !== base?.code;
-  return isSameRecords && isSameVersion ? 'take' : 'conflict';
+  if (isSame(now, choice)) return 'satisfied';
+  return isSame(now, base) ? 'take' : 'conflict';
+}
+
+const isSame = (a: LookupState | null, b: LookupState | null): boolean =>
+  a?.source === b?.source && a?.version === b?.version && a?.target === b?.target;
+
+/**
+ * The same for an update of a preview. Live code may change while it is prepared, and then the other preview has the same
+ * source made by other code: that is no change by somebody else, and the update is made by that code too.
+ */
+export function previewMove(base: LookupState | null, choice: LookupState, now: LookupState | null): LookupMove {
+  const isOfOtherCode = base !== null && now !== null && now.code !== base.code;
+  const move = lookupMove(base, choice, now);
+  return move === 'conflict' && isOfOtherCode ? lookupMove(base, choice, { ...now, version: base.version }) : move;
 }

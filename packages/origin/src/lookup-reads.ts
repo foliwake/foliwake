@@ -100,13 +100,23 @@ export function noteLookups({ unreadLookups }: PictureState, { lookups = {} }: S
   }
 }
 
-/** Learns the pictures of the noted versions. One that cannot be read stays noted, and only pictures are unavailable. */
-export async function learnLookupMedia(state: IndexReadState & PictureState): Promise<void> {
+/**
+ * Learns the pictures of the noted versions. One that cannot be read stays noted and hides no other; the first such
+ * failure is returned, for a picture that nothing else proves.
+ */
+export async function learnLookupMedia(state: IndexReadState & PictureState): Promise<Unavailable | null> {
+  let failure: Unavailable | null = null;
   for (const version of [...state.unreadLookups]) {
-    const { media } = await readLookupVersion(state, version);
-    for (const key of lookupMediaKeys(media)) state.eligibleMedia.add(key);
-    state.unreadLookups.delete(version);
+    try {
+      const { media } = await readLookupVersion(state, version);
+      for (const key of lookupMediaKeys(media)) state.eligibleMedia.add(key);
+      state.unreadLookups.delete(version);
+    } catch (error) {
+      if (!(error instanceof Unavailable)) throw error;
+      failure ??= error;
+    }
   }
+  return failure;
 }
 
 export async function readLookupFile(

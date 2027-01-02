@@ -10,7 +10,7 @@ import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { CodeLookups, LookupChoice, lookupCode } from './lookup-code.js';
-import { lookupMove, stateOf } from './lookup-moves.js';
+import { previewMove, stateOf } from './lookup-moves.js';
 import { keptTarget, lookupTargets, type TargetSteps } from './lookup-targets.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -66,7 +66,7 @@ function previewStart({ readRecord }: PublisherCore) {
     const now = await startOf(intent, names);
     for (const name of names) {
       const choice = ownValue(intent.lookups, name)!;
-      if (lookupMove(ownValue(intent.lookup_base, name) ?? null, choice, now[name]!) !== 'conflict') continue;
+      if (previewMove(ownValue(intent.lookup_base, name) ?? null, choice, now[name]!) !== 'conflict') continue;
       const what = `Collection "${name}" changed in the preview while this update was prepared`;
       const why = `${what}; this update was not applied, so that change is kept. Update the preview again.`;
       throw new PublishError('PUBLISH_CONFLICT', why);

@@ -253,6 +253,58 @@ test('a picture published after a migration was prepared is not undone by it', T
   assert.deepEqual(await site.entry('live'), live);
 });
 
+test('an earlier version that cannot be read does not hide the pictures of the current one', T, async (t) => {
+  const site = await pictureSite(t);
+  const one = await published(site);
+  await site.editor.replace(site.items.soup, await picture(900, 600, BLUE));
+  const { photo: before } = await tagsOf(site, one.version);
+  const two = await published(site);
+  const { photo } = await tagsOf(site, two.version);
+  const get = site.store.get.bind(site.store);
+  const gone = `lookups/versions/${one.version.slice('cp_'.length)}.json`;
+  site.store.get = async (key, ...more) => (key === gone ? { status: 'missing' } : get(key, ...more));
+  await served(site.store, async (request) => {
+    assert.equal((await request(before.src)).status, 503, 'the earlier one is looked for in all of the history');
+    assert.equal((await request(photo.src)).status, 200);
+    assert.equal((await request(before.src)).status, 503);
+  });
+});
+
+test('a picture published beside new code is not undone by what was reviewed before it', T, async (t) => {
+  const site = await pictureSite(t);
+  const one = await published(site);
+  const codeRelease = await preparedCode(site, { 'styles/site.css': 'body { color: black }\n' });
+  const migration = await site.publisher.prepareMigration({
+    ...by,
+    codeRelease,
+    add: ['help'],
+    collections: ['recipes'],
+  });
+  done(migration);
+  const other = await site.another();
+  t.after(() => other.close());
+  await site.editor.replace(site.items.soup, await picture(900, 600, BLUE));
+  const act = { now: null };
+  const beforeCas = async () => {
+    const { now } = act;
+    act.now = null;
+    await now?.();
+  };
+  await site.reopen({ hooks: { beforeCas } });
+  act.now = async () => {
+    const newer = await other.preview(by);
+    done(newer);
+    done(await publish({ publisher: other }, newer.siteRelease));
+    done(await other.prepareCode(by)); // so that this publisher knows where the code is from
+    done(await other.promoteCode({ ...by, codeRelease }));
+  };
+  const late = await publish(site, migration.siteRelease, { pages: ['help'] });
+  assert.equal(act.now, null, JSON.stringify(late));
+  const live = await site.entry('live');
+  assert.equal(late.code, 'PUBLISH_CONFLICT', JSON.stringify(late));
+  assert.notEqual((await tagsOf(site, live.version)).photo.src, (await tagsOf(site, one.version)).photo.src);
+});
+
 test('a lookup version that cannot be read takes its pictures away, and nothing else of the site', T, async (t) => {
   const site = await pictureSite(t, { files: { 'styles/site.css': 'body { color: black }\n' } });
   done(await publish(site, await previewed(site), { pages: ['help'] }));

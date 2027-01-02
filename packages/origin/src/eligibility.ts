@@ -222,20 +222,23 @@ export async function walkBranch(state: HandlerState, label: BranchLabel, knownR
 // origin gets in three or four reads (reference, site, content and, on live or for a migration preview, code
 // release). Only then a walk of the whole history, which proves everything older and is not walked again once
 // it completed. Misses that arrive together each start a walk; they share each record read, not the walk.
-// `learnMore`: what is read only when the releases themselves prove nothing.
-async function isEligible(state: HandlerState, check: () => boolean, learnMore = async () => {}): Promise<boolean> {
+// `learnMore`: what is read only when the releases themselves prove nothing; a failure of it, if there was one.
+type LearnMore = () => Promise<Unavailable | null>;
+async function isEligible(state: HandlerState, check: () => boolean, learnMore?: LearnMore): Promise<boolean> {
   if (check()) return true;
   const siteRef = await readRef(state, state.layout);
   // A reference that names no release is no reference, as in releasesOfChain().
   if (!siteRef?.site_release) return check();
   const isLearnedNow = await learnedCurrentRelease(state, siteRef.site_release);
   if (isLearnedNow && check()) return true;
-  await learnMore();
+  await learnMore?.();
   if (check()) return true;
   await walkCommitted(state, siteRef);
   if (check()) return true;
-  await learnMore();
-  return check();
+  const failure = await learnMore?.();
+  const isProved = check();
+  if (failure && !isProved) throw failure;
+  return isProved;
 }
 
 /** Learns the release a reference names, unless a walk already did. True when it was learned now. */
