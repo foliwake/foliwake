@@ -999,6 +999,9 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 - A preview answers its own version, and all others by the history of live, so a withdrawal counts there at once: a
   withdrawn version of its own is `410`, and its `<target>.json` is `not_published`. The history is that of the
   collection, whatever address the preview gives its lookup.
+- A preview host answers a lookup at the address of its own preview only. New code there may move a lookup that was never
+  live; when the lookup goes live at the old address meanwhile, the preview host has the ordinary `404` at that one
+  until the next preview. Live is not affected.
 - A delivery with access rules, a response cache of its own or bounded reads (the Cloudflare Worker) answers every address
   of a lookup `404 not_served` with `X-Lookup-Unavailable: delivery`. It reads the release, and its access rules come
   first, but nothing of the lookup.
