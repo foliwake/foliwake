@@ -20,6 +20,7 @@ import { required } from './facts.js';
 import type { LookupChoice, lookupCode } from './lookup-code.js';
 import { newObjects, readHistory } from './lookup-objects.js';
 import { lookupField, type ReleaseLookups } from './lookup-steps.js';
+import { keptTarget, lookupTargets, type TargetSteps } from './lookup-targets.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseRecord, SiteReleaseLookup, SiteReleaseRecord } from './records.js';
 
@@ -46,39 +47,18 @@ export function lookupScope(before: ReleaseLookups, after: ReleaseLookups): stri
     .sort();
 }
 
-/** Two lookups at one address, one of them perhaps only a past one: one would answer for the other. */
-function refuseTakenTargets(entries: Record<string, SiteReleaseLookup>): void {
-  const all = Object.entries(entries);
-  for (const [name, { target }] of all) {
-    const taken = all.find(
-      ([other, entry]) => other !== name && (entry.target === target || entry.target.startsWith(`${target}/`)),
-    );
-    if (taken === undefined) continue;
-    const why = `the addresses below ${target} belong to the lookups of "${taken[0]}" and "${name}"`;
-    throw new PublishError('LOOKUP_TARGET_TAKEN', `${why}, and the versions of both stay answered. ${STILL}`);
-  }
-}
-
 /** From this many versions on, a publication says that the limit comes near. */
 const NEARLY_FULL = `has ${LOOKUP_LIMITS.versionsWarning} of at most ${LOOKUP_LIMITS.versions} versions or more`;
 
 const isRollback = ({ kind }: PublishIntent) => kind === 'rollback_full' || kind === 'rollback_code';
 
-/**
- * The address of a lookup that was ever live: its own for good, so that what caches and apps keep stays true. A
- * rollback returns to older code, which may name another, and goes on with live's.
- */
-function keptTarget(intent: PublishIntent, name: string, target: string, was?: SiteReleaseLookup): string {
-  if (was?.history === undefined || was.target === target) return target;
-  if (isRollback(intent)) return was.target;
-  const why = `The lookup of collection "${name}" was live at ${was.target}, and it keeps that address`;
-  const way = `Give "target" that value again, or make another collection for ${target}`;
-  throw new PublishError('LOOKUP_TARGET_CHANGED', `${why}. ${way}. ${STILL}`);
-}
+/** What brings code to live that was not there; a rollback returns to code that was. */
+const bringsCode = ({ kind }: PublishIntent) => kind === 'code_release' || kind === 'site_migration';
 
-export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lookupCode>) {
+export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lookupCode> & TargetSteps) {
   const { store, ts } = core;
   const { wantedLookups } = currentLookups(core, steps);
+  const { pastLookups } = lookupTargets(core, steps);
 
   /** The choice, unless its version was withdrawn: a rollback goes on without it, anything else is refused. */
   function allowedChoice(intent: PublishIntent, name: string, choice: LookupChoice, history: LookupHistory) {
@@ -107,7 +87,7 @@ export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lo
   /** An entry of the new release. Live's own version is in live's history already, which then is not even read. */
   async function entryOf(intent: PublishIntent, name: string, next: Current[string], was?: SiteReleaseLookup) {
     const { choice } = next;
-    const target = keptTarget(intent, name, next.target, was);
+    const target = keptTarget(name, next.target, was, isRollback(intent));
     const kept = was?.history === undefined ? {} : { history: was.history };
     if (choice === null) return { target, ...kept };
     if (choice.version === was?.version) return { target, ...choice, ...kept };
@@ -136,10 +116,7 @@ export function liveLookupSteps(core: PublisherCore, steps: ReturnType<typeof lo
     for (const [name, next] of Object.entries(current)) {
       entries[name] = await entryOf(intent, name, next, ownValue(live.lookups, name));
     }
-    for (const [name, { target, history }] of Object.entries(live.lookups ?? {})) {
-      if (!Object.hasOwn(entries, name) && history !== undefined) entries[name] = { target, history };
-    }
-    refuseTakenTargets(entries);
+    Object.assign(entries, await pastLookups(live, entries, { id: record.code_release, isNew: bringsCode(intent) }));
     Object.assign(record, lookupField(entries));
     intent.lookup_objects = newObjects(live, entries);
     const changed = lookupScope(live, record);

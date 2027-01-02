@@ -277,3 +277,30 @@ test(
     }
   }),
 );
+
+test(
+  'a collection that lost its lookup meanwhile: the update that names it is refused, never saved without it',
+  T,
+  withSite({}, async (site) => {
+    const other = await site.another();
+    const { state, hooks } = interfering();
+    try {
+      await site.reopen({ hooks });
+      done(await preview(site, { pages: ['help'] }));
+      state.act = async () => {
+        const without = recipesCollection({}, (c) => ({ ...c, outputs: undefined }));
+        await site.workspace.write('collections/recipes.json', JSON.stringify(without));
+        await site.workspace.commit('no lookup');
+        const prepared = await other.prepareCode({ requestedBy: 'test' });
+        done(await other.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' }));
+        done(await other.preview({ requestedBy: 'test', pages: ['about'] }));
+      };
+      const refused = await preview(site, renew);
+      assert.deepEqual([refused.state, refused.code], ['failed', 'PUBLISH_BAD_REQUEST'], JSON.stringify(refused));
+      assert.match(refused.message, /has no collection "recipes" with the output "lookup"/);
+      assert.deepEqual((await site.release('preview')).operation.pages, ['about']);
+    } finally {
+      other.close();
+    }
+  }),
+);

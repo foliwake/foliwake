@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { HookCrash } from '../../dist/publish/errors.js';
 
 import { done, lookupSite, recipe, RECIPES, recipesCollection, T, withSite } from './lookup-site.js';
-import { by, historyOf, previewed, publish, published } from './publishing.js';
+import { by, historyOf, preparedCode, previewed, promote, publish, published } from './publishing.js';
 
 /** Runs something once, right before the next live write of the site's own publisher. */
 async function interfering(site) {
@@ -22,17 +22,12 @@ async function interfering(site) {
   return state;
 }
 
-async function newCode(site, collection, name = 'recipes') {
-  await site.workspace.write(`collections/${name}.json`, JSON.stringify(collection));
-  await site.workspace.commit('new code');
-  const prepared = await site.publisher.prepareCode(by);
-  done(prepared);
-  return prepared.codeRelease;
-}
+const newCode = (site, collection, name = 'recipes') =>
+  preparedCode(site, { [`collections/${name}.json`]: collection });
 
 const READY = { field: 'note', equals: 'yes' };
-const promote = (site, codeRelease) => site.publisher.promoteCode({ ...by, codeRelease });
 const onlyTitles = recipesCollection({ fields: ['title'] });
+const noLookup = recipesCollection({}, (c) => ({ ...c, outputs: undefined }));
 
 test(
   'two publishers with the same choice: the second has nothing to do; with another one it is a conflict',
@@ -173,6 +168,22 @@ test('a value that became a credential since the review is not published', T, as
   }
 });
 
+test('a write that is sent again looks for credentials again, as the publication did', T, async () => {
+  const text = 'Test-credential-0123456789';
+  const secrets = [];
+  const site = await lookupSite({ rows: [recipe('soup', text)], secrets });
+  try {
+    const before = await site.entry('live');
+    const { operations } = await resent(site, await previewed(site), async () => secrets.push(text));
+    const [refused] = operations;
+    assert.deepEqual([refused.state, refused.code], ['failed', 'PUBLISH_LOOKUP_REFUSED'], JSON.stringify(refused));
+    assert.ok(!JSON.stringify(refused).includes(text));
+    assert.deepEqual(await site.entry('live'), before);
+  } finally {
+    await site.close();
+  }
+});
+
 test(
   'new code goes live with the data of live: an edit waits for its own publication, by a migration too',
   T,
@@ -219,6 +230,23 @@ test(
   }),
 );
 
+/** A migration to new code that is prepared right before a publication of the collection lands. */
+async function overtaken(site, other, collection, names) {
+  const state = await interfering(site);
+  const preview = await previewed(site, [recipe('soup', 'Under way')]);
+  let prepare;
+  let migration;
+  state.act = async () => {
+    const codeRelease = await newCode({ ...site, publisher: other }, collection);
+    prepare = () => other.prepareMigration({ ...by, codeRelease, add: ['help'], ...names });
+    migration = await prepare();
+    done(migration);
+  };
+  done(await publish(site, preview));
+  const commit = (more) => other.commitMigration({ ...by, preview: migration.siteRelease, ...more });
+  return { commit, prepare };
+}
+
 test(
   'a publication that lands after a migration was prepared is not undone by it',
   T,
@@ -226,24 +254,38 @@ test(
     await published(site);
     const other = await site.another();
     try {
-      const state = await interfering(site);
-      const preview = await previewed(site, [recipe('soup', 'Under way')]);
-      let migration;
-      state.act = async () => {
-        await site.workspace.write('collections/recipes.json', JSON.stringify(onlyTitles));
-        await site.workspace.commit('new code');
-        const { codeRelease } = await other.prepareCode(by);
-        migration = await other.prepareMigration({ ...by, codeRelease, add: ['help'], collections: ['recipes'] });
-        done(migration);
-      };
-      done(await publish(site, preview));
+      const names = { collections: ['recipes'] };
+      const { commit } = await overtaken(site, other, onlyTitles, names);
       const landed = await site.entry('live');
-      const commit = (more) => other.commitMigration({ ...by, preview: migration.siteRelease, ...more });
-      const refused = await commit({ collections: ['recipes'] });
+      const refused = await commit(names);
       assert.equal(refused.code, 'PUBLISH_SUPERSEDED', JSON.stringify(refused));
       assert.match(refused.message, /Collection "recipes" was published or withdrawn since/);
       done(await commit());
       assert.equal((await site.entry('live')).source, landed.source, 'the data that is live now, under the new code');
+    } finally {
+      other.close();
+    }
+  }),
+);
+
+test(
+  'a migration that takes the lookup out of the code never takes a later publication out with it',
+  T,
+  withSite({}, async (site) => {
+    await published(site);
+    const other = await site.another();
+    try {
+      const { commit, prepare } = await overtaken(site, other, noLookup);
+      const landed = await site.entry('live');
+      const refused = await commit();
+      assert.equal(refused.code, 'PUBLISH_SUPERSEDED', JSON.stringify(refused));
+      assert.match(refused.message, /Collection "recipes" was published or withdrawn since/);
+      assert.deepEqual(await site.entry('live'), landed);
+
+      const again = await prepare();
+      done(again);
+      done(await other.commitMigration({ ...by, preview: again.siteRelease }));
+      assert.deepEqual(await site.entry('live'), { target: '/data/recipes', history: landed.history });
     } finally {
       other.close();
     }

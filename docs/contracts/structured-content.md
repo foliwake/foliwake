@@ -891,9 +891,9 @@ document too: its heading styles are the headings, its `page` table the front ma
 The rows of a version become the records of a lookup (§3.5), once for each of its languages:
 
 - A record is `{ "fields": { … }, "key": "…" }` with exactly the fields of the output, as `project` gives them (§5.2).
-  `null` stands for an empty one.
-- **No text of another language is put in.** A localized value is the text of exactly the asked language, else `null`, also
-  for an empty text:
+  `null` stands for an empty one, also for the empty text `""` of a JSON source. Inside a `json` field everything stays
+  as it is.
+- **No text of another language is put in.** A localized value is the text of exactly the asked language, else `null`:
   the fallbacks of §5.2 do not apply. A localized field that the model calls `required` has a text in every language of
   the lookup, or the whole lookup is refused (`LOOKUP_TEXT_MISSING`), also when it is read from a table, where one
   language is enough for the collection itself.

@@ -897,7 +897,8 @@ A version is the projection of its `source` by the code of its release, so what 
 from the store when the code's rules can read it (§6.8 there). That holds for an operation that is tried again over other
 live code too. It records for each named collection the target, source, version and code of its choice and of what it
 started from. When another preview was saved meanwhile, the same choice there is no conflict, an untouched start is
-replaced, and anything else is `PUBLISH_CONFLICT`.
+replaced, and anything else is `PUBLISH_CONFLICT`. When live code no longer has the lookup of a named collection, the
+update is refused (`PUBLISH_BAD_REQUEST`), never saved without it.
 
 The files are written before the version object, and both before the release record. The checks for credentials and for
 marks of closed blocks are those of entities in pages (§5.3 there); they run before anything is written.
@@ -910,7 +911,7 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 | publication with `collections` | `source` and `version` of the reviewed preview (`expect` is required); the content source is not asked again, and the version is made once more of its `source`, so that a value which became a credential since is refused (`PUBLISH_PREVIEW_CHANGED`) | no page is rendered for it; pages named too go live in the same commit, and `operation.collections` has the names |
 | code release | the `source` of live, projected by the new code | one that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`): a migration that names the collection reads it again. New data that waits in a preview never goes live with code |
 | code rollback | the same | one that the code cannot read gives way to the version that was live with that code, and the answer says so |
-| migration | as a code release; of the collections that its commit names, the reviewed versions | naming one needs the right to publish live. If it was published since the live release that the preview was made over, it is `PUBLISH_SUPERSEDED` |
+| migration | as a code release; of the collections that its commit names, the reviewed versions | naming one needs the right to publish live. If it was published since the live release that the preview was made over, it is `PUBLISH_SUPERSEDED`, and so is a migration that ends a lookup published since |
 | full rollback | those of the release it returns to | |
 
 - **When live moved on**, one rule decides for each named collection, the same as for a preview: live has the chosen target,
@@ -921,13 +922,20 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
   the history that committed live names lists exactly what was live, later versions than a rollback's included, and a
   prepared release that was lost is in no history.
 - A lookup with a history is never dropped: when its collection or output leaves the code, its entry keeps `target` and
-  `history`. The address of such a lookup is refused to another collection (`LOOKUP_TARGET_TAKEN`).
+  `history`, and its address stays reserved. New code whose index, JSON output or other lookup stands at `<target>.json`
+  or below `<target>/` is refused (`LOOKUP_TARGET_TAKEN`) as a code release, as a migration and in a preview. A rollback
+  to code that has an index there is not stopped: the index then answers at its address in place of the lookup.
 - **A lookup keeps the address it was first live at.** Code that gives it another one is refused
-  (`LOOKUP_TARGET_CHANGED`): another address is another collection. A rollback to such code goes on with live's address.
+  (`LOOKUP_TARGET_CHANGED`) as a code release, as a migration and in a preview, and the message names the address to
+  write: another address is another collection. A rollback to such code goes on with live's address, and so do the pages
+  that are previewed and published on it. Naming the collection is refused there, in a preview and a publication, until
+  the code has live's address again.
 - A full rollback that changes only the `source` of a lookup is a release too: code that comes later projects it.
 - From 4,000 versions on, a publication says that the limit of 5,000 comes near.
 - Right before every live write, a recovery's included, the history, the version object and the files that the release
-  newly names must be there with their digests (`PUBLISH_LOOKUP_DAMAGED`).
+  newly names must be there with their digests (`PUBLISH_LOOKUP_DAMAGED`). Before a recovery sends a write again, each
+  version that it makes current is made once more of its source, as the operation did, so a value that became a
+  credential since is refused (`PUBLISH_LOOKUP_REFUSED`). A full rollback makes none again: its versions were live.
 - `<target>.json` is purged when its version, or whether there is one, changes.
 - Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
 

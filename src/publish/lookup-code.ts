@@ -40,12 +40,8 @@ const KNOWN_CODES = 8;
 const NOT_READ = 'the site does not have the setting `collections`';
 const nothingElse: PageEntities = { collections: new Map(), defaultLanguage: 'en' };
 
-export function lookupCode(
-  core: PublisherCore,
-  reading: Pick<CollectionReading, 'secrets'> | null,
-  { forEachBounded }: ReturnType<typeof boundedUploads>,
-) {
-  const { store, readStoredRecord } = core;
+/** The collections and lookups of codes, read once for each. */
+function codeLookups({ store, readStoredRecord }: PublisherCore) {
   const known = new Map<CodeReleaseId, CodeLookups>();
 
   /**
@@ -63,6 +59,17 @@ export function lookupCode(
     known.set(code, lookups);
     return lookups;
   }
+
+  return lookupsOfCode;
+}
+
+export function lookupCode(
+  core: PublisherCore,
+  reading: Pick<CollectionReading, 'secrets'> | null,
+  { forEachBounded }: ReturnType<typeof boundedUploads>,
+) {
+  const { store } = core;
+  const lookupsOfCode = codeLookups(core);
 
   /** The files first, then the version that names them. Objects that are there already are compared, not replaced. */
   async function writeLookup({ bound, built }: Extract<LookupProjection, { kind: 'built' }>): Promise<LookupChoice> {
@@ -108,5 +115,17 @@ export function lookupCode(
     return state.code === code ? made : lookupOfSource(lookups, name, state.source);
   }
 
-  return { lookupsOfCode, lookupNow, lookupOfSource, choiceUnder };
+  /**
+   * Why `code` does not make this version of its source now; null: it does. The code may be another than the one that
+   * made it, and a value may have become a credential of the site since.
+   */
+  async function whyNotMade(code: CodeReleaseId, name: string, { source, version }: LookupChoice) {
+    const lookups = await lookupsOfCode(code);
+    if (lookups?.outputs.has(name) !== true) return 'this code has no such lookup';
+    const outcome = await lookupOfSource(lookups, name, source);
+    if (outcome.kind === 'refused') return outcome.message;
+    return outcome.choice.version === version ? null : 'its records or its fields are others';
+  }
+
+  return { lookupsOfCode, lookupNow, lookupOfSource, choiceUnder, whyNotMade };
 }

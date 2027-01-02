@@ -59,7 +59,7 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 export function casReview(
   { db, ts }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
-    Pick<PublisherSteps, 'recheckLinkedFiles' | 'requireSitemap' | 'requireLookups'> &
+    Pick<PublisherSteps, 'recheckLinkedFiles' | 'requireSitemap' | 'requireLookups' | 'recheckLookupValues'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
     Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
@@ -86,7 +86,10 @@ export function casReview(
       await recheckReviewed(intent, target);
       await recheckLinkedFiles(intent); // the settings of this process: they may be others than when it was prepared
       await steps.requireSitemap(intent, target.code_release);
-      if (intent.channel === 'live') await steps.requireLookups(intent);
+      if (intent.channel === 'live') {
+        await steps.requireLookups(intent);
+        await steps.recheckLookupValues(intent);
+      }
     } catch (error) {
       if (error instanceof PublishError) return error;
       throw error;

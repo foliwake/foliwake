@@ -24,3 +24,16 @@ export const historyOf = async (site) => {
   const { history } = await site.entry('live');
   return site.json(`lookups/history/sha256/${history.slice('sha256:'.length)}`);
 };
+
+/** Prepares the code after some of its files changed: texts by name, or values that become JSON. */
+export async function preparedCode(site, files) {
+  for (const [file, content] of Object.entries(files)) {
+    await site.workspace.write(file, typeof content === 'string' ? content : JSON.stringify(content));
+  }
+  await site.workspace.commit('new code');
+  const prepared = await site.publisher.prepareCode(by);
+  done(prepared);
+  return prepared.codeRelease;
+}
+
+export const promote = (site, codeRelease) => site.publisher.promoteCode({ ...by, codeRelease });

@@ -11,6 +11,7 @@ import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { CodeLookups, LookupChoice, lookupCode } from './lookup-code.js';
 import { lookupMove, stateOf } from './lookup-moves.js';
+import { keptTarget, lookupTargets, type TargetSteps } from './lookup-targets.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
   type CodeReleaseId,
@@ -37,12 +38,14 @@ export function checkLookupNames(names: readonly string[], lookups: CodeLookups 
 
 /** What a preview starts from: the preview it replaces or updates, and live. */
 function previewStart({ readRecord }: PublisherCore) {
+  const liveRelease = (intent: PublishIntent): Promise<SiteReleaseRecord> =>
+    readRecord('site-release', siteReleaseKey(required(intent.live_base, 'live_base', intent).site_release));
+
   /** The preview this one replaces, when there is one, and live. */
   async function earlierReleases(intent: PublishIntent): Promise<SiteReleaseRecord[]> {
-    const live = required(intent.live_base, 'live_base', intent).site_release;
     const base = required(intent.base, 'base', intent).site_release;
-    const keys = [...(base === null ? [] : [siteReleaseKey(base, PREVIEW_PREFIX)]), siteReleaseKey(live)];
-    return Promise.all(keys.map((key) => readRecord('site-release', key)));
+    const replaced = base === null ? [] : [readRecord('site-release', siteReleaseKey(base, PREVIEW_PREFIX))];
+    return Promise.all([...replaced, liveRelease(intent)]);
   }
 
   async function storedChoices(intent: PublishIntent, name: string): Promise<LookupChoice[]> {
@@ -70,12 +73,13 @@ function previewStart({ readRecord }: PublisherCore) {
     }
   }
 
-  return { earlierReleases, storedChoices, startOf, recheckLookups };
+  return { liveRelease, earlierReleases, storedChoices, startOf, recheckLookups };
 }
 
-export function previewLookups(core: PublisherCore, steps: ReturnType<typeof lookupCode>) {
+export function previewLookups(core: PublisherCore, steps: ReturnType<typeof lookupCode> & TargetSteps) {
   const { lookupsOfCode, lookupNow, choiceUnder } = steps;
-  const { earlierReleases, storedChoices, startOf, recheckLookups } = previewStart(core);
+  const { liveRelease, earlierReleases, storedChoices, startOf, recheckLookups } = previewStart(core);
+  const { pastLookups } = lookupTargets(core, steps);
 
   /**
    * The version an untouched lookup keeps, as this code projects it; null: there is none. An update of some pages keeps
@@ -125,14 +129,24 @@ export function previewLookups(core: PublisherCore, steps: ReturnType<typeof loo
     return outcome.choice;
   }
 
-  /** The field of a preview release. Without lookups in its code nothing is read. */
+  /**
+   * The field of a preview release, over the record of live alone when its code has no lookup. What live would refuse of
+   * this code is refused here: a name without a lookup, another address, and an address that a past lookup has.
+   */
   async function lookupsOfPreview(intent: PublishIntent, code: CodeReleaseId): Promise<ReleaseLookups> {
     const lookups = await lookupsOfCode(code);
+    const named = intent.collections ?? [];
+    checkLookupNames(named, lookups, code);
+    const live = await liveRelease(intent);
+    const isNew = intent.preview_mode === 'migration' || code !== live.code_release;
     const entries: Record<string, SiteReleaseLookup> = {};
-    for (const [name, { target }] of lookups?.outputs ?? []) {
+    for (const [name, output] of lookups?.outputs ?? []) {
+      const isOlderCode = !isNew && !named.includes(name);
+      const target = keptTarget(name, output.target, ownValue(live.lookups, name), isOlderCode);
       const renewed = await renewedChoice(intent, lookups!, name, code);
       entries[name] = { target, ...(renewed ?? (await keptChoice(intent, lookups!, name, code))) };
     }
+    await pastLookups(live, entries, { id: code, isNew });
     return lookupField(entries);
   }
 

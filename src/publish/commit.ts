@@ -172,7 +172,7 @@ export type CommitSteps = Omit<CasLoopSteps, 'commit' | 'lostCas' | 'resolveUnkn
   Omit<LostCasSteps, 'rebase'> &
   Omit<ContentRebaseSteps, 'commitLoop'> &
   CacheDecision &
-  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf' | 'recheckLinkedFiles'> &
+  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf' | 'recheckLinkedFiles' | 'recheckLookupValues'> &
   Pick<PublisherSteps, 'requireLive' | 'liveRedirects' | 'previewTable'>;
 
 /**
