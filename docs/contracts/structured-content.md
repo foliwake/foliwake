@@ -15,7 +15,7 @@ site code, a `ref` it shows is a use of its own, and scoped and localized values
 shown values changed are found through a usage index, without reading page bodies, and shown as "data updated" on the
 Pages answers and by `foliwake collection status` (§6.9). Pictures beside a table, block fields, outputs and row pages
 come with later changes, each of which amends this
-document.
+document. The output `lookup` is checked with the code and its objects are defined (§5.8); publishing them comes next.
 
 Foliwake content has four things:
 
@@ -269,10 +269,16 @@ an output without the list is refused with `COLLECTION_NOT_PUBLIC`. There is no 
 | Format | Members |
 |---|---|
 | `json` | `target`: a site path ending in `.json` (`/data/menu.json`); `fields` |
+| `lookup` | `target`: a site path without `.json` (`/data/recipes`); `fields`; `languages`: 1 to 32 language tags; `defaultLanguage`: one of them. At most one per collection (§5.8) |
 | `fwix` | `name` (1 to 32 of `a-z 0-9 -`), `tag` (as [indexed-file.md](indexed-file.md) §3), `fields`, `key`: 1 to 8 parts, each a field name or `{ "geo": [<lat>, <lng>], "bits": <even, 2 to 60>, "name"?: <cell name> }` |
 
-Key parts and geo inputs are exported too, so each must be one of the output's `fields`. The rules of each format
-(the bytes, the limits, the axis it is published on) come with the change that builds it.
+Key parts and geo inputs are exported too, so each must be one of the output's `fields`. The rules of `json` and `fwix`
+(the bytes, the limits, the axis they are published on) come with the change that builds them.
+
+A `lookup` shows the public part of the collection to apps, as JSON at the site's own address. Its model has a key, and
+the scope field of its collection is public. Its fields are of any type but `ref` and `file`. `<target>.json` follows
+the path rules of a query index ([releases-delivery.md](releases-delivery.md) §3.7); it is no target of `query.yaml` and
+no output of this or another collection, and none of those lies below `<target>/`.
 
 ### 3.6 Checks of one site
 
@@ -856,6 +862,23 @@ document too: its heading styles are the headings, its `page` table the front ma
   documents, so its snapshots keep their IDs. They count against the snapshot budget.
 - **Waiting edits** (`source pending`) compare the listed fingerprints with the recorded ones and read no document.
 
+### 5.8 The records of a lookup
+
+The rows of a version become the records of a lookup (§3.5), once for each of its languages:
+
+- A record is `{ "fields": { … }, "key": "…" }` with exactly the fields of the output, as `project` gives them (§5.2).
+  `null` stands for an empty one.
+- **No text of another language is put in.** A localized value is the text of exactly the asked language, else `null`:
+  the fallbacks of §5.2 do not apply. A localized field that the model calls `required` has a text in every language of
+  the lookup, or the whole lookup is refused (`LOOKUP_TEXT_MISSING`), also when it is read from a table, where one
+  language is enough for the collection itself.
+- Records are grouped by scope and sorted by key, both by UTF-16 code units. The order of the source changes nothing.
+- A scope is a part of an address, so it has the characters of a key (§2.6).
+- A message about a lookup names a record by its key and scope. They are public there, so this is the one exception to P7.
+- A lookup without records is refused.
+
+The files, the version `cp_…` and the history are in [releases-delivery.md](releases-delivery.md) §3.10.
+
 ## 6. Entity bindings
 
 ### 6.0 References in text
@@ -1190,6 +1213,7 @@ Characters are Unicode code points; bytes are UTF-8 bytes. Both kinds of limit a
 | entities of a collection that pages may reference | 5 000; above it a collection is file-only: outputs, no references, no embedding | when tables are read |
 | a collection over 5 000 entities or 5 MiB | refused in this version: file-only (output-only) collections come with the change that adds outputs | when tables are read |
 | normalized size of such a collection | 5 MiB (5 242 880 bytes) of its rows blob | when tables are read |
+| languages of a lookup; its files (languages times scopes); one file | 32; 64; 5 MiB (5 242 880 bytes) | when it is built |
 | a whole collection inside one block field | 500 entities and 262 144 bytes of HTML | when blocks read collections |
 | uses on one page | 2 000; the record at most 524 288 bytes | now, by the record functions |
 | binding on one content entry | 8 192 bytes | now, by the binding function |
@@ -1219,6 +1243,8 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_REMOVED` | a page references a collection that bound pages name and the compiling code no longer has (§6.8) |
 | `ROW_INVALID` | a value does not fit its type or a check, a required value or a key is missing (§5.1); a listed JSON pointer holds an object or a list (§5.2) |
 | `COLLECTION_TOO_LARGE` | a collection or block limit of §7, a table file limit of §5.4 |
+| `LOOKUP_TEXT_MISSING` | a required localized field has no text in a language of the lookup (§5.8) |
+| `LOOKUP_NOT_PUBLISHED` | a warning of `code prepare`: this version checks a lookup and does not publish it yet |
 | `INPUT_INVALID` | a table file is not UTF-8 or not a table of its format (§5.4); a document breaks a rule of §5.7 |
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |

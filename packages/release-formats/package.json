@@ -93,6 +93,14 @@
       "types": "./dist/language-tags.d.ts",
       "default": "./dist/language-tags.js"
     },
+    "./lookup-history": {
+      "types": "./dist/lookup-history.d.ts",
+      "default": "./dist/lookup-history.js"
+    },
+    "./lookups": {
+      "types": "./dist/lookups.d.ts",
+      "default": "./dist/lookups.js"
+    },
     "./media-urls": {
       "types": "./dist/media-urls.d.ts",
       "default": "./dist/media-urls.js"

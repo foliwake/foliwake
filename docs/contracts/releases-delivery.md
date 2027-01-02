@@ -262,6 +262,9 @@ Code with a collection that reads private documents ([structured-content.md](str
 member, `"collection_documents": true`. A publisher without the site setting `collections` refuses such a release
 without reading its collection files. Other code has no such member, so its record and ID are unchanged.
 
+Code with a lookup (§3.10) has the member `"lookups": true`, so that an operation on a site without one reads no
+collection file to learn that there is none.
+
 Level 1 readers must keep accepting every stored value they already accept, including on rollback.
 Source checks may get stricter. If a shared check would reject an existing record, keep the old rule
 for stored values and apply the stricter check only to source. The fixed level 1 record in
@@ -849,6 +852,29 @@ has it, so the deliveries are updated before such code is released.
   by the code that goes live with it.
 - **Bounded, not immediate.** A kept copy can name a counterpart that was closed for up to 5 minutes after an
   emergency restriction or a failed purge, and longer in Varnish or a CDN while the origin is down.
+
+### 3.10 Lookups
+
+A lookup is the public part of one collection, answered as JSON ([structured-content.md](structured-content.md) §3.5,
+§5.8). Its objects are written once, are named by their digests, and are shared by both channels like media:
+
+| Key | Content |
+|---|---|
+| `lookups/files/sha256/<hex>` | the records of one language and scope, as they are answered: `{"language","records":[{"fields","key"}],"scope"}`; `scope` is `null` for a collection without scopes |
+| `lookups/versions/<hex>.json` | `{schema:"lookup-version/1", fields, defaultLanguage, scoped, files:[{language, scope, digest, bytes, count}], media:[]}` |
+| `lookups/history/sha256/<hex>` | `{schema:"lookup-history/1", collection, versions:[{version, at}], withdrawn:[{version, at}]}` |
+
+All three are canonical JSON (§5), a file with the numbers its author wrote, as RFC 8785 writes them. `fields` is
+sorted, `files` by language, then scope.
+
+**The version is `cp_` and the SHA-256 of the version object.** So a new version comes from a public value of an
+included record, from another set of records, fields, languages or scopes, and from another default language. It does not
+come from private fields, the order of rows or of `fields`, the mapping, the address of the lookup, or site code that
+gives the same values.
+
+`versions` of the history lists every version that was live, in the order they first were, and `withdrawn` those that are
+not answered any more. A reader refuses an object that is not exactly in its format. Golden vectors:
+`packages/release-formats/vectors/lookups.json`. At most 5,000 versions.
 
 ## 4. The commit point
 
