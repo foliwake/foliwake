@@ -156,7 +156,7 @@ test('a writer that does not know the schema of an uncommitted entry stops, and 
   await catalogOf(store, scope).commit(request([createPicture(scope, 'films/still')]));
   const before = await tipOf(store);
   // What an engine before `/3` meets in a video, this engine meets in a schema of later.
-  const later = (entry) => ({ ...entry, schema: 'catalog-entry/4' });
+  const later = (entry) => ({ ...entry, schema: 'catalog-entry/5' });
   const left = await writeCandidate(store, scope, [createPicture(scope, 'films/new', 2)], { edit: later });
   const refused = catalogOf(store, scope).commit(request([createPicture(scope, 'films/other', 3)]));
   await assert.rejects(refused, { code: 'CATALOG_INTEGRITY' });

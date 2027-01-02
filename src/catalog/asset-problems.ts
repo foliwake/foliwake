@@ -1,6 +1,6 @@
 // What is said at a reference that names nothing its place can use (docs/contracts/media-catalog.md §6). One text per
 // case, for a sync, a preview, `page check` and `foliwake dev` alike.
-import { ASSET_SCHEME, type AssetProblem, type AssetUseKind } from '../content/page-assets.js';
+import { ASSET_SCHEME, type AssetProblem, type AssetUseKind, type AssetVersion } from '../content/page-assets.js';
 import type { NameProblem } from './references.js';
 
 const problem = (code: string, message: string, fix: string): AssetProblem => ({ kind: 'problem', code, message, fix });
@@ -39,11 +39,14 @@ export function trashedAsset(reference: string, use: AssetUseKind): AssetProblem
   );
 }
 
-export const notAPicture = (reference: string, kind: string): AssetProblem =>
+/** An SVG that was added only to be downloaded was not checked, and a file never becomes a picture. */
+const ADDED_AS_DOWNLOAD = 'Add the SVG to the media catalog again under another name, as a picture.';
+
+export const notAPicture = (reference: string, { kind, original }: AssetVersion): AssetProblem =>
   problem(
     'CONTENT_ASSET_KIND',
     `${JSON.stringify(reference)} is of the kind "${kind}", and an image is needed here.`,
-    `Name an item that is a picture. To link this file, write \`[text](${reference.trim()})\` without the \`!\`.`,
+    `${original === 'svg' ? ADDED_AS_DOWNLOAD : 'Name an item that is a picture.'} To link this file, write \`[text](${reference.trim()})\` without the \`!\`.`,
   );
 
 /** The place is a link. */

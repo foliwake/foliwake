@@ -32,10 +32,18 @@ export const privateKeyOf = (sha256: string, format: FileFormat): string => stor
  */
 export const ORIGINAL_MAX_BYTES = WHOLE_VALIDATION_MAX;
 
-function overLimit(kind: FileKind, settings: DataSettings | null, bytes: number): Declaration | null {
-  const maxBytes = Math.min(limitOf(kind, settings ?? {}).maxBytes, ORIGINAL_MAX_BYTES);
+interface Original {
+  kind: FileKind;
+  format: FileFormat;
+  bytes: number;
+}
+
+function overLimit({ kind, format, bytes }: Original, settings: DataSettings | null): Declaration | null {
+  const siteMaxBytes = Math.min(limitOf(kind, settings ?? {}).maxBytes, ORIGINAL_MAX_BYTES);
+  const maxBytes = Math.min(siteMaxBytes, format.maxBytes ?? siteMaxBytes);
   if (bytes <= maxBytes) return null;
-  const message = `The file is ${sizeText(bytes)}; an original of this site is at most ${sizeText(maxBytes)}.`;
+  const what = maxBytes < siteMaxBytes ? `a ${format.ext} picture` : 'an original of this site';
+  const message = `The file is ${sizeText(bytes)}; ${what} is at most ${sizeText(maxBytes)}.`;
   return refused('CONTENT_DATA_TOO_LARGE', message);
 }
 
@@ -47,10 +55,10 @@ export function declareOriginal(settings: DataSettings | null, input: DeclaredIn
   const kind = originalKindFor(extension as string);
   if (kind === null) return refused('FILE_KIND_NOT_ALLOWED', `A ${extension} file is no original.`);
   const bytes = input.bytes as number;
-  const tooLarge = overLimit(kind, settings, bytes);
-  if (tooLarge) return tooLarge;
   const sha256 = input.sha256 as string;
   const format = formatOf(kind, extension as string) as FileFormat; // originalKindFor found it in the kind
+  const tooLarge = overLimit({ kind, format, bytes }, settings);
+  if (tooLarge) return tooLarge;
   return { ok: true, file: { sha256, bytes, kind, format, key: privateKeyOf(sha256, format) } };
 }
 

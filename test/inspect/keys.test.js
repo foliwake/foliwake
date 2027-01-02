@@ -110,7 +110,8 @@ test('the original of a bound version: a private image key, or a delivered file 
   const original = originalTarget('private', `${H}.png`, 'live');
   assert.deepEqual({ ...original }, { class: 'private-object', key: `private/${H}.png`, kind: null });
   assert.equal(originalTarget('media', `${H}.csv`, 'live').class, 'public-object');
-  const refused = [`${H}.csv`, `${H}.svg`, `${H}`, `${'A'.repeat(64)}.png`, `derived/${H}.png`, `../${H}.png`, ''];
+  assert.equal(originalTarget('private', `${H}.svg`, 'live').class, 'private-object');
+  const refused = [`${H}.csv`, `${H}.svgz`, `${H}`, `${'A'.repeat(64)}.png`, `derived/${H}.png`, `../${H}.png`, ''];
   for (const name of refused) assert.equal(originalTarget('private', name, 'live'), null, name);
   for (const key of ['site.json', `private/derived/${H}.png`, `private/${H}.csv`, `catalog/v1/epoch.json`]) {
     assert.equal(isProbeKey(key), false, key);

@@ -13,7 +13,7 @@ import { isOccurrence } from '../../dist/bindings/occurrences.js';
 import { usesKey } from '../../dist/bindings/store.js';
 import { FILE_KINDS } from '../../dist/files/kinds.js';
 import { AUDIO, ENTRIES, IMAGE, JOURNAL, SCOPE, STATE, T, assertVector, genesisOf, vector } from './helpers.js';
-import { KINDS_3 } from './reference-entry.js';
+import { KINDS_4 } from './reference-entry.js';
 import { replay } from './reference-replay.js';
 import { EPOCH_KEY, GENESIS_KEY, MAX_SEQ, entryKey, readJournal, readStore } from './reference-store.js';
 
@@ -228,7 +228,7 @@ test('the kinds table of the contract is the engine registry: extensions and cla
     ]),
   );
   // The one kind of items that is no format of the registry: a file that is only downloaded.
-  const { file, ...checked } = KINDS_3;
+  const { file, ...checked } = KINDS_4;
   assert.deepEqual(checked, registry);
   assert.deepEqual(file, { exts: ['fwdl'], class: 'media' });
 });
