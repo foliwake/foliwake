@@ -3,7 +3,7 @@ import type { CredentialedSite, Site } from '../sites/config.js';
 import { hasUsableStorage } from '../sites/local-project.js';
 import type { PublishedPagesReader } from '../sources/identity.js';
 import type { RecordOffer } from '../sources/provenance.js';
-import type { LiveSiteCode } from './site-content.js';
+import type { LiveSiteCode } from './live-site-code.js';
 
 // The site's published releases from its bucket (src/sources/provenance.ts storePagesReader).
 // `records` (W2): the operation's shared immutable records (the publisher reuses what this read verified).
