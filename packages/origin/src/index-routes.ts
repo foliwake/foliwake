@@ -65,13 +65,12 @@ export async function serveIndex(
   }
   const siteRef = pinnedRef ?? (await readChannelRef(state));
   if (!siteRef) return answerNotPublished(state, exchange);
-  const readsBefore = state.readsBegun;
   const siteRelease = await readSiteRelease(state, siteRef.site_release);
   const tagged = releaseHeaders(state, siteRef, target);
   const hasIndex = siteRelease.indexes && Object.hasOwn(siteRelease.indexes, target);
   const indexEntry = hasIndex ? siteRelease.indexes![target] : null;
   if (!indexEntry) {
-    if (await serveLookup(state, exchange, target, { ref: siteRef, release: siteRelease, readsBefore })) return;
+    if (await serveLookup(state, exchange, target, { ref: siteRef, release: siteRelease })) return;
     return send(state, exchange, 404, { ...INDEX_404_HEADERS, ...tagged }, 'Not found\n');
   }
   const { digest } = indexEntry;

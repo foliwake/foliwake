@@ -111,7 +111,7 @@ test(
       [`${below}/de.json`, 404, 'unknown_scope'],
       [`${below}/de/home/Soup.json`, 404, 'unknown_key'],
       [`${below}/de/home/soup`, 404, 'unknown_key'],
-      [`${below}/de/home/soup/more.json`, 404, 'unknown_key'],
+      [`${below}/de/inn/10/more.json`, 404, 'unknown_key'],
       [`${below}/de/home.json?keys=`, 400, 'bad_keys'],
       [`${below}/de/home.json?keys=a&keys=b`, 400, 'bad_keys'],
       [`${below}/de/home.json?keys=a,,b`, 400, 'bad_keys'],
@@ -186,14 +186,12 @@ test(
     const after = await readsOf(site.store, path);
     assert.deepEqual([after.status, after.warm], [200, 200]);
     assert.deepEqual(after.cold, before.cold);
-    // The reference comes last once more: nothing was withdrawn while the rest was read.
     assert.deepEqual(after.cold, [
       'get refs/live.json',
       'get site-releases/sr_….json',
       'get lookups/history/sha256/…',
       'get lookups/versions/….json',
       'get lookups/files/sha256/…',
-      'get refs/live.json',
     ]);
     assert.equal(after.repeat, 1, 'the live reference is read for every request');
   }),
@@ -234,7 +232,7 @@ test(
 );
 
 test(
-  'an output that left the code: nothing is current, and earlier versions are still answered',
+  'an output that left the code: nothing is current, and earlier versions are still answered, in a preview too',
   T,
   withSite({}, async (site) => {
     const version = await published(site);
@@ -243,10 +241,13 @@ test(
     await site.workspace.commit('no lookup');
     const { codeRelease } = await site.publisher.prepareCode(by);
     done(await site.publisher.promoteCode({ ...by, codeRelease }));
-    await served(site.store, async (get) => {
+    done(await site.publisher.preview(by));
+    const answers = async (get) => {
       assert.deepEqual(errorOf(await get('/data/recipes.json')), [404, 'not_published']);
       assert.equal((await get(`/data/recipes/${version}/en/home/soup.json`)).status, 200);
-    });
+    };
+    await served(site.store, answers);
+    await served(site.store, answers, { channel: 'preview' });
   }),
 );
 
@@ -330,6 +331,18 @@ test(
 const SEGMENT = `cp_${'0123456789abcdef'.repeat(4)}`;
 const FRONT = (title, path) => `---\nid: ${title}\npath: ${path}\ntitle: ${title}\n---\n\n# ${title}\n`;
 
+/** How many store requests a path without an answer makes on a new origin of a channel. */
+const readsOfMiss = (store, path, channel) =>
+  served(
+    store,
+    async (get) => {
+      store.log.length = 0;
+      assert.equal((await get(path)).status, 404);
+      return store.log.length;
+    },
+    { channel },
+  );
+
 test(
   'a site without a lookup keeps every address: a page and an index whose segment looks like a version',
   T,
@@ -339,10 +352,15 @@ test(
     const site = await lookupSite({ code: { collection: null }, files });
     try {
       done(await site.publisher.publish({ ...by, pages: ['intro'] }));
+      done(await site.publisher.preview(by));
       await served(site.store, async (get) => {
         const page = await get(`/docs/${SEGMENT}/intro`);
         assert.deepEqual([page.status, page.text.includes('intro')], [200, true]);
         assert.equal((await get(`/docs/${SEGMENT}/intro.json`)).json().data[0].title, 'intro');
+        for (const channel of ['live', 'preview']) {
+          const reads = await readsOfMiss(site.store, `/docs/${SEGMENT}/other`, channel);
+          assert.equal(reads, await readsOfMiss(site.store, '/docs/other', channel), `no read more: ${channel}`);
+        }
         for (const path of [`/docs/${SEGMENT}/other.json`, `/docs/${SEGMENT}/Other.json`, `/docs/CP_1/en.json`]) {
           const answer = await get(path);
           assert.equal(answer.status, 404);

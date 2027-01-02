@@ -974,11 +974,12 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 - **An old version is proved in constant work**: the live reference, its site release, the history; then the version
   object and one file. Only the reference is read for every request. The others are kept in memory by digest, a file as
   three times its size, in the 64 MiB that indexes use; requests that miss together share one read.
-- **A request that is under way while a version is withdrawn** is answered as live is at its end: when anything but the
-  reference had to be read from the store, the reference is read once more, and a version withdrawn meanwhile is `410`.
+- **A request is answered as live was when it began**: the reference is read once, first. So an answer that is being
+  made while a version is withdrawn may still have that version.
 - A list is sent from the records in memory and never built whole; `HEAD` and `If-None-Match` send none of them.
 - A preview answers its own version, and all others by the history of live, so a withdrawal counts there at once: a
-  withdrawn version of its own is `410`, and its `<target>.json` is `not_published`.
+  withdrawn version of its own is `410`, and its `<target>.json` is `not_published`. The history is that of the
+  collection, whatever address the preview gives its lookup.
 - A delivery with access rules, a response cache of its own or bounded reads (the Cloudflare Worker) answers every address
   of a lookup `404 not_served` with `X-Lookup-Unavailable: delivery`. It reads the release, and its access rules come
   first, but nothing of the lookup.
