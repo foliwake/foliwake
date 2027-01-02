@@ -890,7 +890,10 @@ of a `json` field. In the record it is the picture that the item is at the previ
 - A name that means no picture that can be shown (no such item, in the trash, a file, over the limit of an image, on a
   site without a catalog) refuses the lookup, and the message has the record, the field and the name. New code that shows
   a name the stored version has no picture of is refused as code that cannot read the source.
-- The files are written before the version object. Before a live write the store is asked whether it has each of them.
+- The files are written before the version object. Before a live write the store is asked whether it has each of them; with
+  `FOLIWAKE_VERIFY_EXISTING=1` each is read and compared with its name. A preview makes a file again that went.
+- A delivery reads the version objects only when a picture is asked for that no page lists. A damaged one takes away the
+  pictures of its lookup (`503`), not pages or code.
 - A file is delivered when a committed release of the channel has it in a page, or in the version a lookup had in it. So
   the pictures of earlier versions stay, also those of a withdrawn one.
 
@@ -940,8 +943,8 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 | withdrawal (`collection_withdraw`) | what live has, without the withdrawn ones | `operation.collections` has the name; `operation.undo: true` when versions are answered again |
 
 - **When live moved on**, one rule decides for each named collection, the same as for a preview: live has the chosen target,
-  source and version already, and there is nothing to do; live still has the target and source it had at the start, and the
-  choice is taken; or somebody else changed them, and it is a conflict (`PUBLISH_CONFLICT`). When new code waits in the preview, live code must make the same version of the source
+  source and version already, and there is nothing to do; live still has the target and source it had at the start, and the same
+  version where the code is the same, and the choice is taken; or somebody else changed them, and it is a conflict (`PUBLISH_CONFLICT`). When new code waits in the preview, live code must make the same version of the source
   (`PUBLISH_PREVIEW_CHANGED`).
 - **The history always comes from the live release that is replaced**, and a version that goes live is added to it. So
   the history that committed live names lists exactly what was live, later versions than a rollback's included, and a

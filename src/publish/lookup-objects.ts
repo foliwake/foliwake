@@ -38,6 +38,11 @@ export async function readHistory(
   throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `${what}, so no release can carry it on. ${STILL}`);
 }
 
+/** Whether the store has an object, without reading it where the store can tell. */
+export async function hasObject(store: Pick<Store, 'get' | 'head'>, key: string): Promise<boolean> {
+  return (store.head === undefined ? await store.get(key) : await store.head(key)).status === 'ok';
+}
+
 /** Stores a history; its digest, as an entry names it. */
 export async function storeHistory(store: Store, history: LookupHistory): Promise<Digest> {
   const { digest, bytes } = historyObject(history);
@@ -59,7 +64,12 @@ export function newObjects(
   });
 }
 
-export function lookupObjects({ store }: PublisherCore, { forEachBounded }: ReturnType<typeof boundedUploads>) {
+export interface LookupObjectSteps extends ReturnType<typeof boundedUploads> {
+  /** FOLIWAKE_VERIFY_EXISTING: what the store has already is read and compared, not only asked for. */
+  verifyExisting: boolean;
+}
+
+export function lookupObjects({ store }: PublisherCore, { forEachBounded, verifyExisting }: LookupObjectSteps) {
   /** The stored object of a digest, whole, or a refusal before the live write. */
   async function requireObject(name: string, key: string, digest: string): Promise<Buffer> {
     const object = await store.get(key);
@@ -70,10 +80,11 @@ export function lookupObjects({ store }: PublisherCore, { forEachBounded }: Retu
     );
   }
 
-  /** A public file of a picture, named by its hash: only asked for, never read. */
+  /** A public file of a picture, named by its hash: asked for, and read only when the publisher verifies everything. */
   async function requireThere(name: string, key: string): Promise<void> {
-    const found = store.head === undefined ? await store.get(key) : await store.head(key);
-    if (found.status === 'ok') return;
+    const digest = `sha256:${key.slice('media/'.length, key.lastIndexOf('.'))}`;
+    if (verifyExisting) return void (await requireObject(name, key, digest));
+    if (await hasObject(store, key)) return;
     throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `The lookup "${name}" shows ${key}, which is missing. ${STILL}`);
   }
 

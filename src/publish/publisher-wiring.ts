@@ -95,7 +95,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...previewLookups(core, lookups),
     ...lookupSelection(core, lookups),
     ...liveLookupSteps(core, lookups),
-    ...lookupObjects(core, { forEachBounded }),
+    ...lookupObjects(core, { forEachBounded, verifyExisting }),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...languageLinkSteps(core, { ...compilation, closedWithoutRules }),
     ...codeDeclarations(store),

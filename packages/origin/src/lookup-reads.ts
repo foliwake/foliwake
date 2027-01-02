@@ -91,17 +91,22 @@ export async function readLookupVersion(state: IndexReadState, id: LookupVersion
   return (await lookupObject(state, { key: lookupVersionKey(id), digest, parse })).version;
 }
 
-/** The public files of the pictures in the lookups of a release. A delivery with limits answers no lookups. */
-export async function lookupMediaOf(
-  state: IndexReadState & Pick<HandlerState, 'limits'>,
-  { lookups = {} }: SiteReleaseRecord,
-): Promise<string[]> {
-  if (state.limits !== null) return [];
-  const keys: string[] = [];
+type PictureState = Pick<HandlerState, 'eligibleMedia' | 'unreadLookups'>;
+
+/** Keeps which lookup versions a committed release has. Nothing is read of them before a picture is asked for. */
+export function noteLookups({ unreadLookups }: PictureState, { lookups = {} }: SiteReleaseRecord): void {
   for (const { version } of Object.values(lookups)) {
-    if (version !== undefined) keys.push(...lookupMediaKeys((await readLookupVersion(state, version)).media));
+    if (version !== undefined) unreadLookups.add(version);
   }
-  return keys;
+}
+
+/** Learns the pictures of the noted versions. One that cannot be read stays noted, and only pictures are unavailable. */
+export async function learnLookupMedia(state: IndexReadState & PictureState): Promise<void> {
+  for (const version of [...state.unreadLookups]) {
+    const { media } = await readLookupVersion(state, version);
+    for (const key of lookupMediaKeys(media)) state.eligibleMedia.add(key);
+    state.unreadLookups.delete(version);
+  }
 }
 
 export async function readLookupFile(

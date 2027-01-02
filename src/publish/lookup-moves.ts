@@ -27,11 +27,14 @@ export type LookupMove = 'satisfied' | 'take' | 'conflict';
 
 /**
  * `base`: what the release had when `choice` was made; `now`: what it has now. Another source there is a change by
- * somebody else, and the choice would undo it unseen. Another version of the same source is the work of other code.
+ * somebody else, and the choice would undo it unseen. Another version of the same source is the work of other code, or,
+ * with the same code, other pictures, which is a change by somebody else too.
  * No choice: the operation ends the lookup.
  */
 export function lookupMove(base: LookupState | null, choice: LookupState | null, now: LookupState | null): LookupMove {
   const isThere = now?.source === choice?.source && now?.version === choice?.version && now?.target === choice?.target;
   if (isThere) return 'satisfied';
-  return now?.source === base?.source && now?.target === base?.target ? 'take' : 'conflict';
+  const isSameRecords = now?.source === base?.source && now?.target === base?.target;
+  const isSameVersion = now?.version === base?.version || now?.code !== base?.code;
+  return isSameRecords && isSameVersion ? 'take' : 'conflict';
 }

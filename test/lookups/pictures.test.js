@@ -31,7 +31,7 @@ const BREAD = recipe('bread', 'Bread');
 const withSvg = async (editor) => editor.createFile('signs/hot', SVG, { kind: 'image', ext: 'svg', class: 'private' });
 
 /** A site with a catalog over its store; counts how often the catalog is read. */
-async function pictureSite(t, { rows = [SOUP, BREAD], svg = withSvg, ...options } = {}) {
+async function pictureSite(t, { rows = [SOUP, BREAD], svg = withSvg, publisher = {}, ...options } = {}) {
   const store = createMemoryStore();
   const editor = catalogEditor(store);
   const items = { soup: await editor.create('dishes/soup', await picture(900, 600, RED)), sign: await svg(editor) };
@@ -41,7 +41,7 @@ async function pictureSite(t, { rows = [SOUP, BREAD], svg = withSvg, ...options 
     return editor.catalog.read();
   };
   const assets = { catalog: { read }, names: () => async () => null, maxBytes: 20 * 1024 * 1024 };
-  const site = await lookupSite({ rows, store, options: { assets }, ...options });
+  const site = await lookupSite({ rows, store, options: { assets, ...publisher }, ...options });
   t.after(() => site.close());
   return Object.assign(site, { editor, items, reads });
 }
@@ -178,6 +178,100 @@ test('a picture that is gone from the store stops the live write, and nothing go
   const refused = await publish(site, preview);
   assert.equal(refused.code, 'PUBLISH_LOOKUP_DAMAGED', JSON.stringify(refused));
   assert.deepEqual(await site.entry('live'), before);
+});
+
+test('with every object verified, other bytes under the name of a picture stop the live write', T, async (t) => {
+  const site = await pictureSite(t, { publisher: { verifyExisting: true } });
+  const preview = await previewed(site);
+  const { version: id } = await site.entry('preview');
+  const [key] = lookupMediaKeys((await site.version(id)).media);
+  const get = site.store.get.bind(site.store);
+  const other = { status: 'ok', body: Buffer.from('other'), token: null };
+  site.store.get = async (asked, ...more) => (asked === key ? other : get(asked, ...more));
+  const refused = await publish(site, preview);
+  assert.equal(refused.code, 'PUBLISH_LOOKUP_DAMAGED', JSON.stringify(refused));
+});
+
+test('a public file that went is made again by the next preview', T, async (t) => {
+  const site = await pictureSite(t);
+  await previewed(site);
+  const { version: id } = await site.entry('preview');
+  const [key] = lookupMediaKeys((await site.version(id)).media);
+  const head = site.store.head.bind(site.store);
+  const put = site.store.putCreateOnly.bind(site.store);
+  const sent = [];
+  site.store.head = async (asked) => (asked === key && sent.length === 0 ? { status: 'missing' } : head(asked));
+  site.store.putCreateOnly = async (asked, ...more) => {
+    if (asked === key) sent.push(asked);
+    return put(asked, ...more);
+  };
+  await previewed(site);
+  assert.deepEqual(sent, [key]);
+  assert.equal((await site.entry('preview')).version, id);
+});
+
+test('another CDN gives other addresses at the next preview, and one file is stored', T, async (t) => {
+  const site = await pictureSite(t);
+  const addressesWith = async (cdnBase) => {
+    await site.reopen({ imageResize: { by: 'cdn', cdnBase } });
+    const { photo, signs } = await tagsOf(site, (await published(site)).version);
+    assert.match(photo.src, ADDRESS);
+    assert.deepEqual(signs[0].asset.srcset, []);
+    return photo.srcset.map(({ src }) => src);
+  };
+  for (const base of ['https://one.example', 'https://two.example']) {
+    const addresses = await addressesWith(base);
+    assert.ok(addresses.length > 1 && addresses.every((src) => src.startsWith(`${base}/cdn-cgi/image/`)), addresses[0]);
+  }
+});
+
+test('a picture published after a migration was prepared is not undone by it', T, async (t) => {
+  const site = await pictureSite(t);
+  await published(site);
+  const without = recipesCollection({}, (collection) => ({ ...collection, outputs: undefined }));
+  const codeRelease = await preparedCode(site, { 'collections/recipes.json': without });
+  const other = await site.another();
+  t.after(() => other.close());
+  await site.editor.replace(site.items.soup, await picture(900, 600, BLUE));
+  const newer = await previewed(site);
+  const act = { now: null };
+  const beforeCas = async () => {
+    const { now } = act;
+    act.now = null;
+    await now?.();
+  };
+  await site.reopen({ hooks: { beforeCas } });
+  act.now = async () => {
+    const migration = await other.prepareMigration({ ...by, codeRelease, add: ['help'] });
+    done(migration);
+    act.migration = migration.siteRelease;
+  };
+  done(await publish(site, newer));
+  const live = await site.entry('live');
+  const late = await site.publisher.commitMigration({ ...by, preview: act.migration });
+  assert.equal(late.code, 'PUBLISH_SUPERSEDED', JSON.stringify(late));
+  assert.deepEqual(await site.entry('live'), live);
+});
+
+test('a lookup version that cannot be read takes its pictures away, and nothing else of the site', T, async (t) => {
+  const site = await pictureSite(t, { files: { 'styles/site.css': 'body { color: black }\n' } });
+  done(await publish(site, await previewed(site), { pages: ['help'] }));
+  const { version } = await site.entry('live');
+  const { photo } = await tagsOf(site, version);
+  const { code_release: code } = await site.release('live');
+  const get = site.store.get.bind(site.store);
+  let asked = 0;
+  site.store.get = async (key, ...more) => {
+    if (!key.startsWith('lookups/versions/')) return get(key, ...more);
+    asked += 1;
+    return { status: 'missing' };
+  };
+  await served(site.store, async (request) => {
+    assert.equal((await request('/help')).status, 200);
+    assert.equal((await request(`/code/${code}/styles/site.css`)).status, 200);
+    assert.equal(asked, 0, 'pages and code never ask for it');
+    assert.equal((await request(photo.src)).status, 503);
+  });
 });
 
 test(

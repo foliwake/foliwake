@@ -348,6 +348,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   picture, but the next preview of the collection is refused until the item is restored.
 - A lookup shows pictures of the catalog, not recordings, videos or other files. Their alt texts are not in it: give the
   text in a field of the collection.
+- When only pictures were replaced, `collection status` and the dashboard say that the collection waits, and name no record.
 - A name inside Markdown, such as `![](asset:dishes/soup)`, is not replaced in a lookup.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:

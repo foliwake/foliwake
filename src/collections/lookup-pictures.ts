@@ -5,7 +5,7 @@
 import type { LookupMedia, LookupPicture } from '@foliwake/release-formats/lookups';
 import type { LookupRecords, Model } from '@foliwake/tabular-core';
 
-import { isAssetReference } from '../content/page-assets.js';
+import { ASSET_SCHEME } from '../content/page-assets.js';
 
 /** What the names mean, or why one of them cannot be shown. */
 export type PicturesOf = (references: readonly string[]) => Promise<ReadonlyMap<string, LookupMedia | PictureProblem>>;
@@ -23,7 +23,7 @@ type Visit = (reference: string) => unknown;
 
 /** The value with each name in it replaced by what `visit` gives. */
 function replaced(value: unknown, visit: Visit): unknown {
-  if (typeof value === 'string') return isAssetReference(value) ? visit(value.trim()) : value;
+  if (typeof value === 'string') return value.startsWith(ASSET_SCHEME) ? visit(value) : value;
   if (Array.isArray(value)) return value.map((item) => replaced(item, visit));
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, replaced(item, visit)]));

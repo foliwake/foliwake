@@ -1,6 +1,7 @@
 // One site's handler state for one channel. Every call creates its own record, body and eligibility
 // caches: two handlers never share a decision, even when release IDs or asset hashes coincide.
 // Nothing here is global.
+import type { LookupVersionId } from '@foliwake/release-formats/lookups';
 import type { ServerResponse } from 'node:http';
 
 import {
@@ -107,6 +108,8 @@ export interface HandlerState extends IndexReadState {
   liveCodePlaces: WalkPlaces;
   /** '<prefix>media/<hex>.<ext>'. */
   eligibleMedia: Set<string>;
+  /** Versions of lookups in learned releases, whose pictures were not asked for yet. */
+  unreadLookups: Set<LookupVersionId>;
   /** Code release ID -> its declared file paths (immutable record). */
   codeFiles: Map<string, Set<string>>;
   /** Code release IDs on the committed live chain. */
@@ -183,6 +186,7 @@ type Evidence = Pick<
   | 'mediaPlaces'
   | 'liveCodePlaces'
   | 'eligibleMedia'
+  | 'unreadLookups'
   | 'codeFiles'
   | 'liveCode'
   | 'migrationCode'
@@ -199,6 +203,7 @@ function noEvidence(): Evidence {
     mediaPlaces: createWalkPlaces(),
     liveCodePlaces: createWalkPlaces(),
     eligibleMedia: new Set(),
+    unreadLookups: new Set(),
     codeFiles: new Map(),
     liveCode: new Set(),
     migrationCode: new Set(),

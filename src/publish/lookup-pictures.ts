@@ -1,7 +1,13 @@
 // The pictures of the media catalog that a lookup shows (docs/contracts/releases-delivery.md §3.10). A preview asks the
 // catalog, once, which version each name means now, and makes the public files of each picture as a page does. What it
 // found is kept in the version object; whoever makes the same records again takes it from there and asks nobody.
-import type { LookupMedia, LookupPicture, LookupVersionId } from '@foliwake/release-formats/lookups';
+import {
+  type LookupMedia,
+  lookupMediaKeys,
+  type LookupPicture,
+  type LookupVersionId,
+} from '@foliwake/release-formats/lookups';
+import { cdnImageUrl } from '@foliwake/release-formats/media-urls';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
 import {
@@ -27,6 +33,7 @@ import {
 } from '../media/index.js';
 import { mapBounded } from '../shared/bounded.js';
 import { PublishError } from './errors.js';
+import { hasObject } from './lookup-objects.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublisherSettings } from './publisher-settings.js';
 import { mediaCacheDirOf, originalsCacheDirOf } from './snapshot.js';
@@ -69,11 +76,18 @@ type Files = Pick<PublisherCore, 'store'>;
 /** The public files of pictures, as a page has them made. */
 function pictureFiles({ store }: Files, { dbPath, imageResize, data }: PictureSettings) {
   const originalOf = storedOriginals(store, originalsCacheDirOf(dbPath));
-  const isResizedByCdn = imageResize?.by === 'cdn';
+  /** With a CDN, each width is an address of it, made of the stored file; an SVG has none. */
+  const isAddressNow = ({ src }: LookupPicture, of: { src: string; width: number }): boolean =>
+    imageResize?.by === 'cdn'
+      ? of.src === cdnImageUrl(imageResize.cdnBase, of.width, src)
+      : of.src.startsWith('/media/');
 
-  /** The widths of a CDN are addresses of its own, not of stored files. An SVG has none, and is the same either way. */
-  const isMadeAsNow = ({ srcset }: LookupPicture): boolean =>
-    srcset.every(({ src }) => src.startsWith('/media/') !== isResizedByCdn);
+  /** Whether an earlier picture can be taken as it is: made with the settings of now, its files all there. */
+  async function isWhole(entry: LookupMedia): Promise<boolean> {
+    if (!entry.picture.srcset.every((of) => isAddressNow(entry.picture, of))) return false;
+    for (const key of lookupMediaKeys([entry])) if (!(await hasObject(store, key))) return false;
+    return true;
+  }
 
   /** One picture: its original read, its public files made and sent. */
   async function made(reference: string, { item, n, version }: BoundAsset): Promise<Found> {
@@ -102,7 +116,7 @@ function pictureFiles({ store }: Files, { dbPath, imageResize, data }: PictureSe
     }
   }
 
-  return { isMadeAsNow, made };
+  return { isWhole, made };
 }
 
 /** What the names of the catalog mean now. */
@@ -136,7 +150,7 @@ function picturesNamed({ assets }: PictureSettings) {
 
 export function lookupPictures(core: Files, settings: PictureSettings) {
   const { store } = core;
-  const { isMadeAsNow, made } = pictureFiles(core, settings);
+  const { isWhole, made } = pictureFiles(core, settings);
   const { catalogIndex, boundNow } = picturesNamed(settings);
 
   /** `earlier`: versions whose pictures are taken as they are, where a name still means the same version of its item. */
@@ -145,15 +159,15 @@ export function lookupPictures(core: Files, settings: PictureSettings) {
     async (references) => {
       const index = await catalogIndex();
       if (index === null) {
-        const problem = 'this site has no media catalog';
-        return new Map(references.map((reference) => [reference, { problem }]));
+        const problemOf = (name: string) => `${JSON.stringify(name)} names an item, and this site has no media catalog`;
+        return new Map(references.map((reference) => [reference, { problem: problemOf(reference) }]));
       }
       const kept = await picturesIn(store, earlier);
       const entries = await mapBounded(references, AT_ONCE, async (reference): Promise<[string, Found]> => {
         const bound = boundNow(index, reference);
         if ('problem' in bound) return [reference, bound];
         const before = kept.get(reference);
-        const isSame = before?.version === `${bound.item}@${bound.n}` && isMadeAsNow(before.picture);
+        const isSame = before?.version === `${bound.item}@${bound.n}` && (await isWhole(before));
         return [reference, isSame ? before : await made(reference, bound)];
       });
       return new Map(entries);
@@ -164,8 +178,9 @@ export function lookupPictures(core: Files, settings: PictureSettings) {
     (id: LookupVersionId): PicturesOf =>
     async (references) => {
       const kept = await picturesIn(store, [id]);
-      const problem = 'its picture was not shown before, so the collection has to be previewed again by its name';
-      return new Map(references.map((reference) => [reference, kept.get(reference) ?? { problem }]));
+      const again = 'was not shown before, so the collection has to be previewed again by its name';
+      const problemOf = (name: string) => `the picture ${JSON.stringify(name)} ${again}`;
+      return new Map(references.map((name) => [name, kept.get(name) ?? { problem: problemOf(name) }]));
     };
 
   return { picturesNow, picturesOfVersion };
