@@ -131,7 +131,8 @@ export function previewLookups(core: PublisherCore, steps: ReturnType<typeof loo
 
   /**
    * The field of a preview release, over the record of live alone when its code has no lookup. What live would refuse of
-   * this code is refused here: a name without a lookup, another address, and an address that a past lookup has.
+   * this code is refused here: a name without a lookup, another address, and an address that a past lookup has. Past
+   * ones are named by their address, so that the preview host answers their versions by the history of live.
    */
   async function lookupsOfPreview(intent: PublishIntent, code: CodeReleaseId): Promise<ReleaseLookups> {
     const lookups = await lookupsOfCode(code);
@@ -146,7 +147,9 @@ export function previewLookups(core: PublisherCore, steps: ReturnType<typeof loo
       const renewed = await renewedChoice(intent, lookups!, name, code);
       entries[name] = { target, ...(renewed ?? (await keptChoice(intent, lookups!, name, code))) };
     }
-    await pastLookups(live, entries, { id: code, isNew });
+    for (const [name, { target }] of Object.entries(await pastLookups(live, entries, { id: code, isNew }))) {
+      entries[name] = { target };
+    }
     return lookupField(entries);
   }
 

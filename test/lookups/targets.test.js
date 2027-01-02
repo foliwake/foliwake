@@ -73,6 +73,7 @@ test(
     const { history } = await published(site);
     done(await promote(site, await preparedCode(site, { [RECIPES_FILE]: noLookup })));
     await previewed(site);
+    assert.deepEqual(await site.entry('preview'), { target: '/data/recipes' }, 'its address, for the preview host');
     const before = [await site.release('live'), await site.release('preview')];
     const EVENTS_FILE = 'collections/events.json';
     const json = { format: 'json', target: '/data/recipes/all.json', fields: ['title'] };
