@@ -2,22 +2,16 @@
 // proves which server is asking and for which path of which site, never who the end user is: the
 // application checks its users before it signs. Delivery holds only public keys, so it cannot mint
 // tokens. A token stays replayable until it expires, which is why it names one path and lives briefly.
-import { type JWK, createLocalJWKSet, jwtVerify } from 'jose';
+import type { JWK } from 'jose';
+
+import { type PathTokenOptions, createPathTokenVerifier } from './path-token.js';
 
 export interface ServiceTokenClaim {
   site: string;
   path: string;
 }
 
-export interface ServiceTokenOptions {
-  /** The expected `iss`. */
-  issuer: string;
-  /** Public keys with `kid`; two during a rotation. */
-  keys: JWK[];
-  /** Longest accepted `exp - iat`. */
-  maxLifetimeSeconds?: number;
-  clockToleranceSeconds?: number;
-}
+export type ServiceTokenOptions = PathTokenOptions;
 
 export type ServiceTokenVerifier = (token: string, claim: ServiceTokenClaim) => Promise<boolean>;
 
@@ -91,32 +85,10 @@ export function parseServiceTokenKeys(text: unknown, where = 'TOKEN_PUBLIC_JWK')
   });
 }
 
-export function createServiceTokenVerifier({
-  issuer,
-  keys,
-  maxLifetimeSeconds = 120,
-  clockToleranceSeconds = 5,
-}: ServiceTokenOptions): ServiceTokenVerifier {
-  if (keys.length === 0 || keys.some((key) => !key.kid)) {
-    throw new TypeError('Service token keys must be a non-empty list, each with a kid');
-  }
-  const keySet = createLocalJWKSet({ keys });
+export function createServiceTokenVerifier(options: ServiceTokenOptions): ServiceTokenVerifier {
+  const verify = createPathTokenVerifier(options);
   return async (token, { site, path }) => {
-    try {
-      const { payload } = await jwtVerify(token, keySet, {
-        algorithms: ['ES256'],
-        issuer,
-        audience: `site:${site}`,
-        clockTolerance: clockToleranceSeconds,
-        requiredClaims: ['iat', 'exp', 'path'],
-      });
-      const { iat, exp } = payload;
-      if (typeof iat !== 'number' || typeof exp !== 'number') return false;
-      const now = Date.now() / 1000;
-      if (exp - iat > maxLifetimeSeconds || iat > now + clockToleranceSeconds) return false;
-      return payload.path === path;
-    } catch {
-      return false;
-    }
+    const { problem } = await verify(token, { audience: `site:${site}`, path });
+    return problem === null;
   };
 }
