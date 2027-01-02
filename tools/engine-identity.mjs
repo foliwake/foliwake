@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// What the official image workflow says of the build it makes (.github/workflows/docker-image.yml): prints the build
-// arguments of deploy/docker/Dockerfile, one NAME=value per line.
+// What the official workflows say of the build they make (.github/workflows/docker-image.yml, release.yml): prints the
+// build arguments of deploy/docker/Dockerfile, one NAME=value per line.
 //
-//   node tools/engine-identity.mjs main
+//   node tools/engine-identity.mjs main <file>      the published releases, from `tools/release.mjs published`
 //   node tools/engine-identity.mjs release v1.2.3
 //
 // The commit is HEAD. Its position is the number of commits on main up to it, first parents only, so it needs the
 // full history: a shallow checkout is refused, and so is a commit that is not on main. Tags are never read: a tag
 // alone does not say that its release was published.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +34,12 @@ function positionIn(history, commit) {
   return index + 1;
 }
 
+/** The commit that is checked out, and main's own commits, the oldest first. */
+export function headAndHistory(cwd, main = 'origin/main') {
+  const git = gitIn(cwd);
+  return { history: historyOf(git, main), commit: git('rev-parse', 'HEAD^{commit}') };
+}
+
 /** The newest of the published releases that this build contains, or null. */
 function newestReleaseIn(history, publishedReleases, buildPosition) {
   const contained = publishedReleases
@@ -48,9 +55,7 @@ function newestReleaseIn(history, publishedReleases, buildPosition) {
 export function officialIdentity({ cwd, kind, tag = '', main = 'origin/main', publishedReleases = [] }) {
   if (!KINDS.includes(kind)) throw new Error(`Unknown kind of build "${kind}": ${KINDS.join(' or ')}.`);
   if (kind === 'release' && !/^v\d/.test(tag)) throw new Error(`"${tag}" is not the tag of a release.`);
-  const git = gitIn(cwd);
-  const history = historyOf(git, main);
-  const commit = git('rev-parse', 'HEAD^{commit}');
+  const { history, commit } = headAndHistory(cwd, main);
   const position = positionIn(history, commit);
   const release =
     kind === 'release' ? { number: tag.slice(1), position } : newestReleaseIn(history, publishedReleases, position);
@@ -70,9 +75,10 @@ export function buildArguments({ kind, commit, position, release }) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const [kind, tag] = process.argv.slice(2);
+  const [kind, given] = process.argv.slice(2);
   try {
-    console.log(buildArguments(officialIdentity({ cwd: process.cwd(), kind, tag })).join('\n'));
+    const more = kind === 'main' ? { publishedReleases: JSON.parse(readFileSync(given, 'utf8')) } : { tag: given };
+    console.log(buildArguments(officialIdentity({ cwd: process.cwd(), kind, ...more })).join('\n'));
   } catch (error) {
     console.error(error.message);
     process.exit(1);

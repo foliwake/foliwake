@@ -17,11 +17,14 @@ name: Tests
 on:
   pull_request:
   workflow_dispatch:
+  # The release of an engine runs them again on its commit (release.yml).
+  workflow_call:
 
 permissions: {}
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A release calls this from a push to main: each such run has a group of its own, so none ends another.
+  group: tests-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,6 +45,11 @@ jobs:
         env:
           FOLIWAKE_PRIVATE_NAMES: ${{ vars.FOLIWAKE_PRIVATE_NAMES }}
         run: node tools/oss/scan.mjs
+      - name: CHANGELOG.md is well formed and asks for one release at a time
+        if: github.event_name == 'pull_request' && github.repository == 'foliwake/foliwake'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/release.mjs review
 
   typecheck:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private

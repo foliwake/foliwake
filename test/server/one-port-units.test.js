@@ -2,7 +2,7 @@
 // configuration, and the preview hand-over (with a fake sign-in).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureDataEnv, loadDataEnv } from '../../dist/server/one-port/data-env.js';
 import { createSitesOrigin } from '@foliwake/origin/server';
-import YAML from 'yaml';
 
 import { openServerAuth } from '../../dist/auth/server-auth.js';
 import { ownerSignIn, prepareDataDir, serverConfigTemplate } from '../../dist/server/one-port/first-start.js';
@@ -489,26 +488,6 @@ describe('preview hand-over', () => {
     const enter = fakeRes();
     gate.enter(fakeReq(`${PREVIEW_ACCESS_PATH}?ticket=${encodeURIComponent(ticket)}&to=${encodeURIComponent('//evil.example/')}`, { host: 'mytest.preview.localhost:8080' }), enter);
     assert.equal(enter.headers.location, '/', 'a forged `to` never leaves the preview host');
-  });
-});
-
-describe('image workflow: what each ref publishes', () => {
-  test('main, stable releases (latest), prereleases (no latest), anything else nothing', async () => {
-    const workflow = YAML.parse(readFileSync(path.join(REPO, '.github/workflows/docker-image.yml'), 'utf8'));
-    const step = workflow.jobs.publish.steps.find((s) => s.id === 'ref');
-    const kindOf = (ref) => {
-      const out = path.join(tmp, `gh-output-${Math.random()}`);
-      writeFileSync(out, '');
-      execFileSync('bash', ['-e', '-c', step.run], { env: { PATH: process.env.PATH, REF: ref, REF_NAME: ref.replace(/^refs\/(heads|tags)\//, ''), GITHUB_OUTPUT: out } });
-      return /kind=(\w+)/.exec(readFileSync(out, 'utf8'))[1];
-    };
-    assert.equal(kindOf('refs/heads/main'), 'main');
-    assert.equal(kindOf('refs/tags/v1.2.3'), 'release');
-    for (const pre of ['refs/tags/v1.2.3-rc.1', 'refs/tags/v1.2.3-beta', 'refs/tags/v1.2.3-0.3.7', 'refs/tags/v1.2.3-x-y.z']) assert.equal(kindOf(pre), 'prerelease', pre);
-    for (const other of ['refs/tags/v1.2', 'refs/tags/vfoo', 'refs/tags/v01.2.3', 'refs/heads/feature', 'refs/tags/v1.2.3+meta', 'refs/tags/v1.2.3-rc..1', 'refs/tags/v1.2.3-', 'refs/tags/v1.2.3-rc.', 'refs/tags/v1.2.3-.rc']) assert.equal(kindOf(other), 'none', other);
-    const tags = workflow.jobs.publish.steps.find((s) => s.id === 'meta').with.tags;
-    assert.match(tags, /type=raw,value=latest,enable=\$\{\{ steps\.ref\.outputs\.kind == 'release' \}\}/);
-    assert.equal(workflow.jobs.publish.steps.find((s) => s.id === 'meta').with.flavor, 'latest=false');
   });
 });
 

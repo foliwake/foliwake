@@ -1,23 +1,24 @@
 name: Docker image
 
-# Builds the one-command image (deploy/docker/Dockerfile) for linux/amd64 and linux/arm64.
-#   build    pull requests (and forks): build only, no registry rights.
-#   publish  only where the repository variable IMAGE_PUBLISH_ENABLED is 'true' (the upstream repository): a push to main → :main and :sha-<short>; a tag vX.Y.Z →
-#            :X.Y.Z, :X.Y and :latest; a prerelease tag vX.Y.Z-<pre> → :X.Y.Z-<pre> only (never
-#            :latest); any other v* tag publishes nothing. Only this job may write packages.
-# A run for an older commit of main that is started again moves :main back to that commit's image.
+# The one-command image (deploy/docker/Dockerfile) of main.
+#   build    always, without registry rights (image-build.yml). A pull request, a fork and a start by hand end there.
+#   publish  a push to main, only where the repository variable ENGINE_IMAGES_ENABLED is 'true' (the upstream
+#            repository): :sha-<short>, and :main while the commit is still the newest one of main.
+# Releases (:X.Y.Z, :X.Y, :latest) come only from release.yml.
 # The package's visibility is set on GitHub: public in the upstream organisation.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     paths:
       - 'deploy/docker/**'
       - '.github/workflows/docker-image.yml'
+      - '.github/workflows/image-build.yml'
       - '.dockerignore'
       # Which build of the engine an image is.
       - 'tools/engine-identity.mjs'
+      - 'tools/release.mjs'
+      - 'tools/release/**'
       - 'src/shared/engine-version.ts'
       # What the image's build-time check reads (check-engine-files.mjs): the engine files of code releases.
       - 'site-kit/**'
@@ -27,105 +28,60 @@ on:
 
 permissions: {}
 
+# The newest push to main waits for the one before it. A start by hand and a run that is started again have groups of
+# their own: in the same one they would take the place of the newest push.
 concurrency:
-  group: docker-image-${{ github.ref }}
+  group: >-
+    docker-image-${{ github.event_name }}-${{ github.run_attempt > 1 && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    if: github.event_name == 'pull_request' || vars.IMAGE_PUBLISH_ENABLED != 'true'
+  # Without the variable :main would silently stay as it is.
+  switch:
+    if: github.event_name == 'push' && github.repository == 'foliwake/foliwake' && vars.ENGINE_IMAGES_ENABLED == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Set the repository variable ENGINE_IMAGES_ENABLED to true and re-run all jobs (RELEASING.md)."
+          exit 1
+
+  build:
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build (no push)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: false
+    uses: ./.github/workflows/image-build.yml
+    with:
+      kind: ${{ github.event_name == 'push' && vars.ENGINE_IMAGES_ENABLED == 'true' && 'main' || '' }}
 
+  # One at a time, a run that is started again too: the script looks at the newest commit of main and then moves :main.
+  # Older definitions of this workflow have this very group for a push to main, so their runs and this job do not
+  # overlap either.
   publish:
-    if: github.event_name != 'pull_request' && vars.IMAGE_PUBLISH_ENABLED == 'true'
+    needs: build
+    concurrency:
+      group: docker-image-refs/heads/main
+      queue: max
+    if: github.event_name == 'push' && vars.ENGINE_IMAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
-      - name: What this ref publishes
-        id: ref
-        env:
-          REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          if [ "$REF" = refs/heads/main ]; then kind=main
-          elif printf '%s' "$REF_NAME" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then kind=release
-          elif printf '%s' "$REF_NAME" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$'; then kind=prerelease
-          else kind=none
-          fi
-          echo "kind=$kind" >> "$GITHUB_OUTPUT"
-          echo "This ref publishes: $kind"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        if: steps.ref.outputs.kind != 'none'
         with:
           persist-credentials: false
-          fetch-depth: 0 # the position of the commit on main is counted in the full history
+          fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        if: steps.ref.outputs.kind != 'none'
         with:
           node-version: '22'
-      - name: Which build of the engine this is
-        id: engine
-        if: steps.ref.outputs.kind != 'none'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image
+      - name: Send the image and lead its names to it
         env:
-          BUILD: ${{ steps.ref.outputs.kind == 'main' && 'main' || 'release' }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          arguments=$(node tools/engine-identity.mjs "$BUILD" "$REF_NAME")
-          echo "$arguments"
-          { echo 'arguments<<END_OF_ARGUMENTS'; echo "$arguments"; echo END_OF_ARGUMENTS; } >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: steps.ref.outputs.kind != 'none'
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.ref.outputs.kind != 'none'
-      - name: Image names and tags
-        id: meta
-        if: steps.ref.outputs.kind != 'none'
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/foliwake/foliwake
-          flavor: latest=false
-          tags: |
-            type=raw,value=main,enable=${{ steps.ref.outputs.kind == 'main' }}
-            type=sha,prefix=sha-,format=short,enable=${{ steps.ref.outputs.kind == 'main' }}
-            type=semver,pattern={{version}},enable=${{ steps.ref.outputs.kind == 'release' || steps.ref.outputs.kind == 'prerelease' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.ref.outputs.kind == 'release' }}
-            type=raw,value=latest,enable=${{ steps.ref.outputs.kind == 'release' }}
-      - name: Sign in to GHCR
-        if: steps.ref.outputs.kind != 'none'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
-        if: steps.ref.outputs.kind != 'none'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: ${{ steps.engine.outputs.arguments }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          GITHUB_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: node tools/release.mjs publish-main "$RUNNER_TEMP/image"

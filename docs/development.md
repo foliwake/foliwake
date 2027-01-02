@@ -37,8 +37,9 @@ going back to it needs. Build a checkout of the last released commit and name it
 FOLIWAKE_OLD_ENGINE=<checkout> pnpm test:old-engine
 ```
 
-Without one the command fails. The other test commands only report the test as skipped, and so does CI on pull
-requests: a green pull request says nothing about it.
+The release run does the same before a person approves it ([RELEASING.md](../RELEASING.md)). Without a checkout the
+command fails. The other test commands only report the test as skipped, and so does CI on pull requests: a green pull
+request says nothing about it.
 
 A change to the content generator, block definitions or the block kit also runs the acceptance harness, which
 compiles the same sites with two engine builds and fails on any difference; its allowlist names only changed tests:
