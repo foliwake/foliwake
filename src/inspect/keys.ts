@@ -60,6 +60,8 @@ const RECORD_GRAMMARS: readonly RegExp[] = Object.freeze([
   new RegExp(`^(preview/)?content-releases/cr_${HEX64}\\.json$`),
   new RegExp(`^bindings/v1/(${DOMAINS})/uses/${HEX64}\\.json$`),
   new RegExp(`^bindings/v1/evidence/${SITE_RELEASE}\\.json$`),
+  // The public part of a collection (releases-delivery.md §3.10): a version, its files and the history.
+  new RegExp(`^lookups/(versions/${HEX64}\\.json|(files|history)/sha256/${HEX64})$`),
 ]);
 
 /**

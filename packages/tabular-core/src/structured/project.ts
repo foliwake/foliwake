@@ -37,7 +37,7 @@ export interface ProjectOptions {
   language: string;
   /** The site's default language, the fallback of a localized value. */
   defaultLanguage: string;
-  /** A localized value is the text of exactly `language`, or null: no other language is put in its place. */
+  /** A localized value is the text of exactly `language`, or null, also for an empty one: none takes its place. */
   isExact?: boolean;
   /** Resolves `ref` values; needed only when a projected field is a `ref`. */
   target?: RefResolver;
@@ -53,7 +53,8 @@ function refused(name: string): TabularError {
 /** The page's language, then its primary subtag, then the site's default language; else null. Exact: only the first. */
 export function pickLanguage(value: JsonValue, options: ProjectOptions): JsonValue {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const fallbacks = options.isExact ? [] : [options.language.split('-')[0]!, options.defaultLanguage];
+  if (options.isExact) return Object.hasOwn(value, options.language) ? value[options.language] || null : null;
+  const fallbacks = [options.language.split('-')[0]!, options.defaultLanguage];
   for (const language of [options.language, ...fallbacks]) {
     if (Object.hasOwn(value, language) && value[language] !== null) return value[language]!;
   }

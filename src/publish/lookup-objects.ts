@@ -9,6 +9,7 @@ import {
 } from '@foliwake/release-formats/lookups';
 
 import { digestBytes } from '../shared/canonical.js';
+import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { STILL } from './current-lookups.js';
 import type { PublishIntent } from './db.js';
@@ -40,7 +41,7 @@ export function newObjects(
   entries: Record<string, SiteReleaseLookup>,
 ): LookupObjects[] {
   return Object.entries(entries).flatMap(([name, { version, history }]) => {
-    const was = lookups[name];
+    const was = ownValue(lookups, name);
     if (history === undefined || (version === was?.version && history === was?.history)) return [];
     return [{ name, history, ...(version === undefined ? {} : { version }) }];
   });

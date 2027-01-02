@@ -43,7 +43,10 @@ export function withVersion(history: LookupHistory, version: LookupVersionId, at
 
 /** Versions that were live, withdrawn from now on. One that is withdrawn already keeps its time. */
 export function withWithdrawn(history: LookupHistory, versions: readonly LookupVersionId[], at: string): LookupHistory {
-  const added = versions.filter((version) => !isWithdrawn(history, version)).map((version) => ({ version, at }));
+  const unknown = versions.find((version) => !wasLive(history, version));
+  if (unknown !== undefined) throw new LookupRefused(`its version ${unknown} was never live`);
+  const open = [...new Set(versions)].filter((version) => !isWithdrawn(history, version));
+  const added = open.map((version) => ({ version, at }));
   return added.length === 0 ? history : { ...history, withdrawn: [...history.withdrawn, ...added] };
 }
 
