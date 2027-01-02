@@ -28,6 +28,7 @@ import {
   readVersion,
   refuseUndeclaredRight,
   selectVersion,
+  versionAdded,
 } from './reader-access.js';
 import {
   type PageDelivery,
@@ -159,7 +160,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
   const codeBase = codeBaseOf(delivery, code.id);
   const robots = pageRobotsHeaders(entry);
   const languages = parts.languages ?? NO_LANGUAGES;
-  const added = { ...robots, ...languagesAdded(languages) };
+  const added = { ...robots, ...languagesAdded(languages), ...versionAdded(version) };
   const etag = version.perReader ? null : pageEtag(state, parts, chrome, added);
   const tags = version.perReader ? {} : cacheTagHeader(state.site, path, pageTag(state.site, entry.page_id));
   const pageHeaders = {
