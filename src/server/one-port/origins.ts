@@ -12,6 +12,7 @@ import { DEFAULT_ORG } from '../../sites/org.js';
 import { openStore } from '../../store/index.js';
 import { type ServedSite, followStoredSites, forChannel, servedSite, storeCache } from '../origin-sites.js';
 import { assertStrongPreviewTokens, supplyPreviewTokens } from './preview-tokens.js';
+import { loadReaders } from './readers.js';
 
 /** What the preview gate needs of a site. */
 export interface PreviewSite {
@@ -69,6 +70,7 @@ export async function startOriginSet({
   log,
   onProject = () => {},
   slices = null,
+  readersFile = null,
 }: {
   configFile: string;
   log: (line: string) => void;
@@ -76,13 +78,16 @@ export async function startOriginSet({
   onProject?: (project: ProjectConfig) => void;
   /** The server's FOLIWAKE_SLICES (./settings.ts). */
   slices?: SliceSize | null;
+  /** The server's FOLIWAKE_READERS (./readers.ts). */
+  readersFile?: string | null;
 }): Promise<OriginSet> {
+  const readersOf = await loadReaders(readersFile);
   const project = await withPreviewTokens(await loadProjectConfig({ file: configFile }));
   const storeOf = storeCache(openStore);
   const served: ServedSite[] = [];
   for (const site of project.sites.values()) {
     assertCredentials(project, site);
-    served.push(servedSite(site, storeOf(site), slices));
+    served.push(servedSite(site, storeOf(site), slices, readersOf(site.id)));
   }
   const allowNoSites = project.siteStore !== null;
   const quiet = (line: string) => log(line.trimEnd());
@@ -102,7 +107,7 @@ export async function startOriginSet({
     onProject(next);
   };
   const logs = { info: log, error: log };
-  const follow = { project, servers, storeOf, log: logs, slices, prepare: withPreviewTokens, onServed };
+  const follow = { project, servers, storeOf, log: logs, slices, readersOf, prepare: withPreviewTokens, onServed };
   const stop = project.siteStore ? await followStoredSites(follow) : () => {};
   const [live, preview] = servers.map(({ server }) => server);
   return {

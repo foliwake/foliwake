@@ -1,0 +1,9 @@
+{
+  "label": { "en": "Explanation" },
+  "details": "title",
+  "fields": [
+    { "name": "title", "type": "heading", "level": 3 },
+    { "name": "text", "type": "text", "min": 0, "max": null },
+    { "name": "points", "type": "list", "min": 0 }
+  ]
+}

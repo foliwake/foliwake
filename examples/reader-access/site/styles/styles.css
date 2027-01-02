@@ -1,0 +1,31 @@
+@layer base, blocks;
+
+@layer base {
+  body {
+    margin: 0;
+    color: #1d2b30;
+    background: #f8faf9;
+    font:
+      1.0625rem/1.6 ui-sans-serif,
+      system-ui,
+      sans-serif;
+  }
+
+  main {
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: 3rem 1.25rem;
+  }
+
+  h1,
+  h3 {
+    line-height: 1.25;
+  }
+
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+  }
+}

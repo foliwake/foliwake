@@ -1,0 +1,7 @@
+version: 1
+authoring: blocks-v3
+sitemap: true
+
+# The right that closed blocks ask for: `:::explanation {access=club.read}` in a page.
+readers:
+  right: club.read
