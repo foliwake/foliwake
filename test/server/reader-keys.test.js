@@ -1,5 +1,5 @@
-// FOLIWAKE_READER_KEYS: the public keys of the apps that ask for closed blocks with a signed grant, by site. A value that
-// cannot be used stops the start and is never shown; a key counts for its site, until the server starts without it.
+// FOLIWAKE_READER_KEYS: the public keys of the apps that ask for closed blocks with a signed grant, by site. A value
+// that cannot be used stops the start and is never shown; a key counts for its site until the server starts without it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
