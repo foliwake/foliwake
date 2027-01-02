@@ -34,6 +34,8 @@ export interface ServerSettings {
   slices: SliceSize | null;
   /** FOLIWAKE_READERS: the module that says who reads closed blocks (readers.ts); null: nobody does. */
   readersFile: string | null;
+  /** FOLIWAKE_READER_KEYS as it is written: the public keys of apps that send grants (reader-keys.ts); null: none. */
+  readerKeys: string | null;
   /** The storage of sites created on this server (the provisioning template of #118). */
   storage: StorageTemplate;
   /**
@@ -232,6 +234,7 @@ export function serverSettings(
     trustProxy: get('TRUST_PROXY', env) === '1',
     slices: slicesOf(env),
     readersFile: readersFileOf(env),
+    readerKeys: get('READER_KEYS', env) ?? null,
     storage: storageOf(env, dataDir),
     storageSet: STORAGE_SETTINGS.some((name) => get(name, env) !== undefined),
   };
