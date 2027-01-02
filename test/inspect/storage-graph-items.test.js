@@ -71,6 +71,22 @@ describe('what is drawn', () => {
     assert.equal(graph.coverage.presence.checkable, 6, 'two bodies, two copies, two originals');
   });
 
+  test('an SVG is the stored file of the picture that a page is bound to, and an image of the code otherwise', async () => {
+    const sign = picture(3, 1, { ext: 'svg' });
+    const [shown, fromCode] = [copy(sign.file, 'svg'), copy(12, 'svg')];
+    const media = [shown, fromCode];
+    const start = withPictures(page('start', { bodyOf: 1, media }), [sign]);
+    // The same bytes, and no picture of the catalog: the page took them from the code.
+    const maps = withPictures(page('maps', { bodyOf: 2, media: [copy(ARM.file, 'svg')] }), [ARM]);
+    const site = await siteWith({ releases: [{ '/start': start, '/maps': maps }], lists: [[sign], [ARM]] });
+    const graph = await site.ask(['start', 'maps']);
+    const rolesOf = (key) => objectOf(graph, key).roles;
+    assert.deepEqual(rolesOf(shown), ['image-copy']);
+    assert.deepEqual(rolesOf(fromCode), ['reference-image']);
+    assert.deepEqual(rolesOf(copy(ARM.file, 'svg')), ['reference-image'], 'the digest alone is not the file');
+    assert.equal(nodeOf(graph, versionNode(sign)).item.ext, 'svg');
+  });
+
   test('no byte of an original is read, and no copy is said to be made from one', async () => {
     const site = await one();
     const graph = await site.ask(['start']);
