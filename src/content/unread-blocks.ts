@@ -4,21 +4,20 @@
 import type { Nodes, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
+import { blockOpenerOf, isBlockCloser, markerTextOf } from './block-opener.js';
 import { SECTION_METADATA_BLOCK } from './pack.js';
 import { blockMarkerOf } from './site-blocks.js';
 
 /** The code of the warning. */
 export const UNREAD_BLOCK = 'MARKDOWN_BLOCK_AS_TEXT';
 const LINE_BREAK = /\r\n|\n|\r/;
-// Indentation, and the prefixes of quotes (`>:::` is one too) and list items (which need a space).
-const PREFIX = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
-const OPENER = /^:::([a-z][a-z0-9-]*)(?:[ \t]+\S+)?[ \t]*$/;
-const CLOSER = /^:::[ \t]*$/;
 
 /** A line that is written as a marker. */
 interface MarkerLine {
   /** The block it opens; null: a closing `:::`. */
   name: string | null;
+  /** It has a mark (access-marks.ts), which is refused where it is not read: an error says so, no warning. */
+  isMarked: boolean;
   position: SourcePosition;
   /** The paragraph it is in. */
   node: Nodes;
@@ -46,12 +45,13 @@ function linesInCode(tree: Root): Set<number> {
   return lines;
 }
 
-function markerIn(line: string): { name: string | null; column: number } | null {
-  const start = PREFIX.exec(line)?.[0].length ?? 0;
-  const marker = line.slice(start);
-  const opener = OPENER.exec(marker);
-  if (opener) return { name: opener[1], column: start + 1 };
-  return CLOSER.test(marker) ? { name: null, column: start + 1 } : null;
+function markerIn(line: string): (Pick<MarkerLine, 'name' | 'isMarked'> & { column: number }) | null {
+  const marker = markerTextOf(line);
+  if (marker === null) return null;
+  const { text, column } = marker;
+  const opener = blockOpenerOf(text);
+  if (opener) return { name: opener.name, isMarked: opener.mark !== null, column };
+  return isBlockCloser(text) ? { name: null, isMarked: false, column } : null;
 }
 
 /** The marker lines of the text of a page, in order. Code blocks are other nodes and are never looked at. */
@@ -131,7 +131,7 @@ export function reportUnreadBlocks(
   options: { readsBlocks: boolean; isKnown: (name: string) => boolean; report: Report },
 ): void {
   if (!text.includes(':::')) return;
-  const markers = meantMarkers(markerLines(tree, text), options.isKnown);
+  const markers = meantMarkers(markerLines(tree, text), options.isKnown).filter(({ isMarked }) => !isMarked);
   if (markers.length === 0) return;
   if (options.readsBlocks) reportSwallowed(markers, options.report);
   else reportNoAuthoring(markers, options.report);

@@ -6,6 +6,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkFrontmatter from 'remark-frontmatter';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockName } from './blocks.js';
@@ -17,7 +18,7 @@ import { type Diagnostic, makeDiagnostic, sortDiagnostics } from './diagnostics.
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { compileBody } from './page-body.js';
 import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
-import type { MappedValues, PageMapping } from './page-mapping.js';
+import { type MappedValues, type PageMapping, isConvertedPage } from './page-mapping.js';
 import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
 import type { RenderOptions } from './render.js';
@@ -153,6 +154,8 @@ export interface ProcessPageOptions {
   assets?: PageAssets | null | undefined;
   /** `first`: a page that names no image has the first picture of its body (page-picture.ts). Absent or null: none. */
   pageImage?: PageImageSetting | null | undefined;
+  /** The `readers` of the code the page is compiled against (access-marks.ts); absent: no block can be closed. */
+  readers?: ReadersSetting | undefined;
   /** The folders this build has listed already (local-path.ts findExactFile); absent: listed for each file. */
   names?: FolderNames | undefined;
 }
@@ -176,7 +179,7 @@ export function toPosix(relative: string): string {
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null, names,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null, names, readers,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -239,9 +242,9 @@ export async function processPage({
   }
 
   await compileBody(
-    { tree, text, dialect, frontMatter, result, index, file, report, diagnostics },
+    { tree, text, dialect, frontMatter, result, index, file, isConverted: isConvertedPage(mapping), report, diagnostics },
     { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, imageLoading, references, artRoot, data,
-      assets, pageImage, names },
+      assets, pageImage, names, readers },
   );
   return finish();
 }

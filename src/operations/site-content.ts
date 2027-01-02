@@ -22,6 +22,7 @@ import { assetSyncOptions } from '../catalog/index.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import type { IdentityState } from '../sources/identity.js';
 import { loadRegistry } from '../sources/registry.js';
 import type { NotReread } from '../sources/scoped.js';
@@ -81,6 +82,8 @@ export interface LiveSiteCode {
   authoringDefault?: string;
   /** The `links.external` globs of its site.yaml: links to those pages are not reported. */
   externalLinks?: string[];
+  /** The `readers` of its site.yaml: the right of closed blocks; absent with none. */
+  readers?: SiteConfig['readers'];
   /**
    * Its inline reference tables (content-components.md §3.7); absent when they could not be read
    * (then not checked).
@@ -113,12 +116,13 @@ async function readLiveSiteCode(store: Pick<Store, 'get'>): Promise<LiveSiteCode
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
     const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
     const settings = await readCodeSiteConfig(store, release.code_release);
-    const { authoring: authoringDefault, externalLinks, redirects } = settings;
+    const { authoring: authoringDefault, externalLinks, redirects, readers } = settings;
     // What pages are compiled with besides the blocks: the default dialect, external links and reference tables.
     const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
     const references = await liveReferences(store, release.code_release, json);
     const tables = redirects ? { redirects } : {};
-    const authoring = { ...dialect, ...references, ...tables, codeRelease: release.code_release };
+    const closed = readers ? { readers } : {};
+    const authoring = { ...dialect, ...references, ...tables, ...closed, codeRelease: release.code_release };
     return pack
       ? { pack, ...authoring }
       : {
@@ -247,12 +251,13 @@ async function migrationSiteCode(
   if (problem !== null) throw new PublishError('CODE_RELEASE_INVALID', problem);
   const { readCodeReferences } = await import('../publish/compilation-code.js');
   // What pages are compiled with besides the blocks: the default dialect and the reference tables.
-  const { externalLinks } = artifact;
+  const { externalLinks, readers } = artifact;
   const authoringDefault = artifact.authoring;
   const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
   const references = await readCodeReferences(store, codeRelease, artifact.record);
   const tables = artifact.redirects ? { redirects: artifact.redirects } : {};
-  const authoring = { ...dialect, ...tables, references, codeRelease };
+  const closed = readers ? { readers } : {};
+  const authoring = { ...dialect, ...tables, ...closed, references, codeRelease };
   // The code artifact is checked strictly above; the pages against it softly, as every sync.
   if (artifact.blocks) return { pack: artifact.blocks, ...authoring, soft: true };
   return {

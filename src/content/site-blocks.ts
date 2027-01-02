@@ -10,6 +10,7 @@
 
 import type { Element, ElementContent } from 'hast';
 import type { Blockquote, Heading, Image, List, Nodes, Paragraph, PhrasingContent, Root, RootContent } from 'mdast';
+import { type BlockOpener, blockOpenerOf, isBlockCloser } from './block-opener.js';
 import { problemBox } from './block-problems.js';
 import { type BlockPack, type PackBlock, type PackField, START, type TokenClass, isAccepting, stepStates } from './pack.js';
 import { BLOCK_ROOT_TAG } from './render.js';
@@ -19,8 +20,6 @@ import { findForeign, foreignProblem } from './site-block-inline.js';
 import { OPTION_ID_PATTERN } from './schemas.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
-const OPENER = /^:::([a-z][a-z0-9-]*)(?:[ \t]+(\S+))?[ \t]*$/;
-const CLOSER = /^:::[ \t]*$/;
 const SUPPORTED: ReadonlySet<PackField['type']> = new Set(['list', 'text', 'heading', 'choices', 'quote', 'image']);
 const TASK_MARKER = /^\[([ xX])\] /;
 // A stable answer ID at the end of an answer: ` {#a2}` after a space or a line break;
@@ -68,22 +67,23 @@ function startOf(node: Nodes): SourcePosition {
   return { line: node.position.start.line, column: node.position.start.column };
 }
 
-function sourceOf(node: Nodes, text: string): string {
+/** A node as the page writes it. */
+export function sourceOf(node: Nodes, text: string): string {
   const { start, end } = node.position ?? {};
   if (start?.offset === undefined || end?.offset === undefined) throw new TypeError('site blocks: a node without offsets');
   return text.slice(start.offset, end.offset);
 }
 
 /** A `:::` marker: a root-level paragraph at column 1, recognised from its source. */
-export type BlockMarker = { kind: 'open'; name: string; word: string } | { kind: 'close' };
+export type BlockMarker = ({ kind: 'open' } & BlockOpener) | { kind: 'close' };
 
 /** The block marker `node` is, or null. Call on root children only. */
 export function blockMarkerOf(node: Nodes, text: string): BlockMarker | null {
   if (node.type !== 'paragraph' || startOf(node).column !== 1) return null;
   const source = sourceOf(node, text);
-  const opener = OPENER.exec(source);
-  if (opener) return { kind: 'open', name: opener[1], word: opener[2] ?? '' };
-  return CLOSER.test(source) ? { kind: 'close' } : null;
+  const opener = blockOpenerOf(source);
+  if (opener) return { kind: 'open', ...opener };
+  return isBlockCloser(source) ? { kind: 'close' } : null;
 }
 
 type Token = { cls: TokenClass | null; node: RootContent };
@@ -132,19 +132,18 @@ export function extractSiteBlocks(tree: Root, text: string, pack: BlockPack, sof
   const out: RootContent[] = [];
   let open: { name: string; word: string; node: Paragraph; owned: RootContent[] } | null = null;
   for (const child of tree.children) {
-    const marker = child.type === 'paragraph' && startOf(child).column === 1 ? sourceOf(child, text) : null;
-    const opener = marker !== null ? OPENER.exec(marker) : null;
-    if (opener) {
+    const marker = blockMarkerOf(child, text);
+    if (marker?.kind === 'open') {
       if (open) {
-        issue('MARKDOWN_BLOCK_NESTED', child, open.name, null, `A \`:::${opener[1]}\` block cannot be placed inside the \`:::${open.name}\` block.`, `Close \`:::${open.name}\` with \`:::\` first.`);
+        issue('MARKDOWN_BLOCK_NESTED', child, open.name, null, `A \`:::${marker.name}\` block cannot be placed inside the \`:::${open.name}\` block.`, `Close \`:::${open.name}\` with \`:::\` first.`);
         continue;
       }
-      open = { name: opener[1], word: opener[2] ?? '', node: child as Paragraph, owned: [] };
+      open = { name: marker.name, word: marker.word, node: child as Paragraph, owned: [] };
       if (!names.includes(open.name)) names.push(open.name);
       uses.push({ name: open.name, position: startOf(child) });
       continue;
     }
-    if (marker !== null && CLOSER.test(marker)) {
+    if (marker?.kind === 'close') {
       if (!open) {
         issue('MARKDOWN_BLOCK_CLOSE_UNEXPECTED', child, null, null, 'A closing `:::` without an open block.', 'Remove this line, or start a block above it.');
         continue;

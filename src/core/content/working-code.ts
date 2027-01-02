@@ -14,6 +14,7 @@ export async function workingCode(site: Site, contentFolder: string | null) {
     templates: siteCode.templates,
     authoringDefault: siteCode.authoringDefault,
     pageImage: siteCode.pageImage,
+    readers: siteCode.settings.readers,
     externalLinks: siteCode.externalLinks,
     references: withEntities(localReferences(siteCode.references), entities),
     data: site.data,

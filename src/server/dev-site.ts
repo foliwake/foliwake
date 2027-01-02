@@ -246,6 +246,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       templates: code.templates,
       authoringDefault: code.authoringDefault,
       pageImage: code.pageImage,
+      readers: code.settings.readers,
       externalLinks: code.externalLinks,
       mapper,
       sourceRoots,

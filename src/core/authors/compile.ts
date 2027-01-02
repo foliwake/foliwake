@@ -12,7 +12,8 @@ import { unaskedAssets } from '../../catalog/index.js';
 import { type PageResult, processPage } from '../../content/page.js';
 import type { MediaDescription, MediaProvider } from '../../media/index.js';
 import type { SourceConfig } from '../../sources/config.js';
-import { pageMapperOf } from '../../sources/mappings.js';
+import { pageMapperOf, syncedDocuments } from '../../sources/mappings.js';
+import type { LocationMap } from '../../sources/plugin-api.js';
 import type { ViewCode } from './live-code.js';
 
 /** The size an image without one from the source is described with (CSS scales it down to the column). */
@@ -37,6 +38,7 @@ export interface CompileRequest {
   document: string;
   markdown: string;
   pageId: string;
+  locations: LocationMap;
   images: readonly ViewImage[];
   code: ViewCode;
   /** The URL an image is served at. */
@@ -78,8 +80,9 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
   const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-view-'));
   try {
     const file = await layOut(root, request);
-    const { source, document, pageId, code } = request;
-    const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [], pageIds: new Map([[document, pageId]]) }]);
+    const { source, document, pageId, locations, code } = request;
+    const synced = syncedDocuments([{ document, pageId, locations }]);
+    const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [], ...synced }]);
     const problem = `The page uses site blocks, but code release ${code.id} defines none; promote code that defines them first.`;
     const { result } = await processPage({
       cwd: root,
@@ -90,6 +93,7 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
       siteBlocks: code.pack ? { pack: code.pack, soft: true } : { pack: null, problem, soft: true },
       templates: code.artifact.templates,
       authoringDefault: code.artifact.authoring,
+      readers: code.artifact.readers,
       references: code.references,
       mapping: mapper?.(document) ?? null,
       assets: unaskedAssets(NOT_LOOKED_UP),

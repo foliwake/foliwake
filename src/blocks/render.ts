@@ -78,6 +78,7 @@ async function renderOne(options: RenderExamplesOptions, file: string, source: P
     media,
     siteBlocks: { pack: siteCode.pack },
     authoringDefault: siteCode.authoringDefault,
+    readers: siteCode.settings.readers,
   });
   const diagnostics = result.diagnostics.map((d) => ({ ...d, line: Math.max(1, source.line + d.line - PREFIX_LINES - 1) }));
   const failed = result.body === null || diagnostics.some((d) => d.severity === 'error');
