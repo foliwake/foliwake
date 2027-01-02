@@ -315,7 +315,10 @@ async function runOperation(name: string, { args, options, config }: CommandCont
   }
 }
 
-const collectionsOf = ({ collection = [] }: CommandOptions) => (collection.length > 0 ? { collections: collection } : {});
+/** The collections a request names; no member without one. */
+function collectionsOf({ collection = [] }: CommandOptions) {
+  return collection.length > 0 ? { collections: collection } : {};
+}
 
 async function runOperationOn(name: string, { args, options, config }: CommandContext, content: ContentRoot, inputs: SourceInputs | null = null, pinnedBase: string | null | undefined = undefined): Promise<number> {
   const intent = 'use' as const;
@@ -337,7 +340,14 @@ async function runOperationOn(name: string, { args, options, config }: CommandCo
       case 'preview': {
         refuseStale(content, args.length ? args : null, options, 'preview');
         refusePublishedPathClashes(content, args.length ? args : null, 'preview');
-        const result = await publisher.preview({ pages: args.length ? args : undefined, requestedBy: 'cli', ...(inputs ? { inputs } : {}), ...(pinnedBase !== undefined ? { pinnedBase } : {}), ...(options.code ? { compilationCode: options.code } : {}), ...collectionsOf(options) });
+        const result = await publisher.preview({
+          pages: args.length ? args : undefined,
+          requestedBy: 'cli',
+          ...(inputs ? { inputs } : {}),
+          ...(pinnedBase !== undefined ? { pinnedBase } : {}),
+          ...(options.code ? { compilationCode: options.code } : {}),
+          ...collectionsOf(options),
+        });
         const code = await finishOperation({ ...context, result, verb: 'Preview updated', pages: args, channel: 'preview', operation: 'preview' });
         if (code === 0 && !options.json && result.state !== 'noop') {
           console.log(`Serve it with \`${C} serve preview\`.`);

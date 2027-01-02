@@ -109,5 +109,7 @@ function refusedLookup(name: string, { code, message }: Refusal): PublishError {
   return new PublishError('PUBLISH_LOOKUP_REFUSED', `${what} (${code}): ${message}. Nothing was changed.`);
 }
 
-const keptNote = (name: string, { code, message }: Refusal): string =>
-  `The lookup of collection "${name}" was not renewed (${code}): ${message}. The preview keeps the version live has, if any.`;
+function keptNote(name: string, { code, message }: Refusal): string {
+  const what = `The lookup of collection "${name}" was not renewed (${code}): ${message}`;
+  return `${what}. The preview keeps the version live has, if any.`;
+}
