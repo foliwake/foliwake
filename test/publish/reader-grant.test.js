@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
 import { MAX_GRANT_BYTES, createReaderGrantVerifier } from '../../packages/origin/dist/reader-grant.js';
-import { createServiceTokenVerifier } from '@foliwake/origin/service-token';
+import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
 import {
   ISSUER,
   PUBLIC_KEYS,
@@ -64,6 +64,13 @@ test('a grant signed with any listed key is valid and names its right', async ()
   assert.deepEqual(await check(old), VALID, 'the other key of a rotation');
   const afterwards = createReaderGrantVerifier({ issuer: ISSUER, keys: PUBLIC_KEYS.slice(0, 1) });
   assert.deepEqual(await afterwards(old, { site: SITE, path: PAGE }), refusal('key'), 'once that key is removed');
+});
+
+test('a public key made from an exported private one works, whatever it says of its use', async () => {
+  const exported = PUBLIC_KEYS.map((key) => ({ ...key, key_ops: ['sign'], ext: true }));
+  const keys = parseServiceTokenKeys(JSON.stringify({ keys: exported }));
+  const lenient = createReaderGrantVerifier({ issuer: ISSUER, keys });
+  assert.deepEqual(await lenient(await grantFor(PAGE), { site: SITE, path: PAGE }), VALID);
 });
 
 test('a wrong key, an unknown or missing kid, and a changed signature or text are refused', async () => {

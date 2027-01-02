@@ -81,7 +81,9 @@ export function parseServiceTokenKeys(text: unknown, where = 'TOKEN_PUBLIC_JWK')
     checkPublicKey(key, at);
     if (kids.has(key.kid)) throw new TypeError(`${at}: kid "${key.kid}" is listed twice.`);
     kids.add(key.kid);
-    return { ...key } as JWK;
+    // `["sign"]`, left from the private key that this one was made of, would make every check fail.
+    const { key_ops: _leftFromSigner, ...publicKey } = key as JWK;
+    return publicKey;
   });
 }
 
