@@ -94,6 +94,8 @@ further: no read, no question to a provider.
 | Channel | Body |
 |---|---|
 | Live, the provider confirms the right | `full.body` |
+| Live, a valid grant for the right (§7) | `full.body` |
+| Live, a grant that does not open the page (§7) | `403`, no body of the page |
 | Live, anything else | `body` |
 | Preview or branch host with a password | `full.body`; with `?version=public` the public one |
 | Preview or branch host without a password | `body` |
@@ -111,7 +113,11 @@ served by a preview with a password only; else `404` with `X-Markdown-Unavailabl
 Varnish stores none of these answers. Its rules keep for 120 seconds that a `200` with exactly `private, no-store` is not
 stored, so that readers of one address do not wait for each other; a cacheable answer takes that place at once.
 
-A service token opens a path and names no reader: whoever asks with one gets what the provider says of the same request.
+Varnish passes a request with a grant, as one with a cookie or `Authorization`: its answer is not taken from a stored
+copy and not stored.
+
+A service token opens a path and names no reader: whoever asks with one gets what the provider says of the same request,
+or what its grant opens (§7).
 The read broker serves `body` only.
 
 ## 6. The provider
@@ -145,3 +151,88 @@ that cannot be used stops the start; for a site that is added later, the served 
 the live listener only, and never beside a response cache. A listener of one site with a provider on a preview, or beside
 such a cache, is not created. A listener of several sites is not created with a provider beside such a cache either; for
 previews it leaves the provider of a site out, so a preview never asks one.
+
+## 7. Grants: an application server asks for the full version
+
+An application server that has checked its own member signs a short **grant** for one page and one right, and sends it
+in a header of its own. The origin checks it with a public key. It answers with the full version or with an error, never
+with the public version in place of the full one, and a header says which.
+
+### 7.1 The request
+
+```http
+GET /lessons/aperture.plain.html HTTP/1.1
+X-Foliwake-Grant: eyJhbGciOiJFUzI1NiIsImtpZCI6ImNsdWItYXBwLTIwMjctMDEi…
+```
+
+The value is one JWT in its compact form, of at most 2048 bytes:
+
+```json
+{ "alg": "ES256", "kid": "club-app-2027-01", "typ": "JWT" }
+{ "iss": "club-app", "aud": "reader:live:club", "path": "/lessons/aperture.plain.html",
+  "right": "club.read", "iat": 1798886400, "exp": 1798886460 }
+```
+
+| Part | Rule |
+|---|---|
+| `alg`, `kid` | `ES256`, and the `kid` of a key that is listed for the site. No other algorithm, and no key that comes with the grant |
+| `iss` | The issuer that is listed for the site |
+| `aud` | One string, `reader:live:<site id>`; a list is refused |
+| `path` | The path of this request exactly as sent, without the query. A page and its `.plain.html` need two grants; the plain HTML of the root page is `/index.plain.html` |
+| `right` | The one right that the application has checked |
+| `iat`, `exp` | Required, in seconds. `exp - iat` is at most 120; sign for 60. Clocks may differ by 5 seconds |
+
+- Sign one grant for each request. It names no person. Keep it out of addresses, browsers and logs.
+- Do not send `Range`: only a `200` is a yes. GET and HEAD give the same headers. Only a page and its `.plain.html` look at a grant.
+- It names no release: the answer is the page that is live now. After a rollback that is the page of the older release,
+  with its right.
+- It opens no path. A site with access rules ([releases-delivery.md](releases-delivery.md) §8.6.7) needs its service
+  token in `Authorization` as well. Neither works as the other, also when one key signs both: the audiences differ.
+
+### 7.2 The answer
+
+| Status | `X-Foliwake-Grant-Result` | Meaning |
+|---|---|---|
+| 200 | `full` | The version for the holders of the right |
+| 200 | `single` | The page has no closed blocks: everybody gets this one version |
+| 403 | `refused` | The grant is not valid for this request: form, key, signature, issuer, audience, path, time or right |
+| 403 | `other-right` | The grant is valid, but the page is closed by another right |
+
+All four are `Cache-Control: private, no-store`, without `ETag`, `Cache-Tag` and `CDN-Cache-Control`, and never `304`.
+The `403` is `Forbidden` as text and names no reason.
+
+**A `200` without the header is not a yes.** It comes from a server that does not know grants, from a site without keys,
+from a proxy that removed the header, or from a cache. Treat it as an error, never as the member's page.
+
+Other answers have no such header: `404`, `500`, a redirect, `401` of a closed path or of a proxy, a `403` of an emergency
+restriction, and `503`. That one also stands for a full body that is missing or damaged, and for live code that does not
+declare the right of the page.
+
+### 7.3 Who decides
+
+On a site with keys a request with the header is decided by the grant alone, also when the header is empty, repeated or
+not a grant at all. The provider is not asked, and a member's cookie beside it changes nothing. The grant is checked
+before the page is looked at, so a wrong key shows on any page. A site without keys ignores the header, and so do
+previews, branch hosts and the website history.
+
+The form, the length, the algorithm and the `kid` are checked before any signature. The log has the page and the reason,
+and nothing of the grant: one line a minute for each site and reason, with the number of refusals since the last line.
+
+Whoever gets hold of a grant can read that one page of that one site until it ends, at most 130 seconds after it was
+signed (120, and 5 for each clock), as often as they ask. There is no list of used grants.
+
+### 7.4 Keys
+
+`foliwake server` takes the public keys from `FOLIWAKE_READER_KEYS`, as JSON by site ID:
+
+```json
+{"club":{"issuer":"club-app","keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"club-app-2027-01"}]}}
+```
+
+A site has 1 to 10 public ES256 keys, each with its own `kid`. Name each site once: of a site that is named twice JSON
+keeps only the last. Any other value stops the start, and its message does not
+show the value. Keys of a site that the server does not have are named in one line of the log. They are read at the
+start only: to add or remove a key, start the server again with the new value.
+
+Keys are for the live listener, and never beside a response cache: a listener of one site with keys on a preview, or
+beside such a cache, is not created. A listener of several previews leaves them out. So the Cloudflare Worker has none.
