@@ -203,8 +203,17 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   provider, so everybody gets the public version there.
 - A provider cannot send a reader to a sign-in page or set a cookie: link to your own sign-in from an invitation. Changing
   the module needs a restart.
-- An app that embeds your pages gets the public version, unless it sends the reader's own cookie on. Then it must not
-  cache the answer.
+- An app that embeds your pages gets the public version, unless it sends the reader's own cookie on or asks with
+  [a signed grant](/guide/closed-blocks#apps). Then it must not cache the answer. Foliwake cannot see a cache inside the
+  app. Our packages do not sign grants yet: make them with a JOSE library.
+- **Whoever gets hold of a grant can read its one page for up to 125 seconds**, as often as they ask. Keep grants out of
+  the logs of your proxies.
+- Changing the keys for grants needs a restart. They are not in the dashboard, and count for every closed page of their
+  site.
+- A grant is for the page that is live now. An app cannot ask for an older release, for a preview, or for an address on
+  the Cloudflare Worker with it.
+- Each request with a grant passes Varnish and costs the server one read of the storage. An app that opens thirty pages
+  at once makes thirty reads: ask for a page when a reader opens it.
 - Your provider is asked for each request of such a page. While it does not answer, the page waits up to 2 seconds. At
   most 500 requests of a site wait at once; any more get the public version, a member too.
 - The right is checked for the last time when the body has been read. One that ends after that does not stop the answer.
