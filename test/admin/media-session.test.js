@@ -15,6 +15,7 @@ import { sessionMediaRoutes } from '../../dist/http/session-media.js';
 import { THUMBNAIL_VERSION } from '../../dist/media/thumbnail.js';
 import { fileOf, grantOf, mediaSites, newRequest, placed, png } from '../core/media-site.js';
 import { assertPolicy } from '../helpers/download-site.js';
+import { SAFE, svgHeaders, svgSign } from '../helpers/svg.js';
 import { signIn, startAdmin } from './helpers.js';
 
 let t;
@@ -236,4 +237,27 @@ test('many thumbnails at once are all answered', async () => {
     Array.from({ length: 24 }, () => send('GET', thumbPath(item, { profile: 'detail' }), { headers: from(author) })),
   );
   assert.deepEqual([...new Set(answers.map(({ status }) => status))], [200]);
+});
+
+test('an SVG is its own small picture, with the policy that lets it run and load nothing', async () => {
+  const drawing = svgSign();
+  const sent = await send('PUT', uploadPath(fileOf(drawing, 'svg')), { headers: from(author), body: drawing });
+  assert.equal(sent.status, 200);
+  const input = { site: 'a', request: newRequest(), path: 'signs/stop', file: fileOf(drawing, 'svg') };
+  const created = await author.post('/api/rpc/media.create', input);
+  const { item: sign } = created.json.result.data;
+  for (const profile of ['grid', 'detail']) {
+    const { status, headers, body } = await send('GET', thumbPath(sign, { profile }), { headers: from(author) });
+    assert.equal(status, 200);
+    assert.deepEqual(svgHeaders(headers), SAFE);
+    assert.ok(body.equals(drawing));
+    const again = from(author, { 'if-none-match': headers.get('etag') });
+    const unchanged = await send('GET', thumbPath(sign, { profile }), { headers: again });
+    assert.equal(unchanged.status, 304);
+    assert.deepEqual(
+      svgHeaders(unchanged.headers).slice(1),
+      SAFE.slice(1),
+      'its policy, with the type of what is kept',
+    );
+  }
 });

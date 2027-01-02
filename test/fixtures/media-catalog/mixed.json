@@ -1042,10 +1042,10 @@
     {
       "case": "a schema of later",
       "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000010.json",
-      "digest": "sha256:000976b018d1c7f40324880381a3322c52d2d90b2eca46296dbee9516b34222d",
+      "digest": "sha256:581effc2ec3970d3f6cb50f7c3a7df2cac54406324b1d513a6cf7272cb590428",
       "bytes": 483,
       "record": {
-        "schema": "catalog-entry/4",
+        "schema": "catalog-entry/5",
         "scope": {
           "org": "default",
           "site": "example"

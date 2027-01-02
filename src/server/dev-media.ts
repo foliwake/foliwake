@@ -4,11 +4,11 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { stateDir } from '@foliwake/release-formats/brand';
-import type { ImageExtension } from '@foliwake/release-formats/constants';
+import { codeFileHeaders } from '@foliwake/release-formats/code-files';
 
 import type { DataSettings } from '../files/kinds.js';
 import { imageLimitsOf } from '../files/size-limits.js';
-import { type VariantResult, createLocalMediaProvider } from '../media/index.js';
+import { type PictureExtension, type VariantResult, createLocalMediaProvider } from '../media/index.js';
 import { BASE_HEADERS, NotFound } from './local-code.js';
 
 export function devMediaProvider(cwd: string, contentRoot: string, data: DataSettings | null | undefined) {
@@ -27,8 +27,10 @@ function widthOf(query: URLSearchParams): number {
 
 function sendVariant(res: ServerResponse, result: VariantResult, method: string | undefined): void {
   if (!result.ok) throw new NotFound();
-  res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': result.contentType, 'Content-Length': result.bytes.length });
-  res.end(method === 'HEAD' ? undefined : result.bytes);
+  const { bytes, contentType, ext } = result;
+  const headers = { ...codeFileHeaders(ext), 'Content-Type': contentType, 'Content-Length': bytes.length };
+  res.writeHead(200, { ...BASE_HEADERS, ...headers });
+  res.end(method === 'HEAD' ? undefined : bytes);
 }
 
 /** Only generated variants are served (/media/<path>?w=<width>); original files never leave the working directory. */
@@ -48,7 +50,7 @@ export async function serveMediaVariant(
 export async function serveVariantOfBytes(
   res: ServerResponse,
   media: DevMedia,
-  { bytes, ext }: { bytes: Buffer; ext: ImageExtension },
+  { bytes, ext }: { bytes: Buffer; ext: PictureExtension },
   query: URLSearchParams,
   method: string | undefined,
 ): Promise<void> {

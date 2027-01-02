@@ -94,7 +94,7 @@ codes for things such as road signs, articles of a law or rows of a table. See
 
 <a id="media-files"></a><a id="draft-pictures"></a><a id="drafts-folder"></a><a id="media-trash"></a>A picture that
 belongs to one page can lie beside it: `![A green watering can](./images/can.png)`, as JPEG, PNG, WebP, GIF or AVIF.
-A picture or file that several pages use lives in [Media](/guide/media), and a page names it:
+A picture or file that several pages use, and every SVG, lives in [Media](/guide/media), and a page names it:
 `![A green watering can](asset:tools/can)`.
 
 The words between the brackets say what the picture shows, for people who do not see it.

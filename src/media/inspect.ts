@@ -6,13 +6,20 @@ import path from 'node:path';
 
 import sharp, { type Metadata } from 'sharp';
 
-import { IMAGE_CONTENT_TYPES, isImageExtension, type ImageExtension } from '@foliwake/release-formats/constants';
+import { IMAGE_CONTENT_TYPES, type ImageExtension } from '@foliwake/release-formats/constants';
 import { resolveMediaFile } from '../content/media.js';
 import { sha256Hex } from '../shared/canonical.js';
 import type { FolderNames } from '../shared/folder-names.js';
 import type { ImageFormat, SourceImage } from './encode.js';
 import { PIXEL_BUDGET } from './limiter.js';
 import type { MediaFailure, MediaLimits } from './types.js';
+import {
+  type PictureExtension,
+  VECTOR_EXTENSION,
+  type VectorImage,
+  inspectVector,
+  isPictureExtension,
+} from './vector.js';
 
 export const VARIANT_WIDTHS: readonly number[] = Object.freeze([480, 960, 1600]);
 export const IMAGE_SIZES = '(max-width: 68rem) 100vw, 68rem';
@@ -65,7 +72,7 @@ export function checkLimits(limits: Partial<MediaLimits> | undefined): Readonly<
 
 /** Variant widths for an oriented original width (ascending, never upscaled). */
 export function variantWidths(width: number, format: string): number[] {
-  if (format === 'gif') return [width];
+  if (format === 'gif' || format === 'svg') return [width];
   return [...VARIANT_WIDTHS.filter((w) => w < width), width];
 }
 
@@ -79,14 +86,17 @@ export async function inspect({
   relativePath,
   limits,
   names,
+  isTaken,
 }: {
   contentRoot: string;
   relativePath: string;
   limits: Readonly<MediaLimits>;
   /** The folders the reading that asks has listed already. */
   names?: FolderNames | undefined;
-}): Promise<SourceImage | MediaFailure> {
-  const resolved = await resolveMediaFile({ contentRoot, relativePath, names });
+  /** Which extensions the folder may have; absent: those of a picture beside a page. */
+  isTaken?: ((extension: string) => boolean) | undefined;
+}): Promise<InspectedImage | MediaFailure> {
+  const resolved = await resolveMediaFile({ contentRoot, relativePath, names, isTaken });
   if (!resolved.ok)
     return {
       ok: false,
@@ -96,8 +106,7 @@ export async function inspect({
   // The format comes from the validated reference, not the resolved target:
   // an in-root symlink may point at a file with another or no extension.
   const ext = path.extname(relativePath).toLowerCase();
-  // FORMAT_OF_EXTENSION has exactly the image extensions as keys.
-  if (!isImageExtension(ext)) {
+  if (!isPictureExtension(ext)) {
     return {
       ok: false,
       code: 'CONTENT_IMAGE_TYPE',
@@ -127,18 +136,27 @@ export async function inspect({
 /** The bytes of a source image, its extension with the dot, and how messages name it. */
 interface SourceBytes {
   bytes: Buffer;
-  ext: ImageExtension;
+  ext: PictureExtension;
   label: string;
   limits: Readonly<MediaLimits>;
 }
 
+type PixelBytes = SourceBytes & { ext: ImageExtension };
+
+/** An image of pixels, of which variants are made, or a vector picture. */
+export type InspectedImage = SourceImage | VectorImage;
+
 /** Inspects the bytes of a source image, wherever they came from. */
-export async function inspectBytes({ bytes, ext, label, limits }: SourceBytes): Promise<SourceImage | MediaFailure> {
-  const format = FORMAT_OF_EXTENSION[ext];
+export async function inspectBytes(source: SourceBytes): Promise<InspectedImage | MediaFailure> {
+  const { bytes, ext, label, limits } = source;
   if (bytes.length > limits.maxBytes) {
     return tooLarge(`Image ${label} is ${mib(bytes.length)}; the limit is ${mib(limits.maxBytes)}.`);
   }
+  return ext === VECTOR_EXTENSION ? inspectVector(bytes, label) : inspectPixels({ ...source, ext });
+}
 
+async function inspectPixels({ bytes, ext, label, limits }: PixelBytes): Promise<SourceImage | MediaFailure> {
+  const format = FORMAT_OF_EXTENSION[ext];
   let meta: Metadata;
   try {
     meta = await sharp(bytes, { limitInputPixels: false, animated: format === 'gif' }).metadata();

@@ -43,7 +43,7 @@ export interface DraftList {
 
 const TAKEN: ReadonlySet<string> = new Set(extensionsOf(imageKind));
 /** Pictures too, for a person; no page shows them. A file of any other extension is no draft (a note, a source file). */
-const NOT_TAKEN: ReadonlySet<string> = new Set(['.svg', '.heic', '.heif', '.tif', '.tiff', '.bmp', '.ico', '.jxl']);
+const NOT_TAKEN: ReadonlySet<string> = new Set(['.svgz', '.heic', '.heif', '.tif', '.tiff', '.bmp', '.ico', '.jxl']);
 
 export const extensionOfDraft = (file: string): string => path.posix.extname(file).toLowerCase();
 export const isTakenFormat = (file: string): boolean => TAKEN.has(extensionOfDraft(file));

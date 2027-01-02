@@ -32,6 +32,8 @@ export const unpackedMaxOf = (size: number): number => Math.max(INDEXED_UNPACKED
 export const largeCheckDeadlineMs = (size: number): number => 180_000 + Math.ceil((60_000 * size) / (100 * MB));
 /** The largest source image (the image pipeline's own limit, src/media/index.ts DEFAULT_LIMITS). */
 export const IMAGE_MAX_BYTES = 20 * MB;
+/** The largest SVG picture on every site: its text is read in one call, and a browser draws it from that text. */
+export const SVG_MAX_BYTES = 5 * MB;
 /**
  * The largest file a format may check whole. A kind whose check holds the whole file in memory has no higher ceiling;
  * a `stream` format, checked in pieces, is checked above it only after an upload, apart from every request.

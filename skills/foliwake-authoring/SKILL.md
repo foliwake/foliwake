@@ -79,7 +79,8 @@ Details: [references/pages.md](references/pages.md).
    invent a plain-text pattern for code to parse: use a documented one only as its label says. See "Repeated items
    and free content (planned)" in the references for what works today.
 6. **Images** are relative paths to raster files (`.jpg .png .gif .webp .avif`) inside the content folder, with a
-   description in the brackets. `![ ](…)` (a space) marks a decorative image. No SVG, no remote URLs.
+   description in the brackets. `![ ](…)` (a space) marks a decorative image. No remote URLs. An SVG is shown only from
+   the media catalog (`asset:<path>`).
 7. **Check every change** with `foliwake page check`. The result must be `0 error(s)`; fix the warnings too unless
    the person you work for accepts them.
 

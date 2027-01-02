@@ -13,7 +13,9 @@ import { DOWNLOAD_ONLY_EXTENSION } from '@foliwake/release-formats/download-only
 
 import { BINDING_DOMAINS, type BindingDomain } from '../bindings/records.js';
 import { REFERENCE_IMAGE_EXTENSIONS } from '../content/reference-images.js';
+import { imageKind } from '../files/image.js';
 import { type KeyClass, isPrivateKey, storedKeyOf } from '../files/key-class.js';
+import { extensionsOf } from '../files/kinds.js';
 import type { Channel } from '../publish/records.js';
 import type { Digest } from '../shared/canonical.js';
 
@@ -157,11 +159,12 @@ export function usesRecordOf({ key }: TargetRef): { domain: InspectedDomain; dig
   return { domain, digest: `sha256:${key.slice(-'.json'.length - 64, -'.json'.length)}` };
 }
 
+const ORIGINAL_EXTENSIONS: readonly string[] = extensionsOf(imageKind);
+
 /** Whether `key` is that of an original: 64 hex and the extension of an image. */
 function isOriginalKey(key: string): boolean {
   const name = key.slice(storedKeyOf('private', '', '').length);
-  const extensions: readonly string[] = IMAGE_EXTENSIONS;
-  return isPrivateKey(key) && HEX_NAME.test(name.slice(0, 64)) && extensions.includes(name.slice(64));
+  return isPrivateKey(key) && HEX_NAME.test(name.slice(0, 64)) && ORIGINAL_EXTENSIONS.includes(name.slice(64));
 }
 
 /** The target of the file behind a bound catalog version, by its key class; null for what no grammar allows. */

@@ -55,7 +55,18 @@ export const KINDS_2 = Object.freeze({ ...KINDS, file: { exts: ['fwdl'], class: 
 
 /** The kinds of `catalog-entry/3`: a video too. */
 export const KINDS_3 = Object.freeze({ ...KINDS_2, video: { exts: ['mp4'], class: 'media' } });
-const KINDS_OF = { 'catalog-entry/1': KINDS, 'catalog-entry/2': KINDS_2, 'catalog-entry/3': KINDS_3 };
+
+/** The kinds of `catalog-entry/4`: a picture may be an SVG too. */
+export const KINDS_4 = Object.freeze({
+  ...KINDS_3,
+  image: { exts: ['jpg', 'png', 'webp', 'gif', 'avif', 'svg'], class: 'private' },
+});
+const KINDS_OF = {
+  'catalog-entry/1': KINDS,
+  'catalog-entry/2': KINDS_2,
+  'catalog-entry/3': KINDS_3,
+  'catalog-entry/4': KINDS_4,
+};
 
 const ENTRY_KEYS = ['changes', 'epoch', 'job', 'prev', 'request', 'schema', 'scope', 'seq'];
 const REQUEST_KEYS = ['at', 'by', 'id', 'payload'];
@@ -246,10 +257,12 @@ const SHAPES_OF = {
   'catalog-entry/1': CHANGE_SHAPES,
   'catalog-entry/2': CHANGE_SHAPES_2,
   'catalog-entry/3': CHANGE_SHAPES_2,
+  'catalog-entry/4': CHANGE_SHAPES_2,
 };
 
 /** The schema a writer gives an entry of these changes: the first that can say them all (contract §3). */
 export function schemaOf(changes) {
+  if (changes.some(({ version }) => version?.ext === 'svg')) return 'catalog-entry/4';
   if (changes.some(({ version }) => version?.ext === 'mp4')) return 'catalog-entry/3';
   const isNew = ({ op, version }) => op === 'item.trash' || op === 'item.restore' || version?.ext === 'fwdl';
   return changes.some(isNew) ? 'catalog-entry/2' : 'catalog-entry/1';

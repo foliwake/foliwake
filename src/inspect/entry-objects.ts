@@ -7,8 +7,9 @@
 // them can count and stop the work anywhere inside a large entry. Each walk is linear in the entry.
 //
 // Roles come from the records only. A listed key that `metadata.files` describes is a data file or a companion; an
-// SVG is a reference image (image copies are never SVG); any other listed image is an image copy. The records do not
-// say which copies were made from one source image, nor tell a raster reference image from a copy.
+// SVG is the file of a catalog picture when the entry binds a version with this very file, and a reference image
+// otherwise; any other listed image is an image copy. The records do not say which copies were made from one source
+// image, nor tell a raster reference image from a copy.
 import { rightProblem } from '@foliwake/release-formats/readers-setting';
 import { bindingsOf } from '../bindings/records.js';
 import { isValidId } from '../content/paths.js';
@@ -138,6 +139,26 @@ function* listedNames(media: readonly unknown[], listed: Map<string, string>): I
   }
 }
 
+/**
+ * The stored names of the files of the catalog versions that the entry binds: a page shows the very file of an SVG.
+ * A version that cannot be read is said by `boundRecords`.
+ */
+function* boundNames(entry: ContentEntry, bound: Set<string>): Iterable<EntryPart> {
+  const versions: unknown = entry.metadata.assets?.versions;
+  if (!isObject(versions)) return;
+  for (const name of membersOf(versions)) {
+    const stored = storedNameOf(versions[name]);
+    if (stored !== null) bound.add(stored);
+    yield WORK;
+  }
+}
+
+/** What a listed image is that no file fact describes. */
+function imageRole(key: string, bound: ReadonlySet<string>): ObjectRole {
+  const isFromCode = key.endsWith('.svg') && !bound.has(mediaName(key));
+  return isFromCode ? 'reference-image' : 'image-copy';
+}
+
 const plain = (role: ObjectRole, target: TargetRef): EntryObject => ({
   kind: 'object',
   role,
@@ -158,6 +179,8 @@ function* mediaObjects(entry: ContentEntry, channel: Channel): Iterable<EntryPar
   yield* fileFacts(entry.metadata.files, facts);
   const listed = new Map<string, string>();
   if (facts.size > 0) yield* listedNames(entry.media, listed);
+  const bound = new Set<string>();
+  yield* boundNames(entry, bound);
   const seen = new Set<string>();
   for (const key of entry.media as readonly unknown[]) {
     const target = parsePublicObject(key, channel);
@@ -169,7 +192,7 @@ function* mediaObjects(entry: ContentEntry, channel: Channel): Iterable<EntryPar
     seen.add(target.key);
     const files = facts.get(mediaName(target.key));
     if (again) yield WORK;
-    else if (files === undefined) yield plain(target.key.endsWith('.svg') ? 'reference-image' : 'image-copy', target);
+    else if (files === undefined) yield plain(imageRole(target.key, bound), target);
     else yield* filesOf(target, files, listed);
   }
   for (const stored of facts.keys()) yield listed.has(stored) ? WORK : INCONSISTENT;

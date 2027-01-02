@@ -124,7 +124,7 @@ describe('image originals over the files API', { timeout: 120_000 }, () => {
 
   test('kinds that are no image are refused by extension, before any byte', async () => {
     const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    for (const ext of ['svg', 'heic', 'bmp', 'tiff']) {
+    for (const ext of ['svgz', 'html', 'heic', 'bmp', 'tiff']) {
       const { status, body } = await put(t, bytes, ext);
       assert.equal(status, 422, ext);
       assert.equal(body.error.code, 'FILE_KIND_NOT_ALLOWED', ext);
