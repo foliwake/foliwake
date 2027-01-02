@@ -71,8 +71,9 @@ sub vcl_recv {
   if (req.url ~ "(?i)^[^?#]*\.(?:fwix|fwdl|mp4)([?#]|$)") {
     return (pass);
   }
-  # Credentials or cookies are never served from or stored in the shared cache.
-  if (req.http.Authorization || req.http.Cookie) {
+  # Credentials or cookies are never served from or stored in the shared cache. Nor is the answer to an application
+  # server that asks for the full version of a page with a signed grant (reader-access.md §7).
+  if (req.http.Authorization || req.http.Cookie || req.http.X-Foliwake-Grant) {
     return (pass);
   }
   # An asset has one stored copy, whatever prefix or query string it was asked with.
