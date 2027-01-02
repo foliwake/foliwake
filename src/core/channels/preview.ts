@@ -56,8 +56,8 @@ export async function submitPreview(ctx: Context, input: PreviewInput): Promise<
 
 async function acceptPreview(ctx: Context, site: CoreSite, settings: Site, input: PreviewInput): Promise<Operation> {
   const { stateDir, dbPath } = settings;
-  const { pages, expect, code: pushed } = input;
-  const refresh = input.includeRedirects ? { includeRedirects: true } : {};
+  const { pages, expect, code: pushed, includeRedirects, collections } = input;
+  const more = { ...(includeRedirects ? { includeRedirects } : {}), ...(collections ? { collections } : {}) };
   const table = await openOperationTable(dbPath);
   let kept: string | null = null;
   try {
@@ -70,7 +70,7 @@ async function acceptPreview(ctx: Context, site: CoreSite, settings: Site, input
       grant: requireGrant(ctx.grant),
       site,
       kind: 'preview',
-      input: previewWork.parse({ site: site.id, pages, expect, code, ...refresh }),
+      input: previewWork.parse({ site: site.id, pages, expect, code, ...more }),
       idempotencyKey: input.idempotencyKey ?? null,
     });
     // A repeated request answers its earlier operation: if that one is over, its bundle is not needed.
@@ -98,7 +98,7 @@ const MOVED_ON = 'foliwake: the preview moved on';
 async function buildPreview(
   work: WorkContext,
   site: CredentialedSite,
-  { pages, expect, includeRedirects }: PreviewWork,
+  { pages, expect, includeRedirects, collections }: PreviewWork,
   compilationCode: string | null,
   onStarted: (operationId: string) => void,
 ): Promise<Work> {
@@ -110,6 +110,7 @@ async function buildPreview(
     wait: true,
     compilationCode,
     ...(includeRedirects ? { includeRedirects } : {}),
+    ...(collections ? { collections } : {}),
     linkIntent: (db, intent) => {
       work.linkIntent(db, intent.operation_id);
       onStarted(intent.operation_id);

@@ -2,6 +2,7 @@
 // source snapshots an operation was pinned with, the version a publication was reviewed against, the
 // pages a preview left out, and what an operation records of redirects and of sitemaps.
 import type { LeftOutReport } from '@foliwake/release-formats/language-changes';
+import type { LookupVersionId } from '@foliwake/release-formats/lookups';
 
 import type { Digest } from '../shared/canonical.js';
 import type { LookupChoice } from './lookup-code.js';
@@ -64,6 +65,14 @@ export interface LookupIntent {
   lookup_notes?: string[];
   /** What the prepared release newly names; looked at again before each live write. */
   lookup_objects?: LookupObjects[];
+  withdrawal?: LookupWithdrawal;
+}
+
+/** Versions of a lookup that live answers 410 for from the commit on, or with `undo` answers again. */
+export interface LookupWithdrawal {
+  collection: string;
+  versions: LookupVersionId[];
+  undo: boolean;
 }
 
 /** What a release newly names for one lookup. */

@@ -1,6 +1,7 @@
 // Recovery and status, moved from index.ts: recover() resolves the intents a crash left open and
 // reconciles the store with this state database (§6.5, §6.6, §11); status() reports live, preview,
 // the operations and the invalidations still pending per cache.
+import { collectionsOfSite } from '../collections/lookup-status.js';
 import type { OperationRow, PublishIntent } from './db.js';
 import { required } from './facts.js';
 import { type IntentFacts, parseIntentFacts } from './intent-facts.js';
@@ -18,7 +19,7 @@ import type {
   StatusOptions,
 } from './publisher-types.js';
 import type { PendingForCache, Purger } from './purge-types.js';
-import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
+import { type SiteReleaseId, type SiteReleaseRecord, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
 import { sitemapStatusOf } from './sitemap-report.js';
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
@@ -172,12 +173,13 @@ function statusOperation(row: OperationRow): PublisherStatus['operations'][numbe
     block_warnings: toldWarnings(intent, row.state),
     preview_mode: intent.preview_mode ?? null,
     ...(bringsRedirects(intent, row.state) ? { redirects: true as const } : {}),
+    ...(intent.channel === 'live' && intent.collections?.length ? { collections: intent.collections } : {}),
     ...(row.details_removed_at === null ? {} : { details_removed_at: row.details_removed_at }),
   };
 }
 
 /** `status`: live, preview, the operations asked for (every one by default) and the pending invalidations. */
-export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) {
+export function statusOp({ store, db, readRecord }: PublisherCore, steps: StatusSteps) {
   const { loadLive, readRef, pendingByCache, activePurger, activeTarget } = steps;
 
   // Every operation, or only the newest migration (its body is the only one parsed).
@@ -206,9 +208,11 @@ export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) 
       };
     }
     let previewState: PublisherStatus['preview'] = null;
+    let previewRecord: SiteReleaseRecord | null = null;
     const previewRef = await readRef('preview');
     if (previewRef) {
       const sr = await readRecord('site-release', siteReleaseKey(previewRef.ref.site_release, PREVIEW_PREFIX));
+      previewRecord = sr;
       previewState = {
         generation: previewRef.ref.generation,
         site_release: previewRef.ref.site_release,
@@ -225,6 +229,7 @@ export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) 
       pendingInvalidations: db.pendingInvalidations().length,
       pendingByCache: pendingByCache(),
       cache: { configured: activePurger !== null, target: activeTarget },
+      collections: await collectionsOfSite(store, loaded?.sr ?? null, previewRecord),
     };
   }
 

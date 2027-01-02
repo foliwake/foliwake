@@ -48,6 +48,7 @@ export const EVENTS: Record<HistoryEntry['event'], string> = {
   init: 'First version',
   content_publish: 'Content published',
   unpublish: 'Pages removed',
+  collection_withdraw: 'Versions of a collection withdrawn or answered again',
   code_release: 'Code released (content unchanged)',
   rollback_full: 'Earlier version made live again',
   rollback_code: 'Frontend code rolled back',

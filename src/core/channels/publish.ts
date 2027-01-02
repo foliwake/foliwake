@@ -16,7 +16,7 @@ import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { detailedChanges, previewChanged } from './change-detail.js';
-import { requireDetailKey } from './detail-rights.js';
+import { isDetailKey, requireDetailKey } from './detail-rights.js';
 import { outcomeOf } from './publisher-work.js';
 import type { changesInput, publishAnswerSchema, publishInput } from './schemas.js';
 import { changesSchema, publishWork } from './schemas.js';
@@ -37,9 +37,10 @@ export async function readChanges(
     return changesSchema.parse(await detailedChanges(reads, input));
   }
   if (input.select) return selectedChanges(ctx.runtime, site, { preview: input.preview, select: input.select });
-  const changes = await previewChanges(await credentialedSite(ctx.runtime, site.id));
+  const { collections, ...changes } = await previewChanges(await credentialedSite(ctx.runtime, site.id));
   if (changes.preview !== input.preview) throw previewChanged();
-  return changesSchema.parse(changes);
+  // Waiting records are named by their keys, which a key that may only work on pages reads nowhere else.
+  return changesSchema.parse({ ...changes, ...(collections && isDetailKey(ctx) ? { collections } : {}) });
 }
 
 type PublishAnswer = z.output<typeof publishAnswerSchema>;
@@ -49,7 +50,8 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
-  if (input.includeRedirects) requireDetailKey(ctx);
+  // Redirects and collections are of the whole site: a key that may only work on pages publishes neither.
+  if (input.includeRedirects || input.collections) requireDetailKey(ctx);
   if (!runsContent(ctx.runtime, 'publish'))
     throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
@@ -71,6 +73,7 @@ export const publishHandler: Handler = async (work) => {
     ...(options.redirectReview ? { redirectReview: options.redirectReview } : {}),
     ...(options.includeRedirects ? { includeRedirects: true } : {}),
     ...(options.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
+    ...(options.collections ? { collections: options.collections } : {}),
     pages,
     expect: { preview: expect.preview },
     requestedBy: work.principal,

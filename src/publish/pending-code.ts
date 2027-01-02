@@ -19,8 +19,8 @@ export const isPendingCode = (
   liveCode: CodeReleaseId,
 ): boolean => sr.preview_update === 'migration' && sr.code_release !== liveCode;
 
-/** Live content operations that change pages only; anything else (code, rollbacks, migrations) a pending release never goes over. */
-export const CONTENT_ONLY: ReadonlySet<string> = new Set(['content_publish', 'unpublish']);
+/** Live content operations that change pages or lookups only; anything else (code, rollbacks, migrations) a pending release never goes over. */
+export const CONTENT_ONLY: ReadonlySet<string> = new Set(['content_publish', 'unpublish', 'collection_withdraw']);
 
 /**
  * Pages whose live version differs between two live content releases (path, rendering or presence), of `only` when it

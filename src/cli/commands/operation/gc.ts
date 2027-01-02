@@ -4,17 +4,9 @@ import type { CleaningResult } from '../../../operations/detail-removal/cleaning
 import type { InspectedSite } from '../../../operations/detail-removal/site-report.js';
 import type { ReportConfig } from '../../render/operation-gc.js';
 import type { Site } from '../../../sites/config.js';
+import { ask, isAttended } from '../../ask.js';
 import { DirectCommand } from '../../DirectCommand.js';
 import { UsageError } from '../../describe-error.js';
-
-/** Whether somebody sees the question and can answer it. */
-const isAttended = (): boolean => process.stdin.isTTY === true && process.stderr.isTTY === true;
-
-async function ask(message: string): Promise<boolean> {
-  const { confirm, isCancel } = await import('@clack/prompts');
-  const answer = await confirm({ message, initialValue: false, input: process.stdin, output: process.stderr });
-  return !isCancel(answer) && answer === true;
-}
 
 export default class OperationGc extends DirectCommand {
   static summary = 'Show how much the long lists of old operations hold, and remove them with --apply';

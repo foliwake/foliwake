@@ -15,6 +15,7 @@ const PREVIEW: KindWords = { done: 'The preview was updated', refused: 'The prev
 const WORDS: Readonly<Record<string, KindWords>> = {
   publish: LIVE,
   unpublish: LIVE,
+  withdraw: LIVE,
   rollback: LIVE,
   'code.release': LIVE,
   'code.rollback': LIVE,

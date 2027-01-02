@@ -69,7 +69,7 @@ const LONGEST_FUNCTIONS = {
   'packages/versioned-repository/src/store/s3.ts': 164,
   'src/accounts/people.ts': 144,
   'src/admin/account-session.ts': 110,
-  'src/admin/release.ts': 130,
+  'src/admin/release.ts': 126,
   'src/admin/server.ts': 294,
   'src/auth/builtin.ts': 81,
   'src/branches/db.ts': 101,

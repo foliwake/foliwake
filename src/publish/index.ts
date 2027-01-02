@@ -134,6 +134,7 @@ export type {
   PreviewRequest,
   PromoteRequest,
   RollbackRequest,
+  WithdrawRequest,
 } from './publisher-requests.js';
 
 export type { HookRelease, PendingForCache, Purger, PurgeRequest } from './purge-types.js';
@@ -156,6 +157,7 @@ function publisherInterface(ops: Operations & PublisherRuns, core: PublisherCore
     publish: locked('publish', ops.publish),
     preview: locked('preview', ops.preview),
     unpublish: locked('unpublish', ops.unpublish),
+    withdraw: locked('collection withdraw', ops.withdraw),
     unpreview: locked('unpreview', ops.unpreview),
     rollback: locked('rollback', ops.rollback),
     prepareMigration: locked('migrate prepare', ops.prepareMigration),

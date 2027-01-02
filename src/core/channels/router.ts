@@ -17,6 +17,13 @@ import {
   unpreviewInput,
   unpublishInput,
 } from './schemas.js';
+import {
+  readWithdrawChanges,
+  submitWithdraw,
+  withdrawChangesInput,
+  withdrawChangesSchema,
+  withdrawInput,
+} from './withdraw.js';
 
 export const channelsRouter = router({
   /** What publishing the preview the caller saw would change on live, page by page. */
@@ -42,6 +49,16 @@ export const channelsRouter = router({
       if (input.includeRedirects) requireDetailKey(ctx);
       return channelOperationSchema.parse(await submitOperation(ctx, input, 'unpublish', 'publish.live'));
     }),
+  /** The versions of a collection's lookup that a withdrawal would change, with their dates and records. */
+  withdrawChanges: procedure
+    .input(withdrawChangesInput)
+    .output(withdrawChangesSchema)
+    .query(async ({ ctx, input }) => readWithdrawChanges(ctx, input)),
+  /** Withdraws versions of a collection's lookup (410 from the commit on), or with `undo` answers them again. */
+  withdraw: procedure
+    .input(withdrawInput)
+    .output(channelOperationSchema)
+    .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitWithdraw(ctx, input))),
   /** Removes one page from the preview (by its path); live is unchanged. Answers the operation. */
   unpreview: procedure
     .input(unpreviewInput)

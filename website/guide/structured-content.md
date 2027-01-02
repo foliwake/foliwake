@@ -519,11 +519,31 @@ With a `scope`, it comes after the language: `/data/recipes/<version>/en/home.js
 - **Keep the version.** Ask for the current one when something begins, such as an order or a test, store it, and use it
   until the end. What a version says never changes, and earlier versions stay answered after later publications and
   rollbacks.
-- **No text of another language is put in.** A missing text is `null`. A field that the model calls `required` must have
-  a text in every language of the lookup, or the lookup is not built; the message names the record.
+- **No text of another language is put in.** A missing or empty text is `null`. A field that the model calls `required`
+  must have a text in every language of the lookup, or the lookup is not built; the message names the record. A preview
+  of the whole site then goes on, and says which lookup stays as it is on live; `foliwake preview --collection` is
+  refused.
 - **Errors** are `{"error":{"code":"…","message":"…"}}`. Decide by the status and the code. `503` is temporary.
 - A server may keep a file in memory. Ask for it again with `If-None-Match` after an hour at the latest; on `410` the
   version was withdrawn, so delete the copy.
+
+### Withdraw a version {#withdraw-a-lookup-version}
+
+A published text is wrong and must not be read any more, also not by an app that kept its version. Publish the
+correction first, then withdraw the old version:
+
+```bash
+foliwake collection withdraw recipes                       # lists the versions, their dates and records
+foliwake collection withdraw recipes --version cp_5d0c…    # shows it again, asks, and withdraws it
+foliwake collection withdraw recipes --field hint          # every version that has the field `hint`
+```
+
+From then on the site answers `410` for it, in every language and for every record. An answer that was under way at that
+moment may still arrive. Connected caches are cleared at once, and again after 15 seconds; if that fails, the command
+says so, and a cache may answer the text for up to a day. What a browser or an app holds already ends within a day.
+
+A rollback of the site does not bring the version back, and the same content cannot be published again. `--undo` takes
+a mistake back. If you withdraw the current version, nothing is current until the next publication.
 
 ## Changing a model {#changing-a-model}
 

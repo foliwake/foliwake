@@ -400,7 +400,7 @@ root and its parts together for every release that names it, including rollback 
 }
 ~~~
 
-- `kind` is one of `content_publish`, `unpublish`, `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
+- `kind` is one of `content_publish`, `unpublish`, `collection_withdraw` (§3.10), `code_release`, `rollback_full`, `rollback_code`. Rollbacks add `"rollback_to": "<sr-id>"`; code releases add `"source_revision": "git:EXAMPLE_REVISION_02"`.
 - `parent` MUST be the site release that was live when this record was prepared. The CAS (section 4) guarantees that a site release becomes live only while its parent is live, so following `parent` from the live site release yields exactly the committed history. Prepared-but-never-committed site releases are orphans and are never reached by that walk.
 - A site release MUST NOT be created unless `content_release.html_contract` equals `code_release.html_contract`; `html_contract` repeats the checked value.
 - Query index amendment (§3.7): optional `indexes` (target → `{digest, rows, columns}`), and in older releases `sitemap` (`{digest, origin, urls}`, retired). Absent: no index (every release before the amendment).
@@ -890,7 +890,8 @@ lookup that only live had once is there with its `target` alone.
 **In a preview.** A full preview derives every lookup of its code from the snapshots its pages were pinned with. One that
 cannot be built keeps the version live has, and the answer says why. An update of some pages keeps the lookups of the
 preview it updates; `collections` in the request renews the named ones, with pages or alone. A lookup that was asked for
-by name refuses the operation when it cannot be built (`PUBLISH_LOOKUP_REFUSED`). Preparing a migration takes live's
+by name refuses the operation when it cannot be built (`PUBLISH_LOOKUP_REFUSED`), for instance when a required text is
+missing in one language. From a full preview that left it as it is on live, nothing new of it can be published. Preparing a migration takes live's
 present `source` of every lookup, projected by the new code; only the collections it names are read again. One that is not
 named and that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`).
 
@@ -913,7 +914,8 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 | code release | the `source` of live, projected by the new code | one that the code cannot read refuses it (`PUBLISH_COLLECTION_RULES_CHANGED`): a migration that names the collection reads it again. New data that waits in a preview never goes live with code |
 | code rollback | the same | one that the code cannot read gives way to the version that was live with that code, and the answer says so |
 | migration | as a code release; of the collections that its commit names, the reviewed versions | naming one needs the right to publish live. If it was published since the live release that the preview was made over, it is `PUBLISH_SUPERSEDED`, and so is a migration that ends a lookup published since |
-| full rollback | those of the release it returns to | |
+| full rollback | those of the release it returns to | a withdrawn version is left out, and the answer says so |
+| withdrawal (`collection_withdraw`) | what live has, without the withdrawn ones | `operation.collections` has the name; `operation.undo: true` when versions are answered again |
 
 - **When live moved on**, one rule decides for each named collection, the same as for a preview: live has the chosen target,
   source and version already, and there is nothing to do; live still has the target and source it had at the start, and the
@@ -937,6 +939,17 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
   newly names must be there with their digests (`PUBLISH_LOOKUP_DAMAGED`). Before a recovery sends a write again, each
   version that it makes current is made once more of its source, as the operation did, so a value that became a
   credential since is refused (`PUBLISH_LOOKUP_REFUSED`). A full rollback makes none again: its versions were live.
+- **Withdrawing.** A withdrawal names a collection, versions that were live and the live release they were read from;
+  it never rebases (`PUBLISH_SUPERSEDED`). Its release has the versions under `withdrawn` in the history, and live answers
+  `410` for them in every language, scope and key from the commit on. If the current version is among them, nothing is
+  current until the next publication, also after an undoing. Every later release keeps the list. A publication or new code
+  that would make a withdrawn version current is refused (`LOOKUP_VERSION_WITHDRAWN`). Undoing takes the versions out of
+  the list. No stored file is deleted.
+- **How fast a withdrawal is.** Each request that begins after the commit gets `410` from the origin. An answer that was
+  being made at that moment may still go out. Everything mutable is cleared from the connected caches right after the
+  commit, and once more when the settle delay is over (15 seconds by default), which drops an answer that came late. When
+  clearing fails, or an answer comes later still, a cache can hold a copy for up to a day. An undoing clears nothing,
+  because a `410` is never kept.
 - `<target>.json` is purged when its version, or whether there is one, changes.
 - Retained are the objects that a history of live names, and every `source` of a retained release. Nothing is deleted.
 
@@ -974,6 +987,12 @@ marks of closed blocks are those of entities in pages (§5.3 there); they run be
 - **An old version is proved in constant work**: the live reference, its site release, the history; then the version
   object and one file. Only the reference is read for every request. The others are kept in memory by digest, a file as
   three times its size, in the 64 MiB that indexes use; requests that miss together share one read.
+- **In core** `channels.preview` and `channels.publish` take `collections`, `channels.changes` (without `select`) and
+  `sites.status` tell what waits, at most 50 records of each kind by scope and key; a changed record is one with a change
+  in any field, also a private one. `channels.changes` leaves them out for a sign-in key that may only work on pages.
+  `channels.rollbackChanges` names the collections whose records go back too. `channels.withdrawChanges` reads
+  what `channels.withdraw` would change. Publishing and withdrawing need `publish.live`, and a sign-in key that may only
+  work on pages does neither (`KEY_FORBIDS`).
 - **A request is answered as live was when it began**: the reference is read once, first. So an answer that is being
   made while a version is withdrawn may still have that version.
 - A list is sent from the records in memory and never built whole; `HEAD` and `If-None-Match` send none of them.

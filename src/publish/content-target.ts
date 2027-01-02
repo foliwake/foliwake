@@ -65,7 +65,7 @@ export function codeDeclarations(store: Store) {
 }
 
 /** The operations whose target buildTarget builds. */
-type TargetKind = 'content_publish' | 'unpublish' | 'rollback_full';
+type TargetKind = 'content_publish' | 'unpublish' | 'collection_withdraw' | 'rollback_full';
 
 /** What a target is built from: the content release, its code, and the paths it changes. */
 interface TargetBasis {
@@ -81,7 +81,7 @@ interface TargetBasis {
   copiedIndexes: ReleaseIndexes;
 }
 
-/** The entries a content publish or an unpublish leaves on live, on the live code. */
+/** The entries a content publish, an unpublish or a withdrawal (all of them) leaves on live, on the live code. */
 function pageChanges(intent: PublishIntent, live: LiveState): Omit<TargetBasis, 'kind'> {
   const urls = new Set<string>();
   const changed: ContentEntry[] = [];
@@ -263,7 +263,10 @@ export function targetRecords(
   ): Promise<void> {
     const { crId, srId } = saveTarget(intent, live, basis);
     const isRollback = basis.kind === 'rollback_full';
-    const named = intent.collections?.length ? { collections: [...intent.collections] } : {};
+    const named = {
+      ...(intent.collections?.length ? { collections: [...intent.collections] } : {}),
+      ...(intent.withdrawal?.undo ? { undo: true as const } : {}),
+    };
     const srRecord: SiteReleaseRecord = {
       schema: 'site-release/1',
       site,
@@ -297,7 +300,7 @@ export type ContentTargetSteps = TargetCodeSteps &
   Pick<PublisherSteps, 'releaseSitemap' | 'refreshLinkedPages' | 'liveLookups'> &
   Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
-/** buildTarget: the target of a content publish, an unpublish or a full rollback. */
+/** buildTarget: the target of a content publish, an unpublish, a withdrawal or a full rollback. */
 export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
   const { readRecord } = core;
   const { prepareIndexes, chromeOf } = steps;
@@ -329,9 +332,16 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
 
   async function basisOf(intent: PublishIntent, live: LiveState): Promise<TargetBasis> {
     const { kind } = intent;
-    if (kind === 'content_publish' || kind === 'unpublish') return { kind, ...pageChanges(intent, live) };
-    if (kind === 'rollback_full') return { kind, ...(await rollbackBasis(intent, live)) };
-    throw new TypeError(`buildTarget: unsupported kind ${intent.kind}`);
+    switch (kind) {
+      case 'content_publish':
+      case 'unpublish':
+      case 'collection_withdraw':
+        return { kind, ...pageChanges(intent, live) };
+      case 'rollback_full':
+        return { kind, ...(await rollbackBasis(intent, live)) };
+      default:
+        throw new TypeError(`buildTarget: unsupported kind ${kind}`);
+    }
   }
 
   // Every page shows the site's header and footer fragments: a change to one refreshes all HTML.

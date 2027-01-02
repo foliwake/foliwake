@@ -39,6 +39,10 @@ const job = (over) => ({
 });
 
 describe('Activity rows', () => {
+  test('a withdrawal and its undoing have one title, which is true of both', () => {
+    assert.equal(operationRow(op({ kind: 'withdraw' })).title, 'Changed the withdrawn versions');
+  });
+
   test('what stopped halfway can be finished: a row whose worker is gone, an unknown outcome, a lost commit', () => {
     const gone = operationRow(op({ state: 'running', abandoned: true, stage: 'rebuild' }));
     assert.deepEqual([gone.state, gone.unfinished, gone.stage], ['stopped', true, null]);

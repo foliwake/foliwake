@@ -4,13 +4,9 @@
 import { z } from 'zod';
 
 import { isValidId } from '../../content/paths.js';
+import { collectionNames } from '../channels/collections.js';
 import { codeReleaseId, sequence, siteId, siteReleaseId, sourceRevision } from '../release-ids.js';
 
-/** As the files of `collections/` are named. */
-const collectionNames = z
-  .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
-  .min(1)
-  .max(100);
 const pageIds = z.array(z.string().refine((value) => isValidId(value))).max(10000);
 
 export const migrationPrepareInput = z.strictObject({

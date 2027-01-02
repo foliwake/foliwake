@@ -3,7 +3,25 @@ import type { Digest } from '../canonical.js';
 
 /** Operation kinds recorded on site releases (`preview` for the preview channel). */
 export type SiteReleaseOperationKind =
-  'content_publish' | 'unpublish' | 'code_release' | 'rollback_full' | 'rollback_code' | 'preview' | 'site_migration';
+  | 'content_publish'
+  | 'unpublish'
+  | 'collection_withdraw'
+  | 'code_release'
+  | 'rollback_full'
+  | 'rollback_code'
+  | 'preview'
+  | 'site_migration';
+
+/** The operation that made a site release. */
+export interface SiteReleaseOperation<Id extends string> {
+  id: Id;
+  kind: SiteReleaseOperationKind;
+  pages: string[];
+  /** The collections whose lookups it published, or whose versions it withdrew; absent: none. */
+  collections?: string[];
+  /** collection_withdraw: withdrawn versions are answered again. */
+  undo?: true;
+}
 
 /** The verified repository binding of a pinned revision. */
 export interface SourceRepository {

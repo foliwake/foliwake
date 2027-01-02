@@ -23,6 +23,7 @@ import { type CodeFacts, readCodeFacts, readSitemapSetting } from '../../operati
 import { type CodesRead, type OutcomeName, outcomesOf } from '../../operations/release-diff/outcomes.js';
 import { partsShown } from '../../operations/release-diff/parts-shown.js';
 import { redirectChanges } from './redirect-changes.js';
+import { waitingCollections } from '../../collections/lookup-status.js';
 import { publicationCode } from '../../publish/publication-code.js';
 import type { Channel, SiteRefRecord } from '../../publish/records.js';
 import { digestRecord } from '../../shared/canonical.js';
@@ -275,5 +276,8 @@ export async function detailedChanges(reads: DetailReads, input: Input): Promise
     pages: compared.map((row) => changedPageOf(row, { pair, parts, rights, items, scrub, scrubName })),
     cursor,
   };
-  return { ...changes, preview: input.preview, detail };
+  const ofPages = { ...changes, preview: input.preview, detail };
+  if (input.select) return ofPages;
+  const collections = await waitingCollections(reads.store, pair.live?.sr ?? null, pair.preview.sr);
+  return { ...ofPages, ...(collections.length > 0 ? { collections } : {}) };
 }

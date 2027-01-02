@@ -1,14 +1,17 @@
 // The stored objects that the lookups of a live release need (docs/contracts/releases-delivery.md §3.10): the
 // history it carries on, and, right before each live write, everything that it newly names.
-import { emptyHistory, type LookupHistory, parseLookupHistory } from '@foliwake/release-formats/lookup-history';
+import { emptyHistory, historyObject, type LookupHistory } from '@foliwake/release-formats/lookup-history';
 import {
+  LOOKUP_TYPE,
   lookupFileKey,
   lookupHistoryKey,
   lookupVersionKey,
   parseLookupVersion,
 } from '@foliwake/release-formats/lookups';
+import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
-import { digestBytes } from '../shared/canonical.js';
+import { storedHistory } from '../collections/stored-lookups.js';
+import { type Digest, digestBytes } from '../shared/canonical.js';
 import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { STILL } from './current-lookups.js';
@@ -28,12 +31,17 @@ export async function readHistory(
   entry: SiteReleaseLookup | undefined,
 ): Promise<LookupHistory> {
   if (entry?.history === undefined) return emptyHistory(name);
-  const object = await store.get(lookupHistoryKey(entry.history));
-  const isWhole = object.status === 'ok' && digestBytes(object.body) === entry.history;
-  const history = isWhole ? parseLookupHistory(object.body, name) : null;
+  const history = await storedHistory(store, name, entry.history);
   if (history !== null) return history;
   const what = `The history of the lookup "${name}" (${entry.history}) is missing or damaged`;
   throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `${what}, so no release can carry it on. ${STILL}`);
+}
+
+/** Stores a history; its digest, as an entry names it. */
+export async function storeHistory(store: Store, history: LookupHistory): Promise<Digest> {
+  const { digest, bytes } = historyObject(history);
+  await putEntryObject(store, lookupHistoryKey(digest), bytes, LOOKUP_TYPE);
+  return digest;
 }
 
 /** What a release names that live does not: looked at again before the release is committed. */

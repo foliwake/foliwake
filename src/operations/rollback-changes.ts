@@ -3,6 +3,7 @@
 // told by page so a person can read it before confirming. Read-only.
 import type { ChromeSlot } from '@foliwake/release-formats/site-chrome';
 
+import { differingLookups } from '../publish/live-lookups.js';
 import {
   type PlacedEntry,
   contentReleaseKey,
@@ -49,6 +50,8 @@ export interface RollbackChanges {
   to: string;
   code: { changes: boolean; live: string; to: string };
   pages: RollbackPage[];
+  /** The collections whose records go back too; absent: none. */
+  collections?: string[];
   /** The pages of their own live serves after the rollback (the header and footer are not counted). */
   pagesAfter: number;
 }
@@ -147,12 +150,14 @@ export async function comparePages(store: Store, pair: Pair): Promise<RollbackCh
   };
   const sides = [live.chrome, chosen.chrome];
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
+  const collections = differingLookups(chosen.sr, live.sr);
   return {
     beforeEntries: live.cr.entries,
     afterEntries: chosen.cr.entries,
     ...pair,
     code,
     pages,
+    ...(collections.length > 0 ? { collections } : {}),
     pagesAfter: ordinaryPages(chosen.chrome),
   };
 }

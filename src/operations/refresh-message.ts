@@ -4,11 +4,12 @@ import type { Channel } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 
 /** Operations that commit a ref, by what they change. */
-export type CommittedOperation = 'publish' | 'unpublish' | 'rollback' | 'init' | 'preview' | 'migrate';
+export type CommittedOperation = 'publish' | 'unpublish' | 'withdraw' | 'rollback' | 'init' | 'preview' | 'migrate';
 
 const COMMITTED_HEADLINE: Record<CommittedOperation, string> = {
   publish: 'Release published',
   unpublish: 'Pages unpublished',
+  withdraw: 'Withdrawn versions changed',
   rollback: 'Earlier release published again (rollback)',
   init: 'Site created',
   migrate: 'Site migrated',

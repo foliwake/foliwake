@@ -4,7 +4,7 @@
 // is true: when neither a shared part nor the code changes.
 import type { ReactNode } from 'react';
 
-import type { RollbackChanges, RollbackPageChange } from '../../api/core';
+import type { RollbackChanges, RollbackPageChange } from '../../api/rollback-types';
 import { plural } from '../shared';
 import { NO_PAGE_LEFT, PAGE_MARK, everyPageText, pageChangeText, shortCode } from './texts';
 
@@ -116,7 +116,8 @@ export function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHos
         <EveryPageWarning text={everyPage} />
       ) : (
         <p data-testid="rollback-only-listed">
-          On {liveHost}, {plural(count, 'page')} {count === 1 ? 'changes' : 'change'}. Other pages stay as they are.
+          On {liveHost}, {count === 0 ? 'no page' : plural(count, 'page')} {count < 2 ? 'changes' : 'change'}. Other
+          pages stay as they are.
         </p>
       )}
       <div className="bg-card grid divide-y rounded-md border">
@@ -124,6 +125,16 @@ export function PlanChanges({ plan, liveHost }: { plan: RollbackChanges; liveHos
           <Group title="Pages" scroll>
             {plan.pages.map((page) => (
               <PageRow key={page.id} page={page} />
+            ))}
+          </Group>
+        ) : null}
+        {plan.collections?.length ? (
+          <Group title="Collections" testId="rollback-collections">
+            {plan.collections.map((name) => (
+              <li key={name} className="flex min-h-10 items-center justify-between gap-3">
+                <span className="font-semibold">{name}</span>
+                <Mark change="changed" />
+              </li>
             ))}
           </Group>
         ) : null}

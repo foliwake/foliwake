@@ -13,6 +13,7 @@ import { formatTime } from '@/lib/format';
 const KIND: Record<string, { label: string; icon: OperationKind }> = {
   sync: { label: 'Sync', icon: 'sync' },
   unpublish: { label: 'Unpublish', icon: 'publish' },
+  withdraw: { label: 'Withdrawn versions', icon: 'publish' },
   unpreview: { label: 'Remove from preview', icon: 'preview' },
   rollback: { label: 'Roll back', icon: 'rollback' },
   create: { label: 'Create the site', icon: 'other' },

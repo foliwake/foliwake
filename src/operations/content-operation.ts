@@ -32,6 +32,8 @@ export interface ContentOperationRequest {
   /** Publish: the reviewed version (required by the dashboard API). */
   expect?: ExpectedVersion | null;
   includeRedirects?: boolean;
+  /** The lookups it renews (preview) or publishes as reviewed, with the pages or alone (`pages: []`). */
+  collections?: string[];
   acceptRedirectOmissions?: boolean;
   expectLive?: string;
   redirectReview?: string;
@@ -110,6 +112,16 @@ export async function settleCommitted(publisher: Pick<Publisher, 'settleInvalida
   } catch (error) {
     return { result, refresh: { state: 'pending', reason: `the cache refresh could not run: ${toldError(error)}` } };
   }
+}
+
+/** The result of a live write, with its own cache refresh when it was committed (null: there is none to wait for). */
+export async function completedWrite(
+  publisher: Pick<Publisher, 'settleInvalidation'>,
+  made: PublishResult,
+  config: CredentialedSite,
+): Promise<{ result: PublishResult; refresh: CacheRefresh | null }> {
+  if (made.state !== 'committed') return { result: made, refresh: null };
+  return settleCommitted(publisher, made, refreshTimeoutMs(config));
 }
 
 const OBJECT_WARNING_TEXT: Record<ObjectWarning['code'], string> = {
@@ -211,6 +223,7 @@ function publishContent(
     inputs,
     ...precommit,
     ...(request.includeRedirects ? { includeRedirects: true } : {}),
+    ...(request.collections ? { collections: request.collections } : {}),
   };
   return phase(`publisher.${request.kind}`, () =>
     request.kind === 'publish'

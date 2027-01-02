@@ -131,6 +131,17 @@ export interface CommitMigrationRequest {
   requestedBy?: string | null;
 }
 
+/** Versions of a lookup to withdraw (releases-delivery.md §3.10), or with `undo` to answer again. */
+export interface WithdrawRequest {
+  collection?: string;
+  /** Each one was live (`cp_<64 hex>`). One that is as asked already is passed over. */
+  versions?: string[];
+  undo?: boolean;
+  requestedBy?: string | null;
+  /** The live site release the versions were chosen on. Required: a withdrawal never rebases over another change. */
+  expectLive?: string | null;
+}
+
 export interface RollbackRequest {
   to?: string;
   requestedBy?: string | null;

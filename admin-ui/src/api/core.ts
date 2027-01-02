@@ -6,8 +6,10 @@ import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { EngineStatus, RecoveryAnswer } from './recovery-types';
 import type { AddressAnswer, ListQuery, RedirectCheck, RedirectList } from './redirects-types';
+import type { SiteCollection } from './collections-types';
 import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
+import type { RollbackChanges, RollbackTarget } from './rollback-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
@@ -114,30 +116,6 @@ export interface SiteAccess {
   live: boolean;
   actions: Record<string, boolean>;
 }
-
-/** What a rollback would change on live now (`channels.rollbackChanges`, src/operations/rollback-changes.ts). */
-export interface RollbackChanges {
-  /** The live release it was compared with: the rollback's `expect.live`. */
-  live: string;
-  to: string;
-  code: { changes: boolean; live: string; to: string };
-  pages: RollbackPageChange[];
-  /** The pages of their own live serves after it (absent from older servers). */
-  pagesAfter?: number;
-}
-
-/** One page a rollback changes; `shared`: the header or footer of every page (absent from older servers). */
-export interface RollbackPageChange {
-  id: string;
-  path: string;
-  title: string | null;
-  change: 'returns' | 'removed' | 'changed' | 'moved';
-  livePath: string | null;
-  shared?: 'header' | 'footer' | null;
-}
-
-/** Where a rollback goes: a release, or the one before a release (the live one before a publication). */
-export type RollbackTarget = { to: string } | { before: string };
 
 interface ResetHead {
   siteRelease: string;
@@ -287,6 +265,9 @@ export class CoreClient {
     this.call<RecoveryAnswer>('mutation', 'operations.recover', { site, waitMs, liveWrites });
   /** Live and the engine's own operations with their states, from the site's state database. */
   engineStatus = (site: string) => this.call<EngineStatus>('query', 'sites.status', { site, operations: 'all' });
+  /** The lookups of live, and what waits for them in the preview. */
+  collections = (site: string) =>
+    this.call<{ collections?: SiteCollection[] }>('query', 'sites.status', { site, operations: 'none' });
   /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */
   resetStoragePlan = (site: string) => this.call<ResetStoragePlan>('query', 'sites.resetStoragePlan', { site });
   /** The site's preview token; each call is written to the audit (a mutation, so never cached). */

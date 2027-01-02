@@ -34,6 +34,7 @@ export type HistoryEvent =
   | 'init'
   | 'content_publish'
   | 'unpublish'
+  | 'collection_withdraw'
   | 'code_release'
   | 'rollback_full'
   | 'rollback_code'
@@ -49,6 +50,9 @@ export interface HistoryEntry {
   event: HistoryEvent;
   /** As recorded on the site release (page IDs; empty for rollbacks and code publications). */
   pages: string[];
+  /** The collections whose lookups it published, or whose versions it withdrew (`undo`: answers again). */
+  collections?: string[];
+  undo?: true;
   rollbackTo: string | null;
   /** When it went live (ISO-8601 UTC): exact CAS time, or the prepare time when that is all that is known. */
   liveFrom: string;
@@ -282,6 +286,7 @@ export class SiteHistory {
         ? 'init'
         : kind === 'content_publish' ||
             kind === 'unpublish' ||
+            kind === 'collection_withdraw' ||
             kind === 'code_release' ||
             kind === 'rollback_full' ||
             kind === 'rollback_code' ||
@@ -295,6 +300,8 @@ export class SiteHistory {
       codeRelease: sr.code_release,
       event,
       pages: Array.isArray(sr.operation?.pages) ? [...sr.operation.pages] : [],
+      ...(sr.operation?.collections ? { collections: [...sr.operation.collections] } : {}),
+      ...(sr.operation?.undo ? { undo: true as const } : {}),
       rollbackTo: typeof sr.rollback_to === 'string' ? sr.rollback_to : null,
       liveFrom: from.at,
       timeQuality: from.quality === 'exact' && (!until || until.quality === 'exact') ? 'exact' : 'approximate',

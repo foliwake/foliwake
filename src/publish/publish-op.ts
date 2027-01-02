@@ -11,7 +11,7 @@ import { PublishError } from './errors.js';
 import type { expectedPreview, reviewedPreviews } from './expected-version.js';
 import type { reviewedBindings } from './reviewed-bindings.js';
 import { required } from './facts.js';
-import { sameCurrentLookups } from './live-lookups.js';
+import { differingLookups } from './live-lookups.js';
 import type { LiveState } from './live-state.js';
 import type { pinPrepare } from './pin-prepare.js';
 import { type RegisteredPrecommit, checkedPrecommit, runPrecommitCheck } from './precommit.js';
@@ -148,7 +148,7 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
         found.record.content_release === live.sr.content_release &&
         found.record.code_release === live.sr.code_release &&
         found.record.redirects?.digest === live.sr.redirects?.digest &&
-        sameCurrentLookups(found.record, live.sr)
+        differingLookups(found.record, live.sr).length === 0
       ) {
         return terminal(intent, 'noop', null, `Live already serves the (content, code) pair of ${to}.`);
       }

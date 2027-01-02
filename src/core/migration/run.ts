@@ -1,6 +1,6 @@
 // The work of `migration.prepare` and `migration.commit`. Both run in the caller to the end until
 // the operations table exists (core PR 3–4); the commit waits, bounded, for its own cache refresh.
-import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
+import { completedWrite } from '../../operations/content-operation.js';
 import { openPublisherFor } from '../../operations/site-publishers.js';
 import type { PublishProgress } from '../../publish/index.js';
 import { refusal } from '../errors.js';
@@ -81,10 +81,7 @@ export async function commitMigration(
       ...(input.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
       ...(input.sequence !== undefined ? { sequence: input.sequence } : {}),
     });
-    const settled =
-      result.state === 'committed'
-        ? await settleCommitted(opened.publisher, result, refreshTimeoutMs(config))
-        : { result, refresh: null };
+    const settled = await completedWrite(opened.publisher, result, config);
     return operationResult(settled.result, {
       scrub: scrubberFor(site.privateValues),
       live: true,

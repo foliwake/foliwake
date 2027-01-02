@@ -247,6 +247,12 @@ async function liveView(site: Site, store: Store, live: Channel) {
   return { release, generation, at, code, pages: entries.size, delivery, ...facts };
 }
 
+/** `code`: the one the preview was rendered with. `hasCollections`: it has lookups, asked for on their own. */
+function previewFacts({ release, generation, at, code, record }: Channel) {
+  const hasCollections = isObject(record) && isObject(record.lookups);
+  return { release, generation, at, code, hasCollections };
+}
+
 /** What a publication of this preview names, as the person saw it: the preview, its snapshots and live. */
 function expectOf(preview: string, live: string | null, inputs: SourceInputs) {
   const sources = Object.fromEntries(Object.entries(inputs).map(([source, { snapshot }]) => [source, snapshot]));
@@ -342,17 +348,13 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     live: live && (await liveView(site, store, live)),
     preview: preview
       ? {
-          release: preview.release,
-          generation: preview.generation,
-          at: preview.at,
+          ...previewFacts(preview),
           /** Pages the preview operation prepared (null: not recorded in this state database). */
           previewed: recorded?.pages ?? null,
           /** Source snapshots the preview was built from (null: not recorded here — prepare the preview again to publish). */
           inputs,
           /** The selections are still the ones the preview was built from. */
           current: inputs !== null && sameInputs(inputs, selections),
-          /** The code release the preview was rendered with. */
-          code: preview.code,
           /** Live runs the code the preview was rendered with; otherwise a publication is refused (PUBLISH_CODE_CHANGED), unless new code waits here. */
           codeCurrent,
           /**

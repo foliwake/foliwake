@@ -96,7 +96,7 @@ export function expectedRevision(raw: unknown): string | null {
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-const EVENTS = new Set<HistoryEntry['event']>(['init', 'content_publish', 'unpublish', 'code_release', 'rollback_full', 'rollback_code', 'site_migration', 'unknown']);
+const EVENTS = new Set<HistoryEntry['event']>(['init', 'content_publish', 'unpublish', 'collection_withdraw', 'code_release', 'rollback_full', 'rollback_code', 'site_migration', 'unknown']);
 
 function corrupt(detail: string): NameProblem {
   return new NameProblem(

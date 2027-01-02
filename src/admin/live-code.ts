@@ -21,7 +21,7 @@ export interface ReleaseCode {
   kind: string | null;
 }
 
-const CONTENT_ONLY = new Set(['content_publish', 'unpublish']);
+const CONTENT_ONLY = new Set(['content_publish', 'unpublish', 'collection_withdraw']);
 const SITE_RELEASE = /^sr_[0-9a-f]{32}$/;
 
 async function record(store: Store, id: string): Promise<ReleaseRecord | null> {

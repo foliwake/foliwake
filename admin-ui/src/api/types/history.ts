@@ -11,12 +11,16 @@ export interface HistoryEntry {
     | 'init'
     | 'content_publish'
     | 'unpublish'
+    | 'collection_withdraw'
     | 'code_release'
     | 'rollback_full'
     | 'rollback_code'
     | 'site_migration'
     | 'unknown';
   pages: string[];
+  /** The collections it published, or whose versions it withdrew (`undo`: answers again). */
+  collections?: string[];
+  undo?: true;
   rollbackTo: string | null;
   liveFrom: string;
   timeQuality: 'exact' | 'approximate';

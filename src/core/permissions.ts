@@ -60,6 +60,8 @@ export function roleAllows(role: GrantRole, live: boolean, action: Action): bool
 export const ACTION_OF_OPERATION = {
   sync: 'preview',
   unpublish: 'publish.live',
+  /** Versions of a collection's lookup, answered no more. */
+  withdraw: 'publish.live',
   /** Changes the preview only. */
   unpreview: 'preview',
   rollback: 'release.rollback',

@@ -26,7 +26,8 @@ export interface LookupChange {
 
 const NOTHING: DiffSide = { record: { rules: '', keyed: true, listing: '', count: 0 }, index: [] };
 
-async function changeOf(
+/** What publishing `preview` in place of `live` changes in one lookup. */
+export async function lookupChange(
   store: Pick<Store, 'get'>,
   name: string,
   live: SiteReleaseLookup | undefined,
@@ -41,10 +42,14 @@ async function changeOf(
 }
 
 /** The lookups that publishing this preview would change, by name; one that the preview has no version of is none. */
-export async function lookupChanges(store: Pick<Store, 'get'>, live: Lookups, preview: Lookups) {
-  const waiting = Object.entries(preview).filter(
+export function waitingLookups(live: Lookups, preview: Lookups): [string, SiteReleaseLookup][] {
+  return Object.entries(preview).filter(
     ([name, { source, version }]) =>
       source !== undefined && (source !== ownValue(live, name)?.source || version !== ownValue(live, name)?.version),
   );
-  return Promise.all(waiting.map(([name, entry]) => changeOf(store, name, ownValue(live, name), entry)));
+}
+
+export async function lookupChanges(store: Pick<Store, 'get'>, live: Lookups, preview: Lookups) {
+  const waiting = waitingLookups(live, preview);
+  return Promise.all(waiting.map(([name, entry]) => lookupChange(store, name, ownValue(live, name), entry)));
 }
