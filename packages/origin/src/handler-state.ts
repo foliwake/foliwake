@@ -20,6 +20,8 @@ import type { IndexReadState } from './index-reads.js';
 import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
 import { type AccessControl, type AssetStreams, type Log, type SiteDiscoveryFacts, logToStderr } from './options.js';
 import type { ReadLimits } from './read-limits.js';
+import { type RefusalLog, createRefusalLog } from './grant-refusals.js';
+import type { ReaderGrantVerifier } from './reader-grant.js';
 import type { ReaderProvider } from './reader-provider.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
@@ -40,6 +42,8 @@ export interface SiteHandlerOptions {
   responseCache?: ResponseCache | null;
   /** Live only, and never with a responseCache: who gets the full version of a page (reader-access.ts). */
   readers?: ReaderProvider | null;
+  /** Live only, and never with a responseCache: checks the grants of application servers (reader-access.ts). */
+  readerGrants?: ReaderGrantVerifier | null;
   assetStreams?: AssetStreams | null;
   /** The runtime drops Content-Length from a streamed body (the Worker): restate it (responses.ts). */
   streamLengthHeader?: boolean;
@@ -74,6 +78,8 @@ export interface HandlerState extends IndexReadState {
   access: AccessControl | null;
   responseCache: ResponseCache | null;
   readers: ReaderProvider | null;
+  /** null: the site has no keys for grants, and the header means nothing. */
+  grants: { verify: ReaderGrantVerifier; logRefusal: RefusalLog } | null;
   assetStreams: AssetStreams | null;
   streamLengthHeader: boolean;
   slices: SliceSize | null;
@@ -129,7 +135,7 @@ export interface HandlerState extends IndexReadState {
 }
 
 function assertLiveOnlyOptions(
-  { authToken, access, responseCache, readers, readLimits, slices, liveUrl }: SiteHandlerOptions,
+  { authToken, access, responseCache, readers, readerGrants, readLimits, slices, liveUrl }: SiteHandlerOptions,
   channel: Channel,
 ): void {
   if (authToken != null && channel !== 'preview') {
@@ -146,6 +152,12 @@ function assertLiveOnlyOptions(
   }
   if (readers != null && responseCache != null) {
     throw new TypeError('readers and responseCache exclude each other: a cached answer is the same for every reader');
+  }
+  if (readerGrants != null && channel !== 'live') {
+    throw new TypeError('readerGrants is only supported for the live channel');
+  }
+  if (readerGrants != null && responseCache != null) {
+    throw new TypeError('readerGrants and responseCache exclude each other: a grant is for one answer');
   }
   if (readLimits != null && channel !== 'live') {
     throw new TypeError('readLimits is only supported for the live channel');
@@ -206,6 +218,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     access = null,
     responseCache = null,
     readers = null,
+    readerGrants = null,
     assetStreams = null,
     streamLengthHeader = false,
     readLimits = null,
@@ -236,6 +249,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     access,
     responseCache,
     readers,
+    grants: readerGrants === null ? null : { verify: readerGrants, logRefusal: createRefusalLog(log) },
     assetStreams,
     streamLengthHeader,
     slices,

@@ -26,7 +26,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Blocks | Your site's code defines blocks, and authors write them as `:::name`; content that does not fit is reported. See [write a block](/guide/write-a-block). |
 | Block catalog | Developers and authors see the site's blocks, with the examples their developer wrote. See [block examples](/guide/block-examples). |
 | Header, footer and page templates | One header and footer for all pages, and a style and allowed blocks for a group of pages. See [header and footer](/guide/header-and-footer) and [page templates](/guide/templates). |
-| Blocks for members only | A page has a public version and a full one for readers with a right; your module says who holds it. `foliwake server` only. See [blocks for members only](/guide/closed-blocks). |
+| Blocks for members only | A page has a public version and a full one for readers with a right; your module says who holds it, or your own app asks with a signed grant. `foliwake server` only. See [blocks for members only](/guide/closed-blocks). |
 | Collections | Pages show entries of a table (CSV, JSON, JSONL) by reference. Off until the site has the setting `collections`. See [structured content](/guide/structured-content). |
 | Google Sheets | A tab of a Sheet in a connected Drive folder can be the table of a collection. See [Google Sheets](/guide/structured-content#google-sheets). |
 | Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/data-files). |
