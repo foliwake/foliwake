@@ -1,14 +1,15 @@
 // The site of examples/reader-access on a real `foliwake server`, over HTTP: who gets the closed blocks on live and in a
-// preview, with a right password, a wrong one and none.
+// preview, with a right password, a wrong one and none; and what an app with a signed grant gets on each host.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { GRANT, ISSUER, RESULT, current, grantFor } from '../helpers/grant-fixture.js';
 import { REPO } from '../publish/helpers.js';
 import { request, signInWithLink, waitReady } from './one-port-flow.js';
 
@@ -16,6 +17,7 @@ const CLI = path.join(REPO, 'src/cli/foliwake.js');
 const SITE = 'readers';
 const LIVE = `${SITE}.live.localhost`;
 const PREVIEW = `${SITE}.preview.localhost`;
+const HISTORY = `${SITE}.history.localhost`;
 const PASSWORD = 'preview-password-of-the-tests-0123456789';
 const QUIZ = '/camera-quiz';
 const CLOSED = /Opening the aperture|front reeds|instructor's comment/;
@@ -26,6 +28,8 @@ const PROVIDER = `export default () => ({
       ? { kind: 'session', state: 'signed-in', rights: ['club.read'], validUntil: Date.now() + 1e6 }
       : { kind: 'session', state: 'guest', rights: [], validUntil: null },
 });`;
+
+const READER_KEYS = JSON.stringify({ [SITE]: { issuer: ISSUER, keys: [current.publicJwk] } });
 
 let dir;
 let port;
@@ -84,6 +88,7 @@ function environment(data) {
     FOLIWAKE_PUBLIC_ORIGIN: `http://localhost:${port}`,
     FOLIWAKE_OWNER_EMAIL: 'owner@example.com',
     FOLIWAKE_READERS: path.join(dir, 'readers.mjs'),
+    FOLIWAKE_READER_KEYS: READER_KEYS,
     READERS__PREVIEW_TOKEN: PASSWORD,
   };
 }
@@ -171,4 +176,35 @@ test('a signed-in owner is handed over to the preview once, and sees both versio
   assert.notEqual((await ask(PREVIEW, QUIZ, { cookie: `${cookie.slice(0, -3)}AAA` })).status, 200);
   assert.equal((await request(port, given.headers.location)).status, 403, 'the same ticket again');
   assert.ok(!CLOSED.test(output), 'the log has nothing of it');
+});
+
+test('an app with a grant gets the closed blocks on live, and no other host looks at it', async () => {
+  for (const route of [QUIZ, `${QUIZ}.plain.html`]) {
+    const grant = { [GRANT]: await grantFor(route, { site: SITE }) };
+    const given = await ask(LIVE, route, grant);
+    assert.deepEqual([given.status, given.headers[RESULT], isFull(given)], [200, 'full', true], route);
+    const forged = await ask(LIVE, route, { ...MEMBER, [GRANT]: 'junk' });
+    assert.deepEqual([forged.status, forged.headers[RESULT], isFull(forged)], [403, 'refused', false], route);
+    for (const host of [PREVIEW, `main.${PREVIEW}`, HISTORY, `r-1--${HISTORY}`, 'localhost']) {
+      const plain = await ask(host, route);
+      const answer = await ask(host, route, grant);
+      assert.equal(answer.status, plain.status, host);
+      assert.equal(answer.headers[RESULT], undefined, host);
+      assert.ok(!isFull(answer), host);
+    }
+  }
+  assert.match(output, /\/camera-quiz: grant refused, the header is not one JWT of at most 2048 bytes/);
+  assert.ok(!output.includes('eyJ'), 'no grant is in the log');
+});
+
+test('a server with a private key in the setting does not start, and does not show it', async () => {
+  const data = path.join(dir, 'refused');
+  const keys = JSON.stringify({ [SITE]: { issuer: ISSUER, keys: [current.privateJwk] } });
+  writeData(data);
+  const env = { ...environment(data), FOLIWAKE_PORT: String(await freePort()), FOLIWAKE_READER_KEYS: keys };
+  const refused = spawnSync(process.execPath, [CLI, 'server'], { env, encoding: 'utf8', timeout: 60_000 });
+  const said = `${refused.stdout}${refused.stderr}`;
+  assert.ok(refused.status > 0, `exit status ${refused.status}: ${said}`);
+  assert.match(said, /FOLIWAKE_READER_KEYS, site "readers" key 1 is a private key/);
+  assert.ok(!said.includes(current.privateJwk.d));
 });

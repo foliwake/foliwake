@@ -20,6 +20,7 @@ import { listTree, type Entry, type TableFiles, type TreeListing } from './tree.
 export type Scan = {
   byPath: Map<string, Entry>;
   collectionDocuments?: Map<string, Entry>;
+  documentProblems?: TreeListing['documentProblems'];
   items: PageItem[];
   byNativeId: Map<string, PageItem[]>;
   /** content fingerprint of each listed item (fingerprints.ts) */
@@ -145,6 +146,7 @@ async function indexTree(session: Session, op: OperationContext) {
     sheets: tree.sheets,
     tableFiles: tree.tableFiles,
     root: tree.root as string | null,
+    ...(tree.documentProblems ? { documentProblems: tree.documentProblems } : {}),
     ...(tree.collectionDocuments ? { collectionDocuments: tree.collectionDocuments } : {}),
   };
 }
@@ -175,10 +177,14 @@ export async function discover(
     throw session.safe.redactedFailure(error);
   };
   const byId = scope.kind === 'items' ? await listedById(session, scope.nativeIds, op).catch(redacted) : null;
-  const indexed =
-    byId === null ? await indexTree(session, op).catch(redacted) : { ...byId, collectionDocuments: undefined };
+  const none = { collectionDocuments: undefined, documentProblems: undefined };
+  const indexed = byId === null ? await indexTree(session, op).catch(redacted) : { ...byId, ...none };
   const { byPath, items: pages, sheets, tableFiles, root } = indexed;
-  const collection = indexed.collectionDocuments ? { collectionDocuments: indexed.collectionDocuments } : {};
+  const { collectionDocuments, documentProblems } = indexed;
+  const collection = {
+    ...(collectionDocuments ? { collectionDocuments } : {}),
+    ...(documentProblems ? { documentProblems } : {}),
+  };
   const wanted = byId === null ? null : new Set(scope.kind === 'items' ? scope.nativeIds : []);
   const byNativeId = groupByNativeId(pages, wanted);
   // One listed item per native ID; two files with one id are a readPage error (CONTENT_ID_DUPLICATE).

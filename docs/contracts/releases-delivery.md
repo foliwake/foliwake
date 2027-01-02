@@ -1238,6 +1238,7 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Live HTML 200 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=300, stale-if-error=86400`<br>`ETag: "h1-…"`<br>tag header (8.4) | Browsers revalidate every navigation (cheap 304 via ETag). The CDN may reuse a copy for 300 s without contacting the origin; this bounds staleness if a purge never succeeds. During origin 5xx the CDN may serve a stale copy for up to 24 h. |
 | Site move or withdrawal | `Cache-Control: no-store` | [Redirects](redirects.md) carry the site generation. |
 | Live HTML and plain body 200 of a page with closed blocks ([reader-access.md](reader-access.md) §5) | `Cache-Control: private, no-store`; no `ETag`, no `CDN-Cache-Control`, no `Cache-Tag` | For every reader, guests too. Never 304. |
+| Live answer of a page or plain body to a signed grant, 200 and 403 ([reader-access.md](reader-access.md) §7) | `Cache-Control: private, no-store`, `X-Foliwake-Grant-Result`; no `ETag`, no `CDN-Cache-Control`, no `Cache-Tag` | On a page without closed blocks too. Never 304. A cache in front must pass requests with `X-Foliwake-Grant`; both Varnish templates do. |
 | Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
 | Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
 | Live sitemap 200, 304, and 404 of any other `.xml` address (§3.7) | `Cache-Control: no-store`; no `CDN-Cache-Control`, no `Cache-Tag`<br>200 and 304: `ETag: "s2-<hex>"`, `X-Site-Generation`, `nosniff`, `Content-Type: application/xml; charset=utf-8` | Decided anew for each answer. Preview and branch hosts: 404. |
@@ -1564,6 +1565,8 @@ A closed path (§8.6.1) opens with `Authorization: Bearer <JWT>` from an applica
 - **`path` is the exact request path**, as sent on the wire: dot segments resolved and characters percent-encoded as a URL does, without the query. A token for `/lessons/a` does not open `/lessons/a.plain.html`; one for `/lessons/query-index.json` opens it with any `?offset`/`limit`. HEAD and GET of a path share a token's meaning.
 - **Checking.** Delivery and broker check the same way (`@foliwake/origin/service-token`): ES256 only, a listed `kid`, `iss` = `TOKEN_ISSUER`, `aud` = `site:<SITE>`, `iat`, `exp` and `path` present, `exp - iat` ≤ 120 s, `iat` not in the future, 5 s of clock skew. Anything else is the 401 of §8.6.1.
 - **Keys.** `TOKEN_PUBLIC_JWK` holds a JWK Set `{"keys": [...]}`, 1–10 ES256 public keys, each with its own `kid`; one JWK, the form before this amendment, is still read as a set of one. A private key, a duplicate `kid` or another curve is refused when the Worker loads. Rotation: add the new key to both Workers, switch the signer, remove the old key.
+- **Not a grant.** A service token says nothing about closed blocks. The signed grant that does ([reader-access.md](reader-access.md)
+  §7) has the audience `reader:live:<site>` and a header of its own, and opens no path.
 
 #### 8.6.8 Files sent in parts only (added 2026-12-15)
 

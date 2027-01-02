@@ -18,11 +18,13 @@ const ID = 'inline-documents';
 const digestOf = (text) => `f${[...text].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 1e9, 7)}`;
 const coded = (code, message) => Object.assign(new Error(message), { code });
 
+const ABOUT = { nativeId: 'about', revision: 'v1', path: 'about.md' };
+
 /** A source with the page `about` and the documents in `state.documents`; it counts what is read of them. */
 function documentsPlugin(state) {
   const capabilities = { ...folderDescriptor.capabilities, concurrentReads: 4 };
   const descriptor = { ...folderDescriptor, id: ID, capabilities };
-  const item = { nativeId: 'about', revision: 'v1', path: 'about.md', fingerprint: 'about-1' };
+  const item = () => ({ ...ABOUT, fingerprint: state.about ?? 'about-1' });
   const below = (root) => Object.keys(state.documents).filter((name) => name.startsWith(`${root}/`));
   const create = async (_settings, { collectionDocumentRoot }) => ({
     checkConnection: async () => ({ ok: true, target: ID, revision: null, binding: null, diagnostics: [] }),
@@ -30,7 +32,7 @@ function documentsPlugin(state) {
     async listItems() {
       const open = Object.keys(state.documents).filter((name) => collectionDocumentRoot?.(name) == null);
       const items = open.map((name) => ({ nativeId: name, revision: null, path: name }));
-      return { items: [item, ...items], next: null, complete: true };
+      return { items: [item(), ...items], next: null, complete: true };
     },
     async readPage({ nativeId, pageId }) {
       state.pages.push(nativeId);
@@ -151,6 +153,24 @@ test('what only other code than live reads is reported and never stops the sync'
   state.configs = { live: waiting, waiting: null };
   state.documents = {};
   assert.equal((await sync()).code, 'SOURCE_ITEM_MISSING', 'live code decides');
+});
+
+test('a sync of one page stays one while only other code reads documents, and keeps them', T, async (t) => {
+  const waiting = placesCode({ source: 'places' });
+  const { state, site, sync, kept } = await sourceOf(t, placeFiles(3), { live: null, waiting });
+  state.configs.live = placesCode({ source: 'another' });
+  const first = await sync();
+  selected(first);
+  state.about = 'about-2';
+  state.documents[`${ROOT}/place-1/en.md`] = english('Granite Bridge');
+  const scoped = await sync({ scope: { kind: 'items', nativeIds: ['about'] } });
+  assert.ok(['selected', 'unchanged'].includes(scoped.status), JSON.stringify(scoped));
+  assert.equal(scoped.scope.fallback, null);
+  assert.deepEqual([state.pages, state.read], [['about'], []]);
+  assert.deepEqual(await kept(scoped), await kept(first));
+  const tables = siteTables(site, { places: { snapshot: scoped.snapshot } });
+  const table = await tables.read(waiting.collections.get('events'), waiting.models.get('event'));
+  assert.equal(table.rows.length, 3);
 });
 
 test('a file that is no document of a configured language refuses the collection, and is not read', T, async (t) => {

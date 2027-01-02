@@ -80,6 +80,7 @@ export {
   refusalByForm,
 } from './ranges-only.js';
 export { readGrants } from './read-context.js';
+export { type ReaderGrantVerifier, createReaderGrantVerifier } from './reader-grant.js';
 export type { ReaderProvider, ReaderRequest, ReaderResult } from './reader-provider.js';
 export { type ReadLimits, WORKER_READ_LIMITS, createBoundedStore } from './read-limits.js';
 export { BROKER_CONTRACT } from './broker-entrypoint.js';

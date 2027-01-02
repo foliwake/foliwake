@@ -23,7 +23,8 @@ A guest gets the invitation and not a word of the explanation. A member gets the
 no second request.
 
 Foliwake decides by the right alone. Who your members are, and how they sign in, stays with your own system: you
-connect it with a small module, the **provider**.
+connect it with a small module, the **provider**. An app that shows your pages inside itself can [ask for the full
+version](#apps) instead.
 
 ::: warning What this does not do
 A member can read a closed block in the source of the page before opening it. Do not use it for an exam where the
@@ -176,11 +177,114 @@ reader clicks.
 
 [Everything that is not possible yet](/reference/limitations#closed-blocks) is in the list of limitations.
 
+## Show the full version in your own app {#apps}
+
+Your app may have its own members and show pages of Foliwake inside itself. Then it needs no provider. It checks the
+member, and asks Foliwake for the full version of one page with a **grant**: a note, signed by your app, that is good
+for that page and one minute.
+
+Foliwake answers with the full page or with an error. It never sends the public page instead, so a member is not told to
+join by mistake.
+
+### 1. Make a key pair
+
+The command is in [service token key pair](/guide/deploy-cloudflare-worker#service-token-key-pair). Give it a name for
+this use, such as `club-app-2027-01`. The private key goes into the secrets of your app. Foliwake gets the public one.
+Make one pair for each environment.
+
+### 2. Give Foliwake the public key
+
+`club` is the ID of your site, and `issuer` is a name for your app:
+
+```sh
+FOLIWAKE_READER_KEYS='{"club":{"issuer":"club-app","keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"club-app-2027-01"}]}}'
+```
+
+With `foliwake docker`, add this line to the instance's `.env`, above the block `managed by foliwake docker`, and run
+`foliwake docker update`. A `restart` does not read the file again. With plain Docker, give it with `-e`. The server
+does not start with a value that it cannot use, and says what is wrong. Name each site once: of a site that is named
+twice only the last entry counts, and a key that you believe removed may still be the one in use.
+
+### 3. Sign a grant for each request
+
+Any JOSE library can do it. In JavaScript with `jose`:
+
+```js
+import { SignJWT, importJWK } from 'jose';
+
+const key = await importJWK(JSON.parse(process.env.CLUB_READER_KEY), 'ES256');
+
+async function readFullPage(path) {
+  // path is the address you ask for, such as /lessons/aperture.plain.html
+  const grant = await new SignJWT({ path, right: 'club.read' })
+    .setProtectedHeader({ alg: 'ES256', kid: 'club-app-2027-01', typ: 'JWT' })
+    .setIssuer('club-app')
+    .setAudience('reader:live:club')
+    .setIssuedAt()
+    .setExpirationTime('60s')
+    .sign(key);
+  const answer = await fetch(`https://www.example.com${path}`, {
+    headers: { 'X-Foliwake-Grant': grant },
+    cache: 'no-store',
+    redirect: 'manual',
+  });
+  const result = answer.headers.get('X-Foliwake-Grant-Result');
+  if (answer.status === 200 && (result === 'full' || result === 'single')) return answer.text();
+  throw new Error(`The full page did not come: ${answer.status} ${result ?? 'without a result'}`);
+}
+```
+
+| Answer | What it means |
+|---|---|
+| `200`, `full` | The page with the closed blocks |
+| `200`, `single` | The page has no closed blocks, so everybody gets this one |
+| `403`, `refused` | The grant is wrong: the key, the site, the path or the time. The server's log says which |
+| `403`, `other-right` | The page is closed by another right. Sign the new name after you [changed the right](#change-right) |
+| `200` without a result | **Not the full page.** An older server, a site without keys, or a cache or proxy between you answered |
+
+Rules for your app:
+
+- **Check the member first, for each page.** Foliwake trusts the grant and does not know who reads.
+- **Never keep the answer in a cache that several readers share**, also not in the cache of your framework. Send it on
+  with `Cache-Control: private, no-store`.
+- Show an error and let the member try again when the page did not come. Do not show the public page in its place.
+- Never send a grant to a browser, and never put it in an address.
+
+The exact form is in the
+[contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/reader-access.md#7-grants-an-application-server-asks-for-the-full-version).
+
+### Keep grants out of logs {#grant-logs}
+
+Foliwake never logs a grant. Your proxy may. Caddy hides `Authorization` and `Cookie` in its access log, but not a
+header it does not know. Take it out:
+
+```text
+log {
+  format filter {
+    request>headers>X-Foliwake-Grant delete
+  }
+}
+```
+
+The Varnish rules that Foliwake writes pass such requests to the server and store no answer. Any other cache or CDN in
+front must do the same. Varnish keeps the headers of recent requests in its own log in memory.
+
+### Change a key, or remove a stolen one {#grant-keys}
+
+To change it: list the old and the new key in `FOLIWAKE_READER_KEYS` and recreate the server, let the app sign with the
+new one, then remove the old key and recreate the server again. Each time the server is away for some seconds.
+
+**When a private key was stolen**, take its public key out of the setting and recreate the server at once. Until then
+its holder can read every closed page of the site. From that moment its grants are refused.
+
 ## Use another right {#change-right}
 
 The right is in three places: your membership system and its provider, the code, and the marks in the pages. Foliwake
 changes the last two together. It never changes the first, so begin there: a provider that only knows the old right
 would give every member the public version.
+
+An app that [asks with grants](#apps) signs the name too. Deploy it with step 7, and give it the old name again after a
+rollback. Until the names agree its members get an error.
 
 1. Give the new right, in your membership system, to the members who should have it. Let the provider name both rights
    for as long as the change takes, each for the members who hold it: `rights: ['club.read', 'club.gold']`. Restart the

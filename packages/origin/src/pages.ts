@@ -24,11 +24,11 @@ import { type PageChrome, chromePriorityAdded, chromeValidator, fragmentEntries,
 import { addedValidator, pageIdentityHeaders, pageRobotsHeaders } from './page-identity.js';
 import {
   type ServingCode,
-  perReaderHeaders,
   readVersion,
-  refuseUndeclaredRight,
+  refuseVersion,
   selectVersion,
   versionAdded,
+  versionHeaders,
 } from './reader-access.js';
 import {
   type PageDelivery,
@@ -150,9 +150,7 @@ function readChrome(state: HandlerState, parts: PageParts, delivery: PageDeliver
 export async function respondPage(state: HandlerState, exchange: Exchange, parts: PageParts): Promise<void> {
   const { path, entry, code, shell, htmlContract, extraHeaders, siteRef, descriptor, templates } = parts;
   const chosen = await selectVersion(state, exchange, parts);
-  if (chosen.kind === 'undeclared') {
-    return refuseUndeclaredRight(state, exchange, { path, code, right: chosen.right }, extraHeaders);
-  }
+  if (chosen.kind !== 'body') return refuseVersion(state, exchange, { path, code, refused: chosen }, extraHeaders);
   const { version, stored } = await readVersion(chosen, entry, (digest) => readPageBody(state, entry, digest));
   const delivery = parts.delivery ?? ROOT_DELIVERY;
   const body = deliveredBody(delivery, stored);
@@ -174,7 +172,7 @@ export async function respondPage(state: HandlerState, exchange: Exchange, parts
     ...robots,
     ...extraHeaders,
   };
-  const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
+  const headers = versionHeaders(version, pageHeaders);
   if (etag !== null && ifNoneMatchListsEtag(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }

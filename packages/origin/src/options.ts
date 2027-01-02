@@ -7,6 +7,7 @@ import type { HeadResult, Store, StreamResult } from '@foliwake/versioned-reposi
 import type { CompiledGlob } from '@foliwake/release-formats/query';
 import type { DiscoverySite } from '@foliwake/release-formats/discovery';
 import type { ReadLimits } from './read-limits.js';
+import type { ReaderGrantVerifier } from './reader-grant.js';
 import type { ReaderProvider } from './reader-provider.js';
 import type { ResponseCache } from './response-cache.js';
 import type { SliceSize } from './slices.js';
@@ -74,6 +75,11 @@ export interface OriginOptions {
    * nobody does. Not with a responseCache, whose answers every reader gets.
    */
   readers?: ReaderProvider | null;
+  /**
+   * Live only: checks the grants with which application servers ask for the full version of a page
+   * (createReaderGrantVerifier). Null or absent: the header X-Foliwake-Grant means nothing. Not with a responseCache.
+   */
+  readerGrants?: ReaderGrantVerifier | null;
   /** Both channels. */
   assetStreams?: AssetStreams | null;
   /** A runtime that drops Content-Length from a streamed body (the Worker) gets it in X-Stream-Length. */
@@ -132,6 +138,8 @@ export interface OriginSite {
   responseCache?: ResponseCache | null;
   /** Live listener only: who gets the full version of the site's pages with closed blocks (OriginOptions). */
   readers?: ReaderProvider | null;
+  /** Live listener only: checks the grants for the site's pages with closed blocks (OriginOptions). */
+  readerGrants?: ReaderGrantVerifier | null;
   /** Both listeners: code and media streamed, one byte range honoured (AssetStreams). */
   assetStreams?: AssetStreams | null;
   /** Live listener only: large indexed files are also offered in slices of this size (OriginOptions). */
