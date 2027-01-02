@@ -39,7 +39,7 @@ import {
   withoutMarkdown,
 } from './records.js';
 import { refuseEntriesWithProblems } from './release-problems.js';
-import { checkInputs } from './request-checks.js';
+import { checkCollections, checkInputs } from './request-checks.js';
 import type { PublisherSteps } from './step-types.js';
 import { referencedObjects, uniqueByKey } from './upload-session.js';
 import * as timings from '../observability/timings.js';
@@ -76,12 +76,14 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
     codeRelease,
     add,
     remove,
+    collections,
     sourceRevision,
     requestedBy,
     inputs: inputsRequest,
   }: PrepareMigrationRequest = {}): Promise<PublishResult> {
     const intent = newIntent('preview', { requestedBy, channel: 'preview' });
     intent.preview_mode = 'migration';
+    intent.keeps_live_lookups = true;
     progress(intent, 'validating');
     return guarded(intent, async () => {
       if (!isCodeReleaseId(codeRelease))
@@ -89,6 +91,7 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
       intent.code_release = codeRelease;
       if (sourceRevision != null || db.provenanceOf(codeRelease).length === 1)
         intent.source_revision = await resolveProvenance(codeRelease, sourceRevision);
+      intent.collections = checkCollections(collections);
       const added = checkPageList(add, 'add');
       const removed = checkPageList(remove, 'remove');
       const inputs = checkInputs(inputsRequest);
@@ -189,7 +192,12 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
       code_release: artifact.id,
       html_contract: crRecord.html_contract,
       parent: live.srId,
-      operation: { id: intent.operation_id, kind: 'site_migration', pages: [...intent.pages] },
+      operation: {
+        id: intent.operation_id,
+        kind: 'site_migration',
+        pages: [...intent.pages],
+        ...(intent.collections ? { collections: [...intent.collections] } : {}),
+      },
       created_at: ts(),
     };
     if (intent.source_revision) srRecord.source_revision = intent.source_revision;
@@ -208,7 +216,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
 }
 
 export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive'> &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'selectMigrationLookups'> &
   ReturnType<typeof provenanceResolution> &
   Pick<ReturnType<typeof codeProvenance>, 'provenanceRepository'> &
   Pick<ReturnType<typeof codeRules>, 'refuseDefaultForSources'> &
@@ -278,6 +286,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
 
   async function commitMigration({
     preview,
+    collections,
     acceptRedirectOmissions,
     mayPublishRedirects,
     sourceRevision,
@@ -313,6 +322,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
       intent.source_revision = await resolveProvenance(codeRelease, sourceRevision ?? reviewed.sr.source_revision);
       const sourceRepository = await provenanceRepository(codeRelease, intent.source_revision);
       if (sourceRepository) intent.source_repository = sourceRepository;
+      await steps.selectMigrationLookups(intent, checkCollections(collections), { reviewed: reviewed.sr, live });
       db.saveIntent(intent, ts());
 
       const artifact = await liveCode.verify(intent.operation_id, codeRelease);

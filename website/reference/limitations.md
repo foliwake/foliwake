@@ -329,6 +329,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   withdrawal of the current version, or its `--undo`, nothing is current until you publish the collection again.
 - Versions are withdrawn, and a collection is published without pages, by command or API. The dashboard shows what waits
   and the command to run.
+- New code never brings new data of a collection to live: it goes on with the data live has. Publish the collection for
+  itself. When new code cannot read the data of live, a migration must name the collection (`collections` of
+  `migration.prepare` and `migration.commit` in the API; the command line has no option for it yet).
+- A lookup that was live keeps its address. For another address, make another collection.
+- One answer with `?keys=` has at most 5 MiB.
 - A lookup without records is refused, so an empty table never replaces a full one by accident.
 - A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells

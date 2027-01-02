@@ -12,6 +12,7 @@ import {
 } from '@foliwake/release-formats/lookups';
 import type { SiteReleaseLookup, SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 
+import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { type LookupChange, lookupChange, waitingLookups } from './lookup-changes.js';
 import { VersionUnavailable } from './stored-versions.js';
@@ -95,13 +96,13 @@ async function waitingCollection(
 export async function waitingCollections(store: Reads, live: Release, preview: Release): Promise<WaitingCollection[]> {
   const current = live?.lookups ?? {};
   const waiting = waitingLookups(current, preview?.lookups ?? {});
-  return Promise.all(waiting.map(([name, entry]) => waitingCollection(store, name, current[name], entry)));
+  return Promise.all(waiting.map(([name, entry]) => waitingCollection(store, name, ownValue(current, name), entry)));
 }
 
 /** Every lookup of live and those that only the preview has. Nothing is read where there are none. */
 export async function collectionsOfSite(store: Reads, live: Release, preview: Release): Promise<CollectionOfSite[]> {
   const waiting = await waitingCollections(store, live, preview);
-  const onlyInPreview = waiting.filter(({ name }) => live?.lookups?.[name] === undefined);
+  const onlyInPreview = waiting.filter(({ name }) => ownValue(live?.lookups, name) === undefined);
   const entries: [string, SiteReleaseLookup][] = [
     ...Object.entries(live?.lookups ?? {}),
     ...onlyInPreview.map(({ name, target }): [string, SiteReleaseLookup] => [name, { target }]),

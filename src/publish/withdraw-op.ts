@@ -10,6 +10,7 @@ import {
 } from '@foliwake/release-formats/lookup-history';
 import { isLookupVersionId, type LookupVersionId } from '@foliwake/release-formats/lookups';
 
+import { ownValue } from '../shared/own-value.js';
 import { noteLookup, STILL } from './current-lookups.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
@@ -17,7 +18,8 @@ import { required } from './facts.js';
 import type { LookupWithdrawal } from './intent-parts.js';
 import type { LiveState } from './live-state.js';
 import { readHistory, storeHistory } from './lookup-objects.js';
-import { choiceOf, type ReleaseLookups } from './lookup-steps.js';
+import { choiceOf } from './lookup-moves.js';
+import type { ReleaseLookups } from './lookup-steps.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { WithdrawRequest } from './publisher-requests.js';
 import type { PublishResult } from './publisher-types.js';
@@ -29,7 +31,7 @@ const badRequest = (why: string) => new PublishError('PUBLISH_BAD_REQUEST', `${w
 
 /** The live entry of a lookup that has versions, or a refusal. */
 export function pastLookup({ lookups = {} }: ReleaseLookups, collection: string) {
-  const entry = Object.hasOwn(lookups, collection) ? lookups[collection] : undefined;
+  const entry = ownValue(lookups, collection);
   if (entry?.history !== undefined) return entry;
   throw badRequest(`No version of a lookup of collection "${collection}" was ever live`);
 }

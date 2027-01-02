@@ -4,6 +4,7 @@
 import { type DiffSide, diffVersions, type EntityId } from '@foliwake/tabular-core';
 import type { SiteReleaseLookup } from '@foliwake/versioned-repository/foliwake-records';
 
+import { ownValue } from '../shared/own-value.js';
 import type { Store } from '../store/types.js';
 import { storedDiffSide } from './stored-versions.js';
 
@@ -44,11 +45,11 @@ export async function lookupChange(
 export function waitingLookups(live: Lookups, preview: Lookups): [string, SiteReleaseLookup][] {
   return Object.entries(preview).filter(
     ([name, { source, version }]) =>
-      source !== undefined && (source !== live[name]?.source || version !== live[name]?.version),
+      source !== undefined && (source !== ownValue(live, name)?.source || version !== ownValue(live, name)?.version),
   );
 }
 
 export async function lookupChanges(store: Pick<Store, 'get'>, live: Lookups, preview: Lookups) {
   const waiting = waitingLookups(live, preview);
-  return Promise.all(waiting.map(([name, entry]) => lookupChange(store, name, live[name], entry)));
+  return Promise.all(waiting.map(([name, entry]) => lookupChange(store, name, ownValue(live, name), entry)));
 }

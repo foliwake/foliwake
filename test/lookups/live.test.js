@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { HookCrash } from '../../dist/publish/errors.js';
-import { liveLookupSteps, lookupScope } from '../../dist/publish/live-lookups.js';
+import { lookupScope } from '../../dist/publish/live-lookups.js';
 
 import { assertNothingPrivate, done, recipe, RECIPES, recipesCollection, T, withSite } from './lookup-site.js';
 import { by, historyOf, previewed, publish, published } from './publishing.js';
@@ -94,34 +94,33 @@ test(
 );
 
 test(
-  'new code projects the source again; an output taken out keeps its history; another address is taken',
+  'new code projects the source again; an output taken out keeps its history, and its address is taken',
   T,
   withSite({}, async (site) => {
     const one = await published(site);
-    const fewer = await newCode(site, { collection: recipesCollection({ fields: ['title'], target: '/data/food' }) });
+    const fewer = await newCode(site, { collection: recipesCollection({ fields: ['title'] }) });
     done(await site.publisher.promoteCode({ ...by, codeRelease: fewer }));
     const two = await site.entry('live');
-    assert.equal(two.target, '/data/food');
     assert.equal(two.source, one.source);
     assert.deepEqual((await site.version(two.version)).fields, ['title']);
     assert.deepEqual(await versionsOf(site), [one.version, two.version]);
     const without = await newCode(site, { collection: recipesCollection({}, (c) => ({ ...c, outputs: undefined })) });
     done(await site.publisher.promoteCode({ ...by, codeRelease: without }));
-    assert.deepEqual(await site.entry('live'), { target: '/data/food', history: two.history });
+    assert.deepEqual(await site.entry('live'), { target: '/data/recipes', history: two.history });
     const events = {
       schema: 'foliwake-collection/1',
       model: 'event',
       from: { path: 'data/events.json' },
       rows: { acknowledge: 'every row of events is public' },
       outputs: [
-        { format: 'lookup', target: '/data/food', fields: ['title'], languages: ['en'], defaultLanguage: 'en' },
+        { format: 'lookup', target: '/data/recipes', fields: ['title'], languages: ['en'], defaultLanguage: 'en' },
       ],
     };
     await site.workspace.write('collections/events.json', JSON.stringify(events));
     const taken = await newCode(site, { collection: null }, 'taken');
     const refused = await site.publisher.promoteCode({ ...by, codeRelease: taken });
     assert.equal(refused.code, 'LOOKUP_TARGET_TAKEN', JSON.stringify(refused));
-    assert.deepEqual(await site.entry('live'), { target: '/data/food', history: two.history });
+    assert.deepEqual(await site.entry('live'), { target: '/data/recipes', history: two.history });
   }),
 );
 
@@ -136,9 +135,10 @@ test(
     const code = await newCode(site, { collection: ready });
     const refused = await site.publisher.promoteCode({ ...by, codeRelease: code });
     assert.equal(refused.code, 'PUBLISH_COLLECTION_RULES_CHANGED', JSON.stringify(refused));
-    const migration = await site.publisher.prepareMigration({ ...by, codeRelease: code, add: ['help'] });
+    const named = { ...by, collections: ['recipes'] };
+    const migration = await site.publisher.prepareMigration({ ...named, codeRelease: code, add: ['help'] });
     done(migration);
-    done(await site.publisher.commitMigration({ ...by, preview: migration.siteRelease }));
+    done(await site.publisher.commitMigration({ ...named, preview: migration.siteRelease }));
     const two = await site.entry('live');
     assert.deepEqual(Object.keys(await site.records(two.version, 'en')), ['soup']);
     const back = await site.publisher.rollbackCode({ ...by, to: oldCode });
@@ -173,7 +173,7 @@ test(
         );
       };
       const lost = await publish(site, next);
-      assert.ok(['conflict', 'failed'].includes(lost.state), JSON.stringify(lost));
+      assert.deepEqual([lost.state, lost.code], ['conflict', 'PUBLISH_CONFLICT'], JSON.stringify(lost));
       const { version } = await site.entry('live');
       assert.equal((await site.records(version, 'en')).soup.title, 'Theirs');
     } finally {
@@ -212,7 +212,10 @@ test(
     const preview = await previewed(site);
     const { store } = site;
     const get = store.get.bind(store);
-    store.get = async (key) => (key.startsWith('lookups/files/') ? { status: 'missing' } : get(key));
+    const loseFiles = async () => {
+      store.get = async (key) => (key.startsWith('lookups/files/') ? { status: 'missing' } : get(key));
+    };
+    await site.reopen({ hooks: { afterPrepared: loseFiles } });
     const refused = await publish(site, preview);
     store.get = get;
     assert.equal(refused.code, 'PUBLISH_LOOKUP_DAMAGED', JSON.stringify(refused));
@@ -240,7 +243,12 @@ test(
 /** New code with fewer fields, waiting in the preview as a migration. */
 async function waitingCode(site) {
   const code = await newCode(site, { collection: recipesCollection({ fields: ['title'] }) });
-  const migration = await site.publisher.prepareMigration({ ...by, codeRelease: code, add: ['help'] });
+  const migration = await site.publisher.prepareMigration({
+    ...by,
+    codeRelease: code,
+    add: ['help'],
+    collections: ['recipes'],
+  });
   done(migration);
   return migration.siteRelease;
 }
@@ -252,34 +260,6 @@ test(
     const waiting = await waitingCode(site);
     const refused = await publish(site, waiting);
     assert.equal(refused.code, 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
-    assert.match(refused.message, /Live code makes another lookup of "recipes"/);
-  }),
-);
-
-test(
-  'a migration publishes the reviewed version, and is refused when the collection was published meanwhile',
-  T,
-  withSite({}, async (site) => {
-    await published(site);
-    const waiting = await waitingCode(site);
-    const reviewed = await site.entry('preview');
-    done(await site.publisher.commitMigration({ ...by, preview: waiting }));
-    const live = await site.entry('live');
-    assert.equal(live.version, reviewed.version);
-    assert.equal((await versionsOf(site)).length, 2);
-
-    const records = {
-      'preview/site-releases/sr_p.json': { live_site_release: 'sr_l', lookups: { recipes: reviewed } },
-      'site-releases/sr_l.json': { lookups: { recipes: live } },
-    };
-    const core = { store: site.store, ts: () => new Date().toISOString(), readRecord: async (_, key) => records[key] };
-    const steps = { lookupsOfCode: null, lookupOfSource: null, forEachBounded: null };
-    const { liveLookups } = liveLookupSteps(core, steps);
-    const intent = { kind: 'site_migration', migration: { preview: 'sr_p' }, invalidation: { urls: [] } };
-    const now = { lookups: { recipes: { ...live, source: `cv_${'1'.repeat(64)}` } } };
-    await assert.rejects(liveLookups(intent, { code_release: 'cd_x' }, now), { code: 'PUBLISH_SUPERSEDED' });
-    const same = { code_release: 'cd_x' };
-    await liveLookups(intent, same, { lookups: { recipes: live } });
-    assert.deepEqual(same.lookups.recipes, live);
+    assert.match(refused.message, /This code makes another lookup of "recipes"/);
   }),
 );

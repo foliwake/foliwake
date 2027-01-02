@@ -101,10 +101,10 @@ test(
     const asCi = createCaller(runtime, { grant: asRole('acme', 'ci', { live: true }) });
     const asDeveloper = createCaller(runtime, { grant: asRole('acme', 'developer') });
     const ofPages = createCallerFactory(coreRouter)({
-    runtime,
-    grant: asRole('acme', 'author'),
-    keyMayCall: (procedure) => classMayCall('extension', procedure),
-  });
+      runtime,
+      grant: asRole('acme', 'author'),
+      keyMayCall: (procedure) => classMayCall('extension', procedure),
+    });
     for (const [caller, code] of [
       [asCi, 'ROLE_FORBIDS'],
       [asDeveloper, 'ROLE_FORBIDS'],
@@ -115,7 +115,12 @@ test(
       assert.equal((await coreErrorOf(caller.channels.publish(publication))).coreError.code, code);
     }
 
-    const command = async (...words) => {
+    const { code_release: code } = (await status()).preview;
+  const commit = { ...call, expect: { preview: second, code }, collections: ['recipes'] };
+  const ofCode = (await coreErrorOf(asCi.migration.commit(commit))).coreError;
+  assert.equal(ofCode.code, 'ROLE_FORBIDS', 'who may release code alone brings no new data');
+
+  const command = async (...words) => {
       const args = [CLI, 'collection', 'withdraw', 'recipes', ...words, '--json', '--config', config];
       return JSON.parse((await promisify(execFile)(process.execPath, args, { timeout: 60_000 })).stdout);
     };

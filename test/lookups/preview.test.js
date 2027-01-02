@@ -172,33 +172,6 @@ test(
   }),
 );
 
-test('a migration preview takes the lookup of its code, and is refused without it', T, async () => {
-  const site = await lookupSite({});
-  try {
-    done(await preview(site));
-    const first = await site.entry('preview');
-    const collection = recipesCollection({ fields: ['title'] });
-    await site.workspace.write('collections/recipes.json', JSON.stringify(collection));
-    await site.workspace.write('models/recipe.json', JSON.stringify(recipeModel()));
-    await site.workspace.commit('fewer fields');
-    const prepared = await site.publisher.prepareCode({ requestedBy: 'test' });
-    done(prepared);
-    const migrate = () =>
-      site.publisher.prepareMigration({ codeRelease: prepared.codeRelease, add: ['help'], requestedBy: 'test' });
-    done(await migrate());
-    const second = await site.entry('preview');
-    assert.notEqual(second.version, first.version);
-    assert.equal(second.source, first.source, 'the same rows under the same rules');
-    assert.deepEqual((await site.version(second.version)).fields, ['title']);
-    await site.writeRecipes(INCOMPLETE);
-    const refused = await migrate();
-    assert.equal(refused.code, 'PUBLISH_LOOKUP_REFUSED', JSON.stringify(refused));
-    assert.deepEqual(await site.entry('preview'), second);
-  } finally {
-    await site.close();
-  }
-});
-
 test(
   'collection status tells what waits: records by key and scope, and whether anything public changes',
   T,
@@ -226,5 +199,81 @@ test(
     assert.deepEqual([change.added, change.removed, change.changed], [ids, [], []]);
     const live = await collectionStatus(null, site.store, 'live');
     assert.deepEqual(live.lookups, { current: { recipes: { target: '/data/recipes' } }, changes: [] });
+  }),
+);
+
+/** Runs something once, right before the next write of a reference. */
+function interfering() {
+  const state = { act: async () => {} };
+  const beforeCas = async () => {
+    const { act } = state;
+    state.act = async () => {};
+    await act();
+  };
+  return { state, hooks: { beforeCas } };
+}
+
+const renew = { collections: ['recipes'] };
+
+test(
+  'two publishers renew one collection: the same version is no conflict, another one keeps the first',
+  T,
+  withSite({}, async (site) => {
+    done(await preview(site));
+    const other = await site.another();
+    const { state, hooks } = interfering();
+    try {
+      await site.reopen({ hooks });
+      await site.writeRecipes([recipe('soup', 'Both')]);
+      state.act = async () => done(await other.preview({ requestedBy: 'test', ...renew }));
+      done(await preview(site, renew));
+      const both = await site.entry('preview');
+      assert.equal((await site.records(both.version, 'en')).soup.title, 'Both');
+
+      await site.writeRecipes([recipe('soup', 'Mine')]);
+      state.act = async () => {
+        await site.writeRecipes([recipe('soup', 'Theirs')]);
+        done(await other.preview({ requestedBy: 'test', ...renew }));
+      };
+      const late = await preview(site, renew);
+      assert.deepEqual([late.state, late.code], ['conflict', 'PUBLISH_CONFLICT'], JSON.stringify(late));
+      assert.match(late.message, /Collection "recipes" changed in the preview/);
+      const { version } = await site.entry('preview');
+      assert.equal((await site.records(version, 'en')).soup.title, 'Theirs');
+    } finally {
+      other.close();
+    }
+  }),
+);
+
+test(
+  'live code that changes meanwhile makes the version again: no field it leaves out is in the preview',
+  T,
+  withSite({}, async (site) => {
+    done(await preview(site));
+    const other = await site.another();
+    const { state, hooks } = interfering();
+    try {
+      await site.reopen({ hooks });
+      await site.writeRecipes([recipe('soup', 'Renewed')]);
+      state.act = async () => {
+        await site.workspace.write(
+          'collections/recipes.json',
+          JSON.stringify(recipesCollection({ fields: ['title'] })),
+        );
+        await site.workspace.commit('fewer fields');
+        const prepared = await other.prepareCode({ requestedBy: 'test' });
+        done(await other.promoteCode({ codeRelease: prepared.codeRelease, requestedBy: 'test' }));
+        done(await other.preview({ requestedBy: 'test', pages: ['about'] }));
+      };
+      done(await preview(site, renew));
+      const { version } = await site.entry('preview');
+      assert.deepEqual((await site.version(version)).fields, ['title']);
+      assert.deepEqual(await site.records(version, 'en'), { soup: { title: 'Renewed' } });
+      const { code_release: live } = await site.release('live');
+      assert.equal((await site.release('preview')).code_release, live);
+    } finally {
+      other.close();
+    }
   }),
 );

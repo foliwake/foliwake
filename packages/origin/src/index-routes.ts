@@ -7,7 +7,7 @@ import type { HandlerState } from './handler-state.js';
 import type { BranchHost } from './hosts.js';
 import { readIndexObject } from './index-reads.js';
 import { ifNoneMatchMatches, sheetBytes, sheetEtag, sheetParams } from './indexes.js';
-import { serveCurrentLookup } from './lookup-routes.js';
+import { serveLookup } from './lookup-routes.js';
 import { readChannelRef, readSiteRelease } from './release-reads.js';
 import { type Exchange, NO_STORE_TEXT_HEADERS, answerNotPublished, send } from './responses.js';
 import { requestQuery } from './route-shapes.js';
@@ -65,12 +65,13 @@ export async function serveIndex(
   }
   const siteRef = pinnedRef ?? (await readChannelRef(state));
   if (!siteRef) return answerNotPublished(state, exchange);
+  const readsBefore = state.readsBegun;
   const siteRelease = await readSiteRelease(state, siteRef.site_release);
   const tagged = releaseHeaders(state, siteRef, target);
   const hasIndex = siteRelease.indexes && Object.hasOwn(siteRelease.indexes, target);
   const indexEntry = hasIndex ? siteRelease.indexes![target] : null;
   if (!indexEntry) {
-    if (await serveCurrentLookup(state, exchange, target, { ref: siteRef, release: siteRelease })) return;
+    if (await serveLookup(state, exchange, target, { ref: siteRef, release: siteRelease, readsBefore })) return;
     return send(state, exchange, 404, { ...INDEX_404_HEADERS, ...tagged }, 'Not found\n');
   }
   const { digest } = indexEntry;

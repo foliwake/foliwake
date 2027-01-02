@@ -100,6 +100,11 @@ export interface PrepareMigrationRequest {
   add?: string[];
   /** Live pages that leave the site with the migration. */
   remove?: string[];
+  /**
+   * Read the lookups of these collections again. The others are live's data under the new code; one that the code cannot
+   * read refuses the migration.
+   */
+  collections?: string[];
   /** The commit the code was prepared from, recorded on the preview (default: its only known one). */
   sourceRevision?: string | null;
   requestedBy?: string | null;
@@ -109,6 +114,11 @@ export interface PrepareMigrationRequest {
 
 /** The second step: the reviewed preview goes live as it is, or not at all. */
 export interface CommitMigrationRequest {
+  /**
+   * The lookups of these collections go live as the reviewed preview has them: new data, for who may publish. The others
+   * are live's data under the new code.
+   */
+  collections?: string[];
   /** A code-only grant cannot replace the live redirect table. */
   mayPublishRedirects?: boolean;
   acceptRedirectOmissions?: boolean;

@@ -206,7 +206,8 @@ test(
       const live = await site.entry('live');
       interfere = async () => done(await withdraw({ ...site, publisher: other }, [one.version, live.version]));
       const publication = await publish(site, again);
-      assert.equal(publication.state, 'conflict', JSON.stringify(publication));
+      const ended = [publication.state, publication.code];
+      assert.deepEqual(ended, ['conflict', 'PUBLISH_CONFLICT'], JSON.stringify(publication));
       assert.deepEqual(await withdrawnOf(site), [one.version, live.version]);
 
       interfere = async () => done(await withdraw({ ...site, publisher: other }, [one.version], { undo: true }));
