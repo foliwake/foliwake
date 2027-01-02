@@ -2,6 +2,7 @@
 // results only (P7): pages by path, references and entities by their collection and the short hash of their scope
 // and key, never a key or a value.
 import type { CollectionDiff, DiffEntity } from '../../collections/collection-diff.js';
+import type { LookupChange } from '../../collections/lookup-changes.js';
 import type { CollectionState, CollectionStatus, MarkedPage } from '../../collections/status.js';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -26,11 +27,38 @@ function updateText(page: MarkedPage): string {
   return parts.join(', ');
 }
 
+const LISTED = 20;
+
+/** Keys as an app writes them: a record of a lookup is public, and so is its key. */
+function keyText(ids: ReadonlyArray<{ scope: string; key: string }>): string {
+  const names = ids.slice(0, LISTED).map(({ scope, key }) => (scope === '' ? key : `${scope}/${key}`));
+  return [...names, ...(ids.length > LISTED ? [`and ${ids.length - LISTED} more`] : [])].join(', ');
+}
+
+/** What waits in a lookup of the preview. */
+function changeLines(change: LookupChange): string[] {
+  const head = `    waits in preview: ${change.isPublic ? change.preview : 'nothing public changed'}`;
+  const groups = { added: change.added, removed: change.removed, changed: change.changed };
+  const filled = Object.entries(groups).filter(([, ids]) => ids.length > 0);
+  return [head, ...filled.map(([word, ids]) => `      ${ids.length} ${word}: ${keyText(ids)}`)];
+}
+
+function lookupLines({ current, changes }: CollectionStatus['lookups']): string[] {
+  const names = Object.keys(current).sort();
+  if (names.length === 0) return [];
+  const lines = names.flatMap((name) => {
+    const { target, version } = current[name]!;
+    const change = changes.find((item) => item.name === name);
+    return [`  ${name}: ${target}.json, ${version ?? 'no version'}`, ...(change ? changeLines(change) : [])];
+  });
+  return ['Lookups:', ...lines];
+}
+
 /** The lines of `collection status`. */
 export function statusLines(status: CollectionStatus): string[] {
   const { pages, usage } = status;
   const lines = [`${status.channel} ${status.siteRelease}, code ${status.code ?? 'none'}`, 'Collections:'];
-  lines.push(...status.collections.flatMap(collectionLines));
+  lines.push(...status.collections.flatMap(collectionLines), ...lookupLines(status.lookups));
   const origin = usage.origin === null ? 'no usage index' : `usage index ${usage.origin}`;
   const counts = `${plural(pages.bound, 'bound page')}, ${pages.compared} compared`;
   lines.push(`Data updated: ${plural(pages.marked.length, 'page')} (${counts}; ${origin}; ${usage.markingMs} ms)`);

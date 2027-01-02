@@ -15,7 +15,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PreviewRequest } from './publisher-requests.js';
 import { type PublishResult, isSiteReleaseId } from './publisher-types.js';
 import { type CodeReleaseId, type SiteReleaseId, PREVIEW_PREFIX } from './records.js';
-import { checkInputs } from './request-checks.js';
+import { checkCollections, checkInputs } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
 import { noteUnreadBlocks } from './unread-block-warnings.js';
@@ -38,6 +38,22 @@ function checkPinnedBase(
       '`pinnedBase` must be the preview site release (sr_<32 hex>) read before the content root was pinned, or null.',
     );
   }
+}
+
+// What the request selects, on the intent: pages (null: every page), the redirect table, lookups of collections.
+function recordSelection(
+  intent: PublishIntent,
+  pages: string[] | null,
+  { includeRedirects, collections }: Pick<PreviewRequest, 'includeRedirects' | 'collections'>,
+): void {
+  intent.preview_mode = pages === null ? 'full' : 'selected';
+  if (includeRedirects === true) intent.refresh_redirects = true;
+  const named = checkCollections(collections);
+  if (pages === null) return;
+  intent.collections = named;
+  const mayNameNoPage = includeRedirects === true || named.length > 0;
+  const namesNoPage = Array.isArray(pages) && pages.length === 0;
+  if (!(mayNameNoPage && namesNoPage)) intent.pages = checkPages(pages);
 }
 
 // The prepared pages on the intent: the full preview's page list, the pages left out, the snapshot.
@@ -152,7 +168,8 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
   }
 
   async function preview({
-    pages,
+    pages: requestedPages,
+    collections,
     includeRedirects,
     requestedBy,
     inputs: inputsRequest,
@@ -161,7 +178,9 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
     pinnedBase,
     compilationCode,
   }: PreviewRequest = {}): Promise<PublishResult> {
-    const explicit = pages !== undefined && pages !== null;
+    const namesCollections = Array.isArray(collections) && collections.length > 0;
+    const pages = requestedPages ?? (namesCollections ? [] : undefined);
+    const explicit = pages !== undefined;
     const intent = newIntent('preview', {
       requestedBy,
       channel: 'preview',
@@ -170,11 +189,7 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
     progress(intent, 'validating');
     return guarded(intent, async () => {
       registerPrecommit(intent, precommit, precommitTimeoutMs);
-      if (includeRedirects === true) intent.refresh_redirects = true;
-      if (explicit && !(intent.refresh_redirects && Array.isArray(pages) && pages.length === 0)) {
-        intent.pages = checkPages(pages);
-      }
-      intent.preview_mode = explicit ? 'selected' : 'full';
+      recordSelection(intent, explicit ? pages : null, { includeRedirects, collections });
       const inputs = checkInputs(inputsRequest);
       if (inputs) intent.inputs = inputs;
       const { live, base } = await readBases(intent, explicit, pinnedBase);

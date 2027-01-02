@@ -17,6 +17,7 @@ import type { Store } from '../store/types.js';
 import { readCodeCollections } from './code-configs.js';
 import { releasePictures } from './code-pictures.js';
 import { entityUsage } from './entity-usage.js';
+import type { Lookups } from './lookup-changes.js';
 import { type MarkEntry, type Marking, markPages } from './marking.js';
 import { loadPageEntities, type PageEntities } from './page-entities.js';
 import type { CollectionReading } from './reading.js';
@@ -35,6 +36,7 @@ export interface ChannelEntries {
   siteRelease: string;
   code: string | null;
   entries: ChannelEntry[];
+  lookups: Lookups;
 }
 
 type Json = Record<string, unknown>;
@@ -71,7 +73,8 @@ export async function readChannelEntries(store: Pick<Store, 'get'>, channel: Cha
   const content = contentId && (await valueOf(reader.readContentReleaseRecord(channel, contentId as ContentReleaseId)));
   if (!isObject(site) || !isObject(content)) throw new Error(`the release records of ${channel} are unreadable`);
   const code = typeof site.code_release === 'string' ? site.code_release : null;
-  return { channel, siteRelease, code, entries: entriesOf(content.entries) };
+  const lookups = isObject(site.lookups) ? (site.lookups as Lookups) : {};
+  return { channel, siteRelease, code, entries: entriesOf(content.entries), lookups };
 }
 
 async function codePictures(store: Pick<Store, 'get'>, code: CodeReleaseId) {
@@ -97,9 +100,12 @@ export async function entitiesForCode(
   return loadPageEntities(collections, reading.tables(pinned), SHELL_LANG, await reading.secrets(), pictures);
 }
 
+/** What marking reads of a channel. */
+export type MarkedEntries = Omit<ChannelEntries, 'lookups'>;
+
 /** The marks of a channel and what they were computed from. */
 export interface ChannelMarks {
-  channel: ChannelEntries;
+  channel: MarkedEntries;
   /** The collections derived now; null on a site without the setting, a channel without code, or no collections. */
   entities: PageEntities | null;
   /** The usage index; null without bound pages. */
@@ -119,7 +125,7 @@ const hasBinding = (entry: ChannelEntry) => entry.metadata.entities !== undefine
 export async function channelMarks(
   reading: CollectionReading | null,
   store: Pick<Store, 'get'> & Partial<Pick<Store, 'head' | 'putCreateOnly'>>,
-  channel: ChannelEntries,
+  channel: MarkedEntries,
   pinned: PinnedSnapshots | null = null,
 ): Promise<ChannelMarks> {
   const none: ChannelMarks = { channel, entities: null, usage: null, usageOrigin: null, marking: null };

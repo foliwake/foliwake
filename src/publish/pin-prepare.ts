@@ -133,7 +133,8 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
 }
 
 export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot' | 'askForFile'> &
-  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'policyOf' | 'redirectsOf' | 'externalLinksOf' | 'referencesOf'>;
+  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'policyOf' | 'redirectsOf' | 'externalLinksOf' | 'referencesOf'> &
+  Pick<PublisherSteps, 'deriveLookups'>;
 
 /**
  * Whether the pinned copy stays until the operation ends: only when a prepared upload streams a data file from it
@@ -269,6 +270,7 @@ async function collectionInputs(
   const documentRoots = documentRootsBelow(rootsOfDocuments(site), sourceRoots ?? null);
   const reserved = await reservedData({ data, sourceRoots }, site, documentRoots, compilation, steps);
   const entities = await compiledEntities(core, site, collections, intent, mode);
+  await steps.deriveLookups(intent, compilation, entities.entities?.pageEntities ?? null);
   const files = { ...reserved, mapper: reserveDocumentPages(mapper ?? null, documentRoots) };
   return { files, entities };
 }

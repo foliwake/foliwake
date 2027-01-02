@@ -61,6 +61,11 @@ export interface PreviewRequest {
   /** Omitted or null: every page without errors. */
   pages?: string[] | null;
   /**
+   * Renew the lookups of these collections (releases-delivery.md §3.10) with the selected pages, or alone without
+   * `pages`; the other lookups stay as the current preview has them. Omitted: a full preview renews all of them.
+   */
+  collections?: string[];
+  /**
    * A prepared code release to compile against instead of live code, so a page can use a template
    * or site block that only this code has so far. Delivery code stays what it was: the preview host
    * keeps live code and a branch host its selected code, and each validates the pair it serves.
@@ -90,6 +95,11 @@ export interface PrepareMigrationRequest {
   add?: string[];
   /** Live pages that leave the site with the migration. */
   remove?: string[];
+  /**
+   * Read the lookups of these collections again. The others are live's data under the new code; one that the code cannot
+   * read refuses the migration.
+   */
+  collections?: string[];
   /** The commit the code was prepared from, recorded on the preview (default: its only known one). */
   sourceRevision?: string | null;
   requestedBy?: string | null;

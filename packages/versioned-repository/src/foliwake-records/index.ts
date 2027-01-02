@@ -64,7 +64,7 @@ export {
   type SourceRepository,
   type TrustedRecords,
 } from './records.js';
-export type { RedirectManifest } from './release-fields.js';
+export type { RedirectManifest, SiteReleaseLookup } from './release-fields.js';
 export { type OperationRecords, createOperationRecords } from './operation-records.js';
 export { findEntry, liveEntryDigest, pagesById, type PagesById, type PlacedEntry } from './page-lookup.js';
 export {

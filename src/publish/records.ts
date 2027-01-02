@@ -61,6 +61,7 @@ export {
   type RecordReader,
   type SiteRefRecord,
   type SiteReleaseId,
+  type SiteReleaseLookup,
   type SiteReleaseOperationKind,
   type SiteReleaseRecord,
   type SourceRepository,

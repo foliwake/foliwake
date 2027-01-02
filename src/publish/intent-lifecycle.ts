@@ -84,7 +84,7 @@ function resultSteps(core: PublisherCore) {
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
     const landed = COMMITTED_STATES.has(out.state);
-    const notes = [message, landed ? sitemapNote(intent) : null].filter(Boolean);
+    const notes = [message, ...(landed ? [sitemapNote(intent), ...(intent.lookup_notes ?? [])] : [])].filter(Boolean);
     if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;

@@ -15,6 +15,7 @@ import {
   readChannelEntries,
 } from './channel-marks.js';
 import type { DataUpdate } from './data-updated.js';
+import { type LookupChange, lookupChanges, type Lookups } from './lookup-changes.js';
 import type { PageEntities } from './page-entities.js';
 import type { CollectionReading } from './reading.js';
 import type { PinnedSnapshots } from './table-source.js';
@@ -45,6 +46,8 @@ export interface CollectionStatus {
   collections: CollectionState[];
   /** Pages with a binding, pages compared use by use, the marked ones and those whose usage is unknown. */
   pages: { bound: number; compared: number; marked: MarkedPage[]; unknown: Array<{ id: string; path: string }> };
+  /** The lookups of the channel's release, and what waits in those of a preview. */
+  lookups: { current: Lookups; changes: LookupChange[] };
   /** How the usage index was had, and how long marking took (usage index included), in milliseconds. */
   usage: { origin: UsageOrigin | null; markingMs: number };
 }
@@ -112,6 +115,13 @@ async function markedPages(store: Pick<Store, 'get'>, entries: ChannelEntries, m
   return pages.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
+/** Live is read only for a preview with a lookup. */
+async function waitingLookups(store: Pick<Store, 'get'>, { channel, lookups }: ChannelEntries) {
+  if (channel === 'live' || Object.keys(lookups).length === 0) return [];
+  const live = await readChannelEntries(store, 'live');
+  return lookupChanges(store, live?.lookups ?? {}, lookups);
+}
+
 /**
  * The status of `channel`; null when it has no release. `reading`: null on a site without the setting; `pinned`:
  * the snapshots to read the tables of (null: the selections now).
@@ -134,5 +144,6 @@ export async function collectionStatus(
   const pages = { bound: marking?.bound ?? 0, compared: marking?.compared ?? 0, marked, unknown };
   const base = { channel, siteRelease: entries.siteRelease, code: entries.code };
   const usage = { origin: marks.usageOrigin, markingMs };
-  return { ...base, collections: collectionsOf(entries, marks.entities), pages, usage };
+  const lookups = { current: entries.lookups, changes: await waitingLookups(store, entries) };
+  return { ...base, collections: collectionsOf(entries, marks.entities), pages, lookups, usage };
 }

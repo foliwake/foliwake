@@ -13,6 +13,8 @@ import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
 import { reviewedBindings } from './reviewed-bindings.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
+import { lookupCode } from './lookup-code.js';
+import { previewLookups } from './lookup-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
 import { liveStateSteps } from './live-state.js';
@@ -62,6 +64,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   const uploadSession = (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting });
   // Who closes every page when the code has no access rules: a delivery by a Worker.
   const closedWithoutRules = deliveryCeiling !== null;
+  const lookups = lookupCode(core, settings.collections, { forEachBounded });
   const steps = {
     closedWithoutRules,
     ...compilation,
@@ -82,6 +85,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     liveCode: createLiveCodeCheck(store, compilation.rememberSettings),
     ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
+    ...lookups,
+    ...previewLookups(core, lookups),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...languageLinkSteps(core, { ...compilation, closedWithoutRules }),
     ...codeDeclarations(store),

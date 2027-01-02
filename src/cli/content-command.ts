@@ -10,6 +10,10 @@ export const contentFlags = {
   'use-selected': Flags.string({ helpValue: 'source-id,…', description: 'publish/preview the previously accepted snapshot of these sources although their latest sync was not accepted' }),
 };
 
+export const collectionFlag = (description: string) => ({
+  collection: Flags.string({ multiple: true, helpValue: 'name', description }),
+});
+
 export const waitFlags = {
   wait: Flags.boolean({ description: "wait (bounded, see --wait-timeout) for the cache refresh; if it is still pending then, that is reported: exit 0 once the change is committed (only this operation's refresh is awaited); the pending refreshes stay recorded for `operation recover`" }),
   'wait-timeout': Flags.string({ helpValue: 'seconds', description: 'limit of --wait in seconds (default: settle delay + 30 s)' }),
