@@ -219,8 +219,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB
   (file-only collections) are refused until outputs exist.
 - <a id="image-originals"></a>Image originals (first step of the media catalog, 2026-12-23): the files API takes an
-  image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
-  check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
+  image (JPEG, PNG, WebP, GIF, AVIF, SVG) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole
+  to check it, or reads the whole text of an SVG, records its dimensions and stores it at a private key that no origin or
+  public address reads. Not yet:
   - An original is named by an item of the [media catalog](#media-catalog) and read back by its item and version; a
     download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). The dashboard shows small copies of it, which are made
     anew for each request.
@@ -705,9 +706,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       the engine, reads no working files and says so. `asset add` and `asset push` take the project of their
       folder or of `FOLIWAKE_CONFIG`; they have no `--config`. Between the look and the change a page may begin to use the
       picture: that is not noticed.
-    - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
-      colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
-      differs. `foliwake asset fetch --item <name>` downloads the current version only.
+    - The Media page shows a picture of pixels at most 1600 pixels wide or high, as a compressed copy: thin lines and
+      their colours can differ from the original. Download it to judge them. An SVG is shown itself. Two versions are
+      compared by eye; nothing marks what differs. `foliwake asset fetch --item <name>` downloads the current version
+      only.
     - <a id="media-trash"></a>A picture can be put in the [trash](https://docs.foliwake.org/guide/media#trash) and taken out;
       nothing removes it for good. The trash is never emptied, and its files stay in the storage.
       - A trash is refused only for pages of the live site and the preview. A page that was never previewed, or a working
@@ -766,10 +768,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A journal is written so that an older engine can read it until it holds what only a newer one knows (an entry of
       `catalog-entry/2`: the first picture put in the trash or taken out of it, the first file that is only downloaded;
       one of `catalog-entry/3`: the first version of a [video](#videos); one of `catalog-entry/4`: the first SVG
-      picture). From that entry on
-      the older engine refuses the catalog as damaged, and with it every preview and publication of a page that names a
-      picture. Pages that are live stay. Upgrade every server of a site before one of them uses the new changes; there is
-      no way back to the older engine after.
+      picture). From that entry on the older engine refuses the catalog as damaged, and with it every preview and
+      publication of a page that names a picture. Pages that are live stay. Upgrade every server of a site before one of
+      them uses the new changes; there is no way back to the older engine after.
     - Nothing probes beyond its own reads, and nothing verifies a journal at start or daily: damage of history that no
       read touches stays unseen until a cold replay reads it.
     - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and

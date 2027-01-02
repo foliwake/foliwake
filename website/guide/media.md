@@ -104,10 +104,13 @@ An SVG can hold more than a drawing, so some files are refused, with the line th
 | What is said | What to do |
 | --- | --- |
 | It has a script, an animation or a part that is no SVG | Export it as *plain* or *optimised* SVG. |
-| It names something outside the file | Embed the picture or font in the file, or turn the text into paths. |
+| It names something outside the file | Embed the picture in the file. Turn lettering into paths. |
 | It defines entities of its own | Export it without the data of the drawing program. In Illustrator, turn off **Preserve Illustrator Editing Capabilities**. |
 | It gives no size | Give the `svg` element a `viewBox`, such as `viewBox="0 0 700 700"`. |
 | It is compressed, or not UTF-8 | Save it as a plain `.svg` file in UTF-8. |
+
+**Turn lettering into paths** when its look matters. A font that is not on the reader's device is replaced by another
+one, and browsers can refuse a font inside the file.
 
 A page keeps room for the picture from its `width` and `height`, or else from its `viewBox`. To show an icon with a
 small `viewBox` larger, set the size in the style sheet of the site.
@@ -117,6 +120,15 @@ of the site, and `pageImage: first` passes over SVG pictures.
 
 **An SVG that was added before as a download** stays one: pages link it. To show it, add the file again under another
 name.
+
+<a id="svg-command-line"></a>**Add SVG pictures in the dashboard**, up to 100 files at a time, or through the HTTP API.
+The command line from npm does not know them yet:
+
+- `foliwake asset add` keeps an `.svg` as a download, and the name stays taken.
+- `foliwake dev` shows an SVG draft, but `asset drafts`, `send` and `review` do not take it.
+- `foliwake dev --remote` shows no SVG picture of Media.
+- `foliwake asset export` and `import` stop with an error when the catalog has an SVG picture, so you cannot
+  [copy such a catalog](#copy) with them.
 
 ### Look at a file {#look}
 
@@ -365,6 +377,8 @@ The trash and earlier versions are left out. After a stop, the same command goes
 `import` shows a plan and asks before it adds the files under the same names. Scripts pass `--yes`. It only adds: a
 name that the site has already is left alone. It exits with 1 when a file of the list is not on the site under its
 name in the end.
+
+Neither command works yet for a catalog with [SVG pictures](#svg-command-line).
 
 **Read the notes of the plan, and preview all pages before you switch to the new site.** A page may use a name that
 did not come along:

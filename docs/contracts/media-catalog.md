@@ -250,8 +250,8 @@ in its keys; that is **reserved**.
 }
 ```
 
-- An entry has exactly these fields. `schema` is `catalog-entry/1`, `/2` or `/3` (below). `seq` starts at 1 and grows
-  by one. `prev` is the digest of the entry before it, `null` for entry 1.
+- An entry has exactly these fields. `schema` is `catalog-entry/1`, `/2`, `/3` or `/4` (below). `seq` starts at 1 and
+  grows by one. `prev` is the digest of the entry before it, `null` for entry 1.
 - `request.id` is `rq_`, the time of the request as `YYYYMMDDThhmmssZ`, `_` and 12 characters of the alphabet of
   §1. The caller makes it once and sends it again unchanged on every retry. `request.at` is the time in the id, in
   the form of §2.1, never the time of a retry. `request.by` is the principal.
@@ -1364,32 +1364,37 @@ document, which could hold scripts and addresses. So two things hold, and neithe
 could run or fetch something is **refused**, and every responder sends an SVG **under a policy** with which a browser
 runs and loads nothing of it. The file is never changed, and the server never draws one.
 
-- **Its check** reads the text once, from the first character to the last (`src/files/svg/`), expands nothing and
-  fetches nothing. What it does not know it refuses. A refusal is `422 CONTENT_DATA_INVALID`, or
-  `CONTENT_DATA_TOO_LARGE` for the last point, and names the line. Refused is a file that
+- **Its check** (`src/files/svg/`) reads the whole text with a strict XML parser (`saxes`), which expands no entity but
+  the five of XML and fetches nothing. Its time grows with the length of the file alone. A refusal is
+  `422 CONTENT_DATA_INVALID`, or `CONTENT_DATA_TOO_LARGE` for the last point. Where one place is in the way it names the
+  line: of the element, of the beginning of the attribute, or of the rule in a style sheet. Refused is a file that
   - is not UTF-8 text: compressed (`svgz`), UTF-16 or UTF-32, or one whose XML declaration names another encoding. A
     file of ASCII characters alone may name ISO-8859-1, Windows-1252 or ASCII;
   - is not one well-formed XML 1.0 document whose outer element is `svg` of the namespace
-    `http://www.w3.org/2000/svg`, with every prefix declared;
+    `http://www.w3.org/2000/svg`, with every prefix declared and no two attributes of an element with one expanded name.
+    The name of a namespace has at most 256 characters, and no space around it;
   - has a document type with definitions of its own, or an entity other than the five of XML. A document type without
     definitions is taken;
-  - has a processing instruction whose name begins with `xml` (`xml-stylesheet`), a declaration of the XHTML namespace,
-    or `xml:base`;
+  - has a processing instruction whose name begins with `xml`, in any letters (`xml-stylesheet`), a declaration of the
+    XHTML namespace, or `xml:base`. Instructions of programs (`<?xpacket …?>`) are taken: no browser acts on them;
   - has an element `script`, `handler`, `listener` or `foreignObject`, one that animates (`animate`, `animateColor`,
     `animateMotion`, `animateTransform`, `set`, `discard`), or an attribute whose name begins with `on`. Names are
     compared without prefix and in any letters;
   - names anything outside itself: an `href` or `src` that is no `#part` and no embedded `data:` picture (PNG, JPEG,
-    GIF, WebP, AVIF); in a style sheet or any other attribute a `url()` that is none of these and no embedded font,
-    `@import`, `image-set()`, `image()` or `src()`; `@keyframes` is refused as an animation. CSS escapes are resolved
-    first, and comments count as text;
+    GIF, WebP, AVIF); in a style sheet or an attribute that may style a `url()` that is none of these and no embedded
+    font, `@import`, `image-set()`, `image()` or `src()`; `@keyframes` is refused as an animation. CSS escapes are
+    resolved first, and comments count as text. An attribute may style unless it has a prefix or only describes: `id`,
+    `class`, `role`, `lang`, `title`, `aria-…` and `data-…` may have any text;
   - says no size (below);
   - has more than 5 MB (5,242,880 bytes) on any site, nests more than 256 elements in each other, or has more than
-    100,000 parts to draw. What an element names by `href` or `url()` counts as a part of it, each time it is named.
-    What a style sheet names for a class is not counted.
+    100,000 parts to draw, its outer element included. What an element names by `href` or `url()` counts as a part of
+    it, each time it is named; `xlink:href` counts only without an `href`, as browsers have it. What a style sheet names
+    for a class is not counted.
 - **Its size** is that of the `svg` element in CSS pixels, each side rounded and at least 1: `width` and `height` in
-  `px`, `pt`, `pc`, `in`, `cm`, `mm`, `q` or without a unit. One of them with a `viewBox`: the other follows from its
-  shape. Neither, or only ones that depend on the place (`%`, `em`): the `viewBox`, times 10 until its shorter side has
-  16 pixels. A side over 100,000 pixels is no size. The size is a fact in the receipt, as for every picture.
+  `px`, `pt`, `pc`, `in`, `cm`, `mm`, `q` or without a unit. One of them with a `viewBox`, which is four finite numbers:
+  the other follows from its shape. Neither, or only ones that depend on the place (`%`, `em`): the `viewBox`, times 10
+  until its shorter side has 16 pixels. A side over 100,000 pixels is no size. The size is a fact in the receipt, as for
+  every picture.
 - **On a page** it is `<img src width height alt>`, without `srcset` and `sizes`, never markup of the page. The public
   file is `media/<sha256>.svg`: the bytes of the original, whose hash it has. It is the only key the entry lists for it,
   also where a CDN resizes pictures. Each build that shows the picture makes the check again; a version that fails it is

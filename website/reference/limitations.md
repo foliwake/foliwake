@@ -383,8 +383,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - <a id="media-svg"></a>**[SVG pictures](/guide/media#svg)** have at most 5 MB and 100,000 parts, and no scripts,
   animations, links or files from elsewhere. Foliwake changes nothing in them, so what the drawing program left in the
   file, such as a name in its metadata, is public with it. Older engines cannot read a catalog that has one. An SVG
-  added as a download never becomes a picture, and its name stays taken. `foliwake asset add` adds an SVG as a download
-  until `@foliwake/cli` knows them: use the dashboard meanwhile.
+  added as a download never becomes a picture, and its name stays taken. The
+  [command line from npm](/guide/media#svg-command-line) does not know SVG pictures yet: `asset add` makes a download of
+  one, `asset export` and `import` stop at a catalog that has one, and its drafts cannot be sent. Use the dashboard.
 - <a id="media-documents"></a>Drawings (`.svg`, up to 5 MB) are shown without scripts and linked files. Of a text only
   the first 64 KB are shown, of a CSV file 50 rows and columns, and a PDF (up to 50 MB) as the browser shows it. Save
   changed titles and tags before you follow a link in a PDF: it can leave the page.
