@@ -162,7 +162,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   as the buttons of a hero, outside the block.
 - A block of repeated groups, such as cards with several fields each, or with free Markdown inside does not exist yet:
   the field kinds `items`, `content` and `link` are refused (`Unknown field type`).
-- Pictures are JPEG, PNG, WebP, GIF or AVIF. SVG and pictures at other addresses are refused.
+- Pictures beside a page are JPEG, PNG, WebP, GIF or AVIF. An SVG has to be in [Media](/guide/media#svg). Pictures at
+  other addresses are refused.
 - Foliwake keeps the input format. For a smaller file in a different format, convert the picture before uploading.
 - Picture priority follows reading order, even in columns and galleries. A phone layout can put another picture first.
   Hidden pictures can win, CSS backgrounds are ignored and without sections a picture far down can load early.
@@ -370,6 +371,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - <a id="media-models"></a>3D models are shown as `.glb` files up to 50 MB, at rest and without their own lights. Draco
   and KTX2 compression, very large models and parts in other files are refused with the reason. Foliwake has no block
   for a model.
+- <a id="media-svg"></a>**[SVG pictures](/guide/media#svg)** have at most 5 MB and 100,000 parts, and no scripts,
+  animations, links or files from elsewhere. Foliwake changes nothing in them, so what the drawing program left in the
+  file, such as a name in its metadata, is public with it. Older engines cannot read a catalog that has one. An SVG
+  added as a download never becomes a picture, and its name stays taken. `foliwake asset add` adds an SVG as a download
+  until `@foliwake/cli` knows them: use the dashboard meanwhile.
 - <a id="media-documents"></a>Drawings (`.svg`, up to 5 MB) are shown without scripts and linked files. Of a text only
   the first 64 KB are shown, of a CSV file 50 rows and columns, and a PDF (up to 50 MB) as the browser shows it. Save
   changed titles and tags before you follow a link in a PDF: it can leave the page.

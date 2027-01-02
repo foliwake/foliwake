@@ -765,7 +765,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.
     - A journal is written so that an older engine can read it until it holds what only a newer one knows (an entry of
       `catalog-entry/2`: the first picture put in the trash or taken out of it, the first file that is only downloaded;
-      one of `catalog-entry/3`: the first version of a [video](#videos)). From that entry on
+      one of `catalog-entry/3`: the first version of a [video](#videos); one of `catalog-entry/4`: the first SVG
+      picture). From that entry on
       the older engine refuses the catalog as damaged, and with it every preview and publication of a page that names a
       picture. Pages that are live stay. Upgrade every server of a site before one of them uses the new changes; there is
       no way back to the older engine after.

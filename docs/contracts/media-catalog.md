@@ -2,7 +2,7 @@
 
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
-`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for the three schemas of entries),
+`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for the four schemas of entries),
 with the core procedures `media.*` of §11 over it, for files of every kind, and the browser sessions of §12, which send
 still images only yet. Of contract B it implements references to pictures
 (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
@@ -262,26 +262,30 @@ in its keys; that is **reserved**.
 - `changes` is a list of at least one change. They are applied together, in order, each on the state the change
   before it left, or not at all.
 
-**Three schemas.** An entry is read by the rules of its own schema; a chain may hold all of them, in any order.
+**Four schemas.** An entry is read by the rules of its own schema; a chain may hold all of them, in any order.
 
 - The rules of `catalog-entry/1` are **frozen**: its changes (`epoch.open`, `item.create`, `version.add`, `item.edit`,
   `item.move`), their fields and its table of kinds (§4.1). A new format never enters that table. What is malformed in
   an entry of `/1` stays so, also when `/2` has it.
 - `catalog-entry/2` has every change of `/1`, with the same fields and the same meaning, and adds `item.trash`,
   `item.restore` and the kind `file`. It is **frozen** as `/1` is, with a table of kinds of its own.
-- `catalog-entry/3` has every change of `/2`, with the same fields and the same meaning, and adds the kind `video`. A
-  further addition needs a further schema.
-- **A writer uses the first of them that can say all changes of the entry.** So `/3` is written only for an entry that
-  creates a video or adds a version of one. A new title, tags or name of a video are `/1`, and its trash and its restore
-  `/2`, as for every item: what the item is decides nothing. The schema is a function of the changes, so an entry stays
-  a function of its request and its place (§3.1, step 6): two engines, one of which was not upgraded yet, make the same
-  bytes for one request, and either can finish what the other began.
+- `catalog-entry/3` has every change of `/2`, with the same fields and the same meaning, and adds the kind `video`. It
+  is **frozen** too.
+- `catalog-entry/4` has every change of `/3`, with the same fields and the same meaning, and adds `svg` to the
+  extensions of the kind `image` (§8.3). A further addition needs a further schema.
+- **A writer uses the first of them that can say all changes of the entry.** So `/4` is written only for an entry that
+  brings a version that is an SVG picture, and `/3` only for one that creates a video or adds a version of one. A new
+  title, tags or name of a video are `/1`, and its trash and its restore `/2`, as for every item: what the item is
+  decides nothing. The schema is a function of the changes, so an entry stays a function of its request and its place
+  (§3.1, step 6): two engines, one of which was not upgraded yet, make the same bytes for one request, and either can
+  finish what the other began.
 - An engine that knows only the earlier schemas works on a catalog as before until the first entry of a later one. That
   entry it cannot read, also when it is only a candidate after the tip (§3.1): it refuses the catalog as an integrity
   failure (§4.3), so it neither skips the entry nor writes after it, and serves the catalog again only once it is
   upgraded. Published pages are not affected (§7).
 - There is no way back: no later change, such as the trash of the video, takes the entry out of the chain. So every
-  engine that writes a site is updated before its `files.allow` names `video`, which is what lets one in (§8.2).
+  engine that writes a site is updated before its `files.allow` names `video`, which is what lets one in (§8.2). No
+  setting lets in the first SVG picture, as none does the first trash: the engines are updated before.
 - A candidate of any schema is adopted by the same rules (§3.1).
 
 ### 3.1 Committing
@@ -534,23 +538,24 @@ Rules of all changes:
   (§4.3).
 
 **Kinds.** The class of a version follows from its kind alone. The first five kinds, with exactly these extensions, are
-those of `/1`, and each later schema has those before it; the table is part of the journal's format and is not made from
-the engine's kinds registry (`src/files/kinds.ts`), which may grow.
+those of `/1`, and each later schema has those before it; `svg` is an extension of `image` in `/4` alone; the table is
+part of the journal's format and is not made from the engine's kinds registry (`src/files/kinds.ts`), which may grow.
 
 | Kind | Extensions | Class | Schema |
 | --- | --- | --- | --- |
-| `image` | `jpg`, `png`, `webp`, `gif`, `avif` | `private` | `/1`, `/2`, `/3` |
-| `audio` | `mp3` | `media` | `/1`, `/2`, `/3` |
-| `text` | `csv`, `json`, `txt` | `media` | `/1`, `/2`, `/3` |
-| `geojson` | `geojson` | `media` | `/1`, `/2`, `/3` |
-| `indexed` | `fwix` | `media` | `/1`, `/2`, `/3` |
-| `file` | `fwdl` | `media` | `/2`, `/3` |
-| `video` | `mp4` | `media` | `/3` |
+| `image` | `jpg`, `png`, `webp`, `gif`, `avif`; in `/4` also `svg` | `private` | `/1`, `/2`, `/3`, `/4` |
+| `audio` | `mp3` | `media` | `/1`, `/2`, `/3`, `/4` |
+| `text` | `csv`, `json`, `txt` | `media` | `/1`, `/2`, `/3`, `/4` |
+| `geojson` | `geojson` | `media` | `/1`, `/2`, `/3`, `/4` |
+| `indexed` | `fwix` | `media` | `/1`, `/2`, `/3`, `/4` |
+| `file` | `fwdl` | `media` | `/2`, `/3`, `/4` |
+| `video` | `mp4` | `media` | `/3`, `/4` |
 
 `fwdl` ("opaque download") is a format of storage, not of the file: bytes that nobody checked and that are only ever
 downloaded (§8.1). It belongs to `file` alone and never to another kind. When an extension gets a kind of its own later,
 items made before stay of the kind `file`: so an MP4 file that was added before there was the kind `video` is a
-download, under its name and with its links, and takes further versions of the kind `file` only (§8.2). Pages show items
+download, under its name and with its links, and takes further versions of the kind `file` only (§8.2). The same is
+true of an SVG file that was added as a download. Pages show items
 of the kind `image` and link those of every other (§6).
 
 A version whose extension belongs to no kind, whose class is not the class of the kind its extension belongs to,
@@ -601,7 +606,7 @@ the changes before it survives.
 These are not void. They mean the entry is not part of this journal, or that this reader cannot read it:
 
 - the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than those
-  of §3, or its `schema` is none of `catalog-entry/1`, `/2` and `/3`; it nests deeper than 32 levels, or is not
+  of §3, or its `schema` is none of `catalog-entry/1`, `/2`, `/3` and `/4`; it nests deeper than 32 levels, or is not
   stored as its canonical bytes; the same holds for the root and genesis (§2.2), whose fields are checked before they
   are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or is
   `null` anywhere but entry 1, stops the walk before any key is built from it;
@@ -972,17 +977,17 @@ and nothing of the engine writes to it or removes from it.
   its extension, within the pixel budget and the size of an original; and within the image limit of the site, when an
   answer told it. Also invalid: the name of an item in the trash or of an item that is no picture, which only an answer
   can tell; two files of one name;
-  a picture format no page shows (`.svg`, `.heic`); anything but a regular file; and a former path of an item, which
-  only an answer can tell. A file whose own name is no item path (`Left arm.png`) is an error for the name `asset push`
-  would fold it to, but only when no file has that name exactly.
+  a picture format no page shows (`.svgz`, `.heic`); an SVG that §8.3 refuses; anything but a regular file; and a former
+  path of an item, which only an answer can tell. A file whose own name is no item path (`Left arm.png`) is an error for
+  the name `asset push` would fold it to, but only when no file has that name exactly.
 - **No links.** No step from the code root down to a file may be a link; the code root itself may be behind one. A folder
   that the project names may be behind one too, but it is none itself, and no step from it down is. A linked
   folder is an error for every name below it, a linked drafts folder for every name, a linked state folder when a drafts
   folder is behind it. The listing, every reading and the watching of the folder go by this one rule, and never read more
   of a file than its size allowed when it was opened.
 - **Alt text.** The author's wins, then that of the item with the name. Without an answer a missing one is not warned of.
-- **Addresses** hold the name and the SHA-256 of the draft, with the usual widths. They answer while the present site shows the draft
-  and its file has these bytes.
+- **Addresses** hold the name and the SHA-256 of the draft, with the usual widths; an SVG has its own width only. They
+  answer while the present site shows the draft and its file has these bytes.
 - **Reading.** Every build lists the names in the folder. It reads and decodes only drafts that pages name, and one that did
   not change since an earlier build is not read again. A request for a variant reads the whole draft and compares its
   SHA-256, also when the variant is in the cache.
@@ -1092,7 +1097,7 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   page's own folder is not asked again then: it was when the release was composed. A full rollback, an unpublish and a code release compose no pages: they are asked
   neither this nor whether the files of the release are stored (§7.4), so that a page can always be taken back.
 - A version of class `private` is never in `media` and never in `metadata.files`. For an image the entry lists the
-  variants made from it, as today; the original is named only in `metadata.assets`.
+  variants made from it, or the one public copy of an SVG (§8.3); the original is named only in `metadata.assets`.
 
 ### 7.3 Two identities
 
@@ -1351,6 +1356,55 @@ and by ranges ([releases-delivery.md](releases-delivery.md) §2.1), with these r
   too (§4.1), and the pages that link it get the new name and are published.
 - The same bytes may be stored as both kinds. They are then two objects.
 
+### 8.3 SVG pictures
+
+An SVG (`svg`, `image/svg+xml`) is a picture as any other: of the kind `image` and the class `private`, named by
+`asset:` wherever a picture stands, a draft (§6.3), and a version of an item that has other formats too. It is also a
+document, which could hold scripts and addresses. So two things hold, and neither stands in for the other: a file that
+could run or fetch something is **refused**, and every responder sends an SVG **under a policy** with which a browser
+runs and loads nothing of it. The file is never changed, and the server never draws one.
+
+- **Its check** reads the text once, from the first character to the last (`src/files/svg/`), expands nothing and
+  fetches nothing. What it does not know it refuses. A refusal is `422 CONTENT_DATA_INVALID`, or
+  `CONTENT_DATA_TOO_LARGE` for the last point, and names the line. Refused is a file that
+  - is not UTF-8 text: compressed (`svgz`), UTF-16 or UTF-32, or one whose XML declaration names another encoding. A
+    file of ASCII characters alone may name ISO-8859-1, Windows-1252 or ASCII;
+  - is not one well-formed XML 1.0 document whose outer element is `svg` of the namespace
+    `http://www.w3.org/2000/svg`, with every prefix declared;
+  - has a document type with definitions of its own, or an entity other than the five of XML. A document type without
+    definitions is taken;
+  - has a processing instruction whose name begins with `xml` (`xml-stylesheet`), a declaration of the XHTML namespace,
+    or `xml:base`;
+  - has an element `script`, `handler`, `listener` or `foreignObject`, one that animates (`animate`, `animateColor`,
+    `animateMotion`, `animateTransform`, `set`, `discard`), or an attribute whose name begins with `on`. Names are
+    compared without prefix and in any letters;
+  - names anything outside itself: an `href` or `src` that is no `#part` and no embedded `data:` picture (PNG, JPEG,
+    GIF, WebP, AVIF); in a style sheet or any other attribute a `url()` that is none of these and no embedded font,
+    `@import`, `image-set()`, `image()` or `src()`; `@keyframes` is refused as an animation. CSS escapes are resolved
+    first, and comments count as text;
+  - says no size (below);
+  - has more than 5 MB (5,242,880 bytes) on any site, nests more than 256 elements in each other, or has more than
+    100,000 parts to draw. What an element names by `href` or `url()` counts as a part of it, each time it is named.
+    What a style sheet names for a class is not counted.
+- **Its size** is that of the `svg` element in CSS pixels, each side rounded and at least 1: `width` and `height` in
+  `px`, `pt`, `pc`, `in`, `cm`, `mm`, `q` or without a unit. One of them with a `viewBox`: the other follows from its
+  shape. Neither, or only ones that depend on the place (`%`, `em`): the `viewBox`, times 10 until its shorter side has
+  16 pixels. A side over 100,000 pixels is no size. The size is a fact in the receipt, as for every picture.
+- **On a page** it is `<img src width height alt>`, without `srcset` and `sizes`, never markup of the page. The public
+  file is `media/<sha256>.svg`: the bytes of the original, whose hash it has. It is the only key the entry lists for it,
+  also where a CDN resizes pictures. Each build that shows the picture makes the check again; a version that fails it is
+  the error `CONTENT_IMAGE_DECODE` or `CONTENT_IMAGE_TOO_LARGE` of the page, and nothing of it becomes public.
+- **Headers.** `Content-Type: image/svg+xml`, `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`, from live, preview
+  and branch hosts, the delivery Worker, the website history, the review of an integration, the thumbnails of the
+  dashboard (§12), `foliwake dev` and `dev --remote`. Caches keep the headers of the origin. The original is read as
+  every original is, as a download (§8).
+- **The page image** may be an SVG: `metadata.image` is its address, and `metadata.image_srcset` is empty. No `og:image`
+  names one, since social networks show none: the page then has the picture of the site, or none. `pageImage: first`
+  passes over it.
+- An SVG beside a page in the content folder stays `CONTENT_IMAGE_TYPE` ([content-components.md](content-components.md)
+  §5.2).
+
 ## 9. The access check
 
 Every read or use of an item, by whatever way it is reached, passes one check:
@@ -1399,10 +1453,13 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   trash, is refused what an item there does not take, and comes back; a file of any format; versions of the wrong kind.
   The state after them; an entry of `/1` that a writer left after the last of them (`pending`), with the state once it
   is adopted; and entries that stop a reader after entry 9 (`stops`), those of `/1` with what only `/2` has among them.
-- `video.json`: entries of all three schemas after those of `mixed.json` (`entries`, each with its result): a video is
-  created, described, moved, replaced, put in the trash and restored; a video and a file that was an MP4 refuse versions
-  of each other; one entry with a change of each schema. The state after them, and entries that stop a reader there
-  (`stops`).
+- `video.json`: entries of the first three schemas after those of `mixed.json` (`entries`, each with its result): a
+  video is created, described, moved, replaced, put in the trash and restored; a video and a file that was an MP4 refuse
+  versions of each other; one entry with a change of each schema. The state after them, and entries that stop a reader
+  there (`stops`).
+- `svg.json`: entries after those of `video.json`, in the same form: a picture that is an SVG is created, described,
+  replaced by a picture of pixels, put in the trash and restored; a picture of pixels becomes an SVG; it takes no
+  download, and a video takes no SVG. The state after them, and entries that stop a reader there (`stops`).
 - `epochs.json`: a store after a reopen in place. The root (`catalog-epoch/2`, its generation counted from the list
   of root writes in the vector), genesis naming entry 1, the opening of a second epoch at entry 10 and entry 11 under
   it, a candidate at entry 12 that no root names yet, and a late entry 10 under the closed epoch; the chain a reader
@@ -1622,16 +1679,16 @@ of a player, below; there the browser itself says that a page of the dashboard s
   ```
 
   WebP, at most 320 (`grid`) or 1,600 (`detail`) pixels on the long side, turned as the picture is shown, never
-  enlarged, without any metadata. The access check of §9 comes first, for the item as it is now; then the version is
-  looked up (`404 MEDIA_VERSION_UNKNOWN`), then its original (`404 MEDIA_ORIGINAL_MISSING`). `Cache-Control: private,
-  no-cache` with an `ETag`: the browser keeps the picture and asks every time, and the check is made before a `304` too,
-  so a right that was taken away ends at the next request.
+  enlarged, without any metadata. Of an SVG it is the SVG itself, with its headers of §8.3. The access check of §9 comes
+  first, for the item as it is now; then the version is looked up (`404 MEDIA_VERSION_UNKNOWN`), then its original
+  (`404 MEDIA_ORIGINAL_MISSING`). `Cache-Control: private, no-cache` with an `ETag`: the browser keeps the picture and
+  asks every time, and the check is made before a `304` too, so a right that was taken away ends at the next request.
 - Thumbnails are made at the request and not stored.
 - **A picture to look at closely** is the `detail` thumbnail; there is no larger profile, and the original is not used for
-  it. An image of up to 1,600 pixels is shown with all its pixels, which covers drawn signs and scenes made for the web;
-  a larger one is reduced, and the dashboard says so with both sizes. It is a lossy copy (WebP, quality 80)
-  and promises nothing about single pixels: thin lines and their colours can differ from the original. Who has to judge
-  them opens the original.
+  it. An SVG is the original itself. Any other image of up to 1,600 pixels is shown with all its pixels, which covers
+  drawn signs and scenes made for the web; a larger one is reduced, and the dashboard says so with both sizes. It is a
+  lossy copy (WebP, quality 80) and promises nothing about single pixels: thin lines and their colours can differ from
+  the original. Who has to judge them opens the original.
 - **An original** is read by item and version, never by hash, at the address the API has for it (§8), on the dashboard's
   own listener:
 
