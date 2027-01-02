@@ -21,7 +21,7 @@ type Json = Record<string, unknown>;
 export interface SideEntry {
   path: string;
   title: string | null;
-  /** A digest of the rendering as the release view compares it: body, metadata and media (preview prefix removed). */
+  /** A digest of the rendering as the release view compares it: bodies, metadata and media (preview prefix removed). */
   rendering: string;
   /** Digest of the page's source (null: not recorded). */
   sourceDigest: string | null;
@@ -82,9 +82,10 @@ function mediaOf(raw: Json, prefix: string): string[] {
   return media.map((key) => (key.startsWith(prefix) ? key.slice(prefix.length) : key));
 }
 
-function renderingDigest(body: string, metadata: unknown, media: string[]): string {
+function renderingDigest(raw: Json, prefix: string): string {
+  const full = raw.full === undefined ? [] : [raw.full];
   return createHash('sha256')
-    .update(JSON.stringify([body, metadata, media]))
+    .update(JSON.stringify([String(raw.body), raw.metadata, mediaOf(raw, prefix), ...full]))
     .digest('base64url');
 }
 
@@ -117,7 +118,7 @@ function entryOf(path: string, raw: Json, prefix: string): SideEntry {
   return {
     path,
     title: titleOf(metadata),
-    rendering: renderingDigest(String(raw.body), metadata, mediaOf(raw, prefix)),
+    rendering: renderingDigest(raw, prefix),
     sourceDigest: text(raw.source_digest),
     fields,
     bound: boundOf(metadata, path),

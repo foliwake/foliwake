@@ -1,6 +1,6 @@
 // The review target of an update-preview command, moved from worker.ts (§10): the requested pages and the related
 // pages of the committed preview release, pinned in an immutable target; and the reconciliation of a resumed preview.
-import { type PagesById, entryDigest, findEntry, pagesById } from '../publish/records.js';
+import { type ContentEntry, type PagesById, entryDigest, findEntry, pagesById } from '../publish/records.js';
 import { hexOf } from '../shared/canonical.js';
 import { BindingMismatch, BindingUnmappable, bindArticle } from './binding.js';
 import { FreshnessError } from './freshness.js';
@@ -25,6 +25,17 @@ import {
 } from './store.js';
 import type { ConnectionRuntime } from './worker.js';
 import { type CommandSteps, type OperationSteps, type WorkerClock, COMMITTED, CommandFailure } from './worker-steps.js';
+
+// The review page of Drupal shows one body and its command names one digest: of a page with closed blocks an editor
+// would approve only what everybody sees.
+function refuseClosedBlocks({ page_id: pageId, full }: Pick<ContentEntry, 'page_id' | 'full'>): void {
+  if (full === undefined) return;
+  throw new CommandFailure(
+    'PREVIEW_FAILED',
+    `Page ${pageId} has blocks with \`{access=…}\`, and a review in Drupal cannot show both versions of it. Review ` +
+      'and publish it in the Foliwake dashboard. Nothing was published.',
+  );
+}
 
 /** The list proofs of an update, per language (proof null: not verifiable, with the reason). */
 export type ListResults = Record<string, { proof: ListProof | null; reason: string | null }>;
@@ -58,6 +69,7 @@ export function finishTargetStep(core: Pick<WorkerClock, 'at'> & Pick<CommandSte
           'PREVIEW_FAILED',
           `Page ${page.pageId} is missing from preview release ${previewRelease} (it may have errors). Check the source diagnostics, then Update preview again.`,
         );
+      refuseClosedBlocks(found.entry);
       const body = await readPreviewBody(rt.engine.store, found.entry.body);
       void body; // read and digest-checked: bodySha256 names exactly these bytes
       for (const key of found.entry.media) media.add(key);
@@ -123,6 +135,7 @@ async function relatedPages(
       entryDigest(onLive.entry, live.cr.html_contract) ===
         entryDigest(asLiveEntry(found.entry), release.cr.html_contract);
     if (same) continue;
+    refuseClosedBlocks(found.entry);
     for (const key of found.entry.media) media.add(key);
     const verified = notReread.has(pageId)
       ? {

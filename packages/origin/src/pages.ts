@@ -1,6 +1,6 @@
 // Ordinary pages: the release a request is pinned to, composed with its code.
-import { canonicalBytes, digestRecord, sha256Hex } from '@foliwake/versioned-repository/canonical';
-import type { ContentEntry, SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
+import { canonicalBytes, sha256Hex } from '@foliwake/versioned-repository/canonical';
+import { type ContentEntry, type SiteRefRecord, entryDigest } from '@foliwake/versioned-repository/foliwake-records';
 import type { ComponentDescriptor } from '@foliwake/release-formats/descriptor';
 import { previewMediaUrls } from '@foliwake/release-formats/media-urls';
 import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/release-formats/release-page';
@@ -99,15 +99,8 @@ function pageEtag(
   chrome: PageChrome,
   added: Record<string, unknown>,
 ): string {
-  const entryDigest = digestRecord({
-    page_id: entry.page_id,
-    body: entry.body,
-    metadata: entry.metadata,
-    media: entry.media,
-    html_contract: htmlContract,
-  });
   const validator = {
-    entry: entryDigest,
+    entry: entryDigest(entry, htmlContract),
     code: codeReleaseId,
     compose: COMPOSE_VERSION,
     env: state.layout.env,

@@ -39,10 +39,19 @@ export type KeyPrefix = '' | 'preview/';
 
 // ---------------------------------------------------------------- records
 
+/** The other version of a page with closed blocks: its whole body, for a reader who holds `right`. */
+export interface FullVersion {
+  right: string;
+  body: Digest;
+}
+
 /** One page of a content release (contract §3.1). */
 export interface ContentEntry {
   page_id: string;
+  /** The body anyone may read; on a page with closed blocks it is without them. */
   body: Digest;
+  /** Only on a page with closed blocks. */
+  full?: FullVersion;
   metadata: ContentEntryMetadata;
   media: string[];
   source_digest: Digest;
@@ -219,13 +228,14 @@ export function codeReleaseId(record: unknown): CodeReleaseId {
 }
 
 /** The parts of an entry its digest covers. */
-export type EntryDigestInput = Pick<ContentEntry, 'page_id' | 'body' | 'metadata' | 'media'>;
+export type EntryDigestInput = Pick<ContentEntry, 'page_id' | 'body' | 'full' | 'metadata' | 'media'>;
 
-/** Entry digest: canonical {page_id, body, metadata, media, html_contract} (contract §5). */
+/** Entry digest: canonical {page_id, body, metadata, media, html_contract}, and `full` where it is (contract §5). */
 export function entryDigest(entry: EntryDigestInput, htmlContract: number): Digest {
   return digestRecord({
     page_id: entry.page_id,
     body: entry.body,
+    ...(entry.full === undefined ? {} : { full: entry.full }),
     metadata: entry.metadata,
     media: entry.media,
     html_contract: htmlContract,
@@ -251,14 +261,17 @@ export interface EntryObject {
  * Every stored object a content entry references — the ONE list the publisher's
  * live→preview copy, kept-entry verification and uploads iterate (preview-preserve):
  * its body blob (`<prefix>blobs/sha256/<hex>`, prefix of the channel the entry belongs
- * to), its media keys as listed (shared `media/…`; `preview/media/…` in older previews) and, when set, its
- * preview Markdown (`<prefix>markdown/sha256/<hex>`; only preview entries carry it).
+ * to), the blob of its full version, its media keys as listed (shared `media/…`; `preview/media/…` in
+ * older previews) and, when set, its preview Markdown (`<prefix>markdown/sha256/<hex>`; only preview entries carry it).
  */
 export function entryObjectKeys(
-  entry: Pick<ContentEntry, 'body' | 'media' | 'markdown'>,
+  entry: Pick<ContentEntry, 'body' | 'full' | 'media' | 'markdown'>,
   prefix: KeyPrefix,
 ): EntryObject[] {
   const objects: EntryObject[] = [{ key: `${prefix}${blobKey(entry.body)}`, digest: entry.body }];
+  if (entry.full !== undefined) {
+    objects.push({ key: `${prefix}${blobKey(entry.full.body)}`, digest: entry.full.body });
+  }
   for (const key of entry.media) {
     const hex = /(?:^|\/)media\/([0-9a-f]{64})\.[a-z0-9]+$/.exec(key)?.[1];
     objects.push({ key, digest: hex ? `sha256:${hex}` : null });

@@ -47,6 +47,11 @@ function notInReleaseText(entryPath: string, siteReleaseId: string): string {
   );
 }
 
+// The Markdown of a page with closed blocks holds them as its full version does.
+function closedBlocksText(entryPath: string): string {
+  return `${entryPath} has blocks with {access=…}, so its Markdown is not served.\n`;
+}
+
 async function readMarkdownBytes(state: HandlerState, digest: Digest, entryPath: string): Promise<Buffer> {
   const cacheKey = `markdown:${digest}`;
   const cached = state.bodies.get(cacheKey);
@@ -100,6 +105,10 @@ async function serveMarkdown(
   }
   const entry = entryAt(contentRelease.entries, entryPath);
   if (!entry) return send(state, exchange, 404, textHeaders, 'Not found\n');
+  if (entry.full !== undefined) {
+    const headers = { ...textHeaders, 'X-Markdown-Unavailable': 'closed-blocks' };
+    return send(state, exchange, 404, headers, closedBlocksText(entryPath));
+  }
   const digest = entry.markdown;
   if (digest === undefined) {
     const headers = { ...textHeaders, 'X-Markdown-Unavailable': 'not-in-release' };
