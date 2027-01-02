@@ -49,7 +49,7 @@ export type Verdict =
   /** The same bytes as an earlier file of this upload. */
   | { kind: 'twin'; fileName: string };
 
-export const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] as const;
+export const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg'] as const;
 /** The largest original any site takes; a site's own limit may be lower, and the server says so. */
 const BYTES_MAX = 64 * 1024 * 1024;
 export const FILES_MAX = 100;
@@ -57,7 +57,8 @@ export const FILES_MAX = 100;
 /** Why a file cannot be a picture, by its name and size alone. */
 export function unusableFile({ name, size }: Pick<File, 'name' | 'size'>): string | null {
   const extension = extensionOf(name);
-  if (!(EXTENSIONS as readonly string[]).includes(extension)) return 'Only JPEG, PNG, WebP, AVIF and GIF pictures.';
+  if (!(EXTENSIONS as readonly string[]).includes(extension))
+    return 'Only JPEG, PNG, WebP, AVIF, GIF and SVG pictures.';
   if (size === 0) return 'The file is empty.';
   return size > BYTES_MAX ? 'The file is over 64 MiB.' : null;
 }

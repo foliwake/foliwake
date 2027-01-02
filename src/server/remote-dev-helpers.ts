@@ -15,7 +15,7 @@ export const TAG = `[${BRAND.command}]`;
 export const LISTEN_HOST = '127.0.0.1';
 
 /** Content-addressed images of the deployed origin. With REMOTE_FILE_PATTERN the only /media paths fetched. */
-export const REMOTE_MEDIA_PATTERN = /^\/media\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|avif)$/;
+export const REMOTE_MEDIA_PATTERN = /^\/media\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|avif|svg)$/;
 const FILE_EXTENSIONS = [...Object.keys(DATA_FILE_FORMATS), DOWNLOAD_ONLY_EXTENSION].map((ext) => ext.slice(1));
 /** Its data files and the files that are only downloaded, passed through as they come (remote-dev-files.ts). */
 export const REMOTE_FILE_PATTERN = new RegExp(`^/media/[0-9a-f]{64}\\.(?:${FILE_EXTENSIONS.join('|')})$`);
@@ -26,6 +26,7 @@ export const MEDIA_TYPES: Readonly<Record<string, string>> = {
   gif: 'image/gif',
   webp: 'image/webp',
   avif: 'image/avif',
+  svg: 'image/svg+xml',
 };
 /** Browser cache of proxied media: short, private, not immutable. */
 export const REMOTE_MEDIA_CACHE = 'private, max-age=300';

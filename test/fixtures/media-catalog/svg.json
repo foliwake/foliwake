@@ -1,0 +1,792 @@
+{
+  "entries": [
+    {
+      "case": "an SVG at the name of a file",
+      "result": "void",
+      "reason": "name-taken",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:600faf35b1902ce2feb9d239f83472ab9ddcfda9b9542dc3c9781c780e6d6ad1",
+      "bytes": 650,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T092700Z_272727272727",
+          "at": "2026-01-06T09:27:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:2b2de664614f148f1302aebeed8181f3c95e96a5c4338691380ab61d0cd15300"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "manuals/engine",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000037.json",
+      "digest": "sha256:4a133cab3335c98811b770ce7c328e8b4599f9c1ea53c80beb13394cd762f6c0",
+      "bytes": 646,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 37,
+        "prev": "sha256:600faf35b1902ce2feb9d239f83472ab9ddcfda9b9542dc3c9781c780e6d6ad1",
+        "request": {
+          "id": "rq_20260106T092800Z_282828282828",
+          "at": "2026-01-06T09:28:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:bf0deff00c872bcccd033cd971c53a20873e039259f0fb23ed9cb70b3ff52c73"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an edit of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000038.json",
+      "digest": "sha256:5ff48da0a8f4a788c43e664c85eab7fba319ba51a9351050cc62b1592a701dca",
+      "bytes": 521,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 38,
+        "prev": "sha256:4a133cab3335c98811b770ce7c328e8b4599f9c1ea53c80beb13394cd762f6c0",
+        "request": {
+          "id": "rq_20260106T092900Z_292929292929",
+          "at": "2026-01-06T09:29:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:2c484718e8228bb70235536f085d8a544eddb89e83bcdc009644891754d50529"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.edit",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "expect": {
+              "rev": 1
+            },
+            "set": {
+              "fields": {
+                "alt": {
+                  "en": "Stop"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a picture of pixels for it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000039.json",
+      "digest": "sha256:e27799f38692656a75e24faefb3cd9e2069cbf8760955db1b92bfecfb83b87d4",
+      "bytes": 614,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 39,
+        "prev": "sha256:5ff48da0a8f4a788c43e664c85eab7fba319ba51a9351050cc62b1592a701dca",
+        "request": {
+          "id": "rq_20260106T093000Z_303030303030",
+          "at": "2026-01-06T09:30:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:8f162439f68fa77d5a04ac54a5bce8560d3b16b4d4fc84d9ff20b635359f132f"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "expect": {
+              "rev": 2
+            },
+            "version": {
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "ext": "png",
+              "bytes": 900,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG for a picture of pixels",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000040.json",
+      "digest": "sha256:33b70647d737de3151e75fdc46cf598d7cc5e92a5357c7e655180bfa6b35b128",
+      "bytes": 614,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 40,
+        "prev": "sha256:e27799f38692656a75e24faefb3cd9e2069cbf8760955db1b92bfecfb83b87d4",
+        "request": {
+          "id": "rq_20260106T093100Z_313131313131",
+          "at": "2026-01-06T09:31:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:68d9aca2576cc9588219ea428b6807907188019d1a9e83f04e93e150bfb67bc8"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 7
+            },
+            "version": {
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "ext": "svg",
+              "bytes": 901,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a trash of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000041.json",
+      "digest": "sha256:7f9b2282738eead6df0d2722679fdf5ce7a30a71d85364bc2f7f0e633b76ce02",
+      "bytes": 483,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 41,
+        "prev": "sha256:33b70647d737de3151e75fdc46cf598d7cc5e92a5357c7e655180bfa6b35b128",
+        "request": {
+          "id": "rq_20260106T093200Z_323232323232",
+          "at": "2026-01-06T09:32:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:ee97c8bc09583e59325f288fadc1664d83c828edcb6f389a7796b2770f704cad"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.trash",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "expect": {
+              "rev": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a restore of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000042.json",
+      "digest": "sha256:6b6e2a6698db7c6378c2d7974177ebfcc1f3d5c57a7adaf515228f74e4d54c8f",
+      "bytes": 485,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 42,
+        "prev": "sha256:7f9b2282738eead6df0d2722679fdf5ce7a30a71d85364bc2f7f0e633b76ce02",
+        "request": {
+          "id": "rq_20260106T093300Z_333333333333",
+          "at": "2026-01-06T09:33:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:1f586f2d56cfe562ba33207c259b2c73a312affe379b84736998d8d68dd1d823"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.restore",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "expect": {
+              "rev": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a download that is an SVG",
+      "result": "void",
+      "reason": "kind-differs",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000043.json",
+      "digest": "sha256:a99aa7dee2d2b7c7a1fa7e25fb71db0ff08c3eaa5748fa6670840ac4395dc156",
+      "bytes": 631,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 43,
+        "prev": "sha256:6b6e2a6698db7c6378c2d7974177ebfcc1f3d5c57a7adaf515228f74e4d54c8f",
+        "request": {
+          "id": "rq_20260106T093400Z_343434343434",
+          "at": "2026-01-06T09:34:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:77fc12c8a587295bf5108fe8429b70f55e360f756ed8fb537bc5b8ee1cdebab4"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "expect": {
+              "rev": 5
+            },
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "fwdl",
+              "bytes": 2048,
+              "class": "media",
+              "original": "svg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG for a video",
+      "result": "void",
+      "reason": "kind-differs",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000044.json",
+      "digest": "sha256:0b257ec95c50a345f88cf8300c83b2f854285c84366f85bd3d782e24655179c5",
+      "bytes": 614,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 44,
+        "prev": "sha256:a99aa7dee2d2b7c7a1fa7e25fb71db0ff08c3eaa5748fa6670840ac4395dc156",
+        "request": {
+          "id": "rq_20260106T093500Z_353535353535",
+          "at": "2026-01-06T09:35:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:28b06f58afcae0e9ac5a795a89858fa455033c4028768479e38ca415b7e1f77e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 7
+            },
+            "version": {
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "ext": "svg",
+              "bytes": 902,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "state": {
+    "after_seq": 44,
+    "digest": "sha256:923dc5abffc5eaa0af08b75928f3c9dbb5a1c94e435c9dc368a92eca2df223a7",
+    "items": {
+      "as_7k2m9x4q1c8v5b3n6d0f": {
+        "id": "as_7k2m9x4q1c8v5b3n6d0f",
+        "kind": "image",
+        "path": "maneuvers/driver-left-arm",
+        "title": "Arm signal — left turn",
+        "aliases": [
+          "signals/arm-left"
+        ],
+        "tags": [
+          "maneuvers",
+          "signals"
+        ],
+        "fields": {
+          "alt": {
+            "en": "A driver signals a left turn by arm."
+          }
+        },
+        "origins": [],
+        "state": "active",
+        "rev": 8,
+        "current": 4,
+        "versions": [
+          {
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ext": "png",
+            "bytes": 482113,
+            "class": "private",
+            "n": 1,
+            "at": "2026-01-05T09:01:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "ext": "png",
+            "bytes": 501220,
+            "class": "private",
+            "n": 2,
+            "at": "2026-01-05T10:00:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+            "ext": "png",
+            "bytes": 7,
+            "class": "private",
+            "n": 3,
+            "at": "2026-01-06T09:26:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "ext": "svg",
+            "bytes": 901,
+            "class": "private",
+            "n": 4,
+            "at": "2026-01-06T09:31:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-05T09:01:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_3q9v6c2x8m4k1b7n5d0h": {
+        "id": "as_3q9v6c2x8m4k1b7n5d0h",
+        "kind": "audio",
+        "path": "signals/arm-left-spoken",
+        "title": "Arm signal, spoken",
+        "aliases": [],
+        "tags": [],
+        "fields": {},
+        "origins": [],
+        "state": "trashed",
+        "rev": 2,
+        "current": 1,
+        "versions": [
+          {
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "ext": "mp3",
+            "bytes": 73211,
+            "class": "media",
+            "n": 1,
+            "at": "2026-01-06T08:10:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T08:10:00Z",
+          "by": "acct_0123456789abcdef"
+        },
+        "trashed": {
+          "at": "2026-01-06T09:14:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_1d5h9m3r7w0b4f8k2p6t": {
+        "id": "as_1d5h9m3r7w0b4f8k2p6t",
+        "kind": "file",
+        "path": "manuals/engine",
+        "title": "Engine manual",
+        "aliases": [],
+        "tags": [],
+        "fields": {},
+        "origins": [],
+        "state": "trashed",
+        "rev": 4,
+        "current": 3,
+        "versions": [
+          {
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "ext": "fwdl",
+            "bytes": 5000000000,
+            "class": "media",
+            "original": "pdf",
+            "n": 1,
+            "at": "2026-01-06T09:10:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "ext": "fwdl",
+            "bytes": 4096,
+            "class": "media",
+            "original": "bin",
+            "n": 2,
+            "at": "2026-01-06T09:11:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "ext": "fwdl",
+            "bytes": 9300,
+            "class": "media",
+            "original": "mp4",
+            "n": 3,
+            "at": "2026-01-06T09:23:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T09:10:00Z",
+          "by": "acct_0123456789abcdef"
+        },
+        "trashed": {
+          "at": "2026-01-06T09:26:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_4t8w2c6j0n5r9x3g7k1m": {
+        "id": "as_4t8w2c6j0n5r9x3g7k1m",
+        "kind": "video",
+        "path": "maneuvers/left-turn",
+        "title": "The turn",
+        "aliases": [
+          "maneuvers/turn"
+        ],
+        "tags": [
+          "maneuvers"
+        ],
+        "fields": {},
+        "origins": [],
+        "state": "active",
+        "rev": 7,
+        "current": 3,
+        "versions": [
+          {
+            "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "ext": "mp4",
+            "bytes": 104857600,
+            "class": "media",
+            "n": 1,
+            "at": "2026-01-06T09:16:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "ext": "mp4",
+            "bytes": 9300,
+            "class": "media",
+            "n": 2,
+            "at": "2026-01-06T09:19:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+            "ext": "mp4",
+            "bytes": 7,
+            "class": "media",
+            "n": 3,
+            "at": "2026-01-06T09:26:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T09:16:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_6b1f5k9p3s7v2y4z8c0d": {
+        "id": "as_6b1f5k9p3s7v2y4z8c0d",
+        "kind": "image",
+        "path": "signs/stop",
+        "title": "Stop",
+        "aliases": [],
+        "tags": [],
+        "fields": {
+          "alt": {
+            "en": "Stop"
+          }
+        },
+        "origins": [],
+        "state": "active",
+        "rev": 5,
+        "current": 2,
+        "versions": [
+          {
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ext": "svg",
+            "bytes": 2048,
+            "class": "private",
+            "n": 1,
+            "at": "2026-01-06T09:28:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "ext": "png",
+            "bytes": 900,
+            "class": "private",
+            "n": 2,
+            "at": "2026-01-06T09:30:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T09:28:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      }
+    }
+  },
+  "stops": [
+    {
+      "case": "an SVG in /1",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:c1c7a12ac98b69ee176e54d0c80886c81b8797f7506cf607ad4706dfbfa00a4d",
+      "bytes": 646,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:bf0deff00c872bcccd033cd971c53a20873e039259f0fb23ed9cb70b3ff52c73"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG in /2",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:ae548687ca14e85a22af2c32f4b313ff20788b6166a6d1509dcaf8afcf31e9d4",
+      "bytes": 646,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:bf0deff00c872bcccd033cd971c53a20873e039259f0fb23ed9cb70b3ff52c73"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG in /3",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:2a63285a40788028fd5b06e37dcb568c97d8dcd43a06f525f7ba98740b86a6f1",
+      "bytes": 646,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:bf0deff00c872bcccd033cd971c53a20873e039259f0fb23ed9cb70b3ff52c73"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG that origins could send",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:35016088ed5ce0e8a1bdf97631459f540bc4aee9e43ea6a7fed3248f26bcc37d",
+      "bytes": 641,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:a50bcf1b482c0076c3c2c6a4895e9ed02fadb7598062e2a6b84dfe8ebc61bc7a"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "image",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "ext": "svg",
+              "bytes": 1,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an SVG of the kind file",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000036.json",
+      "digest": "sha256:62dcccaafc1864853563d237e873e1b4447759fd0ccbd1c1f01ad5a7bad0400a",
+      "bytes": 645,
+      "record": {
+        "schema": "catalog-entry/4",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 36,
+        "prev": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:489e1eb03ff992e3ffeaab6854a84f83d72a812ac67d90eb8f1ddd6e1ef62162"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_6b1f5k9p3s7v2y4z8c0d",
+            "kind": "file",
+            "path": "signs/stop",
+            "title": "Stop",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "svg",
+              "bytes": 2048,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -21,14 +21,17 @@ declare module 'hast' {
 /**
  * Image properties in the fixed attribute order (decisions §2):
  * [data-field] src srcset sizes width height alt. `src` is the largest
- * variant; width/height are the oriented original dimensions.
+ * variant; width/height are the oriented original dimensions. A vector
+ * picture is one file for every size, without srcset and sizes.
  */
 function imageProperties(description: DescribedImage, alt: string, dataField?: string): Properties {
   const properties: Properties = {};
   if (dataField !== undefined) properties.dataField = dataField;
   properties.src = description.src;
-  properties.srcSet = srcsetText(description.srcset);
-  properties.sizes = IMAGE_SIZES;
+  if (!description.isVector) {
+    properties.srcSet = srcsetText(description.srcset);
+    properties.sizes = IMAGE_SIZES;
+  }
   properties.width = description.width;
   properties.height = description.height;
   properties.alt = alt;

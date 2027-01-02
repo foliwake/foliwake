@@ -19,6 +19,9 @@ storage](/guide/docker-installation), refuses them.
 one. **The first video in Media cannot be undone**: from then on an older Foliwake engine cannot read the catalog of
 the site, also when the video is in the trash or videos are no longer allowed.
 
+**The first SVG picture cannot be undone either.** Update every Foliwake engine of the site before you add one: an older
+engine cannot read the catalog from then on, also when the picture is in the trash.
+
 **Who can use it.** The dashboard shows Media to accounts with authority over the installation. Other members of the
 site use the [command line](#working-folder).
 
@@ -77,18 +80,55 @@ play it. For a new version of a file that is no picture, use the [command line](
 | Kind in the list | Files | Largest, unless the site says otherwise | What the server checks |
 | --- | --- | --- | --- |
 | Pictures | `.jpg`, `.png`, `.webp`, `.gif`, `.avif` | 20 MB, 40 megapixels | the whole picture; animated ones are refused |
+| [SVG pictures](#svg) | `.svg` | 5 MB on every site | the whole file; scripts, animations and addresses of other files are refused |
 | Recordings | `.mp3` | 20 MB | that it begins as an MP3 file |
 | Videos | `.mp4` | 100 MB | the structure of the file ([not whether it plays](#videos)) |
 | Texts | `.csv`, `.json`, `.txt` | 5 MB | that the whole file is UTF-8 text |
 | Map data | `.geojson` | 5 MB | that the whole file is valid GeoJSON |
 | Indexed data | `.fwix` | 100 MB | the whole file |
-| Other files | anything else: PDF, SVG, 3D models, ZIP | 5 GB | nothing |
+| Other files | anything else: PDF, 3D models, ZIP | 5 GB | nothing |
 
-An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused.
+A file that fails its check is refused.
 [This](#other-files) is how you keep it all the same.
 
 The operator can [change these limits](/guide/configuration-storage#data-files), except the 5 GB and the 40
 megapixels. A picture never has more than 64 MB.
+
+### SVG pictures {#svg}
+
+An SVG is a picture like any other: `![A stop sign](asset:signs/stop)`. Pages show the very file you uploaded, sharp at
+every size, so there are no smaller versions of it. An item can have a PNG as one version and an SVG as the next.
+
+An SVG can hold more than a drawing, so some files are refused, with the line that is in the way:
+
+| What is said | What to do |
+| --- | --- |
+| It has a script, an animation or a part that is no SVG | Export it as *plain* or *optimised* SVG. |
+| It names something outside the file | Embed the picture in the file. Turn lettering into paths. |
+| It defines entities of its own | Export it without the data of the drawing program. In Illustrator, turn off **Preserve Illustrator Editing Capabilities**. |
+| It gives no size | Give the `svg` element a `viewBox`, such as `viewBox="0 0 700 700"`. |
+| It is compressed, or not UTF-8 | Save it as a plain `.svg` file in UTF-8. |
+
+**Turn lettering into paths** when its look matters. A font that is not on the reader's device is replaced by another
+one, and browsers can refuse a font inside the file.
+
+A page keeps room for the picture from its `width` and `height`, or else from its `viewBox`. To show an icon with a
+small `viewBox` larger, set the size in the style sheet of the site.
+
+Social networks show no SVG. A page whose [`image`](/guide/head-and-social-previews) is one is shared with the picture
+of the site, and `pageImage: first` passes over SVG pictures.
+
+**An SVG that was added before as a download** stays one: pages link it. To show it, add the file again under another
+name.
+
+<a id="svg-command-line"></a>**Add SVG pictures in the dashboard**, up to 100 files at a time, or through the HTTP API.
+The command line from npm does not know them yet:
+
+- `foliwake asset add` keeps an `.svg` as a download, and the name stays taken.
+- `foliwake dev` shows an SVG draft, but `asset drafts`, `send` and `review` do not take it.
+- `foliwake dev --remote` shows no SVG picture of Media.
+- `foliwake asset export` and `import` stop with an error when the catalog has an SVG picture, so you cannot
+  [copy such a catalog](#copy) with them.
 
 ### Look at a file {#look}
 
@@ -100,8 +140,9 @@ Open a file in the list. You can look at its earlier versions too:
 - **Recordings and videos** have a player.
 - **3D models** (`.glb`): press **Look at the model**. Drag or use the arrow keys to turn it, and zoom with `+` and
   `-`; `0` shows all of it again.
-- **Drawings** (`.svg`) and **texts** are shown at once, a large drawing after a click. Of a text you see the first
-  64 KB, of a CSV file the first 50 rows as a table, and a JSON file that fits has a line for every value.
+- **Drawings** (`.svg` files that are only downloaded) and **texts** are shown at once, a large drawing after a click.
+  Of a text you see the first 64 KB, of a CSV file the first 50 rows as a table, and a JSON file that fits has a line
+  for every value.
 - **PDF** files open after a click, in the viewer of your browser.
 
 **Full window** gives a model, a drawing, a text or a PDF more room; **Back to the details** or Escape returns. The
@@ -336,6 +377,8 @@ The trash and earlier versions are left out. After a stop, the same command goes
 `import` shows a plan and asks before it adds the files under the same names. Scripts pass `--yes`. It only adds: a
 name that the site has already is left alone. It exits with 1 when a file of the list is not on the site under its
 name in the end.
+
+Neither command works yet for a catalog with [SVG pictures](#svg-command-line).
 
 **Read the notes of the plan, and preview all pages before you switch to the new site.** A page may use a name that
 did not come along:

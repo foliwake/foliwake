@@ -5,6 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { HTML_CONTRACT } from '../content/index.js';
+import { codeFileHeaders } from '@foliwake/release-formats/code-files';
 import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { escapeHtml, renderDiagnosticsPage } from './html.js';
 import { NotFound } from './local-code.js';
@@ -326,6 +327,7 @@ export function mediaAnswerStep(
       res,
       200,
       {
+        ...codeFileHeaders(`.${extension}`),
         'Content-Type': expected,
         'Content-Length': bytes.length,
         'Cache-Control': REMOTE_MEDIA_CACHE,
