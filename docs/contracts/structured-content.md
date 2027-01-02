@@ -818,6 +818,19 @@ collection has no place for a warning. The refusal names the record, the languag
 field. It comes wherever documents are read: in a sync (a warning for code that is not live), a preview, a publication,
 `collection check` and `foliwake dev`.
 
+**A heading that is not read as one** would put its section, perhaps a private one, into the field above it. So a line
+that says the title of a configured or an ignored heading of its language, and is not read as that heading, is refused
+with the record, the language, the line and how to write the heading.
+
+- A line is compared by its letters and digits: without case, accents, spaces, signs, HTML tags, anchors and the address
+  of a link, with look-alike letters and character references resolved (`source-fold.ts`), also behind the number of a
+  list item or one stray letter. Two lines that say a title together count too. It is so in lists, quotes, tables,
+  emphasis, code and comments, and for an underlined title with `headingStyle: "atx"`. A sentence that holds the word is
+  text. A value that is nothing but such a title cannot be written.
+- Refused as well: a line outside code that begins with `#` directly before a letter (`\#` shows the sign), a line that
+  begins with `#`, is no heading and is one typing mistake away from a title, and a code fence or an HTML comment that
+  is never closed. An unknown heading is refused anyway; its message names the title it seems to mean.
+
 **Lists and objects.** A front matter value of a `json` field may be a list or an object, nested to 16 levels. The order
 of a list is part of the value and of the version; the order of the names in an object is not.
 

@@ -318,6 +318,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   (`COLLECTION_DOCUMENTS_UNSUPPORTED`). Connect the repository instead.
 - A source has at most 20,000 such documents, apart from its pages. A sync of single pages of such a source looks
   through the whole source and reads every page.
+- A text in such a document cannot have a line that is nothing but the title of one of its sections, not in code either.
 - New code cannot read documents from a folder that holds live pages, their pictures or a table of live code: the sync
   keeps those and warns. Put the documents into a folder of their own.
 - **A collection cannot close a text for some readers**: a public field is public for everybody. On a site with
