@@ -9,7 +9,7 @@ import type { Site } from '../sites/config-types.js';
 import { exactFolder } from '../sources/local-markdown/entries.js';
 import { type EngineSourceCode, SourceError } from '../sources/source-error.js';
 import type { SnapshotManifest } from '../sources/snapshot-manifest.js';
-import { collectionSiteOf, workingTreeCollectionFiles } from './site-code.js';
+import { type CodeCollections, workingTreeCollectionFiles, workingTreeCollections } from './site-code.js';
 
 /** A refusal that names no folder of this computer, so that every answer may show it. */
 const refused = (code: EngineSourceCode, message: string) => new SourceError(code, message, message);
@@ -53,10 +53,10 @@ function mayDeclareDocuments(text: string): boolean {
  * The collections of a working tree whose code declares documents, else null: then the files are not even checked, so
  * a site without documents opens its content as before.
  */
-export async function workingDocumentSite(codeRoot: string): Promise<CollectionSite | null> {
+export async function workingDocumentSite(codeRoot: string): Promise<CodeCollections | null> {
   const files = await workingTreeCollectionFiles(codeRoot);
   const declared = [...files].some(([file, text]) => file.startsWith('collections/') && mayDeclareDocuments(text));
-  return declared ? collectionSiteOf(files) : null;
+  return declared ? workingTreeCollections(codeRoot, files) : null;
 }
 
 type DocumentSite = Pick<Site, 'codeRoot' | 'sources' | 'collections'>;

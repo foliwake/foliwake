@@ -3,7 +3,6 @@
 // index, and every blob must hash to the digest its record names. The pre-render check (review-check.ts) has
 // already proved that its rules and the reviewed mapping are those of the compiling code.
 import {
-  type CollectionSite,
   type CollectionVersion,
   type DiffSide,
   digestOf,
@@ -14,6 +13,9 @@ import {
 
 import type { Store } from '../store/types.js';
 import { type BoundCollection, entitiesOf, type PageCollection, type PageEntities } from './page-entities.js';
+import { refuseMarkedVersion } from './access-marks.js';
+import { CollectionProblem } from './collection-problem.js';
+import type { CodeCollections } from './site-code.js';
 import { blobKey, CollectionStoreIntegrity, readVersionRecord } from './version-store.js';
 
 /** Thrown when a bound version, or a blob it names, is not in the store. */
@@ -60,7 +62,7 @@ async function storedCollection(
 /** What a reviewed page is built from: per bound collection, its version and the mapping it was validated under. */
 export type PinnedVersions = Readonly<Record<string, { version: string; mapping: Digest }>>;
 
-function compilingOf(site: CollectionSite, name: string): Compiling {
+function compilingOf(site: CodeCollections, name: string): Compiling {
   const collection = site.collections.get(name);
   if (collection === undefined) throw new Error(`pinned entities: the compiling code has no collection ${name}`);
   return { name, model: site.models.get(collection.model)!, collection };
@@ -81,6 +83,19 @@ function secretFree(bound: BoundCollection, leaksSecret: LeaksSecret | null): Pa
   return { kind: 'unavailable', name: bound.name, code: 'COLLECTION_SECRET', message };
 }
 
+/** The same for marks of closed blocks: the version may be from before its code had `readers`. */
+function withoutMarks(item: PageCollection, { readers }: CodeCollections): PageCollection {
+  if (item.kind !== 'derived') return item;
+  const { version, model, name } = item;
+  try {
+    refuseMarkedVersion(version.id, version.blobs.rows as unknown as Array<Record<string, unknown>>, model, readers);
+    return item;
+  } catch (error) {
+    if (!(error instanceof CollectionProblem)) throw error;
+    return { kind: 'unavailable', name, code: error.code, message: error.message };
+  }
+}
+
 /**
  * The entities a reviewed page is built from: its bound collections at their stored versions, every other
  * collection of the compiling code as it is now (a reference the review did not bind is then a use the comparison
@@ -89,7 +104,7 @@ function secretFree(bound: BoundCollection, leaksSecret: LeaksSecret | null): Pa
  */
 export function pinnedEntities(
   store: Pick<Store, 'get'>,
-  site: CollectionSite,
+  site: CodeCollections,
   current: PageEntities,
   leaksSecret: LeaksSecret | null,
 ) {
@@ -99,7 +114,7 @@ export function pinnedEntities(
     if (!read.has(version))
       read.set(
         version,
-        stored().then((bound) => secretFree(bound, leaksSecret)),
+        stored().then((bound) => withoutMarks(secretFree(bound, leaksSecret), site)),
       );
     return read.get(version)!;
   };

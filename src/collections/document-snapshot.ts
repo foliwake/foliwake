@@ -1,11 +1,11 @@
 // The private document bytes of a selected source snapshot, kept apart from its page and media files.
 import { open } from 'node:fs/promises';
 import path from 'node:path';
-import { type Collection, type Model, readDocumentRows, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
+import { readDocumentRows, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
 
 import { mapBounded } from '../shared/bounded.js';
 import { type Digest, digestBytes, hexOf } from '../shared/canonical.js';
-import { collectDocumentRows, type CollectionDocument } from './document-records.js';
+import { collectDocumentRows, type CollectionDocument, type DocumentReading } from './document-records.js';
 
 export const DOCUMENTS_DIR = 'collection-documents';
 export type DocumentSnapshot = Record<string, Record<string, Digest>>;
@@ -22,8 +22,9 @@ export function decodeDocument(bytes: Uint8Array, relative: string): CollectionD
   }
 }
 
-export function documentTable(input: readonly CollectionDocument[], model: Model, collection: Collection) {
-  return readDocumentRows(collectDocumentRows(input, model, collection), model, collection);
+export function documentTable(input: readonly CollectionDocument[], reading: DocumentReading) {
+  const { collection, model, readers } = reading;
+  return readDocumentRows(collectDocumentRows(input, model, collection, readers), model, collection);
 }
 
 const READS_AT_ONCE = 8;
@@ -41,12 +42,7 @@ async function keptDocument(folder: string, digest: Digest, maxBytes: number): P
   }
 }
 
-export async function readSnapshotDocuments(
-  folder: string,
-  files: Record<string, Digest>,
-  collection: Collection,
-  model: Model,
-) {
+export async function readSnapshotDocuments(folder: string, files: Record<string, Digest>, reading: DocumentReading) {
   let remaining = TABLE_LIMITS.maxBytes;
   const input = await mapBounded(Object.entries(files), READS_AT_ONCE, async ([relative, digest]) => {
     const bytes = await keptDocument(folder, digest, remaining);
@@ -55,5 +51,5 @@ export async function readSnapshotDocuments(
     remaining -= bytes.length;
     return decodeDocument(bytes, relative);
   });
-  return documentTable(input, model, collection);
+  return documentTable(input, reading);
 }

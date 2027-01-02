@@ -10,6 +10,7 @@ import type { CheckedSession } from '../sources/checked-session.js';
 import { JobFailure } from '../sources/job-errors.js';
 import type { ScanHandle, SourceDiagnostic } from '../sources/plugin-api.js';
 import { diag, type JobContext } from '../sources/sync-job.js';
+import { CollectionProblem } from './collection-problem.js';
 import { listDocuments } from './document-listing.js';
 import type { DocumentDefinition, DocumentSyncPlan } from './document-plan.js';
 import { type AcquiredDocument, type DocumentReader, readDocuments } from './document-reading.js';
@@ -58,8 +59,7 @@ async function deriveVersion(job: JobContext, definition: DocumentDefinition, do
   const { collection, model } = definition;
   const table = documentTable(
     documents.map(({ input }) => input),
-    model,
-    collection,
+    definition,
   );
   const version = derive(table, model, collection, { signal: job.controller.signal });
   await job.options.collectionVersions?.(version);
@@ -80,7 +80,7 @@ async function isolated(job: JobContext, outcome: DocumentsOutcome, optional: bo
 
 /** A refusal of the documents by the rules of the collection, as a failure of the sync that names it. */
 function refusalOf(job: JobContext, name: string, error: unknown): unknown {
-  if (!(error instanceof TabularError)) return error;
+  if (!(error instanceof TabularError) && !(error instanceof CollectionProblem)) return error;
   return new JobFailure(error.code, job.redact(`collection "${name}": ${error.message}`), 'rejected');
 }
 

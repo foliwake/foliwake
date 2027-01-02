@@ -1,9 +1,7 @@
 // The collections a sync job captures at acceptance (docs/contracts/structured-content.md §5.5): those of the live
 // code release, of the code waiting in preview when the preview holds new code, and of the prepared code a migration
 // sync names (`sync --code`). Read from the site's store; a damaged release is reported, never replaced by a guess.
-import type { CollectionSite } from '@foliwake/tabular-core';
-
-import { readListedCodeFile } from '../publish/code-artifact.js';
+import { readCodeSiteConfig, readListedCodeFile } from '../publish/code-artifact.js';
 import { isPendingCode } from '../publish/pending-code.js';
 import {
   type CodeReleaseId,
@@ -18,7 +16,7 @@ import {
 } from '../publish/records.js';
 import type { Store } from '../store/types.js';
 import type { CollectionConfigs } from './requests.js';
-import { collectionSiteOf, releaseCollectionFiles } from './site-code.js';
+import { type CodeCollections, collectionSiteOf, releaseCollectionFiles } from './site-code.js';
 
 async function json(store: Pick<Store, 'get'>, key: string): Promise<unknown> {
   const object = await store.get(key);
@@ -67,7 +65,7 @@ export async function readCodeCollections(
   store: Pick<Store, 'get'>,
   id: CodeReleaseId,
   readRecord: (key: string) => Promise<unknown> = (key) => json(store, key),
-): Promise<CollectionSite | null> {
+): Promise<CodeCollections | null> {
   const record = await readRecord(codeReleaseKey(id));
   const listed = listedFilesOf(record, id);
   const read = async (file: string) => {
@@ -75,7 +73,10 @@ export async function readCodeCollections(
     if (bytes === null) throw new CollectionCodeUnreadable(`code release ${id}: ${file} cannot be read`);
     return bytes;
   };
-  return collectionSiteOf(await releaseCollectionFiles(listed, read));
+  const site = collectionSiteOf(await releaseCollectionFiles(listed, read));
+  if (site === null) return null;
+  const { readers = null } = await readCodeSiteConfig(store, id, record);
+  return { ...site, readers };
 }
 
 /** The code waiting in preview, or null when the preview holds no new code. */

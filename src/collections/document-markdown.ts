@@ -24,7 +24,10 @@ export interface DocumentSection {
 }
 
 export interface CollectionMarkdown {
+  tree: Root;
   frontMatter: Record<string, JsonValue>;
+  /** Name → the line it stands on, in the order of the front matter. */
+  frontMatterLines: ReadonlyMap<string, number>;
   sections: DocumentSection[];
   /** The text before the first heading. */
   preamble: string;
@@ -64,12 +67,17 @@ function yamlReader(file: string, yaml: Yaml) {
   return read;
 }
 
-function frontMatterOf(file: string, value: string, line: number): Record<string, JsonValue> {
+type FrontMatter = Pick<CollectionMarkdown, 'frontMatter' | 'frontMatterLines'>;
+
+function frontMatterOf(file: string, value: string, line: number): FrontMatter {
   const yaml = parseYaml(value, { line, column: 1 });
   const [issue] = yaml.issues;
   if (issue) documentError(file, issue.line, 'invalid or unsupported YAML front matter');
   if (!isMap(yaml.contents)) documentError(file, line, 'front matter must be a mapping');
-  return yamlReader(file, yaml)(yaml.contents) as Record<string, JsonValue>;
+  const frontMatter = yamlReader(file, yaml)(yaml.contents) as Record<string, JsonValue>;
+  const pairs = yaml.contents.items.filter(isPair);
+  const lineOf = ({ key }: (typeof pairs)[number]) => yaml.position(nodeOffset(key)).line;
+  return { frontMatter, frontMatterLines: new Map(pairs.map((pair) => [String(pair.key), lineOf(pair)])) };
 }
 
 /** A heading written with `#`, not one underlined with `=` or `-`. */
@@ -89,7 +97,8 @@ export function parseCollectionMarkdown(text: string, file: string, headingStyle
   const tree = parser.parse(text);
   const [head] = tree.children;
   const yaml = head?.type === 'yaml' ? head : null;
-  const frontMatter = yaml ? frontMatterOf(file, yaml.value, yaml.position!.start.line + 1) : {};
+  const none: FrontMatter = { frontMatter: {}, frontMatterLines: new Map() };
+  const metadata = yaml ? frontMatterOf(file, yaml.value, yaml.position!.start.line + 1) : none;
   const headings = headingsOf(tree, text, headingStyle);
   const startOf = (node: Heading | undefined) => node?.position?.start.offset;
   const sections = headings.map((node, index) => ({
@@ -98,7 +107,8 @@ export function parseCollectionMarkdown(text: string, file: string, headingStyle
     line: node.position!.start.line,
     body: text.slice(node.position!.end.offset, startOf(headings[index + 1])).trim(),
   }));
-  return { frontMatter, sections, preamble: text.slice(yaml?.position?.end.offset ?? 0, startOf(headings[0])).trim() };
+  const preamble = text.slice(yaml?.position?.end.offset ?? 0, startOf(headings[0])).trim();
+  return { tree, ...metadata, sections, preamble };
 }
 
 /** Whether a heading of the mapping is this one. */

@@ -3,13 +3,14 @@
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
 import { reservedRedirects } from '../redirects/requests.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
+import type { LeaksSecret } from '@foliwake/tabular-core';
 
 import type { AssetReading } from '../catalog/index.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { releasePictures } from '../collections/code-pictures.js';
 import { entityBinder } from '../collections/entity-binder.js';
 import { loadPageEntities, type PageEntities, withRemoved } from '../collections/page-entities.js';
+import type { CodeCollections } from '../collections/site-code.js';
 import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
 import { reservedInputs, withReserved } from '../collections/reserved.js';
 import {
@@ -151,7 +152,7 @@ function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepare
  */
 async function reservedData(
   pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
-  site: CollectionSite | null,
+  site: CodeCollections | null,
   documentRoots: readonly string[],
   compilation: CodeReleaseId,
   steps: PinPrepareSteps,
@@ -190,7 +191,7 @@ const none = async () => new Map();
 /** The entities each pinned page is built from: its stored versions. A version that cannot be read refuses. */
 async function pinnedPages(
   store: PublisherCore['store'],
-  site: CollectionSite,
+  site: CodeCollections,
   current: PageEntities,
   pins: ReadonlyMap<string, PinnedVersions>,
   leaksSecret: LeaksSecret,
@@ -223,7 +224,7 @@ async function compilationPictures(readStoredRecord: PublisherCore['readStoredRe
  */
 async function compiledEntities(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
-  site: CollectionSite | null,
+  site: CodeCollections | null,
   reading: CollectionReading | null | undefined,
   intent: PublishIntent,
   { compilation, keyPrefix, pinned: pins }: EntityMode,
@@ -240,7 +241,7 @@ async function compiledEntities(
   const loaded = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret, pictures);
   const pageEntities = withRemoved(loaded, removed, SHELL_LANG);
   if (pageEntities === null) return {};
-  const pin = (map: ReadonlyMap<string, PinnedVersions>, at: CollectionSite) =>
+  const pin = (map: ReadonlyMap<string, PinnedVersions>, at: CodeCollections) =>
     pinnedPages(core.store, at, pageEntities, map, leaksSecret);
   const pinned = pins === undefined || site === null ? undefined : await pin(pins, site);
   const binder = entityBinder({ store: core.store, entities: pageEntities, pinned, previous });
@@ -248,7 +249,7 @@ async function compiledEntities(
 }
 
 /** The bound collections `names` that the code `site` no longer has, sorted. */
-function removedCollections(site: CollectionSite | null, names: Iterable<string>): string[] {
+function removedCollections(site: CodeCollections | null, names: Iterable<string>): string[] {
   return [...names].filter((name) => site?.collections.has(name) !== true).sort();
 }
 

@@ -14,6 +14,8 @@ import {
   parseModel,
   TabularError,
 } from '@foliwake/tabular-core';
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
+import { parseSiteConfig, SITE_FILE } from '@foliwake/release-formats/site-config';
 
 /** The two folders of site code that hold models and collections. */
 export const COLLECTION_ROOTS = ['models', 'collections'] as const;
@@ -49,6 +51,11 @@ export function codePicturePath(collection: string, value: string): string {
   return `collections/${collection}/${value}`;
 }
 
+/** The collections of a code with the `readers` of its site.yaml: their texts can have no mark of a closed block. */
+export interface CodeCollections extends CollectionSite {
+  readers: ReadersSetting | null;
+}
+
 /** The models and collections, parsed and checked as one site; null when the code has none. */
 export function collectionSiteOf(files: CollectionFiles): CollectionSite | null {
   if (files.size === 0) return null;
@@ -81,6 +88,24 @@ export async function workingTreeCollectionFiles(codeRoot: string): Promise<Map<
     }
   }
   return files;
+}
+
+/** The `readers` of a working tree's site.yaml; null without one, and with a file that cannot be read as settings. */
+async function workingTreeReaders(codeRoot: string): Promise<ReadersSetting | null> {
+  const bytes = await readFile(path.join(codeRoot, SITE_FILE)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return bytes === null ? null : (parseSiteConfig(bytes).config?.readers ?? null);
+}
+
+/** The collections of a working tree, from its `files`; null when it has none. */
+export async function workingTreeCollections(
+  codeRoot: string,
+  files: CollectionFiles,
+): Promise<CodeCollections | null> {
+  const site = collectionSiteOf(files);
+  return site === null ? null : { ...site, readers: await workingTreeReaders(codeRoot) };
 }
 
 /** The model and collection files of a code release, from its listed files (`read` checks each digest). */

@@ -140,6 +140,10 @@ Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
 - Front matter can hold lists and nested objects for a `json` field. Lists keep their order.
 - Entities are in the order of their folders' names.
 
+**No closed texts.** A collection has no text for members only. On a site with [closed blocks](/guide/closed-blocks), a
+document with a mark such as `{access=club.read}` stops the sync, and the message names the file, the line and the field.
+In a table a mark in a public field is an error on each page that shows the collection.
+
 **The folder is private.** No document in it becomes a page, also one with the front matter of a page. So that this can
 never fail silently, Foliwake refuses previews, publications and code releases when the site does not have the setting
 [`collections`](#turn-it-on) (`COLLECTION_DOCUMENTS_OFF`), or when the folder is not there, spelled exactly as in `path`

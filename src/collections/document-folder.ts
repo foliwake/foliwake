@@ -2,13 +2,13 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Collection, type Model, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
+import { type Collection, TabularError, TABLE_LIMITS } from '@foliwake/tabular-core';
 
 import { mapBounded } from '../shared/bounded.js';
 import { FolderNames } from '../shared/folder-names.js';
 import { exactFolder } from '../sources/local-markdown/entries.js';
 import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
-import type { CollectionDocument } from './document-records.js';
+import type { CollectionDocument, DocumentReading } from './document-records.js';
 import { decodeDocument, documentTable } from './document-snapshot.js';
 
 const READS_AT_ONCE = 8;
@@ -47,7 +47,8 @@ async function listFolder(root: string, collection: Collection): Promise<string[
 }
 
 /** Working folders use the same exact-name, no-link and bounded reads as private table files. */
-export async function readFolderDocuments(root: string, collection: Collection, model: Model) {
+export async function readFolderDocuments(root: string, reading: DocumentReading) {
+  const { collection } = reading;
   const { from } = collection;
   const names = new FolderNames();
   if (!(await exactFolder({ root, names }, from.path)))
@@ -62,5 +63,5 @@ export async function readFolderDocuments(root: string, collection: Collection, 
     return decodeDocument(result.bytes, relative);
   };
   const documents = await mapBounded(await listFolder(root, collection), READS_AT_ONCE, read);
-  return documentTable(documents, model, collection);
+  return documentTable(documents, reading);
 }

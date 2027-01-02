@@ -62,7 +62,7 @@ const documents = (en, fr = FRENCH) => [
   { path: 'leek-soup/fr.md', markdown: fr },
 ];
 const versionOf = (...texts) =>
-  derive(documentTable(documents(...texts), model, collection), model, collection).version;
+  derive(documentTable(documents(...texts), { collection, model, readers: null }), model, collection).version;
 
 test('a list of texts and a list of nested objects are values with their order', () => {
   const version = versionOf(english(MATTER));

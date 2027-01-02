@@ -197,3 +197,30 @@ test('changed, new and removed documents wait as edits, without a read', T, asyn
   state.documents = {};
   assert.deepEqual(await waiting(), { [ROOT]: 'unknown true' });
 });
+
+test(
+  'a document with the mark of a closed block stops the sync of a site with `readers`, and of no other',
+  T,
+  async (t) => {
+    const readers = { right: 'club.read' };
+    const documents = { ...placeFiles(2), [`${ROOT}/place-1/en.md`]: english('Bridge {access=club.read}') };
+    const live = placesCode({ source: 'places' });
+    const { state, sync } = await sourceOf(t, documents, { live, waiting: null });
+    selected(await sync());
+    state.configs = { live: { ...live, readers }, waiting: null };
+    const refused = await sync();
+    assert.notEqual(refused.status, 'selected');
+    const told = JSON.stringify(refused);
+    assert.match(told, /ACCESS_UNSUPPORTED/);
+    assert.match(told, /collection \\?"events\\?": place-1\/en\.md:7: field name has the mark of a closed block/);
+    // Code that only waits is a warning, and its `readers` count though the collection is the one of live code.
+    state.configs = { live, waiting: { ...live, readers } };
+    const waiting = await sync();
+    selected(waiting);
+    const warned = waiting.diagnostics.filter(({ code }) => code === 'ACCESS_UNSUPPORTED');
+    assert.deepEqual(
+      warned.map(({ severity }) => severity),
+      ['warning'],
+    );
+  },
+);

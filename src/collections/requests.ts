@@ -4,28 +4,29 @@
 // kept apart, so a failure that only other code causes can be read again with the live columns.
 import {
   type Collection,
-  type CollectionSite,
   type ColumnRequest,
   columnRequests,
   type TableFormat,
   tableFormatOf,
 } from '@foliwake/tabular-core';
 
+import type { CodeCollections } from './site-code.js';
+
 /** The collections of the live code and of the code waiting in preview, captured when a sync job is accepted. */
 export interface CollectionConfigs {
-  live: CollectionSite | null;
-  waiting: CollectionSite | null;
+  live: CodeCollections | null;
+  waiting: CodeCollections | null;
   /**
    * The collections of the prepared code a migration sync names (`sync --code`), when it is neither the live nor
    * the waiting code. It is read as the waiting code is: it never blocks live.
    */
-  prepared?: CollectionSite | null;
+  prepared?: CodeCollections | null;
   /** Why a code's collections could not be read (a damaged release); reported, never guessed. */
   problems?: string[];
   /** Why the prepared code's collections could not be read; reported, never guessed. */
   preparedProblems?: string[];
   /** Working document definitions are accepted for the first sync, before the code is prepared. */
-  workingDocuments?: CollectionSite | null;
+  workingDocuments?: CodeCollections | null;
 }
 
 /** Whose collection a request serves: the live code's decides; the others' never block it. */
@@ -96,7 +97,7 @@ export function tableLabel(request: Pick<TableRequest, 'path' | 'tab' | 'format'
   return request.tab === null ? `${request.path} (first tab)` : `${request.path}, tab "${request.tab}"`;
 }
 
-function collectionsOf(site: CollectionSite | null, sourceId: string): Collection[] {
+function collectionsOf(site: CodeCollections | null, sourceId: string): Collection[] {
   return [...(site?.collections.values() ?? [])].filter((c) => c.from.source === sourceId);
 }
 

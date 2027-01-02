@@ -11,7 +11,21 @@ import {
 } from '@foliwake/tabular-core';
 import type { JsonValue } from '@foliwake/indexed-file';
 
-import { documentError, type DocumentSection, isHeadingOf, parseCollectionMarkdown } from './document-markdown.js';
+import { type CodeReaders, markedDocumentLine, refuseMarkedDocument } from './access-marks.js';
+import {
+  type CollectionMarkdown,
+  documentError,
+  type DocumentSection,
+  isHeadingOf,
+  parseCollectionMarkdown,
+} from './document-markdown.js';
+
+/** What documents are read by: a collection, its model and the `readers` of their code. */
+export interface DocumentReading {
+  collection: Collection;
+  model: Model;
+  readers: CodeReaders;
+}
 
 export interface CollectionDocument {
   /** `<record key>/<language>.md`, relative to the collection root. */
@@ -62,6 +76,7 @@ export function collectDocumentRows(
   input: readonly CollectionDocument[],
   model: Model,
   collection: Collection,
+  readers: CodeReaders,
 ): DocumentRow[] {
   const docs = collection.from.documents;
   if (!docs || model.key === null)
@@ -77,7 +92,7 @@ export function collectDocumentRows(
     for (const language of languages) {
       const document = groups.get(key)!.get(language);
       if (!document) documentError(`${key}/${language}.md`, 1, 'a configured language document is missing');
-      addLanguage(fields, document, { language, docs, model });
+      addLanguage(fields, document, { language, docs, model, readers });
     }
     return { path: key, fields };
   });
@@ -87,34 +102,61 @@ interface LanguageMapping {
   language: string;
   docs: DocumentMapping;
   model: Model;
+  readers: CodeReaders;
 }
 
 /** Adds what one language's document says to its record. */
 function addLanguage(fields: Fields, document: CollectionDocument, mapping: LanguageMapping): void {
   const parsed = parseCollectionMarkdown(document.markdown, document.path, mapping.docs.headingStyle);
+  refuseMarks(parsed, document.path, mapping);
   if (parsed.preamble) documentError(document.path, 1, 'text appears before a mapped heading');
   addMetadata(fields, parsed.frontMatter, document.path, mapping);
   addSections(fields, parsed.sections, document.path, mapping);
   requireTexts(fields, document.path, mapping);
 }
 
+/** Refuses a document with the mark of a closed block: before its other mistakes, since a mark may be their cause. */
+function refuseMarks(parsed: CollectionMarkdown, path: string, mapping: LanguageMapping): void {
+  if (!mapping.readers) return;
+  const line = markedDocumentLine(parsed.tree, mapping.readers);
+  if (line !== null) refuseMarkedDocument(path, line, fieldAt(line, parsed, mapping));
+}
+
+/** The field that the text on a line is for; null: none. */
+function fieldAt(line: number, { frontMatterLines, sections }: CollectionMarkdown, mapping: LanguageMapping) {
+  const section = sections.findLast((each) => each.line <= line);
+  if (section) return mappedField(section, mapping) ?? null;
+  const name = [...frontMatterLines].findLast(([, start]) => start <= line)?.[0];
+  return name === undefined ? null : (metadataField(name, mapping) ?? null);
+}
+
+const metadataField = (name: string, { docs }: LanguageMapping): string | undefined =>
+  Object.keys(docs.metadata).find((field) => docs.metadata[field] === name);
+
+function mappedField(section: DocumentSection, { language, docs }: LanguageMapping): string | undefined {
+  const target = Object.entries(docs.sections).find(([, byLanguage]) => {
+    const selector = byLanguage[language];
+    return selector !== undefined && isHeadingOf(selector, section);
+  });
+  return target?.[0];
+}
+
 /** The shared fields, which only the primary language's document has. */
-function addMetadata(fields: Fields, frontMatter: Fields, path: string, { language, docs }: LanguageMapping): void {
+function addMetadata(fields: Fields, frontMatter: Fields, path: string, mapping: LanguageMapping): void {
+  const { language, docs } = mapping;
   for (const [name, value] of Object.entries(frontMatter)) {
     if (language !== docs.primaryLanguage) documentError(path, 1, 'translations cannot set shared front matter fields');
-    const target = Object.keys(docs.metadata).find((field) => docs.metadata[field] === name);
+    const target = metadataField(name, mapping);
     if (!target) documentError(path, 1, 'front matter contains an unmapped field');
     fields[target] = value;
   }
 }
 
 /** The field a heading names; null for an ignored heading. */
-function fieldOf(section: DocumentSection, path: string, { language, docs }: LanguageMapping): string | null {
-  const target = Object.entries(docs.sections).find(([, byLanguage]) => {
-    const selector = byLanguage[language];
-    return selector !== undefined && isHeadingOf(selector, section);
-  });
-  if (target) return target[0];
+function fieldOf(section: DocumentSection, path: string, mapping: LanguageMapping): string | null {
+  const target = mappedField(section, mapping);
+  if (target !== undefined) return target;
+  const { language, docs } = mapping;
   const ignored = docs.ignoreHeadings[language]?.find((selector) => isHeadingOf(selector, section));
   if (!ignored) return documentError(path, section.line, 'heading does not match a configured field');
   if (section.body && !ignored.allowContent)

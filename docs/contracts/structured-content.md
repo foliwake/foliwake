@@ -455,6 +455,13 @@ outputs, indexed-file payloads and keys, row pages. The entity is the row found 
   sources' credentials. A hit makes the collection unavailable (`COLLECTION_SECRET`, an error on each page that
   references it), naming the source, path, row number (the table's) and field; that diagnostic does not repeat the
   reference as written, whose key may be the very value.
+- **Marks of closed blocks**: on a site whose code has `readers`, a public text with the mark `{access=…}`, or with what
+  looks like one ([reader-access.md](reader-access.md) §2), makes the collection unavailable (`ACCESS_UNSUPPORTED`, an
+  error on each page that references it). A collection closes no text for some readers, so the text would be public. The
+  check runs beside P6, on the same texts in the same rows, also for a stored version that a reviewed publication shows,
+  and names the source, path, row and field, never the text. `collection check` tells it too. A backslash before the
+  brace, `\{access=…}`, makes it text, and the backslash is shown. Documents have a stricter check of their own (§5.7).
+  Without `readers` nothing is looked for.
 - **Pictures**: **SVG from a content source is refused**: a `file` value ending in `.svg` without `"from": "code"` is a
   row error (`ROW_INVALID`) when the table is read, so such a table is never derived. A picture with `"from": "code"`
   is a file under `collections/<collection>/` of the site's code (one of `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`,
@@ -802,6 +809,14 @@ case, and a file that is no Markdown document. A `file` value is treated as one 
 each language, also in a record that `rows` leaves out; the refusal names the record, the field and the language. So no
 page in one of these languages can show the text of another for it. In a table one language is enough (§5.1, step 4),
 and `project` falls back to the default language (§5.2).
+
+**No mark of a closed block.** On a site whose code has `readers`, a document with the mark `{access=…}`, or with what looks
+like one, is refused (`ACCESS_UNSUPPORTED`) by the rule for a page that a source made of a document
+([reader-access.md](reader-access.md) §2): its whole text is searched, in private fields, headings and front matter too,
+and neither emphasis nor a backslash hides a mark. Unlike on a page, a mistaken mark in code is refused as well, since a
+collection has no place for a warning. The refusal names the record, the language, the line where that text begins and the
+field. It comes wherever documents are read: in a sync (a warning for code that is not live), a preview, a publication,
+`collection check` and `foliwake dev`.
 
 **Lists and objects.** A front matter value of a `json` field may be a list or an object, nested to 16 levels. The order
 of a list is part of the value and of the version; the order of the names in an object is not.
@@ -1211,6 +1226,7 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so (§5.7) |
 | `COLLECTION_DOCUMENTS_UNSUPPORTED` | the source's plugin reads no documents of collections (§5.7) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
+| `ACCESS_UNSUPPORTED` | on a site with `readers`, a document (§5.7) or a public text of a table (§5.3) has the mark of a closed block |
 | `COLLECTION_TABLE_UNREADABLE` | a table cannot be read when needed; named by source and path, never a local path |
 | `COLLECTION_TABLE_UNSUPPORTED` | the source's plugin reads no table files (`google-docs`), or no Sheets (§5.4, §5.5, §5.6) |
 | `COLLECTION_SOURCE_UNKNOWN` | `from.source` is no source of the site (`collection check`) |

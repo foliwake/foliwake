@@ -26,28 +26,24 @@ import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
 import { snapshotReadError } from '../sources/snapshot-records.js';
 import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
+import type { CodeReaders } from './access-marks.js';
+import { CollectionProblem } from './collection-problem.js';
 import { tableKey } from './requests.js';
 import { tableFile } from './table-read.js';
 import { readFolderDocuments } from './document-folder.js';
 import { checkFolderDocumentRoots, checkSnapshotDocumentRoots } from './document-roots.js';
+import type { DocumentReading } from './document-records.js';
 import { readSnapshotDocuments } from './document-snapshot.js';
 
-/** A refusal with its code; the message names files, rows and columns, never a value. */
-export class CollectionProblem extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { CollectionProblem };
 
 /** A table can be read directly or through a collection model. */
 type TableSource = Pick<Collection, 'from'>;
 
 export interface CollectionTables {
   raw(from: Collection['from'], columns: ColumnRequest[]): Promise<RawTable>;
-  read(collection: Collection, model: Model): Promise<RawTable>;
+  /** `readers`: of the code that reads it; its documents are searched for marks of closed blocks. */
+  read(collection: Collection, model: Model, readers: CodeReaders): Promise<RawTable>;
   /** Refuses when the documents of a collection are not where it declares them, so nothing keeps them private. */
   requireDocuments(collection: Collection): Promise<void>;
   /** Where a collection's table is read: a folder, or a source's selected snapshot. */
@@ -179,11 +175,12 @@ export function siteTables(
     checkSnapshotTable(collection);
     return snapshotTable(site, source, await snapshotOf(source), collection);
   };
-  const readDocuments = async (collection: Collection, model: Model) => {
+  const readDocuments = async (reading: DocumentReading) => {
+    const { collection } = reading;
     const source = sourceOf(site, collection);
-    if (isWorkingFolder(source)) return readFolderDocuments(await openWorkingFolder(source), collection, model);
+    if (isWorkingFolder(source)) return readFolderDocuments(await openWorkingFolder(source), reading);
     const { folder, files } = await snapshotDocuments(site, source, await snapshotOf(source), collection);
-    return readSnapshotDocuments(folder, files, collection, model);
+    return readSnapshotDocuments(folder, files, reading);
   };
   const requireDocuments = async (collection: Collection) => {
     const source = sourceOf(site, collection);
@@ -195,10 +192,10 @@ export function siteTables(
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
     raw: (from, columns) => safely({ from }, () => read({ from }, () => columns, true)),
-    read: (collection, model) =>
+    read: (collection, model, readers) =>
       safely(collection, async () => {
         if (!collection.from.documents) return read(collection, () => columnRequests(model, collection));
-        const table = await readDocuments(collection, model);
+        const table = await readDocuments({ collection, model, readers });
         observe?.(tableDigest(table));
         return table;
       }),
@@ -224,9 +221,11 @@ export function folderTables(root: string, sourceRoots: readonly string[] | null
   return {
     from: () => 'folder',
     raw,
-    read: (collection, model) =>
+    read: (collection, model, readers) =>
       collection.from.documents
-        ? safely(collection, () => readFolderDocuments(folderOf(collection.from.source), collection, model))
+        ? safely(collection, () =>
+            readFolderDocuments(folderOf(collection.from.source), { collection, model, readers }),
+          )
         : raw(collection.from, columnRequests(model, collection), false),
     requireDocuments: (collection) =>
       safely(collection, async () =>
