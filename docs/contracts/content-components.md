@@ -272,7 +272,7 @@ Limits (checked by `page check` and when a code release is prepared; a violation
 
 ### 4.1 Common HTML rules
 
-- Component root: `<div data-component="<name>" class="<name>">` (HTML contract 2; contract 1 releases have `<section data-component="<name>" class="<name>">` and are served as recorded). Select by attribute, never by tag. `data-component` is the identity used by the loader and scripts. `class` is a styling convenience with the same value. Names match `^[a-z][a-z0-9-]*$`.
+- Component root: `<div data-component="<name>" class="<name>">` (HTML contract 2; contract 1 releases have `<section data-component="<name>" class="<name>">` and are served as recorded). A site block with `details` has `<details data-component="<name>" class="<name>">` (§4.7). Select by attribute, never by tag. `data-component` is the identity used by the loader and scripts. `class` is a styling convenience with the same value. Names match `^[a-z][a-z0-9-]*$`.
 - Every named field is an element with `data-field="<field>"`. It is a **direct child of its owner**: the component root, or the repeated item.
 - A list field renders as `<div data-field="<list>">`. Its direct children are the repeated items, each marked with the boolean attribute `data-item`. Item fields are direct children of their item.
 - Scripts therefore select a field with `owner.querySelector(':scope > [data-field="x"]')`. That selector cannot match a same-named field in a nested item.
@@ -651,6 +651,24 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
   and a build gate that refuses it for a kit without that kind (and for scripts that import the frozen
   `block-kit-1.js`). No page renders these kinds today, so no page, signature or code release changes.
 - Inline content of fields: text, bold, italic, inline code; links are not supported yet.
+- **`details`, a block that the reader opens (2027-01-01).** An optional key of a definition: `"details": "title"`.
+  It names the first field of the block, a `heading` that occurs exactly once (no `min`, no `max`); anything else is
+  `BLOCKS_PACK_INVALID`. The root element of the block is then a native `<details>`, closed, and that field is its
+  `<summary>`. It opens without JavaScript and without a request.
+
+  ```html
+  <details data-component="answer" class="answer">
+  <summary data-field="title"><h3 [id]>Show the answer</h3></summary>
+  <div data-field="text">
+  <p>More light.</p>
+  </div>
+  </details>
+  ```
+
+  The fields stay direct children of the root, so the block kit reads them as in any block, with the same values.
+  `data-field` of the first one is on the `<summary>`, and the heading inside has the anchor: `ctx.field('title')`
+  gives the `<summary>`. What a script adds to the root is inside the disclosure and hidden while it is closed. The key
+  is in the signature only when set. Deploy order as for `label`: an older engine refuses the key.
 - **Images inside text (2026-11-23).** A `text` paragraph, a `list` item, a `choices` answer, an answer's quote (`itemQuote`) and a `quote` paragraph may hold images among their text: `Лейка ![sign:2.1](images/2.1.png) — главная в саду.` Each goes through the same checks and variants as a body image (§5; missing alt is `CONTENT_IMAGE_ALT_MISSING`), is part of the page's media, and renders as the body's `<img src srcset sizes width height alt>` in place, inside the field's element (`<p data-field="caption">Лейка <img …> — главная в саду.</p>`); diagnostics name the field (`caption`, `options[0].why`). Still refused: an image in a `heading` field (`BLOCKS_INLINE_UNSUPPORTED`: a heading is the block's title and outline entry) and a reference-style image (`![a][ref]`). A paragraph that is exactly one image stays the `image` token, so it binds to an `image` field, never to a `text` field (the binding stays unambiguous). Pages that compiled before are unchanged: such paragraphs were errors. For block code: `fields` reads text (`textContent`), so an image inside text is not in `fields.caption`; read the element (`ctx.field('caption')`) to use it.
 - `image` fields go through the same checks and variants as body images (§5: path, type, size, decoding; missing alt is the warning `CONTENT_IMAGE_ALT_MISSING`, rendered `alt=""`); their variants are part of the page's media and are published with it. The caption is the Markdown image title, rendered as plain text (no Markdown, no HTML); without a title there is no `<figcaption>`.
 - **Heading anchors (blocks-v2 pages only).** A heading whose content ends, in the source, with a space or tab and `{#id}` gets `id="id"` and loses the suffix; this applies to every heading of the page (ATX, also with closing `#`s, and Setext), including heading fields inside blocks. A suffix glued to emphasis or code (`**Title**{#id}`), inside emphasis or inline code, or written with character references or escapes (`&#123;#id}`, `{\\#id}`) stays text. The ID grammar is the answer-ID grammar (a letter, then up to 63 letters, digits, `_`, `-`). `\{#id}` (escaped) and a suffix inside inline code stay text. Errors: `CONTENT_HEADING_ID_INVALID`, `CONTENT_HEADING_ID_DUPLICATE` (one namespace per page; answer IDs are separate, per question), `CONTENT_HEADING_EMPTY` (only an ID). Pages without `authoring: blocks-v2` keep `{#…}` as text.
@@ -675,6 +693,7 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 
   **For consumers (the site's block code, the Next reader).** The quote is a child of the `<li>`, placed right after the answer's text with no space between. So the answer's text is the `<li>`'s content without the quote; `li.textContent` includes the quote, so it is no longer the answer's text. A consumer that knows nothing of the key shows the quote inside the answer before it is answered, so consumers update before content uses it. No other field of the block can have the quote's name, so `[data-field="why"]` finds only quotes under answers.
 
+- **Closed blocks (2027-01-01).** A last word that begins with `{access` is not the word of the block but its mark ([reader-access.md](reader-access.md) §2), on every site. Before, it could be the argument of a block that takes one.
 - **`$schema` (2026-11-10).** A definition file `components/<name>/<name>.json` may have a top-level `"$schema"` string naming the JSON Schema for editors (`site-kit/block-1.schema.json`, generated from the validator's tables in `src/content/pack.ts` by `src/blocks/schema.ts`; a test keeps them equal). The engine removes it when it reads the folder, before the pack is assembled, so it is in no signature, no `blocks.json` and no code release ID beyond the file's own bytes. A non-string value stays `Unknown key`. Deploy order as for `label`: an older engine refuses the key.
 - **block-kit (2026-11-10; replaced 2026-11-12).** The engine ships `site-kit/block-kit.js`, the module `foliwake` of block JavaScript (`defineBlock(name, (fields, ctx) => …)`, `html` of the vendored lit-html; website/guide/write-a-block.md). A block imports it by the bare specifier `foliwake`, which every composed page maps to `<codeBase>_foliwake/block-kit.js` with an import map (releases-delivery.md §3.2); `fields` reads exactly the HTML of this section. `site-kit/block-kit-1.js` (relative import `../../_foliwake/block-kit-1.js`) stays, unchanged, for sites that still import it until they migrate (served by `foliwake dev`, added to a release whose scripts name it); the new kit is not offered under the old name.
 - **`ui`, `events`, `index` (2026-11-12).** A definition may have `ui` (UI language → key → non-empty text: the block's labels for its JavaScript), `events` (event type → `{"detail": {property: type}}`, types `string`, `number`, `boolean`, `string[]`, `number[]`, `boolean[]`, `object`, `unknown`; not `ready` or `error`, nor the properties `key` and `block`) and `index` (field names a build extension may index). None of them enters the signature, so equal signatures still render equal HTML. The generated descriptor carries `ui` per block (§8.1), the loader passes it as `meta.ui`; the engine writes `.foliwake/types/blocks/<name>.d.ts` from them for editors. Deploy order as for `label`: an older engine refuses the keys.
@@ -1056,6 +1075,9 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `SECTION_ID_DUPLICATE` | error | 4.8: a section `id` repeats, or collides with a heading anchor |
 | `SECTION_EMPTY` | warning | 4.8: an empty section (a leading or trailing separator, two in a row); it is not rendered (2026-11-16, was an error) |
 | `SECTION_METADATA_ONLY` | error | 4.8: a section with metadata and no content (was `SECTION_EMPTY` until 2026-11-16) |
+| `ACCESS_MARK_INVALID` / `_UNREAD` / `ACCESS_RIGHT_UNKNOWN` / `ACCESS_NOT_CONFIGURED` / `ACCESS_ONLY_INVERSE` / `ACCESS_UNSUPPORTED` | error | [reader-access.md](reader-access.md) §2: the mark `{access=…}` of a closed block |
+| `ACCESS_MARK_AS_TEXT` | warning | [reader-access.md](reader-access.md) §2: what looks like a mark stands in code, so the page shows it |
+| `ACCESS_LINK_LOST` | warning | [reader-access.md](reader-access.md) §2: a link to a place that one version of the page does not have |
 | `SECTION_CONTRACT` | error | 4.8: a `blocks-v3` page compiled for contract 1 |
 | `SITE_CONFIG_INVALID` | error | 4.8: `site.yaml` is invalid (`page check`; refuses a code release) |
 | `TEMPLATE_UNKNOWN` / `TEMPLATE_PATH` / `TEMPLATE_BLOCK` | error | §13 page rules (`TEMPLATE_MISSING` was removed 2026-11-15) |

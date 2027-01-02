@@ -22,6 +22,7 @@ import type { BlockPack } from '../content/pack.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { isInside } from '../content/local-path.js';
 import { LOCAL_REFERENCE_ASSETS } from '../content/reference-resolve.js';
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import { bindingsCacheContext } from '../bindings/records.js';
@@ -139,6 +140,8 @@ export interface PinSnapshotOptions {
     templates: TemplateRegistry | null;
     authoring?: string | null;
     pageImage?: PageImageSetting | null;
+    /** The right of closed blocks (absent: pages with marks are errors). */
+    readers?: ReadersSetting | undefined;
     /** The `links.external` globs of its site.yaml (buildSite `externalLinks`). */
     externalLinks?: readonly string[];
     references?: CompiledReferences;
@@ -211,6 +214,7 @@ function compiledWith(options: PinSnapshotOptions) {
     references: referencesWith(compilation),
     authoringDefault: compilation.authoring ?? null,
     pageImage: compilation.pageImage ?? null,
+    readers: compilation.readers,
     externalLinks: compilation.externalLinks,
   };
 }

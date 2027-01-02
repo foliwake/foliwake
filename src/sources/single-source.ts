@@ -20,7 +20,7 @@ import {
 import { type IdentityState, verifyIdentity } from './identity.js';
 import { pageMapperOf } from './mappings.js';
 import { notRereadItems } from './scoped.js';
-import { type SnapshotManifest, documentPageIds, manifestPages } from './snapshot-manifest.js';
+import { type SnapshotManifest, documentsOf, manifestPages } from './snapshot-manifest.js';
 import {
   type Selection,
   type SourceSite,
@@ -95,7 +95,7 @@ async function snapshotRoot(
   checkSnapshotDocumentRoots(source.id, manifest, opened.documentRoots?.get(source.id) ?? []);
   const folder = snapshotDir(site, source.id, selection.snapshot);
   const notReread = await notRereadItems(source.id, folder, manifest, selection);
-  const mapped = { prefix: '', source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) };
+  const mapped = { prefix: '', source: source.id, rules: manifest.mappings ?? [], ...documentsOf(manifest) };
   const pages = new Map(manifest.items.map((item) => [item.page_id, item.path]));
   const known = opened.readInPlace ? knownPages(manifest) : null;
   const root = snapshotFilesDir(site, source.id, selection.snapshot);

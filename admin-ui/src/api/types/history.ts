@@ -89,12 +89,8 @@ export interface NameResult {
 // ---- Worker C: compare, source links, history pages
 // Additive read-only contracts (admin redesign gap map C1–C3).
 
-/** One stored version of a page (C1): plain text only, never HTML. */
-export interface CompareSide {
-  release: string;
-  path: string;
-  title: string | null;
-  description: string | null;
+/** What the comparison shows of one stored body: plain text only, never HTML. */
+export interface CompareBody {
   /** Text of the stored body; paragraphs separated by a blank line. */
   text: string;
   /** The text was cut at 256 KiB. */
@@ -103,6 +99,16 @@ export interface CompareSide {
   bytes: number;
   /** One line per section of the page; absent with no sections. */
   sections?: string[];
+}
+
+/** One stored version of a page (C1). */
+export interface CompareSide extends CompareBody {
+  release: string;
+  path: string;
+  title: string | null;
+  description: string | null;
+  /** Only on a page with closed blocks: its version for the readers who hold `right`; `text` is the public one. */
+  full?: CompareBody & { right: string };
 }
 
 /** `GET /api/sites/:id/pages/:pageId/compare?preview=<sr>`; 409 PREVIEW_CHANGED carries `currentRelease`. */

@@ -9,7 +9,6 @@ import { changedPictures, refreshedData } from './migration-data.js';
 import type { PublishResult } from './publisher-types.js';
 import { CONTENT_ONLY, isPendingCode, liveChangesNotInPreview, problemsOf } from './pending-code.js';
 import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, PREVIEW_PREFIX, type SiteReleaseId, type SiteReleaseRecord, type TrustedRecords, contentReleaseKey, findEntry, siteReleaseKey } from './records.js';
-import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
 
 /** What an automatic release checks (core code.deploy): the preview against current live, read now. */
@@ -61,7 +60,7 @@ export interface PendingSteps<L extends Live> {
   save(intent: PublishIntent): void;
   /** The code release, verified, refused when this engine or the site's sources cannot use it. */
   checkedArtifact(code: CodeReleaseId): Promise<CodeArtifact>;
-  /** As checkedArtifact, plus the reviewed pair against each other; throws PublishError. */
+  /** As checkedArtifact, plus every entry of the pair against the code; throws PublishError. */
   checkPair(entries: Readonly<Record<string, ContentEntry>>, artifact: CodeArtifact, reviewed?: { sr: SiteReleaseRecord; cr: ContentReleaseRecord }): void;
   prepare(intent: PublishIntent, pageIds: string[], code: CodeReleaseId): Promise<PreparedEntry[]>;
   pageSet(live: L, added: readonly string[], removed: readonly string[]): string[];
@@ -97,7 +96,7 @@ function builtOnPendingCode(
 /** Why the reviewed pages and their code do not fit (`CODE: message`); null when they do. */
 async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'checkedArtifact'>, sr: SiteReleaseRecord, cr: ContentReleaseRecord): Promise<string | null> {
   try {
-    steps.checkPair(withoutProblems(cr.entries), await steps.checkedArtifact(sr.code_release), { sr, cr });
+    steps.checkPair(cr.entries, await steps.checkedArtifact(sr.code_release), { sr, cr });
     return null;
   } catch (error) {
     if (!(error instanceof PublishError)) throw error;
@@ -192,7 +191,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
         if (owner) throw new PublishError('PUBLISH_PATH_TAKEN', `Path ${p.path} is owned by page "${owner.page_id}" in the preview of the new code; page "${p.entry.page_id}" cannot take it. Move one of them first.`);
         entries[p.path] = p.entry;
       }
-      steps.checkPair(withoutProblems(entries), artifact);
+      steps.checkPair(entries, artifact);
       const out = await steps.commitPreview(intent, prepared, entries, artifact, kept);
       if (succeeded(out)) out.message = builtOnPendingCode(code, prepared, live, out.message);
       return out;

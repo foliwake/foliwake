@@ -136,6 +136,14 @@ sub vcl_backend_response {
   if (beresp.http.Cache-Control !~ "(^|[,[:space:]])immutable([,[:space:]]|$)") {
     set beresp.http.X-Cache-Mutable = "1";
   }
+  # A page that depends on its reader (reader-access.md §5) is never stored either. Varnish remembers that for two
+  # minutes, and asks for every reader at once: without it, readers of one address wait for each other. An answer that
+  # may be stored again takes the place of this mark.
+  if (beresp.status == 200 && beresp.http.Cache-Control == "private, no-store") {
+    set beresp.uncacheable = true;
+    set beresp.ttl = 120s;
+    return (deliver);
+  }
   if (beresp.http.Cache-Control ~ "(no-store|private)" || beresp.status >= 500) {
     set beresp.uncacheable = true;
     set beresp.ttl = 0s;

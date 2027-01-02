@@ -15,6 +15,9 @@ import remarkFrontmatter from 'remark-frontmatter';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { linesWithMarks } from '../../content/access-marks.js';
+import type { BlockOpener } from '../../content/block-opener.js';
+import { blockMarkerOf } from '../../content/site-blocks.js';
 import type { BlockPack } from '../../content/pack.js';
 import { remarkTables } from '../../content/tables.js';
 import { BULLETS, NUMBERS, type DocsDocument, type DocsElement, type DocsParagraph, documentOf, onNewPage, paragraph, styled, textRun } from './docs-json.js';
@@ -35,8 +38,6 @@ export interface LessonDocument {
   ids: WantedId[];
 }
 
-const OPENER = /^:::([a-z][a-z0-9-]*)(?:[ \t]+(\S+))?[ \t]*$/;
-const CLOSER = /^:::[ \t]*$/;
 const SECTION_METADATA = 'section-metadata';
 const parser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']).use(remarkTables).freeze();
 
@@ -47,6 +48,9 @@ const parser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']).use(r
 export function lessonDocument(text: string, pack: BlockPack, lang: string, siteUrl: string | null = null): LessonDocument {
   const tree = parser.parse(text) as Root;
   const ctx: BlockContext = { text, lang, pack, problems: [], images: [], inlineObjects: {}, siteUrl, ids: [] };
+  for (const line of linesWithMarks(tree, text)) {
+    ctx.problems.push(`line ${line}: a closed block (\`{access=…}\`) cannot be written in Google Docs`);
+  }
   const yaml = tree.children[0]?.type === 'yaml' ? tree.children[0].value : '';
   const front = frontMatterOf(yaml, ctx.problems);
   const content = bodyOf(ctx, tree.children, pack, front.description);
@@ -65,16 +69,16 @@ function bodyOf(ctx: BlockContext, nodes: RootContent[], pack: BlockPack, descri
   let slides = 0;
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i] as RootContent;
-    const opener = markerOf(ctx, node, OPENER);
-    if (opener?.[1] === SECTION_METADATA) {
-      const end = nodes.findIndex((n, j) => j > i && markerOf(ctx, n, CLOSER) !== null);
+    const opener = openerOf(ctx, node);
+    if (opener?.name === SECTION_METADATA) {
+      const end = nodes.findIndex((n, j) => j > i && isCloser(ctx, n));
       out.push(...sectionOf(ctx, nodes.slice(i + 1, end < 0 ? nodes.length : end), node, nodes[end + 1]));
       i = end < 0 ? nodes.length : end;
       continue;
     }
     if (opener) {
-      const end = nodes.findIndex((n, j) => j > i && markerOf(ctx, n, CLOSER) !== null);
-      if (end < 0) ctx.problems.push(`${lineOf(node)}: block ":::${opener[1]}" is not closed`);
+      const end = nodes.findIndex((n, j) => j > i && isCloser(ctx, n));
+      if (end < 0) ctx.problems.push(`${lineOf(node)}: block ":::${opener.name}" is not closed`);
       out.push(...blockOf(ctx, pack, opener, nodes.slice(i + 1, end < 0 ? nodes.length : end), node));
       i = end < 0 ? nodes.length : end;
       continue;
@@ -82,7 +86,7 @@ function bodyOf(ctx: BlockContext, nodes: RootContent[], pack: BlockPack, descri
     const slide = node.type === 'heading' && node.depth === 2;
     if (slide) slides += 1;
     const elements = topLevel(ctx, node, nodes[i + 1], description);
-    const afterSection = markerOf(ctx, nodes[i - 1], CLOSER) !== null;
+    const afterSection = isCloser(ctx, nodes[i - 1]);
     out.push(...(slide && slides > 1 && !afterSection ? elements.map(newPageOf) : elements));
   }
   return out;
@@ -104,19 +108,22 @@ function sectionOf(ctx: BlockContext, owned: RootContent[], at: RootContent, nex
 /** A slide after the first starts on a new page (layout only). */
 const newPageOf = (element: DocsElement): DocsElement => ('paragraph' in element ? onNewPage(element) : element);
 
-function markerOf(ctx: BlockContext, node: RootContent | undefined, pattern: RegExp): RegExpExecArray | null {
-  if (node?.type !== 'paragraph' || node.position?.start.column !== 1) return null;
-  const { start, end } = node.position;
-  return pattern.exec(ctx.text.slice(start.offset, end.offset));
+function openerOf(ctx: BlockContext, node: RootContent | undefined): BlockOpener | null {
+  const marker = node === undefined ? null : blockMarkerOf(node, ctx.text);
+  return marker?.kind === 'open' ? marker : null;
 }
 
-function blockOf(ctx: BlockContext, pack: BlockPack, opener: RegExpExecArray, owned: RootContent[], at: RootContent): DocsElement[] {
-  const block = pack.blocks.get(opener[1] ?? '');
+function isCloser(ctx: BlockContext, node: RootContent | undefined): boolean {
+  return node !== undefined && blockMarkerOf(node, ctx.text)?.kind === 'close';
+}
+
+function blockOf(ctx: BlockContext, pack: BlockPack, opener: BlockOpener, owned: RootContent[], at: RootContent): DocsElement[] {
+  const block = pack.blocks.get(opener.name);
   if (!block) {
-    ctx.problems.push(`${lineOf(at)}: the site has no block "${opener[1]}"`);
+    ctx.problems.push(`${lineOf(at)}: the site has no block "${opener.name}"`);
     return [];
   }
-  const tableOf = blockTable(ctx, block, opener[2] ?? '', owned, at);
+  const tableOf = blockTable(ctx, block, opener.word, owned, at);
   return tableOf ? [tableOf, styled(paragraph([]), { spaceBelow: AFTER_BLOCK_SPACE })] : [];
 }
 
@@ -146,7 +153,7 @@ function topLevel(ctx: BlockContext, node: RootContent, next: RootContent | unde
 
 /** Whether a node starts a slide: a Heading 2, or the `:::section-metadata` before one. */
 function startsSlide(ctx: BlockContext, node: RootContent | undefined): boolean {
-  return (node?.type === 'heading' && node.depth === 2) || markerOf(ctx, node, OPENER)?.[1] === SECTION_METADATA;
+  return (node?.type === 'heading' && node.depth === 2) || openerOf(ctx, node)?.name === SECTION_METADATA;
 }
 
 function headingOf(ctx: BlockContext, node: Heading, description: string | null): DocsElement[] {

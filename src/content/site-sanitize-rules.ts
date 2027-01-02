@@ -6,6 +6,29 @@ import { OPTION_ID_PATTERN } from './schemas.js';
 /** The sanitizer's attribute rules, by tag. */
 export type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
+const BLOCK_WORD = /^[^\s<>"'`]{1,128}$/;
+const NAMED_ROOT = new Set<unknown>(['className', 'dataComponent']);
+
+/**
+ * The root elements of blocks (`tags`): the names of the page's blocks and the word after a name. Whatever else `rules`
+ * allow on such a tag stays.
+ */
+export function blockRootAllowances(
+  rules: AttributeRules,
+  tags: readonly string[],
+  names: readonly string[],
+): AttributeRules {
+  const root: AttributeRules[string] = [
+    ['className', ...names],
+    ['dataComponent', ...names],
+    ['dataVariant', BLOCK_WORD],
+    ['dataArgument', BLOCK_WORD],
+  ];
+  const isNamed = (entry: string | unknown[]) => Array.isArray(entry) && NAMED_ROOT.has(entry[0]);
+  const others = (tag: string) => (rules[tag] ?? []).filter((entry) => !isNamed(entry));
+  return Object.fromEntries(tags.map((tag) => [tag, [...root, ...others(tag)]]));
+}
+
 /**
  * Validated section properties, on the wrapper only. Values are literal text, escaped when serialized, so the
  * attribute names are the allow-list.

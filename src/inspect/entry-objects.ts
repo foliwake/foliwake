@@ -9,6 +9,7 @@
 // Roles come from the records only. A listed key that `metadata.files` describes is a data file or a companion; an
 // SVG is a reference image (image copies are never SVG); any other listed image is an image copy. The records do not
 // say which copies were made from one source image, nor tell a raster reference image from a copy.
+import { rightProblem } from '@foliwake/release-formats/readers-setting';
 import { bindingsOf } from '../bindings/records.js';
 import { isValidId } from '../content/paths.js';
 import { type Channel, type ContentEntry, channelPrefix } from '../publish/records.js';
@@ -52,10 +53,15 @@ export type EntryRead = { status: 'known'; entry: ContentEntry } | { status: 'un
 
 const isTitle = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
 
+/** The other version of a page with closed blocks; absent on every other page. */
+const isFullVersion = (value: unknown): boolean =>
+  value === undefined || (isObject(value) && rightProblem(value.right) === null && isDigest(value.body));
+
 /** Whether the fields an inspection reads have their types; what they name is checked where it is walked. */
 function isShaped(entry: Record<string, unknown>): boolean {
   return (
     typeof entry.body === 'string' &&
+    isFullVersion(entry.full) &&
     Array.isArray(entry.media) &&
     isDigest(entry.source_digest) &&
     isObject(entry.metadata) &&
@@ -176,9 +182,13 @@ function digestObject(role: 'body' | 'markdown', space: string, digest: unknown,
   return target === null ? UNREADABLE : plain(role, target);
 }
 
-/** Every public object an entry names, one unit at a time. */
-export function* publicObjects(entry: ContentEntry, channel: Channel): Iterable<EntryPart> {
+/**
+ * Every object an entry names in the storage of its channel, one unit at a time. That an object is named says nothing
+ * of who may read it: the full body of a page with closed blocks is one of them, and has no address of its own.
+ */
+export function* storedObjects(entry: ContentEntry, channel: Channel): Iterable<EntryPart> {
   yield digestObject('body', 'blobs', entry.body, channel);
+  if (entry.full !== undefined) yield digestObject('body', 'blobs', entry.full.body, channel);
   if (entry.markdown !== undefined) yield digestObject('markdown', 'markdown', entry.markdown, channel);
   yield* mediaObjects(entry, channel);
 }

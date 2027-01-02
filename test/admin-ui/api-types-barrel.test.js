@@ -14,7 +14,7 @@ import { ROOT } from '../core/code-shape.js';
 const NAMES = [
   'AddressDefaults', 'AddressPreviewRequest', 'AddressPreviewResponse', 'ApiErrorBody', 'BlockedReason',
   'BranchPreview', 'CdnProvider', 'CdnProviderId', 'CdnProvidersView', 'CheckResult', 'CloudflareSiteInspection',
-  'CodeRolloutBranches', 'CodeRolloutReady', 'CodeRolloutResult', 'CodeRolloutView', 'CompareSide',
+  'CodeRolloutBranches', 'CodeRolloutReady', 'CodeRolloutResult', 'CodeRolloutView', 'CompareBody', 'CompareSide',
   'CredentialFieldSpec', 'CredentialRef', 'DisabledPlugin', 'DraftCheck', 'DraftCheckResponse', 'DraftFinalizeResponse', 'DraftLastOperation',
   'DraftOperation', 'DraftStage', 'DraftSummary', 'DraftView', 'EngineAdvice', 'EngineNotice',
   'EngineRelease', 'EngineStatus', 'EngineUpdatesView', 'ExpectedVersion', 'HistoryAt', 'HistoryAvailability',

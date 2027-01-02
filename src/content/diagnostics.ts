@@ -35,10 +35,14 @@ const WARNING_CODES = new Set([
   'CONTENT_TABLE_MALFORMED',
   'CONTENT_LINK_UNKNOWN_PATH',
   'CONTENT_LINK_UNNAMED',
+  // A link to a place of its own page that one version of the page does not have (version-links.ts).
+  'ACCESS_LINK_LOST',
   'CONTENT_IMAGE_ALT_MISSING',
   'COMPONENT_FENCE_CASE',
   // A block marker that the page shows as text (unread-blocks.ts).
   'MARKDOWN_BLOCK_AS_TEXT',
+  // What looks like the mark of a closed block, in code (access-signs.ts).
+  'ACCESS_MARK_AS_TEXT',
   'CODE_ASSET_UNDECLARED',
   'SECTION_SETEXT_HEADING',
   'SECTION_RULE_NOT_SEPARATOR',

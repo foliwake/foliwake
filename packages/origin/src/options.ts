@@ -7,6 +7,7 @@ import type { HeadResult, Store, StreamResult } from '@foliwake/versioned-reposi
 import type { CompiledGlob } from '@foliwake/release-formats/query';
 import type { DiscoverySite } from '@foliwake/release-formats/discovery';
 import type { ReadLimits } from './read-limits.js';
+import type { ReaderProvider } from './reader-provider.js';
 import type { ResponseCache } from './response-cache.js';
 import type { SliceSize } from './slices.js';
 
@@ -68,6 +69,11 @@ export interface OriginOptions {
   access?: AccessControl | null;
   /** Live only. */
   responseCache?: ResponseCache | null;
+  /**
+   * Live only: says which readers get the full version of a page with closed blocks (reader-access.ts). Null or absent:
+   * nobody does. Not with a responseCache, whose answers every reader gets.
+   */
+  readers?: ReaderProvider | null;
   /** Both channels. */
   assetStreams?: AssetStreams | null;
   /** A runtime that drops Content-Length from a streamed body (the Worker) gets it in X-Stream-Length. */
@@ -124,6 +130,8 @@ export interface OriginSite {
   access?: AccessControl | null;
   /** Live listener only. */
   responseCache?: ResponseCache | null;
+  /** Live listener only: who gets the full version of the site's pages with closed blocks (OriginOptions). */
+  readers?: ReaderProvider | null;
   /** Both listeners: code and media streamed, one byte range honoured (AssetStreams). */
   assetStreams?: AssetStreams | null;
   /** Live listener only: large indexed files are also offered in slices of this size (OriginOptions). */

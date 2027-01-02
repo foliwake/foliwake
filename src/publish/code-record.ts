@@ -1,7 +1,7 @@
 // The record of a code release (releases-delivery.md §3.2): the digest of each file, and what readers must know before
 // they read any of them.
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
-import { SETTINGS_MIN_READER } from '@foliwake/release-formats/site-settings';
+import { minReaderOf } from '@foliwake/release-formats/site-settings';
 
 import { documentCollections } from '../collections/document-roots.js';
 import { collectionSiteOf } from '../collections/site-code.js';
@@ -27,7 +27,7 @@ export function codeReleaseRecord(
     shell: 'shell.json',
     component_assets: 'components/components.json',
     files: digestsOf(files),
-    site_settings: { version: 1, min_reader: SETTINGS_MIN_READER, config },
+    site_settings: { version: 1, min_reader: minReaderOf(config), config },
     ...(readsDocuments ? { collection_documents: true } : {}),
   };
 }

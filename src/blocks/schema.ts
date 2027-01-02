@@ -57,6 +57,13 @@ const VARIANT_IDS: Schema = {
 
 const nameOf = (what: string): Schema => ({ type: 'string', pattern: NAME.source, description: `${what}: lowercase letters, digits and "-", starting with a letter (at most 32).` });
 
+const DETAILS: Schema = {
+  ...nameOf('The first field, a heading that occurs once'),
+  description:
+    'The block is a native <details> that the reader opens, without JavaScript: this first field, a heading that ' +
+    'occurs exactly once, is its <summary>.',
+};
+
 const TYPES: Readonly<Record<FieldType, string>> = {
   heading: 'A `##`/`###`/`####` heading (its level is `level`). HTML: `<h3 data-field="name">`; `{#id}` at its end gives it an `id`.',
   text: 'A paragraph. HTML: `<p data-field="name">`.',
@@ -192,6 +199,7 @@ export function blockDefinitionSchema(): Schema {
       minItems: 1,
       items: { oneOf: (Object.keys(FIELD_KEYS) as FieldType[]).map(fieldSchema) },
     },
+    details: DETAILS,
     ui: {
       type: 'object',
       description: 'The block\'s own labels for its JavaScript (block-kit `ctx.t(key)`): UI language → key → text. The app\'s `host.labels` win; then the UI language, its base language, English, the key. Not part of the HTML or of the signature.',

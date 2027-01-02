@@ -1,0 +1,4 @@
+{
+  "label": { "en": "Invitation" },
+  "fields": [{ "name": "text", "type": "text" }]
+}

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { ARGUMENT_AUTHORING_KEYS, BLOCK_AUTHORING_KEYS, type BlockAuthoring, CHOICES_AUTHORING_KEYS, FIELD_AUTHORING_KEYS, type FieldAuthoring, parseArgumentAuthoring, parseBlockAuthoring, parseFieldAuthoring } from './authoring-keys.js';
 import { parseArgumentPattern } from './argument-pattern.js';
+import { detailsOf } from './block-details.js';
 import { type BlockExtras, parseBlockExtras } from './block-extras.js';
 
 export const PACK_SCHEMA = 'foliwake-blocks/1';
@@ -54,6 +55,8 @@ export interface PackBlock {
   /** allowed words after the name; null when the block has no variants */
   variants: ReadonlyMap<string, Readonly<Record<string, string>>> | null;
   fields: readonly PackField[];
+  /** the heading field that opens the block, a native <details>; absent: the block is always open */
+  details?: string;
   /** `ui`, `events` and `index`: for the block's JavaScript and build extensions, not its HTML (block-extras.ts) */
   extras: BlockExtras;
   /** keys for authoring tools (authoring-keys.ts); like labels, not in the signature */
@@ -117,7 +120,7 @@ export const FIELD_KEYS: Readonly<Record<FieldType, readonly string[]>> = {
   quote: ['name', 'type', 'label', 'min', 'max', ...FIELD_AUTHORING_KEYS],
   image: ['name', 'type', 'label', 'min', 'max', ...FIELD_AUTHORING_KEYS],
 };
-export const BLOCK_KEYS: readonly string[] = ['label', 'argument', 'variants', 'fields', 'ui', 'events', 'index', ...BLOCK_AUTHORING_KEYS];
+export const BLOCK_KEYS: readonly string[] = ['label', 'argument', 'variants', 'fields', 'details', 'ui', 'events', 'index', ...BLOCK_AUTHORING_KEYS];
 export const ARGUMENT_KEYS: readonly string[] = ['name', 'label', 'pattern', ...ARGUMENT_AUTHORING_KEYS];
 export const CORRECT_RULES: readonly string[] = ['exactly-one', 'at-least-one', 'any'];
 export const ANSWER_ID_RULES: readonly string[] = ['required', 'optional', 'forbidden'];
@@ -186,7 +189,7 @@ function parseBlock(name: string, raw: unknown, at: string, invalid: (pointer: s
     ok = false;
     invalid(pointer, message, fix);
   };
-  const blockKeysHelp = 'A block has "label", "fields", optionally "argument" or "variants", "ui", "events" and "index", and the authoring keys (description, keywords, group, icon, view, presets, editors).';
+  const blockKeysHelp = 'A block has "label", "fields", optionally "argument" or "variants", "details", "ui", "events" and "index", and the authoring keys (description, keywords, group, icon, view, presets, editors).';
   for (const key of Object.keys(raw)) {
     if (!BLOCK_KEYS.includes(key)) fail(`${at}/${key}`, `Unknown key "${key}".`, blockKeysHelp);
   }
@@ -232,6 +235,7 @@ function parseBlock(name: string, raw: unknown, at: string, invalid: (pointer: s
       fieldAuthoring[field.name] = parseFieldAuthoring(entry as Record<string, unknown>, `${at}/fields/${index}`, choices, fail);
     });
   }
+  const details = detailsOf(raw.details, fields, `${at}/details`, fail);
   const extras = parseBlockExtras(raw, at, new Set(fields.map((field) => field.name)), fail);
   const authoring: BlockAuthoring = { ...parseBlockAuthoring(raw, at, fail), fields: fieldAuthoring, argument: argumentAuthoring };
   if (!ok) return null;
@@ -239,8 +243,9 @@ function parseBlock(name: string, raw: unknown, at: string, invalid: (pointer: s
     argument: raw.argument === undefined ? null : { name: argument!.name, pattern: argument!.pattern.source },
     variants: variants ? [...variants.keys()].sort() : null,
     fields: fields.map((f) => ({ ...f })),
+    ...details,
   };
-  return { name, labels, argument, variants, fields, extras, authoring, signature: sha256(canonicalJson({ name, ...definition })) };
+  return { name, labels, argument, variants, fields, ...details, extras, authoring, signature: sha256(canonicalJson({ name, ...definition })) };
 }
 
 function declaredName(entry: unknown): unknown {

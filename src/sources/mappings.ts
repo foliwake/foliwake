@@ -9,6 +9,7 @@ import { isLanguageTag } from '../content/frontmatter.js';
 import { type PageFields, PAGE_FIELD_LIMITS, isPageFieldName, pageFieldTextIssue } from '../content/page-fields.js';
 import type { MappedValues, PageMapper, PageMapping } from '../content/page-mapping.js';
 import { PATH_SEGMENT_RULE, isNormalizedPath, isReservedPath } from '../content/paths.js';
+import type { LocationMap } from './plugin-api.js';
 import { MAPPING_LIMITS, type MatchSegment, NAME_RULE, type Token, choicesByName, compileMatch, matchSegments, tokenize } from './mapping-match.js';
 
 export { MAPPING_LIMITS } from './mapping-match.js';
@@ -293,13 +294,26 @@ export interface MappedRoot {
    * or the snapshot manifest): such a file may leave `id` out (PageMapping `assigned`). Absent: none.
    */
   pageIds?: ReadonlyMap<string, string>;
+  /** Those of them that are no author's own file: the source made their Markdown of a document. Absent: none. */
+  converted?: ReadonlySet<string>;
+}
+
+/** What the engine knows of synced documents, for their mapper. Only an author's own file maps to itself. */
+export function syncedDocuments(
+  documents: ReadonlyArray<{ document: string; pageId: string; locations: LocationMap }>,
+): Required<Pick<MappedRoot, 'pageIds' | 'converted'>> {
+  const converted = documents.filter(({ locations }) => locations.kind !== 'identity');
+  return {
+    pageIds: new Map(documents.map(({ document, pageId }) => [document, pageId])),
+    converted: new Set(converted.map(({ document }) => document)),
+  };
 }
 
 /** The mapper of a content root (buildSite `mapper`), or null when none of its sources has rules or assigned page IDs. */
 export function pageMapperOf(roots: readonly MappedRoot[]): PageMapper | null {
   const mapped = roots.filter((root) => root.rules.length > 0 || (root.pageIds?.size ?? 0) > 0).map((root) => {
     const rules = compileRules(root.rules);
-    return { prefix: root.prefix, source: root.source, rules, fields: ruleFieldNames(rules), pageIds: root.pageIds };
+    return { ...root, rules, fields: ruleFieldNames(rules) };
   });
   if (mapped.length === 0) return null;
   return (file) => {
@@ -309,7 +323,8 @@ export function pageMapperOf(roots: readonly MappedRoot[]): PageMapper | null {
     const pageId = root.pageIds?.get(document);
     const mapping = root.rules.length > 0 ? mapDocument(root.rules, document, root.source, root.fields) : null;
     if (pageId === undefined) return mapping;
-    if (mapping === null) return { kind: 'assigned', pageId };
-    return mapping.kind === 'page' ? { ...mapping, pageId } : mapping;
+    const synced = { pageId, ...(root.converted?.has(document) ? { isConverted: true } : {}) };
+    if (mapping === null) return { kind: 'assigned', ...synced };
+    return mapping.kind === 'page' ? { ...mapping, ...synced } : mapping;
   };
 }

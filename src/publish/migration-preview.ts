@@ -41,7 +41,6 @@ import {
   contentReleaseRecord,
   siteReleaseKey,
 } from './records.js';
-import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
 import { unpreviewOp } from './unpreview.js';
@@ -183,7 +182,7 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
     timings.count('pages.built', prepared.length);
     const entries: Record<string, ContentEntry> = {};
     for (const p of prepared) entries[p.path] = p.entry;
-    assertMigrationPair(withoutProblems(entries), artifact); // pages with problems are shown, and refused by the commit
+    assertMigrationPair(entries, artifact);
     const out = await commitMigrationPreview(intent, prepared, entries, artifact, []);
     if (!succeeded(out)) return out; // a conflict or an unknown outcome says itself what to do
     const built = new Set(intent.pages);

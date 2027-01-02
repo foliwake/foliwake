@@ -66,6 +66,9 @@
 //                                 differs from live code's on a site with live pages, which needs a
 //                                 whole-site rebuild; live is unchanged
 //   PAGE_IMAGE_SETTING_CHANGED    the same for `pageImage` in site.yaml
+//   ACCESS_NOT_CONFIGURED         pages with closed blocks, and code without `readers` in its site.yaml
+//   ACCESS_RIGHT_UNKNOWN          pages whose closed blocks name another right than the code
+//   ACCESS_UNSUPPORTED            a page with closed blocks is the header or footer of other pages
 //   RELEASE_RECORD_TOO_LARGE      the size gate (size-gate.ts): a record of the target is over the budget that a
 //                                 Worker reads whole; refused before commit_pending, no reference moves
 //   PUBLISH_BINDING_UNAVAILABLE   a page to go live shows entities whose bound version or uses record the store no
@@ -84,6 +87,9 @@ import type { Diagnostic } from '../content/diagnostics.js';
 export type PublishErrorCode =
   | 'AUTHORING_DEFAULT_CHANGED'
   | 'PAGE_IMAGE_SETTING_CHANGED'
+  | 'ACCESS_NOT_CONFIGURED'
+  | 'ACCESS_RIGHT_UNKNOWN'
+  | 'ACCESS_UNSUPPORTED'
   | 'PUBLISH_NOT_INITIALIZED'
   | 'PUBLISH_ALREADY_INITIALIZED'
   | 'PUBLISH_BAD_REQUEST'

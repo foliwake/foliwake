@@ -57,10 +57,11 @@ function* canonicalPieces(value: unknown): Generator<string, void> {
 
 /** entryDigest(entry, htmlContract), yielding after each value. Null: a value no record may hold (a fraction). */
 export function* renderingOf(entry: ContentEntry, htmlContract: number): Generator<void, string | null> {
-  const { page_id, body, metadata, media } = entry;
+  const { page_id, body, full, metadata, media } = entry;
+  const version = full === undefined ? {} : { full };
   const hash = createHash('sha256');
   try {
-    for (const piece of canonicalPieces({ page_id, body, metadata, media, html_contract: htmlContract })) {
+    for (const piece of canonicalPieces({ page_id, body, ...version, metadata, media, html_contract: htmlContract })) {
       hash.update(piece);
       yield;
     }

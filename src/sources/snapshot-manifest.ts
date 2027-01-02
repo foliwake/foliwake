@@ -3,7 +3,7 @@
 import { isRelativeFilePath } from '@foliwake/tabular-core';
 import type { DocumentSnapshot } from '../collections/document-snapshot.js';
 import { type Digest } from '../shared/canonical.js';
-import { type MappingRule, parseMappings } from './mappings.js';
+import { type MappingRule, parseMappings, syncedDocuments } from './mappings.js';
 import type { LocationMap, ObservedValues } from './plugin-api.js';
 import { validateLocationMap, validateObserved } from './validate.js';
 
@@ -185,10 +185,9 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
   };
 }
 
-/** The engine-assigned page ID of each document of a snapshot (pageMapperOf `pageIds`: a document may leave `id` out). */
-export function documentPageIds(manifest: Pick<SnapshotManifest, 'items'>): Map<string, string> {
-  return new Map(manifest.items.map((item) => [item.document, item.page_id]));
-}
+/** The documents of a snapshot, as pageMapperOf is told of them (a document may leave `id` out). */
+export const documentsOf = ({ items }: Pick<SnapshotManifest, 'items'>) =>
+  syncedDocuments(items.map(({ document, page_id: pageId, locations }) => ({ document, pageId, locations })));
 
 /** Whether a listing of content shows the file: no folder on its way and not the file itself begins with `.`. */
 const isShown = (file: string): boolean => !file.split('/').some((name) => name.startsWith('.'));

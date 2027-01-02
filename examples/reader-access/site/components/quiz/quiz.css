@@ -1,0 +1,12 @@
+@layer blocks {
+  [data-component='quiz'] {
+    margin-block: 2rem;
+    padding: 1.25rem 1.5rem;
+    border-radius: 0.75rem;
+    background: #eaf0f2;
+  }
+
+  [data-component='quiz'] [data-field='question'] {
+    margin-top: 0;
+  }
+}

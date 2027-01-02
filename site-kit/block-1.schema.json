@@ -808,6 +808,11 @@
         ]
       }
     },
+    "details": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "The block is a native <details> that the reader opens, without JavaScript: this first field, a heading that occurs exactly once, is its <summary>."
+    },
     "ui": {
       "type": "object",
       "description": "The block's own labels for its JavaScript (block-kit `ctx.t(key)`): UI language → key → text. The app's `host.labels` win; then the UI language, its base language, English, the key. Not part of the HTML or of the signature.",

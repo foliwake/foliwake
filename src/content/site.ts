@@ -40,6 +40,8 @@ export interface BuildSiteOptions {
   references?: ProcessPageOptions['references'];
   /** Whether a page that names no image gets one of its body (page.ts `pageImage`). Absent: it gets none. */
   pageImage?: ProcessPageOptions['pageImage'];
+  /** The right of closed blocks (page.ts `readers`); absent: a page with a mark is an error. */
+  readers?: ProcessPageOptions['readers'];
   /** How browsers load content images (page.ts `imageLoading`, site setting `media.loading`). Absent: `lazy`. */
   imageLoading?: ProcessPageOptions['imageLoading'];
   /**
@@ -319,12 +321,21 @@ async function pagesOf(
   return entries.map((entry, at) => again.get(files[at]!) ?? entry);
 }
 
+/** A page after the checks of the whole site; one with errors has no body, in any version. */
+function checkedPage(result: PageResult): PageResult {
+  result.diagnostics = sortDiagnostics(result.diagnostics);
+  if (!hasErrors(result.diagnostics)) return result;
+  result.body = null;
+  delete result.full;
+  return result;
+}
+
 const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.source, b.result.source);
 
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null, reading, files: listed, pageImage, digestOf,
+  assets = null, reading, files: listed, pageImage, digestOf, readers,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -353,7 +364,7 @@ export async function buildSite({
   }
 
   const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots, digestOf };
-  const compile = { siteBlocks, templates, authoringDefault, imageLoading, pageImage, references };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, pageImage, references, readers };
   const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...fileChecks(root, data, dataProvider) });
   const entries = (await pagesOf(files, assets, compileFile, reading)).sort(bySource);
 
@@ -368,11 +379,7 @@ export async function buildSite({
 
   addUnknownLinks(entries, externalLinks);
 
-  const pages = entries.map(({ result }) => {
-    result.diagnostics = sortDiagnostics(result.diagnostics);
-    if (hasErrors(result.diagnostics)) result.body = null;
-    return result;
-  });
+  const pages = entries.map(({ result }) => checkedPage(result));
   const diagnostics = sortDiagnostics(pages.flatMap((page) => page.diagnostics));
   return { pages, diagnostics };
 }

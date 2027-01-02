@@ -1,0 +1,8 @@
+@layer blocks {
+  [data-component='invite'] {
+    margin-block: 1.5rem;
+    padding: 1rem 1.5rem;
+    border: 1px dashed #7d98a1;
+    border-radius: 0.75rem;
+  }
+}

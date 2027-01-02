@@ -1,0 +1,7 @@
+{
+  "label": { "en": "Quiz question" },
+  "fields": [
+    { "name": "question", "type": "heading", "level": 3 },
+    { "name": "options", "type": "list" }
+  ]
+}

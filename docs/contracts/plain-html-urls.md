@@ -13,6 +13,10 @@ Additive; no record, key or upload changes.
 - Branch preview hosts serve the same `refs/preview.json` content; the branch must exist and not be retired, checked by a fresh read of its reference (no selection-history walk, no cached positive), else the branch 404.
 - **plain/2 (2026-11-10).** Every 200 and 304 carries `X-Code-Release: cd_…`, the code the body is released with: the site release's on live and the plain preview host, the selected one on a branch host. It is in the ETag, so a consumer caching body and code together never pairs them wrongly; a code-only release or rollback changes header and ETag, not the body.
 - Responses: no reference 404 `no-store`; page missing: the page 404 headers; body missing, corrupt or store unavailable: 503 `no-store`, `Retry-After: 30`; `html_contract` inconsistency ([releases-delivery.md](releases-delivery.md) §7): 500 `no-store`; other methods 405 `Allow: GET, HEAD`. Headers: [releases-delivery.md](releases-delivery.md) §8.1.
+- **Closed blocks (2027-01-01).** The body of a page with `full` is chosen as for the page itself
+  ([reader-access.md](reader-access.md) §5): `entry.body`, or `entry.full.body` for a reader whose right is confirmed. Its
+  live answer is `private, no-store` without an ETag. A preview whose code does not declare the right answers 409 with
+  `X-Plain-Unavailable: undeclared-right`.
 - The history view and the integration review route have no plain URL (404).
 
 ## 2. Rolling out on an existing cache

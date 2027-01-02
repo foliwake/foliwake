@@ -206,6 +206,10 @@ Stored as `content-releases/cr_example_01.json`.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
 - No timestamps or operation data are stored here, so identical content yields an identical record.
+- **Closed blocks (2027-01-01, [reader-access.md](reader-access.md)).** The entry of a page with closed blocks has
+  `full: {right, body}` beside `body`: the version for the holders of `right`. `body` stays the public one. `full` is part
+  of the entry digest, and its blob is listed, copied and kept like the one of `body`. Other entries do not have it and
+  keep their digests.
 - **Site blocks amendment.** An entry of a page that uses site blocks (`authoring: blocks-v2`) adds two metadata keys: `blocks`, mapping each site block the page uses to the signature of the definition it was compiled with (sha256 of the definition without its editor labels, `src/content/pack.ts`), and `compiled_with`, the code release those definitions came from. Pages without site blocks carry neither key, so their entries and digests are unchanged. Both keys are part of the entry digest: recompiling a site-block page against another code release changes its entry even when the text is the same (provenance is part of the entry).
 - **Page templates amendment (2026-11-06).** An entry of a page that names a template adds `template` and, with or without site blocks, `compiled_with`: the code release the page was compiled against. A preview compiled against prepared code therefore has a different entry from the one publication compiles against live code, and `publish --expect` refuses it (`PUBLISH_PREVIEW_CHANGED`). To publish such a page, promote that code, prepare the preview again and review it. Pages with neither a template nor site blocks carry none of these keys and keep their digests; their entry cannot tell which code they were prepared for, so `--expect` refuses them through the preview site release instead (§3.4.1, review binding).
 
@@ -262,6 +266,8 @@ Level 1 readers must keep accepting every stored value they already accept, incl
 Source checks may get stricter. If a shared check would reject an existing record, keep the old rule
 for stored values and apply the stricter check only to source. The fixed level 1 record in
 `test/publish/settings-record.test.js` exercises shared checks independently of the source parser.
+
+Level 2 (2027-01-01) is for code with `readers` ([reader-access.md](reader-access.md) §1); all other code stays at level 1.
 
 If an existing level 1 reader rejects a new value, the writer must raise `min_reader` for releases
 that use it. This includes new choices, higher limits and wider patterns in known fields. A setting
@@ -480,7 +486,7 @@ Additive and preview-only.
 - A **preview** content entry may carry `markdown: "sha256:<hex>"`, the digest of the exact pinned Markdown bytes the entry was rendered from (Git/local Markdown, or the connector Markdown of Drupal / Google Docs). The object is stored create-only at `preview/markdown/sha256/<hex>` (`text/markdown; charset=utf-8`, at most 2 MiB; above that the field is absent). The field is covered by the content release ID, not by the entry digest (§5): ETags, live no-op checks, `--expect` comparisons and preview-preserve classification are unchanged.
 - **Live entries never carry `markdown`**, and no unprefixed `markdown/` key is ever written. Live content release IDs and uploads are unchanged. Neither listener has a generic object route.
 - Kept preview entries (§3.4.2) keep `markdown`, and their object is verified with the body and media. A copy of live inherits the base preview entry's `markdown` only when the path, entry digest **and `source_digest`** are equal, and the object verifies.
-- The preview listener answers `GET`/`HEAD <page path>.md` (`/index.md` names `/`) from the content release `refs/preview.json` selects, on the plain and branch hosts, behind the same auth. It returns `no-store, private`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `ETag: "md-<hex>"`. Responses: 404 `X-Markdown-Unavailable: not-in-release` (no artifact), 409 `ambiguous`, 503 for a missing or corrupt object. The live listener and the integration review route have no Markdown view (the review route answers 404 `X-Markdown-Unavailable: review-route`).
+- The preview listener answers `GET`/`HEAD <page path>.md` (`/index.md` names `/`) from the content release `refs/preview.json` selects, on the plain and branch hosts, behind the same auth. It returns `no-store, private`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and `ETag: "md-<hex>"`. Responses: 404 `X-Markdown-Unavailable: not-in-release` (no artifact), 404 `closed-blocks` (a page with closed blocks on a preview without a password, [reader-access.md](reader-access.md) §5), 409 `ambiguous`, 503 for a missing or corrupt object. The live listener and the integration review route have no Markdown view (the review route answers 404 `X-Markdown-Unavailable: review-route`).
 
 ### 3.4.4 Plain HTML URLs amendment
 
@@ -1187,6 +1193,7 @@ Preview saving is **not** checked against the live code: a component may exist o
 |---|---|---|
 | Live HTML 200 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=300, stale-if-error=86400`<br>`ETag: "h1-…"`<br>tag header (8.4) | Browsers revalidate every navigation (cheap 304 via ETag). The CDN may reuse a copy for 300 s without contacting the origin; this bounds staleness if a purge never succeeds. During origin 5xx the CDN may serve a stale copy for up to 24 h. |
 | Site move or withdrawal | `Cache-Control: no-store` | [Redirects](redirects.md) carry the site generation. |
+| Live HTML and plain body 200 of a page with closed blocks ([reader-access.md](reader-access.md) §5) | `Cache-Control: private, no-store`; no `ETag`, no `CDN-Cache-Control`, no `Cache-Tag` | For every reader, guests too. Never 304. |
 | Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
 | Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
 | Live sitemap 200, 304, and 404 of any other `.xml` address (§3.7) | `Cache-Control: no-store`; no `CDN-Cache-Control`, no `Cache-Tag`<br>200 and 304: `ETag: "s2-<hex>"`, `X-Site-Generation`, `nosniff`, `Content-Type: application/xml; charset=utf-8` | Decided anew for each answer. Preview and branch hosts: 404. |

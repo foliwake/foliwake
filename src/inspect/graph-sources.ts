@@ -5,7 +5,7 @@
 import { bindingsOf } from '../bindings/records.js';
 import type { Channel, ContentEntry } from '../publish/records.js';
 import type { BoundVersion } from './bound-versions.js';
-import { type EntryObject, type EntryPart, boundRecords, isDigest, publicObjects } from './entry-objects.js';
+import { type EntryObject, type EntryPart, boundRecords, isDigest, storedObjects } from './entry-objects.js';
 import { renderingOf } from './entry-rendering.js';
 import {
   type EdgeKind,
@@ -138,7 +138,7 @@ async function expandEntry(node: GraphNode, release: ReleaseContent, sink: Graph
   const stored = release.recordNode();
   if (!(await sink.node(stored))) return;
   if (!(await sink.edge(graphEdge(node.id, stored.id, 'in-record')))) return;
-  await emitParts(node, publicObjects(node.entry!, release.channel), sink);
+  await emitParts(node, storedObjects(node.entry!, release.channel), sink);
 }
 
 /** page → its record → the content release that holds it, its body, its preview Markdown and its stored media. */
@@ -146,7 +146,7 @@ export const releaseSource: GraphSource = {
   name: 'release',
   expands: ['page', 'entry'],
   expand: (node, release, sink) => (node.kind === 'page' ? expandPage : expandEntry)(node, release, sink),
-  referencesOf: (entry, channel, sink) => reference(publicObjects(entry, channel), sink),
+  referencesOf: (entry, channel, sink) => reference(storedObjects(entry, channel), sink),
 };
 
 /** page record → the private uses records of its bindings, and the catalog versions it is bound to → their files. */

@@ -1,47 +1,35 @@
 // One Markdown file → page result (§2–§6). Site-level checks live in site.ts.
 
 import path from 'node:path';
-import type { Root as HastRoot } from 'hast';
 import type { Root } from 'mdast';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkFrontmatter from 'remark-frontmatter';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
+import type { ReadersSetting } from '@foliwake/release-formats/readers-setting';
 import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockName } from './blocks.js';
 import type { BlockPack } from './pack.js';
-import { readSections, wrapInSections } from './sections.js';
+import { readSections } from './sections.js';
 import type { PageEntityUse } from './entity-references.js';
 import type { PageReferenceUse, PageReferences } from './reference-resolve.js';
-import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
+import { type Diagnostic, sortDiagnostics } from './diagnostics.js';
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
-import type { MappedValues, PageMapping } from './page-mapping.js';
+import { type MappedValues, type PageMapping, isConvertedPage } from './page-mapping.js';
 import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
+import { compilePageBody } from './page-versions.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
-import { mdastToHast, renderHast, type RenderOptions } from './render.js';
+import type { RenderOptions } from './render.js';
 import type { ComponentName } from './schemas.js';
 import { remarkTables } from './tables.js';
-import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { ImageVariant, MediaProvider } from '../media/index.js';
 import type { FolderNames } from '../shared/folder-names.js';
-import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
-import {
-  type PageTaskFacts,
-  namesPageImage,
-  pageMedia,
-  placeSiteImages,
-  prepareBlockTask,
-  prepareImageTask,
-  preparePageImage,
-} from './page-images.js';
-import { firstPagePicture, setPageImage } from './page-picture.js';
-import { type AssetStep, type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
-import { prepareFenceTask } from './page-fences.js';
-import { checkQuestionIds } from './page-questions.js';
-import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
+import { reportInto } from './page-walk.js';
+import type { NamedAsset, PageAssets, PageAssetUse } from './page-assets.js';
+import type { PageDataFile, PageDataOptions } from './page-data.js';
 
 /** One media variant a page uses. */
 export interface PageMediaVariant {
@@ -104,8 +92,17 @@ export interface PageResult {
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
   data?: Record<string, PageDataFile>;
+  /** What everybody may read; null on a page with errors. */
   body: string | null;
+  /** Only on a page with closed blocks (access-marks.ts) and no errors: the whole page, for who holds `right`. */
+  full?: FullPage;
   diagnostics: Diagnostic[];
+}
+
+/** The body of a page for the readers who hold `right`. */
+export interface FullPage {
+  right: string;
+  body: string;
 }
 
 /** A path-absolute link of a page, checked against the site's pages. */
@@ -166,6 +163,8 @@ export interface ProcessPageOptions {
   assets?: PageAssets | null | undefined;
   /** `first`: a page that names no image has the first picture of its body (page-picture.ts). Absent or null: none. */
   pageImage?: PageImageSetting | null | undefined;
+  /** The `readers` of the code the page is compiled against (access-marks.ts); absent: no block can be closed. */
+  readers?: ReadersSetting | undefined;
   /** The folders this build has listed already (local-path.ts findExactFile); absent: listed for each file. */
   names?: FolderNames | undefined;
 }
@@ -182,22 +181,6 @@ export function toPosix(relative: string): string {
   return relative.split(path.sep).join('/');
 }
 
-/** Checks and prepares every block, image and fence of the page, in document order, then the page image. */
-async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): Promise<void> {
-  for (const task of tasks) {
-    if (task.kind === 'block') {
-      await prepareBlockTask(facts, task);
-      continue;
-    }
-    if (task.kind === 'image') {
-      await prepareImageTask(facts, task);
-      continue;
-    }
-    await prepareFenceTask(facts, task);
-  }
-  await preparePageImage(facts);
-}
-
 /**
  * Processes one page.
  *
@@ -205,7 +188,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null, names,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null, names, readers,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -227,8 +210,7 @@ export async function processPage({
   };
   const index: PageIndex = { idPosition: null, pathPosition: null, links: [] };
   const diagnostics: Diagnostic[] = [];
-  const report: Report = (code, position, message, fix = null, extra = {}) =>
-    diagnostics.push(makeDiagnostic({ code, file, ...position, message, fix, ...extra }));
+  const report = reportInto(diagnostics, file);
   const finish = (): ProcessedPage => {
     result.diagnostics = sortDiagnostics(diagnostics);
     return { result, index };
@@ -267,96 +249,12 @@ export async function processPage({
     return finish();
   }
 
-  const assetStep = assetStepOf(assets);
-  const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
-  const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, assetStep });
-  if (blocks === null) return finish();
-  const { blockNames, mappedBlocks, siteImages } = blocks;
-
-  const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
-
-  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, assetStep.assets, names);
-  const components: PageComponentName[] = [...blockNames];
-  // Fence question IDs on this page, in document order (§4.6: unique per page).
-  const questionIds: Array<{ id: string; position: SourcePosition }> = [];
-  const facts: PageTaskFacts = {
-    contentRoot, absoluteFile, file, report, diagnostics, describeMedia, result, index,
-    components, headings, questionIds, artRoot, names, describeAsset, ...assetStep,
-  };
-
-  await prepareTasks(facts, tasks);
-
-  checkQuestionIds(questionIds, report);
-  await placeSiteImages(facts, siteImages);
-
-  if (!isFragmentField(result.fields, report)) checkHeadings(headings, report);
-
-  result.components = components;
-  result.images = [...images].sort();
-  result.media = mediaVariants(media);
-  Object.assign(result, assetStep.assetUses.toResult());
-
-  if (!hasErrors(diagnostics)) {
-    renderTasks(tasks);
-    await renderPage({ tree, blocks, result, diagnostics, dialect, imageLoading, pageImage, assetStep });
-  }
-  return finish();
-}
-
-interface RenderStep {
-  tree: Root;
-  blocks: PageBlocks;
-  result: PageResult;
-  diagnostics: readonly Diagnostic[];
-  dialect: string | null;
-  imageLoading: RenderOptions['imageLoading'];
-  pageImage: PageImageSetting | null;
-  assetStep: AssetStep;
-}
-
-// The body of a page without errors, and the files of the media catalog that it links. No body when a link to one got
-// lost on the way: that is told from the HTML alone.
-async function renderPage(step: RenderStep): Promise<void> {
-  const { tree, blocks, result, diagnostics, dialect, imageLoading, pageImage, assetStep } = step;
-  const { siteBlockNames, sectionLayout, referenceKinds, catalogLinks } = blocks;
-  if (sectionLayout) wrapInSections(tree, sectionLayout);
-  const html = mdastToHast(tree);
-  if (await catalogLinks?.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
-  if (hasErrors(diagnostics)) return;
-  if (pageImage === 'first') choosePageImage(result, html);
-  const sectionAttributes = sectionLayout?.attributeNames ?? [];
-  const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
-  const options = { dialect, sectionAttributes, imageLoading, referenceKinds, ...dataLinksOption(result) };
-  result.body = renderHast(html, siteBlockNames, sitePage, options);
-}
-
-// The page image of a page that names none: a picture of its body, so nothing is looked up, used or published for it.
-function choosePageImage(result: PageResult, body: HastRoot): void {
-  if (namesPageImage(result)) return;
-  const picture = firstPagePicture(body);
-  if (picture !== null) setPageImage(result, picture);
-}
-
-// The prepared HTML of every component in the place of its node.
-function renderTasks(tasks: readonly PageTask[]): void {
-  for (const task of tasks) {
-    if (task.kind === 'image') continue;
-    if (!task.render) throw new Error('Generator bug: a component without errors was not prepared');
-    const hast = task.render();
-    retype(task.node, { type: 'componentFence', data: { hast } });
-  }
-}
-
-// Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.
-function mediaVariants(media: ReturnType<typeof pageMedia>['media']): PageMediaVariant[] {
-  return [...media].flatMap(([mediaSource, description]) =>
-    (description.stored ?? description.srcset).map((variant) => ({
-      source: mediaSource,
-      url: variant.url,
-      width: variant.width,
-    })),
+  await compilePageBody(
+    { tree, text, dialect, frontMatter, result, index, file, isConverted: isConvertedPage(mapping), report, diagnostics },
+    { contentRoot, absoluteFile, media: mediaProvider, siteBlocks, templates, imageLoading, references, artRoot, data,
+      assets, pageImage, names, readers },
   );
+  return finish();
 }
 
 /**

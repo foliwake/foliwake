@@ -32,6 +32,8 @@ export interface ServerSettings {
   trustProxy: boolean;
   /** FOLIWAKE_SLICES: the live sites also offer large indexed files in slices that caches keep; null: off. */
   slices: SliceSize | null;
+  /** FOLIWAKE_READERS: the module that says who reads closed blocks (readers.ts); null: nobody does. */
+  readersFile: string | null;
   /** The storage of sites created on this server (the provisioning template of #118). */
   storage: StorageTemplate;
   /**
@@ -181,6 +183,13 @@ function slicesOf(env: Env): SliceSize | null {
   return value;
 }
 
+function readersFileOf(env: Env): string | null {
+  const file = get('READERS', env);
+  if (file === undefined) return null;
+  if (path.isAbsolute(file)) return file;
+  throw new SettingsError(`FOLIWAKE_READERS must be the absolute path of a module; got ${JSON.stringify(file)}.`);
+}
+
 /** The browsers' port of the public origin (its scheme's default when it names none). */
 export function publicPortOf(publicOrigin: string): number {
   const url = new URL(publicOrigin);
@@ -222,6 +231,7 @@ export function serverSettings(
     ownerEmail,
     trustProxy: get('TRUST_PROXY', env) === '1',
     slices: slicesOf(env),
+    readersFile: readersFileOf(env),
     storage: storageOf(env, dataDir),
     storageSet: STORAGE_SETTINGS.some((name) => get(name, env) !== undefined),
   };

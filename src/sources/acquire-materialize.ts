@@ -22,7 +22,7 @@ import { fingerprintsOf } from './scope-plan.js';
 import { replacementProblems } from './page-replace.js';
 import { attachClaimants } from './path-claims.js';
 import { listFiles } from './materialized.js';
-import { pageMapperOf } from './mappings.js';
+import { pageMapperOf, syncedDocuments } from './mappings.js';
 import { JobFailure, rejectionOf } from './job-errors.js';
 import { type JobContext, diag } from './sync-job.js';
 import { snapshotItemsOf } from './acquire-items.js';
@@ -146,8 +146,8 @@ async function renderSource(
   // The source's path mappings give each document its path and metadata (front matter wins key by key).
   // A document that writes no `id` gets its bound page ID (content-source-plugins.md §5.2).
   const mapperNow = () => {
-    const pageIds = new Map([...documents].map(([document, entry]) => [document, entry.pageId]));
-    return pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [], pageIds }]);
+    const synced = syncedDocuments([...documents].map(([document, entry]) => ({ document, ...entry })));
+    return pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [], ...synced }]);
   };
   const linkCache = new Map<string, Set<string>>();
   for (let round = 0; ; round += 1) {

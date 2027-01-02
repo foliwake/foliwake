@@ -10,6 +10,7 @@ import {
   createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
 import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repository/store';
+import { listenerReaderLevel } from '@foliwake/release-formats/site-settings';
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
 import { redirectTables } from './redirect-lookup.js';
@@ -19,6 +20,7 @@ import type { IndexReadState } from './index-reads.js';
 import { type DiscoveryFacts, discoveryFactsOf } from './discovery.js';
 import { type AccessControl, type AssetStreams, type Log, type SiteDiscoveryFacts, logToStderr } from './options.js';
 import type { ReadLimits } from './read-limits.js';
+import type { ReaderProvider } from './reader-provider.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
 import type { SliceSize } from './slices.js';
@@ -36,6 +38,8 @@ export interface SiteHandlerOptions {
   siteHeader?: string | null;
   access?: AccessControl | null;
   responseCache?: ResponseCache | null;
+  /** Live only, and never with a responseCache: who gets the full version of a page (reader-access.ts). */
+  readers?: ReaderProvider | null;
   assetStreams?: AssetStreams | null;
   /** The runtime drops Content-Length from a streamed body (the Worker): restate it (responses.ts). */
   streamLengthHeader?: boolean;
@@ -69,6 +73,7 @@ export interface HandlerState extends IndexReadState {
   siteHeader: string | null;
   access: AccessControl | null;
   responseCache: ResponseCache | null;
+  readers: ReaderProvider | null;
   assetStreams: AssetStreams | null;
   streamLengthHeader: boolean;
   slices: SliceSize | null;
@@ -124,7 +129,7 @@ export interface HandlerState extends IndexReadState {
 }
 
 function assertLiveOnlyOptions(
-  { authToken, access, responseCache, readLimits, slices, liveUrl }: SiteHandlerOptions,
+  { authToken, access, responseCache, readers, readLimits, slices, liveUrl }: SiteHandlerOptions,
   channel: Channel,
 ): void {
   if (authToken != null && channel !== 'preview') {
@@ -135,6 +140,12 @@ function assertLiveOnlyOptions(
   }
   if (responseCache != null && channel !== 'live') {
     throw new TypeError('responseCache is only supported for the live channel');
+  }
+  if (readers != null && channel !== 'live') {
+    throw new TypeError('readers is only supported for the live channel');
+  }
+  if (readers != null && responseCache != null) {
+    throw new TypeError('readers and responseCache exclude each other: a cached answer is the same for every reader');
   }
   if (readLimits != null && channel !== 'live') {
     throw new TypeError('readLimits is only supported for the live channel');
@@ -152,6 +163,38 @@ function objectHeadOf({ store, assetStreams }: SiteHandlerOptions): HandlerState
   return store.head ? (key) => store.head!(key) : null;
 }
 
+type Evidence = Pick<
+  HandlerState,
+  | 'committedLearned'
+  | 'liveCommittedLearned'
+  | 'evidenceGeneration'
+  | 'mediaPlaces'
+  | 'liveCodePlaces'
+  | 'eligibleMedia'
+  | 'codeFiles'
+  | 'liveCode'
+  | 'migrationCode'
+  | 'branchSeen'
+  | 'branchCode'
+>;
+
+/** What walks of the committed chains have proven so far: nothing. */
+function noEvidence(): Evidence {
+  return {
+    committedLearned: new Map(),
+    liveCommittedLearned: new Map(),
+    evidenceGeneration: 0,
+    mediaPlaces: createWalkPlaces(),
+    liveCodePlaces: createWalkPlaces(),
+    eligibleMedia: new Set(),
+    codeFiles: new Map(),
+    liveCode: new Set(),
+    migrationCode: new Set(),
+    branchSeen: new Map(),
+    branchCode: new Map(),
+  };
+}
+
 export function createHandlerState(options: SiteHandlerOptions): HandlerState {
   const {
     store,
@@ -162,6 +205,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     siteHeader = null,
     access = null,
     responseCache = null,
+    readers = null,
     assetStreams = null,
     streamLengthHeader = false,
     readLimits = null,
@@ -191,12 +235,14 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     siteHeader,
     access,
     responseCache,
+    readers,
     assetStreams,
     streamLengthHeader,
     slices,
     liveUrl: liveUrlOrigin(liveUrl),
     discovery: discoveryFactsOf(discovery, liveUrl),
     limits: readLimits,
+    settingsLevel: listenerReaderLevel(responseCache !== null),
     log,
     reader: createRawReader(store),
     // Bounded, with limits or without, by the memory the parsed records hold: see bounded-map.ts.
@@ -210,17 +256,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     indexCache: createRecordCache(readLimits?.indexCacheBytes),
     committed,
     liveCommitted,
-    committedLearned: new Map(),
-    liveCommittedLearned: new Map(),
-    evidenceGeneration: 0,
-    mediaPlaces: createWalkPlaces(),
-    liveCodePlaces: createWalkPlaces(),
-    eligibleMedia: new Set(),
-    codeFiles: new Map(),
-    liveCode: new Set(),
-    migrationCode: new Set(),
-    branchSeen: new Map(),
-    branchCode: new Map(),
+    ...noEvidence(),
     cacheTargets: new WeakMap(),
     closedResponses: new WeakSet(),
     accessConfigs: new Map(),
