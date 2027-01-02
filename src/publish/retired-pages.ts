@@ -23,7 +23,12 @@ import { retiredPages } from '../sources/retirement.js';
 const SHOWN_PAGES = 20;
 
 /** Operations that bring no page that was not live. */
-const BRINGS_NONE: ReadonlySet<string> = new Set(['unpublish', 'collection_withdraw', 'rollback_full', 'rollback_code']);
+const BRINGS_NONE: ReadonlySet<string> = new Set([
+  'unpublish',
+  'collection_withdraw',
+  'rollback_full',
+  'rollback_code',
+]);
 
 /** The pages of `next` that a retired source owns and that are not live as they are there. */
 function broughtBack(

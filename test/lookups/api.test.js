@@ -116,11 +116,11 @@ test(
     }
 
     const { code_release: code } = (await status()).preview;
-  const commit = { ...call, expect: { preview: second, code }, collections: ['recipes'] };
-  const ofCode = (await coreErrorOf(asCi.migration.commit(commit))).coreError;
-  assert.equal(ofCode.code, 'ROLE_FORBIDS', 'who may release code alone brings no new data');
+    const commit = { ...call, expect: { preview: second, code }, collections: ['recipes'] };
+    const ofCode = (await coreErrorOf(asCi.migration.commit(commit))).coreError;
+    assert.equal(ofCode.code, 'ROLE_FORBIDS', 'who may release code alone brings no new data');
 
-  const command = async (...words) => {
+    const command = async (...words) => {
       const args = [CLI, 'collection', 'withdraw', 'recipes', ...words, '--json', '--config', config];
       return JSON.parse((await promisify(execFile)(process.execPath, args, { timeout: 60_000 })).stdout);
     };
