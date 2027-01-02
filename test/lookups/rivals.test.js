@@ -184,6 +184,29 @@ test('a write that is sent again looks for credentials again, as the publication
   }
 });
 
+test('a write that another release overtook looks for credentials again before it is made anew', T, async () => {
+  const text = 'Test-credential-0123456789';
+  const secrets = [];
+  const site = await lookupSite({ rows: [recipe('soup', text)], secrets });
+  const other = await site.another();
+  try {
+    const preview = await previewed(site);
+    const before = await site.entry('live');
+    const { operations } = await resent(site, preview, async () => {
+      done(await other.publish({ ...by, pages: ['help'] }));
+      secrets.push(text);
+    });
+    const [refused] = operations;
+    assert.deepEqual([refused.state, refused.code], ['failed', 'PUBLISH_LOOKUP_REFUSED'], JSON.stringify(refused));
+    assert.ok(!JSON.stringify(refused).includes(text));
+    assert.deepEqual(await site.entry('live'), before);
+    assert.ok(await site.live('help'), 'the other release stays live');
+  } finally {
+    other.close();
+    await site.close();
+  }
+});
+
 test(
   'new code goes live with the data of live: an edit waits for its own publication, by a migration too',
   T,
