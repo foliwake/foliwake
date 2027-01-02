@@ -10,13 +10,14 @@
 
 import type { Element, ElementContent } from 'hast';
 import type { Blockquote, Heading, Image, List, Nodes, Paragraph, PhrasingContent, Root, RootContent } from 'mdast';
+import { disclosure } from './block-details.js';
+import { elementOf as element, onLines as lines } from './block-html.js';
 import { type BlockOpener, blockOpenerOf, isBlockCloser } from './block-opener.js';
 import { problemBox } from './block-problems.js';
 import { type BlockPack, type PackBlock, type PackField, START, type TokenClass, isAccepting, stepStates } from './pack.js';
 import { BLOCK_ROOT_TAG } from './render.js';
 import { type RenderedAnswers, warnVariantAnswers, wordOk } from './block-variants.js';
-import { INLINE, INLINE_WITH_IMAGES, isBlank, phrasingWithImages } from './site-block-inline.js';
-import { findForeign, foreignProblem } from './site-block-inline.js';
+import { INLINE, INLINE_WITH_IMAGES, findForeign, foreignProblem, isBlank, phrasingWithImages } from './site-block-inline.js';
 import { OPTION_ID_PATTERN } from './schemas.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
@@ -194,7 +195,7 @@ function prepareBlock(open: { name: string; word: string; node: Paragraph; owned
     issue('BLOCKS_CONTENT_UNEXPECTED', at, block.name, null, binding.failAt < tokens.length ? `Unexpected content in \`:::${block.name}\`; expected ${expected(block.fields)}.` : `\`:::${block.name}\` is missing required content: ${expected(block.fields)}.`, null);
     return null;
   }
-  const children: ElementContent[] = [];
+  const children: Element[] = [];
   let ok = true;
   const fail: Issue = (...args) => {
     ok = false;
@@ -222,7 +223,9 @@ function prepareBlock(open: { name: string; word: string; node: Paragraph; owned
   const properties: Record<string, string | string[]> = { dataComponent: block.name, className: [block.name] };
   if (open.word !== '' && block.variants) properties.dataVariant = open.word;
   if (open.word !== '' && block.argument) properties.dataArgument = open.word;
-  return { type: 'componentFence', data: { hast: element(BLOCK_ROOT_TAG, properties, lines(children)) } };
+  const isPlain = block.details === undefined;
+  const hast = isPlain ? element(BLOCK_ROOT_TAG, properties, lines(children)) : disclosure(properties, children);
+  return { type: 'componentFence', data: { hast } };
 }
 
 /** One occurrence of a field as HTML; `data-field` names it unless it sits in a repeated field's wrapper. */
@@ -462,15 +465,4 @@ function bind(fields: readonly PackField[], tokens: readonly Token[]): { fields:
 
 function expected(fields: readonly PackField[]): string {
   return fields.map((f) => `${f.name} (${f.type === 'list' ? 'a bullet list' : f.type}${f.min === 0 ? ', optional' : ''})`).join(', ');
-}
-
-function element(tagName: string, properties: Element['properties'], children: ElementContent[]): Element {
-  return { type: 'element', tagName, properties, children };
-}
-
-// Block children separated by newlines, like mdast-util-to-hast does.
-function lines(children: readonly ElementContent[]): ElementContent[] {
-  const out: ElementContent[] = [{ type: 'text', value: '\n' }];
-  for (const child of children) out.push(child, { type: 'text', value: '\n' });
-  return out;
 }

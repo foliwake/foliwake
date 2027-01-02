@@ -177,3 +177,74 @@ test('pages that are not blocks-v2 keep {#…} as text (existing pages unchanged
   assert.deepEqual(errors(plain), []);
   assert.match(plain.body, /<h2>Заголовок {#keep}<\/h2>/);
 });
+
+/** One definition parsed alone: its block, or its problems. */
+function parsedBlock(definition) {
+  const { pack, issues } = parsePack(JSON.stringify({ schema: 'foliwake-blocks/1', blocks: { answer: definition } }));
+  return { block: pack?.blocks.get('answer'), issues };
+}
+
+const ANSWER = {
+  details: 'title',
+  fields: [
+    { name: 'title', type: 'heading', level: 3 },
+    { name: 'text', type: 'text', max: null },
+  ],
+};
+
+test('`details` makes a block a native <details> whose first field is the summary', async () => {
+  const { block } = parsedBlock(ANSWER);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fw-block-details-'));
+  try {
+    await mkdir(path.join(dir, 'content'), { recursive: true });
+    const text = ':::answer\n\n### Show the *answer* {#answer}\n\nMore light.\n\nLess depth.\n\n:::';
+    const front = '---\nid: p\npath: /p\ntitle: P\nauthoring: blocks-v3\n---\n# P\n\n';
+    await writeFile(path.join(dir, 'content', 'p.md'), `${front}${text}\n`);
+    const pack = { digest: '', blocks: new Map([['answer', block]]) };
+    const [page] = (await buildSite({ cwd: dir, siteBlocks: { pack } })).pages;
+    assert.deepEqual(errors(page), []);
+    const html = [
+      '<details data-component="answer" class="answer">',
+      '<summary data-field="title"><h3 id="answer">Show the <em>answer</em></h3></summary>',
+      '<div data-field="text">',
+      '<p>More light.</p>',
+      '<p>Less depth.</p>',
+      '</div>',
+      '</details>',
+    ].join('\n');
+    assert.ok(page.body.includes(html), page.body);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('`details` is in the signature only when it is set', () => {
+  const { details, ...without } = ANSWER;
+  const signature = '5d7909940acf5961061e4f4facb05542a29b41471cf857c42fe8a558c8d62ffb';
+  assert.equal(parsedBlock(without).block.signature, signature, 'as it was before the key existed');
+  assert.notEqual(parsedBlock(ANSWER).block.signature, signature);
+  assert.equal(Object.hasOwn(parsedBlock(without).block, 'details'), false);
+});
+
+test('`details` names the first field, a heading that occurs exactly once; anything else is refused', () => {
+  const [title, text] = ANSWER.fields;
+  for (const definition of [
+    { details: 'text', fields: [title, text] },
+    { details: 'missing', fields: [title, text] },
+    { details: true, fields: [title, text] },
+    { details: '', fields: [title, text] },
+    { details: null, fields: [title, text] },
+    { details: 'text', fields: [text, title] },
+    { details: 'title', fields: [text, title] },
+    { details: 'title', fields: [{ ...title, min: 0 }, text] },
+    { details: 'title', fields: [{ ...title, max: 2 }, text] },
+    { details: 'title', fields: [{ ...title, max: null }, text] },
+  ]) {
+    const { block, issues } = parsedBlock(definition);
+    assert.equal(block, undefined, JSON.stringify(definition));
+    assert.deepEqual(
+      issues.map(({ code, pointer }) => [code, pointer]),
+      [['BLOCKS_PACK_INVALID', '/blocks/answer/details']],
+    );
+  }
+});

@@ -38,6 +38,7 @@ const BLOCKS = {
   note: { fields: [{ name: 'text', type: 'text', max: null }] },
   invite: { fields: [{ name: 'text', type: 'text' }] },
   explanation: {
+    details: 'title',
     fields: [
       { name: 'title', type: 'heading', level: 3 },
       { name: 'text', type: 'text', max: null },
@@ -107,7 +108,10 @@ test('both bodies go from the preview to live as they are, and a rollback brings
   const firstLive = await reviewed(site, first);
   const a = await assertBodiesAsShown(site, shown);
   assert.equal(a.full.right, CLUB);
-  assert.match(await html(site, a.full.body), /<h3 [^>]*>SecretTitle/);
+  assert.match(
+    await html(site, a.full.body),
+    /<details data-component="explanation"[^>]*>\n<summary [^>]*><h3 [^>]*>SecretTitle/,
+  );
   assert.match(await html(site, a.body), /Members see why/);
 
   // Only the closed text changes: the public body keeps its bytes, and the page is a changed one.
