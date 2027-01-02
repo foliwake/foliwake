@@ -125,10 +125,13 @@ function scanRequest(
   return scanScopeOf(ctx.plan, ctx.report?.requested ?? null, capable, siteBlocks?.authoringDefault ?? null);
 }
 
-/** The documents of collections are listed apart from the pages, by a scan of the whole source. */
+/**
+ * The documents of collections are listed apart from the pages, by a scan of the whole source. An item without a path is
+ * no sign of one: two pages with one ID have none, and reading them says so. checkFinalSnapshot looks at every file.
+ */
 function refuseListedDocuments({ documents }: JobContext, scan: ScanHandle, items: readonly ItemDescriptor[]): void {
   if (!documents) return;
-  const isOpen = items.some(({ path }) => path === undefined || documents.rootOf(path) !== null);
+  const isOpen = items.some(({ path }) => path !== undefined && documents.rootOf(path) !== null);
   if (scan.listed !== 'scope' && !isOpen) return;
   const message = 'the source listed documents of a collection as pages, or did not list the whole source';
   throw new JobFailure('SOURCE_INVALID_OUTPUT', message);
