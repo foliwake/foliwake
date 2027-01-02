@@ -28,28 +28,48 @@ export function classifyLookups({ lookups = {}, lookup_base: base }: PublishInte
   return { conflict, allSatisfied: moves.every(({ move }) => move === 'satisfied') };
 }
 
+/** A lookup that changed on live after the release that a migration was prepared over. `choice` null: it ends. */
+function refuseSuperseded(
+  name: string,
+  { base, choice, live }: { base: SiteReleaseRecord; choice: LookupState | null; live: SiteReleaseRecord },
+): void {
+  if (lookupMove(stateOf(base, name), choice, stateOf(live, name)) !== 'conflict') return;
+  const why = `Collection "${name}" was published or withdrawn since this migration was prepared`;
+  throw new PublishError('PUBLISH_SUPERSEDED', `${why}. Prepare it again and review it. Nothing was published.`);
+}
+
 const AGAIN = 'Preview the collection again and review it. Nothing was published.';
 
 export function lookupSelection({ readRecord }: PublisherCore, steps: ReturnType<typeof lookupCode>) {
-  const { lookupsOfCode, lookupOfSource } = steps;
+  const { lookupsOfCode, whyNotMade } = steps;
 
-  /**
-   * The reviewed version, made again by the code it goes live with: that code may be another than the preview's, and a
-   * value may have become a credential of the site since the review.
-   */
+  /** The reviewed version, which the code it goes live with must make again. */
   async function reviewedState(name: string, reviewed: SiteReleaseRecord, code: CodeReleaseId): Promise<LookupState> {
     const state = stateOf(reviewed, name);
     if (state === null) {
       throw new PublishError('PUBLISH_BAD_REQUEST', `The reviewed preview has no lookup of "${name}". ${AGAIN}`);
     }
-    const lookups = (await lookupsOfCode(code))!;
-    const outcome = await lookupOfSource(lookups, name, state.source);
-    if (outcome.kind === 'chosen' && outcome.choice.version === state.version) {
-      return { ...outcome.choice, target: lookups.outputs.get(name)!.target, code };
+    const why = await whyNotMade(code, name, state);
+    if (why === null) {
+      const { target } = (await lookupsOfCode(code))!.outputs.get(name)!;
+      return { ...state, target, code };
     }
-    const why = outcome.kind === 'refused' ? `: ${outcome.message}` : '';
-    const what = `This code makes another lookup of "${name}" than the reviewed preview shows${why}`;
+    const what = `This code makes another lookup of "${name}" than the reviewed preview shows: ${why}`;
     throw new PublishError('PUBLISH_PREVIEW_CHANGED', `${what}. ${AGAIN}`);
+  }
+
+  /**
+   * Before a recovery sends a live write again: each version that it makes current, as the operation checked it. A full
+   * rollback checks none, because its versions were live already.
+   */
+  async function recheckLookupValues({ kind, target, lookup_objects: objects = [] }: PublishIntent): Promise<void> {
+    if (kind === 'rollback_full' || !target) return;
+    for (const { name, current } of objects) {
+      const why = current === undefined ? null : await whyNotMade(target.code_release as CodeReleaseId, name, current);
+      if (why === null) continue;
+      const what = `The lookup of collection "${name}" cannot go live as it was prepared: ${why}`;
+      throw new PublishError('PUBLISH_LOOKUP_REFUSED', `${what}. Live is unchanged.`);
+    }
   }
 
   /** Puts the reviewed versions of the named collections, and what live has now, on the intent. */
@@ -72,29 +92,29 @@ export function lookupSelection({ readRecord }: PublisherCore, steps: ReturnType
   }
 
   /**
-   * The collections that the commit of a migration names: new data, exactly as reviewed. One that was published since
-   * the live release the preview was made over is refused.
+   * The collections that the commit of a migration names: new data, exactly as reviewed. One of them that was published
+   * or withdrawn since the live release the preview was made over is refused, and so is one that the new code ends.
    */
   async function selectMigrationLookups(
     intent: PublishIntent,
     names: string[],
     { reviewed, live }: { reviewed: SiteReleaseRecord; live: LiveState },
   ): Promise<void> {
-    if (names.length === 0) return;
-    intent.collections = names;
+    const ended = Object.keys(live.sr.lookups ?? {}).filter((name) => ownValue(reviewed.lookups, name) === undefined);
+    if (names.length + ended.length === 0) return;
     const code = compiledBy(reviewed);
     checkLookupNames(names, await lookupsOfCode(code), code);
     const base = await readRecord('site-release', siteReleaseKey(reviewed.live_site_release!));
+    for (const name of ended) refuseSuperseded(name, { base, choice: null, live: live.sr });
+    if (names.length === 0) return;
+    intent.collections = names;
     intent.lookups = {};
     for (const name of names) {
       const state = await reviewedState(name, reviewed, code);
       intent.lookups[name] = state;
-      if (lookupMove(stateOf(base, name), state, stateOf(live.sr, name)) !== 'conflict') continue;
-      const why = `Collection "${name}" was published or withdrawn since this migration was prepared`;
-      const way = 'Prepare it again and review it';
-      throw new PublishError('PUBLISH_SUPERSEDED', `${why}. ${way}. Nothing was published.`);
+      refuseSuperseded(name, { base, choice: state, live: live.sr });
     }
   }
 
-  return { selectLookups, selectMigrationLookups };
+  return { selectLookups, selectMigrationLookups, recheckLookupValues };
 }

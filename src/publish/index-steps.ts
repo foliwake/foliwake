@@ -147,7 +147,12 @@ export function indexBuilds(core: PublisherCore) {
     return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, pictures }));
   }
 
-  return { prepareIndexes };
+  /** The addresses of the indexes that a code release serves, built or not. */
+  async function indexTargetsOf(code: CodeReleaseId): Promise<string[]> {
+    return (await indexInputsOf(code)).config?.indices.map((index) => index.target) ?? [];
+  }
+
+  return { prepareIndexes, indexTargetsOf };
 }
 
 /** Writing and verifying the index objects of a release. */
