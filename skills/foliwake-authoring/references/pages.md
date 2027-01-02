@@ -240,6 +240,7 @@ other from inside blocks. The [café site][cafe] keeps its page links in `refere
 
 - A relative path from the page file: `![A road through a forest.](./images/road.jpg)`. It must exist with exactly
   that case and stay inside the content root. Raster files only: `.jpg .jpeg .png .gif .webp .avif`.
+  An SVG is shown from the media catalog: `![A stop sign.](asset:signs/stop)`.
 - Describe what the picture shows. A purely decorative picture gets a space: `![ ](./images/line.jpg)`. Empty
   brackets warn `CONTENT_IMAGE_ALT_MISSING`.
 - A linked picture needs a name: `[![Our roads](./images/road.jpg)](/roads)`, or text next to a decorative one.

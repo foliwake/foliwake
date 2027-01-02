@@ -2,11 +2,11 @@
 // that does not depend on the state. Replay runs them on the whole entry, every change included, before it looks at
 // any request record or expectation, so an entry this reader cannot read is never mistaken for a void one.
 //
-// Entries have three schemas. The rules of each, its kinds included, are what they were when its first entry was
+// Entries have four schemas. The rules of each, its kinds included, are what they were when its first entry was
 // written: whatever stops a reader there today stops it for ever. `catalog-entry/2` has the changes of `/1` with the
-// same rules and adds to them, and so does `catalog-entry/3` with those of `/2`.
+// same rules and adds to them, and so does each later one with those of the one before it.
 import type { CatalogChange, CatalogEntry, CatalogScope, EntrySchema } from '../journal/types.js';
-import { type CatalogKinds, KINDS_1, KINDS_2, KINDS_3, kindOfExt } from './kinds.js';
+import { type CatalogKinds, KINDS_1, KINDS_2, KINDS_3, KINDS_4, kindOfExt } from './kinds.js';
 import {
   CatalogIntegrityError,
   digestOf,
@@ -192,14 +192,17 @@ const GRAMMAR_2: Grammar = {
   kinds: KINDS_2,
 };
 
-/** The latest grammar: what a writer may ask for. */
 const GRAMMAR_3: Grammar = { changes: GRAMMAR_2.changes, kinds: KINDS_3 };
+
+/** The latest grammar: what a writer may ask for. */
+const GRAMMAR_4: Grammar = { changes: GRAMMAR_3.changes, kinds: KINDS_4 };
 
 /** From the first schema to the latest; each has all that those before it have. */
 const SCHEMAS: readonly (readonly [EntrySchema, Grammar])[] = [
   ['catalog-entry/1', GRAMMAR_1],
   ['catalog-entry/2', GRAMMAR_2],
   ['catalog-entry/3', GRAMMAR_3],
+  ['catalog-entry/4', GRAMMAR_4],
 ];
 const GRAMMARS: ReadonlyMap<unknown, Grammar> = new Map(SCHEMAS);
 
@@ -235,7 +238,7 @@ function checkChange(entry: Raw, change: unknown, { changes, kinds }: Grammar): 
 export function checkItemChange(scope: CatalogScope, change: unknown, index: number): void {
   const request: Raw = { scope, [WHERE]: `change ${index + 1}` };
   must(!isObject(change) || change.op !== 'epoch.open', request, 'epoch.open is not a change of an item');
-  checkChange(request, change, GRAMMAR_3);
+  checkChange(request, change, GRAMMAR_4);
 }
 
 /** An opening holds `epoch.open` and nothing else (contract §2.2). */

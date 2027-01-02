@@ -74,7 +74,7 @@ function DropZone({ onFiles, hasRows }: { onFiles: (files: File[]) => void; hasR
         {hasRows ? 'Add more files' : 'Choose files'}
       </Button>
       <span className="text-muted-foreground text-xs">
-        or drop them here, at most {FILES_MAX} at a time: still pictures (JPEG, PNG, WebP, AVIF, GIF), recordings,
+        or drop them here, at most {FILES_MAX} at a time: still pictures (JPEG, PNG, WebP, AVIF, GIF, SVG), recordings,
         videos and any other file.
       </span>
     </div>

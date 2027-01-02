@@ -44,13 +44,24 @@ const FILES = {
 
 /** What `asset:<kind>` means here: an item of the catalog, a draft of the author, or a name nobody could check. */
 const ASSETS = {
+  drawn: {
+    kind: 'bound',
+    item: `as_${'2'.repeat(20)}`,
+    n: 1,
+    version: { sha256: 'b'.repeat(64) },
+    alt: () => null,
+  },
   bound: { kind: 'bound', item: `as_${'1'.repeat(20)}`, n: 1, version: { sha256: 'a'.repeat(64) }, alt: () => null },
   draft: { kind: 'draft', name: 'draft', alt: () => 'A draft' },
   unchecked: { kind: 'unchecked', note: { message: 'Not checked.', fix: 'Sign in.' } },
 };
 const assets = {
   resolve: async ({ reference }) => ASSETS[reference.slice('asset:'.length)],
-  describe: async ({ kind }) => {
+  describe: async ({ kind, item }) => {
+    if (item === ASSETS.drawn.item) {
+      const src = '/media/drawn.svg';
+      return { ok: true, width: 24, height: 12, src, srcset: [], stored: [{ width: 24, url: src }], isVector: true };
+    }
     const url = `/media/${kind}.png`;
     return { ok: true, width: 24, height: 12, src: url, srcset: [{ width: 24, url }] };
   },
@@ -114,6 +125,7 @@ const PLACES = {
   'a question': { front: FENCES, body: question(road), image: ROAD },
   'an art key': { body: '![Road](art:road)', image: '/media/_art/default/road.png' },
   'a picture of the media catalog': { body: '![Road](asset:bound)', image: '/media/bound.png' },
+  'an SVG, which social networks do not show': { body: '![Sign](asset:drawn)', image: NEXT },
   'a GIF': { body: '![Moving](images/moving.gif)', image: '/media/images/moving.gif' },
   'a picture without a description': { body: '![](images/road.jpg)', image: ROAD },
   'the same in a site block': { body: ':::photo\n\n![](images/road.jpg)\n\n:::', image: ROAD },

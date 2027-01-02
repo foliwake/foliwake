@@ -2,9 +2,9 @@
 // seen at once. What is not wanted any more is let go.
 import { useEffect, useRef, useState } from 'react';
 
-import { type PictureOf, thumbnail } from '../../../api/media-files';
+import { DETAIL_SIDE, type PictureOf, thumbnail } from '../../../api/media-files';
 import { useApp } from '../../../app-context';
-import type { Size } from './view-math';
+import { type Size, longSide } from './view-math';
 
 export type Copy = { kind: 'loading' } | { kind: 'failed'; message: string } | ({ kind: 'ready'; url: string } & Size);
 
@@ -17,12 +17,19 @@ const LOADING: Copy = { kind: 'loading' };
 
 const keyOf = ({ site, item, version }: PictureOf): string => JSON.stringify([site, item, version]);
 
+/** An SVG has no pixels: however small it says it is, it is looked at as closely as a large picture. */
+function enlarged(size: Size): Size {
+  const scale = Math.max(1, DETAIL_SIDE / longSide(size));
+  return { width: size.width * scale, height: size.height * scale };
+}
+
 /** The picture, ready to be drawn without a flash. */
-async function decoded(url: string): Promise<Copy> {
+async function decoded(url: string, { type }: Blob): Promise<Copy> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  return { kind: 'ready', url, width: image.naturalWidth, height: image.naturalHeight };
+  const size = { width: image.naturalWidth, height: image.naturalHeight };
+  return { kind: 'ready', url, ...(type.startsWith('image/svg') ? enlarged(size) : size) };
 }
 
 export function useCopies(wanted: readonly PictureOf[]): (of: PictureOf) => Copy {
@@ -53,7 +60,7 @@ export function useCopies(wanted: readonly PictureOf[]): (of: PictureOf) => Copy
         .then((blob) => {
           if (controller.signal.aborted) return LOADING;
           url = URL.createObjectURL(blob);
-          return decoded(url);
+          return decoded(url, blob);
         })
         .then(show, (error: unknown) => show({ kind: 'failed', message: messageOf(error) }));
     };

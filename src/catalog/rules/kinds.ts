@@ -22,7 +22,7 @@ export const KINDS_1: CatalogKinds = new Map([
   ['audio', { exts: ['mp3'], class: 'media' }],
   ['text', { exts: ['csv', 'json', 'txt'], class: 'media' }],
   ['indexed', { exts: ['fwix'], class: 'media' }],
-  // Only the variants made from an image original are delivered.
+  // What is delivered of an image is made from its original, which is never delivered itself.
   ['image', { exts: ['jpg', 'png', 'webp', 'gif', 'avif'], class: 'private' }],
 ]);
 
@@ -32,8 +32,14 @@ export const KINDS_2: CatalogKinds = new Map([...KINDS_1, ['file', { exts: ['fwd
 /** The kinds of `catalog-entry/3`: those of `/2`, and a video. */
 export const KINDS_3: CatalogKinds = new Map([...KINDS_2, ['video', { exts: ['mp4'], class: 'media' }]]);
 
+/** The kinds of `catalog-entry/4`: those of `/3`, and a picture that is an SVG. */
+export const KINDS_4: CatalogKinds = new Map([
+  ...KINDS_3,
+  ['image', { exts: ['jpg', 'png', 'webp', 'gif', 'avif', 'svg'], class: 'private' }],
+]);
+
 /** The kinds of every item: those of the latest schema. */
-export const CATALOG_KINDS: CatalogKinds = KINDS_3;
+export const CATALOG_KINDS: CatalogKinds = KINDS_4;
 
 /** The kind an extension belongs to; undefined for an extension of no kind. */
 export function kindOfExt(ext: string, kinds: CatalogKinds = CATALOG_KINDS): string | undefined {

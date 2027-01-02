@@ -16,7 +16,7 @@ import * as engineKinds from '../../dist/catalog/rules/kinds.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import { ENTRIES, JOURNAL, SCOPE, STATE, T, vector } from './helpers.js';
 import { storeOfMap } from './implementations.js';
-import { KINDS, KINDS_2, KINDS_3 } from './reference-entry.js';
+import { KINDS, KINDS_2, KINDS_3, KINDS_4 } from './reference-entry.js';
 import { replay as referenceReplay } from './reference-replay.js';
 import * as reference from './reference-store.js';
 
@@ -78,7 +78,8 @@ test('the engine kinds are the kinds of the contract, for each schema of entries
   assert.deepEqual(tableOf(engineKinds.KINDS_1), KINDS);
   assert.deepEqual(tableOf(engineKinds.KINDS_2), KINDS_2);
   assert.deepEqual(tableOf(engineKinds.KINDS_3), KINDS_3);
-  assert.equal(engineKinds.CATALOG_KINDS, engineKinds.KINDS_3, 'items have the kinds of the latest');
+  assert.deepEqual(tableOf(engineKinds.KINDS_4), KINDS_4);
+  assert.equal(engineKinds.CATALOG_KINDS, engineKinds.KINDS_4, 'items have the kinds of the latest');
 });
 
 /** The golden requests after the opening, as a caller sends them: id, principal and changes. */

@@ -27,7 +27,7 @@ export function isAssetRoute(pathname: string): boolean {
 }
 
 /** The extensions of the private key class's objects (image originals and what is derived from them). */
-const PRIVATE_KEY_EXTENSIONS = 'jpg|png|webp|gif|avif';
+const PRIVATE_KEY_EXTENSIONS = 'jpg|png|webp|gif|avif|svg';
 // An original, `private/<sha256>.<ext>`, or a derived object below `private/derived/` named by an original's hash.
 const DERIVED_OBJECT = 'derived/(?:[a-z0-9._-]+/)*[0-9a-f]{64}(?:/[a-z0-9._-]+)*';
 const PRIVATE_KEY_ROUTE = new RegExp(`^/private/(?:[0-9a-f]{64}|${DERIVED_OBJECT})\\.(?:${PRIVATE_KEY_EXTENSIONS})$`);

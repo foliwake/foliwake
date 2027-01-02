@@ -3,7 +3,7 @@
 // `version.add`, `item.edit`, `item.move`, `item.trash`, `item.restore`) and stops at anything else. Reading a store
 // (epochs, head) is in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of
 // all of them.
-import { IntegrityError, KINDS_3, checkEntryShape, digestOf, isOpening } from './reference-entry.js';
+import { IntegrityError, KINDS_4, checkEntryShape, digestOf, isOpening } from './reference-entry.js';
 
 export { IntegrityError } from './reference-entry.js';
 
@@ -81,7 +81,7 @@ function createItem(state, change, entry) {
 
 function addVersion(state, change, entry) {
   const item = activeItemAt(state, change);
-  if (!KINDS_3[item.kind].exts.includes(change.version.ext)) throw new Void('kind-differs');
+  if (!KINDS_4[item.kind].exts.includes(change.version.ext)) throw new Void('kind-differs');
   const n = item.versions.length + 1;
   item.versions.push({ ...change.version, n, ...stamp(entry) });
   item.current = n;

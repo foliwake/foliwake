@@ -109,7 +109,7 @@ With `pageImage: first`, a page without `image` gets the first picture of its te
 What counts as the first picture:
 
 - a picture in the text, also in a list, a table, a quote or a link, and a picture in a block, whichever comes first on
-  the page. It may lie beside the page or come from [Media](/guide/media);
+  the page. It may lie beside the page or come from [Media](/guide/media), but an SVG does not count;
 - a picture without a description counts. Describe it anyway;
 - a picture that only decorates does not: `![ ](./images/line.png)`, with a space between the brackets, or `alt: ""` in
   the YAML of a component. Nor do the small pictures of inline references, such as `` `sign:2.3` ``, and the pictures of
