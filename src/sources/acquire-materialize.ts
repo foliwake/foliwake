@@ -86,7 +86,7 @@ export async function materialize(
     snapshotItems,
     tables,
     named.assets,
-    privateDocuments,
+    withFiles(privateDocuments),
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
   const itemsAtSelect = async () =>
@@ -199,6 +199,10 @@ async function renderSource(
   await sweepPageCache(pageCacheDir(site.stateDir));
   return { built, linkCache };
 }
+
+/** Documents to record; null without any, so that the snapshot is the one of a source that has none. */
+const withFiles = (documents: DocumentsOutcome | null): DocumentsOutcome | null =>
+  Object.keys(documents?.files ?? {}).length > 0 ? documents : null;
 
 // ---- manifest (the snapshot stays in tmp until it is selected)
 async function snapshotRecord(

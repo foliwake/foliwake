@@ -15,7 +15,8 @@ Additive; no record, key or upload changes.
 - Responses: no reference 404 `no-store`; page missing: the page 404 headers; body missing, corrupt or store unavailable: 503 `no-store`, `Retry-After: 30`; `html_contract` inconsistency ([releases-delivery.md](releases-delivery.md) §7): 500 `no-store`; other methods 405 `Allow: GET, HEAD`. Headers: [releases-delivery.md](releases-delivery.md) §8.1.
 - **Closed blocks (2027-01-01).** The body of a page with `full` is chosen as for the page itself
   ([reader-access.md](reader-access.md) §5): `entry.body`, or `entry.full.body` for a reader whose right is confirmed. Its
-  live answer is `private, no-store` without an ETag. A preview whose code does not declare the right answers 409 with
+  live answer is `private, no-store` without an ETag. An application server asks for the full one with a signed grant
+  (§7 there), for the path with `.plain.html`. A preview whose code does not declare the right answers 409 with
   `X-Plain-Unavailable: undeclared-right`.
 - The history view and the integration review route have no plain URL (404).
 

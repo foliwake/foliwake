@@ -24,6 +24,8 @@ export function listCollectionDocuments(session: Session, scan: Scan, root: stri
   if (session.collectionDocumentRoot?.(root) !== root || scan.listedScope) {
     throw new SourceFailure('SOURCE_INVALID_OUTPUT', 'unknown collection root or incomplete scan');
   }
+  const problem = scan.documentProblems?.get(root);
+  if (problem) throw problem;
   const files = scan.collectionDocuments;
   if (!files || files.get(root)?.kind !== 'folder') {
     const shown = session.safe.shownPath(root);

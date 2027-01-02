@@ -2,6 +2,7 @@
 // Every way documents are read (a folder, a snapshot, a sync) comes through collectDocumentRows.
 import {
   type Collection,
+  type DocumentHeading,
   type DocumentMapping,
   type DocumentRow,
   KEY,
@@ -12,6 +13,7 @@ import {
 import type { JsonValue } from '@foliwake/indexed-file';
 
 import { type CodeReaders, markedDocumentLine, refuseMarkedDocument } from './access-marks.js';
+import { headingMeant, lostHeading } from './document-headings.js';
 import {
   type CollectionMarkdown,
   documentError,
@@ -109,6 +111,7 @@ interface LanguageMapping {
 function addLanguage(fields: Fields, document: CollectionDocument, mapping: LanguageMapping): void {
   const parsed = parseCollectionMarkdown(document.markdown, document.path, mapping.docs.headingStyle);
   refuseMarks(parsed, document.path, mapping);
+  refuseLostHeadings(parsed, document, mapping);
   if (parsed.preamble) documentError(document.path, 1, 'text appears before a mapped heading');
   addMetadata(fields, parsed.frontMatter, document.path, mapping);
   addSections(fields, parsed.sections, document.path, mapping);
@@ -120,6 +123,18 @@ function refuseMarks(parsed: CollectionMarkdown, path: string, mapping: Language
   if (!mapping.readers) return;
   const line = markedDocumentLine(parsed.tree, mapping.readers);
   if (line !== null) refuseMarkedDocument(path, line, fieldAt(line, parsed, mapping));
+}
+
+/** Every heading that the documents of a language may have. */
+function headingsOf({ language, docs }: LanguageMapping): DocumentHeading[] {
+  const mapped = Object.values(docs.sections).flatMap((byLanguage) => byLanguage[language] ?? []);
+  return [...mapped, ...(docs.ignoreHeadings[language] ?? [])];
+}
+
+/** Refuses a heading that is written so that it is none: its section would be a part of the one above. */
+function refuseLostHeadings(parsed: CollectionMarkdown, document: CollectionDocument, mapping: LanguageMapping): void {
+  const lost = lostHeading(document.markdown, parsed, headingsOf(mapping));
+  if (lost !== null) documentError(document.path, lost.line, lost.message);
 }
 
 /** The field that the text on a line is for; null: none. */
@@ -158,7 +173,11 @@ function fieldOf(section: DocumentSection, path: string, mapping: LanguageMappin
   if (target !== undefined) return target;
   const { language, docs } = mapping;
   const ignored = docs.ignoreHeadings[language]?.find((selector) => isHeadingOf(selector, section));
-  if (!ignored) return documentError(path, section.line, 'heading does not match a configured field');
+  if (!ignored) {
+    const meant = headingMeant(section.heading, headingsOf(mapping));
+    const wayOut = meant === null ? '' : `; write it as \`${meant}\``;
+    return documentError(path, section.line, `heading does not match a configured field${wayOut}`);
+  }
   if (section.body && !ignored.allowContent)
     documentError(path, section.line, 'ignored heading contains unmapped content');
   return null;

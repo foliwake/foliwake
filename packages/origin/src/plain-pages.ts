@@ -14,7 +14,7 @@ import { ownBranchRef } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
 import { authoredLanguage } from './page-identity.js';
 import { entryAt, entryPathOf, readPageBody } from './pages.js';
-import { perReaderHeaders, readVersion, refuseUndeclaredRight, selectVersion, versionAdded } from './reader-access.js';
+import { readVersion, refuseVersion, selectVersion, versionAdded, versionHeaders } from './reader-access.js';
 import {
   readChannelRef,
   readCodeRelease,
@@ -186,9 +186,9 @@ async function servePlain(
   }
   const code = { id: codeReleaseId, release: codeRelease };
   const chosen = await selectVersion(state, exchange, { path: entryPath, entry, code });
-  if (chosen.kind === 'undeclared') {
+  if (chosen.kind !== 'body') {
     const headers = { ...releaseHeaders, 'X-Plain-Unavailable': 'undeclared-right' };
-    return refuseUndeclaredRight(state, exchange, { path: entryPath, code, right: chosen.right }, headers);
+    return refuseVersion(state, exchange, { path: entryPath, code, refused: chosen }, headers);
   }
   const { version, stored: body } = await readVersion(chosen, entry, (digest) => readPageBody(state, entry, digest));
   const htmlContract = contentRelease.html_contract;
@@ -197,7 +197,7 @@ async function servePlain(
   const etag = version.perReader ? null : plainEtag(state, entry, parts);
   const codeHeaders = await codeReleaseHeaders(state, codeReleaseId, codeRelease);
   const pageHeaders = plainHeaders(state, { entry, pagePath }, { ...parts, etag, releaseHeaders, codeHeaders });
-  const headers = version.perReader ? perReaderHeaders(pageHeaders) : pageHeaders;
+  const headers = versionHeaders(version, pageHeaders);
   if (etag !== null && ifNoneMatchHits(exchange.req.headers['if-none-match'], etag)) {
     return send(state, exchange, 304, headers, '');
   }

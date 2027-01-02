@@ -15,7 +15,9 @@ export type ListedDocuments = ReadonlyMap<string, CollectionDocumentItem[] | nul
 export async function listWaitingDocuments(job: JobContext, session: CheckedSession, scanId: string) {
   const listed = new Map<string, CollectionDocumentItem[] | null>();
   const readable = session.has('listCollectionDocuments');
-  for (const root of job.documents?.roots.keys() ?? []) {
+  for (const [root, definitions] of job.documents?.roots ?? []) {
+    // A sync leaves it out too: other code than live reads it, and the connector cannot.
+    if (!readable && definitions.every((each) => each.optional)) continue;
     const documents = async () => listDocuments({ job, session, scanId, budget: 'job' }, root);
     const now = await (readable ? documents() : Promise.resolve(null)).catch((error: unknown) => {
       if (!(error instanceof JobFailure) || job.controller.signal.aborted) throw error;

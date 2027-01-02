@@ -41,14 +41,20 @@ function discoveryOf(site: CredentialedSite): NonNullable<OriginSite['discovery'
 }
 
 /**
+ * Who gets the closed blocks of a site: readers whom its provider confirms (FOLIWAKE_READERS), and application servers
+ * with a grant (FOLIWAKE_READER_KEYS).
+ */
+export type SiteReading = Pick<OriginSite, 'readers' | 'readerGrants'>;
+
+/**
  * For the live listener of `foliwake server` only. `slices`: large indexed files are offered in slices too
- * (FOLIWAKE_SLICES). `readers`: who gets the closed blocks of the site (FOLIWAKE_READERS).
+ * (FOLIWAKE_SLICES). `reading`: who gets the closed blocks.
  */
 export function servedSite(
   site: CredentialedSite,
   store: Store,
   slices: OriginSite['slices'] = null,
-  readers: OriginSite['readers'] = null,
+  { readers = null, readerGrants = null }: SiteReading = {},
 ): ServedSite {
   const { branchHostDomain } = site;
   const branchHosts = branchHostDomain ? { branchHostDomain, org: orgHostLabelOf(site) } : {};
@@ -62,6 +68,7 @@ export function servedSite(
     assetStreams,
     slices,
     readers,
+    readerGrants,
     liveHosts: site.liveHosts,
     previewBaseHost: site.previewBaseHost,
     previewToken: site.previewToken,
@@ -99,7 +106,7 @@ export async function followStoredSites({
   storeOf,
   log,
   slices = null,
-  readersOf = () => null,
+  readingOf = () => ({}),
   onServed = () => {},
   prepare = async (next) => next,
 }: {
@@ -108,8 +115,8 @@ export async function followStoredSites({
   storeOf: (site: CredentialedSite) => Store;
   log: { info: (line: string) => void; error: (line: string) => void };
   slices?: OriginSite['slices'];
-  /** A site's provider; when it throws, the new list is not served. */
-  readersOf?: (siteId: string) => OriginSite['readers'];
+  /** Who reads the closed blocks of a site; when it throws, the new list is not served. */
+  readingOf?: (siteId: string) => SiteReading;
   onServed?: (project: ProjectConfig) => void;
   /** Completes a loaded configuration before it is served (the one-port server's derived preview tokens). */
   prepare?: (project: ProjectConfig) => Promise<ProjectConfig>;
@@ -136,7 +143,7 @@ export async function followStoredSites({
       log.error(withoutCredentials(site));
       return false;
     });
-    const servedOf = (site: Site & CredentialedSite) => servedSite(site, storeOf(site), slices, readersOf(site.id));
+    const servedOf = (site: Site & CredentialedSite) => servedSite(site, storeOf(site), slices, readingOf(site.id));
     try {
       const served = ready.map(servedOf);
       replaceOnEveryListener(servers, served);

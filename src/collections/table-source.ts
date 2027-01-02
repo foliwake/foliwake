@@ -46,6 +46,8 @@ export interface CollectionTables {
   read(collection: Collection, model: Model, readers: CodeReaders): Promise<RawTable>;
   /** Refuses when the documents of a collection are not where it declares them, so nothing keeps them private. */
   requireDocuments(collection: Collection): Promise<void>;
+  /** Whether a working folder holds them: without the collection they would be ordinary content there at once. */
+  hasOpenDocuments(collection: Collection): Promise<boolean>;
   /** Where a collection's table is read: a folder, or a source's selected snapshot. */
   from(collection: TableSource): 'folder' | 'snapshot';
 }
@@ -139,6 +141,16 @@ async function safely<T>(collection: TableSource, read: () => Promise<T>): Promi
   }
 }
 
+/** Whether a folder holds the documents of a collection, where its code declares them. */
+const holdsDocuments = (folder: string, root: string): Promise<boolean> =>
+  checkFolderDocumentRoots(folder, [root]).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof SourceError) return false;
+      throw error;
+    },
+  );
+
 /**
  * The tables of a configured site, for one operation. With `pinned` (the snapshots the operation pinned its pages
  * with), a snapshot-mode source's table is read from exactly that snapshot, never from a later selection; without
@@ -182,6 +194,11 @@ export function siteTables(
     const { folder, files } = await snapshotDocuments(site, source, await snapshotOf(source), collection);
     return readSnapshotDocuments(folder, files, reading);
   };
+  const hasOpenDocuments = async ({ from }: Collection): Promise<boolean> => {
+    const source = site.sources.find(({ id }) => id === from.source);
+    if (!source?.enabled || !isWorkingFolder(source)) return false;
+    return holdsDocuments(await openWorkingFolder(source), from.path);
+  };
   const requireDocuments = async (collection: Collection) => {
     const source = sourceOf(site, collection);
     if (!source.enabled) return; // no page comes from it either
@@ -200,6 +217,7 @@ export function siteTables(
         return table;
       }),
     requireDocuments: (collection) => safely(collection, () => requireDocuments(collection)),
+    hasOpenDocuments: (collection) => safely(collection, () => hasOpenDocuments(collection)),
   };
 }
 
@@ -231,5 +249,6 @@ export function folderTables(root: string, sourceRoots: readonly string[] | null
       safely(collection, async () =>
         checkFolderDocumentRoots(folderOf(collection.from.source), [collection.from.path]),
       ),
+    hasOpenDocuments: async ({ from }) => holdsDocuments(folderOf(from.source), from.path),
   };
 }
