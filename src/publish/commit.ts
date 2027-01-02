@@ -31,7 +31,7 @@ type CommitFn = (intent: PublishIntent, options?: { superseded?: boolean }) => P
 
 export type CasLoopSteps = Pick<
   PublisherSteps,
-  'hook' | 'progress' | 'receipts' | 'requireSitemap' | 'requireLookups'
+  'hook' | 'progress' | 'receipts' | 'requireSitemap' | 'requireLookups' | 'recheckLookupValues'
 > &
   Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
   Pick<ReturnType<typeof precommitSteps>, 'runPrecommit'> &
@@ -90,6 +90,8 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
     await timings.phase('recheck-reviewed', () => recheckReviewed(intent, target)); // Still the reviewed preview and code (before commit_pending)
     await steps.requireSitemap(intent, target.code_release);
     if (intent.channel === 'live') await steps.requireLookups(intent);
+    // Made anew over another live release, perhaps long after its collections were checked: they are checked again.
+    if (intent.channel === 'live' && intent.rebase_count > 0) await steps.recheckLookupValues(intent);
     await runPrecommit(intent, target); // the caller's bounded check, as close to the CAS as the publisher gets
     // Contract §8.4: the cache decision of this CAS (the cache's target, or
     // null: no cache) is durable with the intent before the CAS, so a

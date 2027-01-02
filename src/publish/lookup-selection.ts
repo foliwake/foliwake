@@ -59,8 +59,8 @@ export function lookupSelection({ readRecord }: PublisherCore, steps: ReturnType
   }
 
   /**
-   * Before a recovery sends a live write again: each version that it makes current, as the operation checked it. A full
-   * rollback checks none, because its versions were live already.
+   * Before a live write is sent again by a recovery, or made anew over another live release: each version that it makes
+   * current, as the operation checked it. A full rollback checks none, because its versions were live already.
    */
   async function recheckLookupValues({ kind, target, lookup_objects: objects = [] }: PublishIntent): Promise<void> {
     if (kind === 'rollback_full' || !target) return;
