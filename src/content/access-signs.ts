@@ -8,6 +8,7 @@
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { markerTextOf } from './block-opener.js';
 import { type FoldedSource, foldSource } from './source-fold.js';
+import { type SearchedText, withWholeWords } from './whole-words.js';
 import type { Span, WrittenText } from './written-text.js';
 
 export interface AccessSign {
@@ -102,6 +103,16 @@ function isEscaped({ text, escaped }: FoldedSource, { start, end }: Span): boole
   return false;
 }
 
+/** What `pattern` finds in a text as it is and, where a line break divides a word in braces, in the whole words. */
+function spansOf(pattern: RegExp, text: string, whole: SearchedText | null): Span[] {
+  const matchesIn = (searched: string): Span[] =>
+    [...searched.matchAll(pattern)].map(({ 0: { length }, index: start }) => ({ start, end: start + length }));
+  const spans = matchesIn(text);
+  if (whole === null) return spans;
+  const all = [...spans, ...matchesIn(whole.text).map(whole.spanOf)];
+  return all.sort((a, b) => a.start - b.start);
+}
+
 interface Found extends Span, Omit<AccessSign, 'text' | 'position'> {}
 
 /** Whether a page may show it: in code, with a mistake in it. */
@@ -113,13 +124,13 @@ const chosenOf = (found: readonly Found[]): Found | undefined => found.find((eac
 /** The signs of a text, at most one for each line, in their order. */
 export function accessSigns({ text, code, position }: WrittenText, right: string): AccessSign[] {
   const folded = foldSource(text);
+  const whole = withWholeWords(folded.text);
   const patterns = patternsOf(right);
   const sourceOf = ({ start, end }: Span): Span => ({ start: folded.offsets[start], end: folded.offsets[end] });
 
   const matchesOf = (pattern: RegExp, isMark: boolean): Found[] => {
     const isInCode = holderOf(code);
-    const found = [...folded.text.matchAll(pattern)].map(({ 0: { length }, index: start }): Found => {
-      const span = { start, end: start + length };
+    const found = spansOf(pattern, folded.text, whole).map((span): Found => {
       return { ...span, onOpener: false, inCode: isInCode(sourceOf(span)), isMark };
     });
     return found.filter((each) => each.inCode || !isEscaped(folded, each));

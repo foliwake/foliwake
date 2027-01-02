@@ -60,6 +60,7 @@ test('a page of a document takes no mark, however it is written, and no backslas
     ':::note access=club.read',
     ':::anything {club.read}',
     `\`${MARK}\``,
+    '{ac\\\ncess=club.read}',
   ];
   for (const text of [...typed, '\\:\\:\\:note \\{ac**ce**ss\\=club\\.read\\}', `| a |\n|---|\n| ${MARK} |`]) {
     const page = await compiled(`${text}\n\n${SECRET}`, { ofDocument: true });
@@ -120,6 +121,9 @@ test('a long line of anything that begins a mark is read in no time', { timeout:
     backslashes: `x ${many('\\')}{access`,
     backticks: `x ${many('` ')}{access`,
     quotes: `${many('> ', 2000)}:::note {access`,
+    'line breaks in braces': `x {${many('ac\n')}`,
+    'line breaks in many braces': `x ${many('{ac\ncess ')}`,
+    'a break and blanks in braces': `x {ac\n${many(' ')}{`,
   };
   for (const [name, line] of Object.entries(LINES)) {
     const start = performance.now();
