@@ -3,7 +3,7 @@
 // next, and this file goes with them. Their oclif commands (src/cli/commands/{preview,publish}.ts)
 // call runCommand.
 // Human-readable output by default; --json prints one JSON document per command.
-import { previewRequest } from './content-requests.js';
+import { previewRequest, publishRequest } from './content-requests.js';
 import path from 'node:path';
 
 import { parseExpectedVersion } from '@foliwake/release-formats/branches';
@@ -327,7 +327,7 @@ async function runOperationOn(name: string, { args, options, config }: CommandCo
         refuseStale(content, args, options, 'live');
         refusePublishedPathClashes(content, args, 'live');
         const expect = requireExpect(options, config, args);
-        const result = await publisher.publish({ pages: args, requestedBy: 'cli', ...(expect ? { expect } : {}), ...(inputs ? { inputs } : {}) });
+        const result = await publisher.publish(publishRequest(args, options, inputs, expect));
         if (!SUCCESS.has(result.state) && REVIEW_AGAIN_CODES.has(result.code ?? '') && !options.json) {
           console.error(`Review the preview again: \`${C} preview ${args.join(' ')}\`, check it, then \`${C} publish ${args.join(' ')} --expect <new preview release>\`.`);
         }

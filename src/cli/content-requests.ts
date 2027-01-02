@@ -1,6 +1,7 @@
 // The requests that `preview` and `publish` make of the publisher, from their command lines. A member that the command
 // line does not give is left out.
-import type { PreviewRequest } from '../publish/publisher-requests.js';
+import type { ExpectedVersion } from '../publish/db.js';
+import type { PagesRequest, PreviewRequest } from '../publish/publisher-requests.js';
 import type { SourceInputs } from '../operations/source-inputs.js';
 import type { CommandOptions } from './commands.js';
 
@@ -26,4 +27,13 @@ export function previewRequest(
     ...(pinnedBase !== undefined ? { pinnedBase } : {}),
     ...(options.code ? { compilationCode: options.code } : {}),
   };
+}
+
+export function publishRequest(
+  pages: string[],
+  options: CommandOptions,
+  inputs: Inputs,
+  expect: ExpectedVersion | null | undefined,
+): PagesRequest {
+  return { ...commonOf(options, inputs), pages, ...(expect ? { expect } : {}) };
 }

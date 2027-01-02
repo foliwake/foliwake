@@ -13,7 +13,10 @@ import type { PublishIntent, PublisherDatabase } from './db.js';
 import { expectedPreview, reviewRecheck, reviewedPreviews } from './expected-version.js';
 import { reviewedBindings } from './reviewed-bindings.js';
 import { indexBuilds, indexObjects } from './index-steps.js';
+import { liveLookupSteps } from './live-lookups.js';
+import { lookupObjects } from './lookup-objects.js';
 import { lookupCode } from './lookup-code.js';
+import { lookupSelection } from './lookup-selection.js';
 import { previewLookups } from './lookup-steps.js';
 import { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
 import { createLiveCodeCheck } from './live-code.js';
@@ -64,7 +67,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   const uploadSession = (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting });
   // Who closes every page when the code has no access rules: a delivery by a Worker.
   const closedWithoutRules = deliveryCeiling !== null;
-  const lookups = lookupCode(core, settings.collections, { forEachBounded });
+  const indexes = indexBuilds(core);
+  const lookups = { ...lookupCode(core, settings.collections, { forEachBounded }), ...indexes };
   const steps = {
     closedWithoutRules,
     ...compilation,
@@ -83,10 +87,12 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store, compilation.rememberSettings),
-    ...indexBuilds(core),
     ...indexObjects(store, forEachBounded),
     ...lookups,
     ...previewLookups(core, lookups),
+    ...lookupSelection(core, lookups),
+    ...liveLookupSteps(core, lookups),
+    ...lookupObjects(core, { forEachBounded }),
     ...sitemapSteps(core, { ...compilation, uploadSession, forEachBounded, closedWithoutRules }),
     ...languageLinkSteps(core, { ...compilation, closedWithoutRules }),
     ...codeDeclarations(store),

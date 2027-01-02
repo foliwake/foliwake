@@ -1,6 +1,6 @@
 // What waits in the lookups of a preview (docs/contracts/releases-delivery.md §3.10): for each one, the records that
-// publishing it adds, removes and changes, and whether anything public changes at all. Two versions are compared through
-// their stored indexes, never their rows. A record is named by its key and scope, which a lookup makes public.
+// publishing it adds, removes and changes, and whether anything public changes at all. Two versions are compared
+// through their stored indexes, never their rows. A record is named by its key and scope, which a lookup makes public.
 import { type DiffSide, diffVersions, type EntityId } from '@foliwake/tabular-core';
 import type { SiteReleaseLookup } from '@foliwake/versioned-repository/foliwake-records';
 

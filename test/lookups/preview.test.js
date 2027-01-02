@@ -1,5 +1,5 @@
-// The lookups of a preview (docs/contracts/releases-delivery.md §3.10): which preview derives one, which keeps one, what
-// is refused and how it is told, and that nothing private and no other language gets into what is stored.
+// The lookups of a preview (docs/contracts/releases-delivery.md §3.10): which preview derives one, which keeps one,
+// what is refused and how it is told, and that nothing private and no other language gets into what is stored.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -48,7 +48,7 @@ test(
     assert.deepEqual(Object.keys(german), ['bread', 'soup']);
     assert.deepEqual(german.soup, { hint: null, minutes: 10, tags: ['warm', 'quick'], title: 'Soup (de)' });
     await assertNothingPrivate(site);
-    assert.ok(!('lookups' in (await site.release('live'))), 'live is as it was');
+    assert.deepEqual(await site.entry('live'), { target: '/data/recipes' }, 'live is as it was');
   }),
 );
 
@@ -198,7 +198,7 @@ test(
     ];
     assert.deepEqual([change.added, change.removed, change.changed], [ids, [], []]);
     const live = await collectionStatus(null, site.store, 'live');
-    assert.deepEqual(live.lookups, { current: {}, changes: [] });
+    assert.deepEqual(live.lookups, { current: { recipes: { target: '/data/recipes' } }, changes: [] });
   }),
 );
 

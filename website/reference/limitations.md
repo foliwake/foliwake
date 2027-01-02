@@ -320,8 +320,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   (`ENTITY_FILE_UNSUPPORTED`), block fields and a reference inside a reference do not work.
 - Tables are read, never written. They are CSV, JSON (an array of objects) and JSONL files of Git, folder and Drive
   sources, and Google Sheets. The `google-docs` connector reads Sheets only.
-- The collection output `lookup` is built by a preview and not published yet; `code prepare` says so
-  (`LOOKUP_NOT_PUBLISHED`).
+- The collection output `lookup` is published and not answered yet; `code prepare` says so (`LOOKUP_NOT_PUBLISHED`).
+- A lookup shows no field of type `ref` or `file`. Give the address of a picture in a `url` field.
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:
   some 5,000 entities with three texts of 300 Latin letters. Other scripts take two or three times as much.
@@ -605,7 +605,7 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - It checks presence and size. It verifies the directory of redirect parts, but damage inside a part
   can go unnoticed if the size stays the same. A redirect table with all 128 parts uses 129 of the
   graph's 300 presence checks, including one for the root, even when you select just one page.
-- It does not show code releases, query indexes, sitemaps or the versions of collection entries, and draws no line from
+- It does not show code releases, query indexes, sitemaps, lookups or the versions of collection entries, and draws no line from
   a picture of Media to its stored copies.
 - It shows at most 5 pages, 300 checked files and 32 versions back, and stops after 10 seconds. It says what it left
   out. When the live version cannot be read, it shows nothing.

@@ -55,11 +55,12 @@ export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<Publis
     const outcome = classifySelected(intent, live);
     if (outcome.conflict) {
       const detail = outcome.moved ? ` (its path moved from ${outcome.moved.from} to ${outcome.moved.to})` : '';
+      const what = `${outcome.isCollection ? 'Collection' : 'Page'} "${outcome.conflict}"`;
       return terminal(
         intent,
         'conflict',
         'PUBLISH_CONFLICT',
-        `Page "${outcome.conflict}" changed since the request${detail}; re-run the request against the current live site.`,
+        `${what} changed since the request${detail}; re-run the request against the current live site.`,
       );
     }
     if (outcome.allSatisfied && !isSitemapDue(intent, live.sr)) {

@@ -138,7 +138,7 @@ function objectToLive(
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
   Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'liveRedirects'> &
-  Pick<PublisherSteps, 'releaseSitemap' | 'noteLeftOutPages'>;
+  Pick<PublisherSteps, 'releaseSitemap' | 'noteLeftOutPages' | 'liveLookups'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
@@ -192,7 +192,12 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
       code_release: artifact.id,
       html_contract: crRecord.html_contract,
       parent: live.srId,
-      operation: { id: intent.operation_id, kind: 'site_migration', pages: [...intent.pages] },
+      operation: {
+        id: intent.operation_id,
+        kind: 'site_migration',
+        pages: [...intent.pages],
+        ...(intent.collections ? { collections: [...intent.collections] } : {}),
+      },
       created_at: ts(),
     };
     if (intent.source_revision) srRecord.source_revision = intent.source_revision;
@@ -201,6 +206,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     await steps.liveRedirects(intent, srRecord, live, entries, redirects);
     await steps.releaseSitemap(intent, srRecord, live, entries);
     await steps.noteLeftOutPages(intent, { code: srRecord.code_release, entries });
+    await steps.liveLookups(intent, srRecord, live.sr, artifact.record);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
@@ -210,7 +216,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
 }
 
 export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive'> &
-  Pick<PublisherSteps, 'liveCode' | 'commitLoop'> &
+  Pick<PublisherSteps, 'liveCode' | 'commitLoop' | 'selectMigrationLookups'> &
   ReturnType<typeof provenanceResolution> &
   Pick<ReturnType<typeof codeProvenance>, 'provenanceRepository'> &
   Pick<ReturnType<typeof codeRules>, 'refuseDefaultForSources'> &
@@ -280,6 +286,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
 
   async function commitMigration({
     preview,
+    collections,
     acceptRedirectOmissions,
     mayPublishRedirects,
     sourceRevision,
@@ -315,6 +322,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
       intent.source_revision = await resolveProvenance(codeRelease, sourceRevision ?? reviewed.sr.source_revision);
       const sourceRepository = await provenanceRepository(codeRelease, intent.source_revision);
       if (sourceRepository) intent.source_repository = sourceRepository;
+      await steps.selectMigrationLookups(intent, checkCollections(collections), { reviewed: reviewed.sr, live });
       db.saveIntent(intent, ts());
 
       const artifact = await liveCode.verify(intent.operation_id, codeRelease);

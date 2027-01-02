@@ -1,0 +1,79 @@
+// The stored objects that the lookups of a live release need (docs/contracts/releases-delivery.md §3.10): the
+// history it carries on, and, right before each live write, everything that it newly names.
+import { emptyHistory, type LookupHistory, parseLookupHistory } from '@foliwake/release-formats/lookup-history';
+import {
+  lookupFileKey,
+  lookupHistoryKey,
+  lookupVersionKey,
+  parseLookupVersion,
+} from '@foliwake/release-formats/lookups';
+
+import { digestBytes } from '../shared/canonical.js';
+import { ownValue } from '../shared/own-value.js';
+import type { Store } from '../store/types.js';
+import { STILL } from './current-lookups.js';
+import type { PublishIntent } from './db.js';
+import { PublishError } from './errors.js';
+import type { LookupObjects } from './intent-parts.js';
+import { choiceOf } from './lookup-moves.js';
+import type { ReleaseLookups } from './lookup-steps.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { boundedUploads } from './receipts.js';
+import type { SiteReleaseLookup } from './records.js';
+
+/** The history a live entry names, checked against its digest; an empty one before the first version. */
+export async function readHistory(
+  store: Pick<Store, 'get'>,
+  name: string,
+  entry: SiteReleaseLookup | undefined,
+): Promise<LookupHistory> {
+  if (entry?.history === undefined) return emptyHistory(name);
+  const object = await store.get(lookupHistoryKey(entry.history));
+  const isWhole = object.status === 'ok' && digestBytes(object.body) === entry.history;
+  const history = isWhole ? parseLookupHistory(object.body, name) : null;
+  if (history !== null) return history;
+  const what = `The history of the lookup "${name}" (${entry.history}) is missing or damaged`;
+  throw new PublishError('PUBLISH_LOOKUP_DAMAGED', `${what}, so no release can carry it on. ${STILL}`);
+}
+
+/** What a release names that live does not: looked at again before the release is committed. */
+export function newObjects(
+  { lookups = {} }: ReleaseLookups,
+  entries: Record<string, SiteReleaseLookup>,
+): LookupObjects[] {
+  return Object.entries(entries).flatMap(([name, entry]) => {
+    const was = ownValue(lookups, name);
+    const { history } = entry;
+    const current = entry.version === was?.version ? null : choiceOf(entry);
+    if (history === undefined || (current === null && history === was?.history)) return [];
+    return [{ name, history, ...(current === null ? {} : { current }) }];
+  });
+}
+
+export function lookupObjects({ store }: PublisherCore, { forEachBounded }: ReturnType<typeof boundedUploads>) {
+  /** The stored object of a digest, whole, or a refusal before the live write. */
+  async function requireObject(name: string, key: string, digest: string): Promise<Buffer> {
+    const object = await store.get(key);
+    if (object.status === 'ok' && digestBytes(object.body) === digest) return object.body;
+    throw new PublishError(
+      'PUBLISH_LOOKUP_DAMAGED',
+      `The lookup "${name}" names ${key}, which is missing or damaged. ${STILL}`,
+    );
+  }
+
+  /** Before every live write, a recovery's included: what the release newly names is there, with its digests. */
+  async function requireLookups({ lookup_objects: objects = [] }: PublishIntent): Promise<void> {
+    for (const { name, history, current } of objects) {
+      await requireObject(name, lookupHistoryKey(history), history);
+      if (current === undefined) continue;
+      const { version } = current;
+      const bytes = await requireObject(name, lookupVersionKey(version), `sha256:${version.slice('cp_'.length)}`);
+      const files = parseLookupVersion(bytes)?.files ?? [];
+      await forEachBounded(files, async ({ digest }) => {
+        await requireObject(name, lookupFileKey(digest), digest);
+      });
+    }
+  }
+
+  return { requireLookups };
+}

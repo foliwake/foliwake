@@ -36,6 +36,11 @@ export interface PagesRequest {
   acceptRedirectOmissions?: boolean;
   redirectReview?: string;
   pages?: string[];
+  /**
+   * Publish: the lookups of these collections go live as `expect.preview` has them (releases-delivery.md §3.10), with
+   * the pages in one release, or alone with `pages: []`.
+   */
+  collections?: string[];
   requestedBy?: string | null;
   /**
    * The reviewed version for publish or for unpublish with redirects. When given, publish is
@@ -109,6 +114,11 @@ export interface PrepareMigrationRequest {
 
 /** The second step: the reviewed preview goes live as it is, or not at all. */
 export interface CommitMigrationRequest {
+  /**
+   * The lookups of these collections go live as the reviewed preview has them: new data, for who may publish. The others
+   * are live's data under the new code.
+   */
+  collections?: string[];
   /** A code-only grant cannot replace the live redirect table. */
   mayPublishRedirects?: boolean;
   acceptRedirectOmissions?: boolean;

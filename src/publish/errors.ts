@@ -77,6 +77,10 @@
 //                                 A full rollback: the record of what a page shows is gone
 //   PUBLISH_LOOKUP_REFUSED        the lookup of a collection that the request names, or that a migration needs, cannot
 //                                 be built: the message says why (releases-delivery.md §3.10)
+//   PUBLISH_LOOKUP_DAMAGED        a stored object that the lookups of the release need is missing or damaged
+//   LOOKUP_TARGET_TAKEN           the address of a lookup holds the versions of another collection's lookup
+//   LOOKUP_TARGET_CHANGED         a lookup that was live has another address in the new code
+//   LOOKUP_VERSION_WITHDRAWN      the version to publish was withdrawn
 //   PUBLISH_COLLECTION_RULES_CHANGED  a publication rebased onto live code with other rules than its pages are
 //                                 bound under; a migration commit whose reviewed entries are bound to versions that
 //                                 cannot answer under its code's rules (structured-content.md §6.7, §6.8)
@@ -103,6 +107,10 @@ export type PublishErrorCode =
   | 'PUBLISH_CONFLICT'
   | 'PUBLISH_SUPERSEDED'
   | 'PUBLISH_LOOKUP_REFUSED'
+  | 'PUBLISH_LOOKUP_DAMAGED'
+  | 'LOOKUP_TARGET_TAKEN'
+  | 'LOOKUP_TARGET_CHANGED'
+  | 'LOOKUP_VERSION_WITHDRAWN'
   | 'PUBLISH_ROLLBACK_TARGET_UNKNOWN'
   | 'PUBLISH_REBASE_LIMIT'
   | 'PUBLISH_CHAIN_BROKEN'

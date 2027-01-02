@@ -1,5 +1,5 @@
-// The stored objects of a lookup (docs/contracts/releases-delivery.md §3.10): golden bytes and digests, what makes a new
-// version and what does not, the history, and parsers that refuse whatever is not exactly the format.
+// The stored objects of a lookup (docs/contracts/releases-delivery.md §3.10): golden bytes and digests, what makes a
+// new version and what does not, the history, and parsers that refuse whatever is not exactly the format.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

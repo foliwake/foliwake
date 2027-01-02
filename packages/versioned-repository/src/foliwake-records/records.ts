@@ -94,7 +94,8 @@ export interface SiteReleaseRecord extends SiteReleaseFiles {
   code_release: CodeReleaseId;
   html_contract: number;
   parent: SiteReleaseId | null;
-  operation: { id: OperationId; kind: SiteReleaseOperationKind; pages: string[] };
+  /** `collections`: those whose lookups the operation published (release-fields.ts); absent: none. */
+  operation: { id: OperationId; kind: SiteReleaseOperationKind; pages: string[]; collections?: string[] };
   /** init, promotion, code rollback: `git:<sha>`. */
   source_revision?: string;
   source_repository?: SourceRepository;
