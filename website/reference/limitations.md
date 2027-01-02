@@ -310,7 +310,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   (`ENTITY_FILE_UNSUPPORTED`), block fields and a reference inside a reference do not work.
 - Tables are read, never written. They are CSV, JSON (an array of objects) and JSONL files of Git, folder and Drive
   sources, and Google Sheets. The `google-docs` connector reads Sheets only.
-- The collection output `lookup` is checked with the site code and not published yet; `code prepare` says so
+- The collection output `lookup` is built by a preview and not published yet; `code prepare` says so
   (`LOOKUP_NOT_PUBLISHED`).
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones. **The 5 MiB hold all languages and the private fields too**:

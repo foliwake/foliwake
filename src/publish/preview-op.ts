@@ -116,7 +116,7 @@ function liveMediaOf(entries: readonly ContentEntry[]) {
 }
 
 export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'previewTable'> &
-  Pick<PublisherSteps, 'sitemapOf' | 'reportPreviewSitemap' | 'requireLive' | 'notePreviewPages'>;
+  Pick<PublisherSteps, 'sitemapOf' | 'reportPreviewSitemap' | 'requireLive' | 'notePreviewPages' | 'lookupsOfPreview'>;
 
 /** The preview site release of an intent's content and code pair. */
 export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSteps) {
@@ -184,7 +184,7 @@ export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSte
     await reportSitemap(intent, compiledBy(srRecord), previewEntries); // the code that has to go live with it
     await steps.notePreviewPages(intent, compiledBy(srRecord), previewEntries);
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
-    Object.assign(srRecord, indexFields(builtIndexes));
+    Object.assign(srRecord, indexFields(builtIndexes), await steps.lookupsOfPreview(intent, compiledBy(srRecord)));
     await writePreviewEvidence({ store, readRecord }, intent, release.content_release, intent.target.site_release);
     await upload(putSiteRelease(store, 'preview', intent.target.site_release, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

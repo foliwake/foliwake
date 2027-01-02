@@ -53,3 +53,10 @@ export function refuseOtherLive(intent: PublishIntent, expectLive: unknown, live
   intent.expect_live = expectLive;
   if (live.srId !== expectLive) throw new PublishError('PUBLISH_SUPERSEDED', `Live is ${live.srId}, not ${expectLive} as expected: it changed since you looked. Live is unchanged.`);
 }
+
+/** The collections a request names, each once; none when it has no such field. */
+export function checkCollections(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (isPageIdList(value)) return [...new Set(value)];
+  throw new PublishError('PUBLISH_BAD_REQUEST', '`collections` must be an array of collection names.');
+}

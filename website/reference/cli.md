@@ -2330,6 +2330,7 @@ foliwake preview [flags]
 | Flag | Description |
 | --- | --- |
 | `--code <value>` | an already prepared code release to compile against instead of live code |
+| `--collection <name>` | renew the lookup of this collection (several allowed) with the named pages, or alone; other lookups stay. A preview of all pages renews every one |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--content <value>` | this folder instead of the site's content sources; refused when they need the page ledger |
 | `--debug` | print the underlying error, paths included, on stderr |

@@ -66,6 +66,20 @@ export interface SitemapFilesEntry {
   urls: number;
 }
 
+/**
+ * The public part of one collection (releases-delivery.md §3.10), by the collection's name. `version` is the projection
+ * of `source` by the code of this release; both are absent while nothing is current.
+ */
+export interface SiteReleaseLookup {
+  /** The address without `.json`. */
+  target: string;
+  /** The private collection version: `cv_<64 hex>`. */
+  source?: string;
+  version?: `cp_${string}`;
+  /** Live only: the object that lists every version that was live. Absent: none was. */
+  history?: Digest;
+}
+
 /** What a site release serves beside its pages: files of their own, named here by their digests. */
 export interface SiteReleaseFiles {
   /** Private redirect table or directory. An older release with no manifest has no redirects. */
@@ -80,6 +94,8 @@ export interface SiteReleaseFiles {
   sitemap?: SitemapManifestEntry;
   /** The sitemap of site.yaml, built again for every release; absent: its code asks for none. */
   sitemap_files?: SitemapFilesEntry;
+  /** Absent: the code has no lookup, and no earlier release had one. */
+  lookups?: Record<string, SiteReleaseLookup>;
 }
 
 /**

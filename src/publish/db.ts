@@ -42,7 +42,7 @@ import type {
 import type { RetainedEntry } from './retained-entry.js';
 import type { LinkedFile } from './catalog-files.js';
 import type { RecordGateEvidence } from './size-gate.js';
-import type { ExpectedVersion, RedirectIntent, SitemapIntent, SkippedPage, SourceInput } from './intent-parts.js';
+import type { ExpectedVersion, LookupIntent, RedirectIntent, SitemapIntent, SkippedPage, SourceInput } from './intent-parts.js';
 
 export type { RetainedEntry } from './retained-entry.js';
 export type { ExpectedVersion, SkippedPage, SourceInput } from './intent-parts.js';
@@ -142,7 +142,7 @@ export interface IntentInvalidation {
  * `created_at` and `message` from their columns). Fields are added as the
  * operation advances; optional ones are absent until then.
  */
-export interface PublishIntent extends RedirectIntent, SitemapIntent {
+export interface PublishIntent extends RedirectIntent, SitemapIntent, LookupIntent {
   operation_id: OperationId;
   kind: OperationKind;
   site: string;

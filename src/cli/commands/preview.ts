@@ -1,7 +1,7 @@
 import { Flags } from '@oclif/core';
 
 import { DirectCommand } from '../DirectCommand.js';
-import { contentFlags, outputFlags, runContentCommand, timingsFlag } from '../content-command.js';
+import { collectionFlag, contentFlags, outputFlags, runContentCommand, timingsFlag } from '../content-command.js';
 
 export default class Preview extends DirectCommand {
   static summary = 'Save drafts to the protected preview (default: all valid pages)';
@@ -16,6 +16,7 @@ export default class Preview extends DirectCommand {
     ...DirectCommand.siteFlags,
     ...contentFlags,
     code: Flags.string({ description: 'an already prepared code release to compile against instead of live code' }),
+    ...collectionFlag('renew the lookup of this collection (several allowed) with the named pages, or alone; other lookups stay. A preview of all pages renews every one'),
     sync: Flags.boolean({ description: 'first sync the named pages from their sources (only their files are read again; other changed files are read too, unchanged ones kept), then preview only them' }),
     ...outputFlags,
     ...timingsFlag,

@@ -876,6 +876,24 @@ gives the same values.
 not answered any more. A reader refuses an object that is not exactly in its format. Golden vectors:
 `packages/release-formats/vectors/lookups.json`. At most 5,000 versions.
 
+**In a site release** `lookups` has an entry for each collection with one; a release without any has no such member, so
+its record keeps its bytes:
+
+```json
+"lookups": { "recipes": { "target": "/data/recipes", "source": "cv_…", "version": "cp_…", "history": "sha256:…" } }
+```
+
+`source` is the private version of the collection ([structured-content.md](structured-content.md) §4.5), and `version`
+its projection by the code of this release. Both are absent while nothing is current. A preview has no `history`.
+
+**In a preview.** A full preview derives every lookup of its code from the snapshots its pages were pinned with. One that
+cannot be built keeps the version live has, and the answer says why. An update of some pages keeps the lookups of the
+preview it updates; `collections` in the request renews the named ones, with pages or alone. A lookup that was asked for
+by name, or that a migration needs, refuses the operation (`PUBLISH_LOOKUP_REFUSED`). A version that other code projected
+is projected again from the store when the code's rules can read it (§6.8 there). The files are written before the version
+object, and both before the release record. The checks for credentials and for marks of closed blocks are those of
+entities in pages (§5.3 there); they run before anything is written.
+
 ## 4. The commit point
 
 **The commit point is the successful conditional PUT of `refs/live.json` with `If-Match: <base.ref_token>`.** Before it, nothing public changes. After it, the new site release is authoritative, even if SQLite, the publisher or the network fail before anyone learns of the success.
