@@ -2,7 +2,7 @@
 // back. Both bodies go live as they were reviewed, and no public answer, index or sitemap has a closed phrase.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
@@ -10,7 +10,8 @@ import { comparePages } from '../../dist/core/content/changes.js';
 import { readLiveSiteBlocks } from '../../dist/operations/site-content.js';
 import { blobKey, codeFileKey } from '../../dist/publish/records.js';
 import { canonicalJson, digestBytes } from '../../dist/shared/canonical.js';
-import { CLUB, GOLD, preparedCode, readySite, refusal, releasedCode, siteYaml } from './closed-pages.js';
+import { CLUB, GOLD, preparedCode, refusal, siteYaml } from './closed-pages.js';
+import { NEXT, SECRETS, TEXT, clubSite, entryOf, html, preview, previewEntry, reviewed, write } from './club-site.js';
 import { nodeOrigin } from './delivery-origins.js';
 import { cleanupAll, dbIn, git, live, open, readJson } from './helpers.js';
 import { done } from './settings-listener.js';
@@ -29,76 +30,6 @@ async function assertBodiesAsShown(site, shown) {
   }
   return entry;
 }
-
-const TEXT = 'SecretOne: more light at the same speed.';
-const NEXT = 'SecretTwo: less depth of field.';
-const TITLE = 'SecretTitle';
-const SECRETS = ['SecretOne', 'SecretTwo', TITLE, 'secret-anchor'];
-const BLOCKS = {
-  note: { fields: [{ name: 'text', type: 'text', max: null }] },
-  invite: { fields: [{ name: 'text', type: 'text' }] },
-  explanation: {
-    details: 'title',
-    fields: [
-      { name: 'title', type: 'heading', level: 3 },
-      { name: 'text', type: 'text', max: null },
-    ],
-  },
-};
-const INDEX = `version: 1
-indices:
-  quizzes:
-    include: ["/**"]
-    target: /quizzes.json
-    properties: [title, description]
-`;
-
-const block = (opener, ...content) => [opener, ...content, ':::'].join('\n\n');
-const closedBlock = (right, text) => block(`:::explanation {access=${right}}`, `### ${TITLE} {#secret-anchor}`, text);
-
-/** The quiz page; `right` null: nothing of it is closed. */
-function quizPage({ right = CLUB, text = TEXT, open = 'Which setting?' } = {}) {
-  const marked = [block(`:::invite {access=!${right}}`, 'Members see why.'), closedBlock(right, text)];
-  const blocks = [block(':::note', open), ...(right === null ? [] : marked)].join('\n\n');
-  const front = 'id: quiz\npath: /quiz\ntitle: Camera quiz\ndescription: Two settings.\nauthoring: blocks-v3\n';
-  return `---\n${front}---\n\n# Camera quiz\n\n${blocks}\n`;
-}
-
-const write = ({ ws }, page) => writeFile(path.join(ws, 'content', 'quiz.md'), quizPage(page));
-
-/** A site with the club's blocks, whose generated descriptor declares them; live code has `yaml`. */
-async function clubSite(t, yaml = siteYaml(CLUB, 'sitemap: true\n')) {
-  const hooks = {};
-  const site = await readySite(t, { hooks, liveUrl: 'https://club.example.com' });
-  for (const [name, definition] of Object.entries(BLOCKS)) {
-    await mkdir(path.join(site.ws, 'components', name), { recursive: true });
-    await writeFile(path.join(site.ws, 'components', name, `${name}.json`), JSON.stringify(definition));
-  }
-  const file = path.join(site.ws, 'components', 'components.json');
-  const descriptor = JSON.parse(await readFile(file, 'utf8'));
-  for (const name of Object.keys(BLOCKS)) descriptor.components[name] = { css: false, js: false };
-  await writeFile(file, JSON.stringify(descriptor));
-  await writeFile(path.join(site.ws, 'query.yaml'), INDEX);
-  git(site.ws, 'add', 'query.yaml');
-  const codeRelease = await releasedCode(site, yaml);
-  done(await site.publisher.publish({ pages: ['home'] }));
-  return { ...site, hooks, codeRelease };
-}
-
-const preview = async ({ publisher }, request = { pages: ['quiz'] }) =>
-  done(await publisher.preview(request)).siteRelease;
-const reviewed = async (site, id) =>
-  done(await site.publisher.publish({ pages: ['quiz'], expect: { preview: id } })).siteRelease;
-const entryOf = async ({ store }) => (await live(store)).cr.entries['/quiz'];
-
-async function previewEntry({ store }) {
-  const ref = await readJson(store, 'refs/preview.json');
-  const sr = await readJson(store, `preview/site-releases/${ref.site_release}.json`);
-  return (await readJson(store, `preview/content-releases/${sr.content_release}.json`)).entries['/quiz'];
-}
-
-const html = async ({ store }, digest, prefix = '') =>
-  (await store.get(`${prefix}${blobKey(digest)}`)).body.toString('utf8');
 
 test('both bodies go from the preview to live as they are, and a rollback brings the text back', async (t) => {
   const site = await clubSite(t);
@@ -286,6 +217,24 @@ test('a page that cannot be compiled leaves live as it is, with both bodies', as
     await refusal(store, 'PUBLISH_CONTENT_INVALID', () => publisher.publish({ pages: ['quiz'] }));
   }
   assert.deepEqual(await entryOf(site), before);
+});
+
+test('a page with marks does not go out as the header of another one, and live stays as it is', async (t) => {
+  const site = await clubSite(t, siteYaml(CLUB, 'sitemap: true\nchrome: { footer: /end }\n'));
+  const { store, publisher, ws } = site;
+  await write(site, {});
+  const front = 'id: other\npath: /other\ntitle: Other\nheader: /quiz\nauthoring: blocks-v3\n';
+  await writeFile(path.join(ws, 'content', 'other.md'), `---\n${front}---\n\n# Other\n\nText.\n`);
+  for (const operation of ['preview', 'publish']) {
+    const message = await refusal(store, 'ACCESS_UNSUPPORTED', () =>
+      publisher[operation]({ pages: ['quiz', 'other'] }),
+    );
+    assert.match(message, /quiz.*the header or footer of other pages/);
+  }
+  // With the closed page live, the page that names it stops as well.
+  await reviewed(site, await preview(site));
+  await refusal(store, 'ACCESS_UNSUPPORTED', () => publisher.publish({ pages: ['other'] }));
+  assert.equal((await entryOf(site)).full.right, CLUB);
 });
 
 test('code without the right that goes live meanwhile stops the publication', async (t) => {

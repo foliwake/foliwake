@@ -184,7 +184,7 @@ async function serveBranchPage(
     path: pathname,
     entry,
     entries,
-    codeReleaseId,
+    code: { id: codeReleaseId, release: records.codeRelease },
     shell: records.shell,
     htmlContract: records.contentRelease.html_contract,
     // Not X-Preview-Release: a bare release means the plain host's pair, and this page has other code.
