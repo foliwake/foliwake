@@ -176,7 +176,7 @@ describe('sites.create hardening', { timeout: 180_000, skip: SKIP_STORE }, () =>
     assert.deepEqual((await readdir(path.dirname(cfg))).filter((name) => name.endsWith('.tmp')), [], 'no temporary file left (the lock file stays: removing it would let two writers lock two files)');
   });
 
-  test('crash windows: after the folders were claimed, after registration, and with an abandoned operation; recovery then a retry finish the site', async () => {
+  test('crash windows: after the folders were claimed, after registration, and with an abandoned operation; the next create finishes the site', async () => {
     buckets.add(`${prefix}-crash1`);
     buckets.add(`${prefix}-crash2`);
     buckets.add(`${prefix}-crash3`);
@@ -205,16 +205,19 @@ describe('sites.create hardening', { timeout: 180_000, skip: SKIP_STORE }, () =>
       const core = again.core;
       const settings = await again.runtime.siteSettings('crash3');
       const table = await openOperationTable(settings.dbPath);
+      let abandoned;
       try {
-        table.accept({ kind: 'create', org: 'acme', site: 'crash3', input: { site: 'crash3', org: 'acme', repository: null, code: null }, principal: 'account:acc_u1', idempotencyKey: null, requestHash: 'x', leaseUntil: Date.now() - 60_000, now: new Date() });
+        const { row } = table.accept({ kind: 'create', org: 'acme', site: 'crash3', input: { site: 'crash3', org: 'acme', repository: null, code: null }, principal: 'account:acc_u1', idempotencyKey: null, requestHash: 'x', leaseUntil: Date.now() - 60_000, now: new Date() });
+        abandoned = row.operation.id;
       } finally {
         table.close();
       }
-      assert.equal((await coreErrorOf(core.sites.create({ site: 'crash3', code: good, expect: { absent: true } }))).coreError.code, 'SITE_CREATION_BUSY');
-      const recovered = await core.operations.recover({ site: 'crash3', waitMs: null });
-      assert.deepEqual(recovered.operations.map((o) => [o.kind, o.state]), [['create', 'failed']]);
-      const done = await waitFor(core, 'crash3', (await core.sites.create({ site: 'crash3', code: good, expect: { absent: true } })).id);
+      // The next create settles the abandoned one itself, and goes on.
+      const { id } = await core.sites.create({ site: 'crash3', code: good, expect: { absent: true } });
+      const done = await waitFor(core, 'crash3', id);
       assert.equal(done.state, 'succeeded', JSON.stringify(done.error));
+      assert.notEqual(id, abandoned);
+      assert.equal((await waitFor(core, 'crash3', abandoned)).state, 'failed');
       // Finished: the id is taken for good, and no bundle stays behind.
       assert.equal((await coreErrorOf(core.sites.create({ site: 'crash3', code: good, expect: { absent: true } }))).coreError.code, 'SITE_EXISTS');
       await assert.rejects(stat(path.join(dir, 'state/crash3/creation')), { code: 'ENOENT' });
