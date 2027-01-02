@@ -1,6 +1,6 @@
 // Signed grants behind Varnish, with the rules for one site and for several: an answer to a grant never comes from the
-// cache and never goes into it. With rules from before grants a stored public page may come back, and it says nothing of
-// a grant, so an app cannot take it for the full one. Real Varnish containers; needs Docker.
+// cache and never goes into it. With rules from before grants a stored public page may come back, and it says nothing
+// of a grant, so an app cannot take it for the full one. Real Varnish containers; needs Docker.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
