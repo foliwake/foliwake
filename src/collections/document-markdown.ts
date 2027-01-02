@@ -20,6 +20,8 @@ export interface DocumentSection {
   heading: string;
   depth: number;
   line: number;
+  /** The last line of the heading itself; an underlined one has two and more. */
+  endLine: number;
   body: string;
 }
 
@@ -105,6 +107,7 @@ export function parseCollectionMarkdown(text: string, file: string, headingStyle
     heading: plainText(node.children).trim().normalize('NFC'),
     depth: node.depth,
     line: node.position!.start.line,
+    endLine: node.position!.end.line,
     body: text.slice(node.position!.end.offset, startOf(headings[index + 1])).trim(),
   }));
   const preamble = text.slice(yaml?.position?.end.offset ?? 0, startOf(headings[0])).trim();

@@ -95,7 +95,7 @@ export function createSourceSessionContext(
     dataExtensions: job.options.dataExtensions,
     ignoresPath: sourceIgnores(job.source),
     ...sessionTables(job.tables?.requests),
-    collectionDocumentRoot: job.documents?.rootOf,
+    collectionDocumentRoot: job.documents?.roots.size ? job.documents.rootOf : undefined,
   });
 }
 

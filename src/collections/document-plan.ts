@@ -1,5 +1,7 @@
 // Which folders of documents one source sync reads (structured-content.md §5.7): those of the live code, of the
-// working tree, of the code waiting in preview and of the prepared code a migration sync names.
+// prepared code a migration sync names, of the code waiting in preview and of the working tree. A folder that only
+// other code than live names is private only while nothing of live is in it: otherwise the sync would lose that, so the
+// folder stays ordinary content, and what the other code misses is a warning for it.
 import { JobFailure } from '../sources/job-errors.js';
 import { documentCollections, documentRootOf } from './document-roots.js';
 import type { DocumentReading } from './document-records.js';
@@ -11,9 +13,26 @@ export interface DocumentDefinition extends DocumentReading {
   optional: boolean;
 }
 
+/** Why a root of other code than live is not read. */
+export interface DocumentRootProblem {
+  root: string;
+  message: string;
+}
+
 export interface DocumentSyncPlan {
+  /** Root → what reads it; the roots of live code come first. */
   roots: ReadonlyMap<string, DocumentDefinition[]>;
   rootOf: (relative: string) => string | null;
+  /** The roots of other code that are left out. */
+  problems: readonly DocumentRootProblem[];
+}
+
+/** What live has in the source: a folder that holds any of it is not taken away for other code. */
+export interface LiveInputs {
+  /** The tables that live code reads. */
+  tables: readonly string[];
+  /** The pages and media of the selected snapshot. */
+  files: readonly string[];
 }
 
 const keyOf = ({ collection, model, readers }: DocumentReading): string => JSON.stringify([collection, model, readers]);
@@ -31,34 +50,76 @@ function definitionsOf(site: CodeCollections | null | undefined, source: string)
   });
 }
 
-function refuseOverlap(paths: readonly string[]): void {
-  for (const root of paths) {
-    const others = paths.filter((other) => other !== root);
-    if (documentRootOf(others)(root) === null) continue;
-    const message = `document collection roots overlap or differ only by case: ${root}`;
-    throw new JobFailure('COLLECTION_CONFIG_INVALID', message, 'rejected');
-  }
+/** The definitions of the codes, in the order in which they get a folder; the one that decides comes first. */
+function definitionsInOrder(configs: CollectionConfigs, source: string): DocumentDefinition[] {
+  const { live, prepared, waiting, workingDocuments: working } = configs;
+  const isFirst = live === null;
+  const others = isFirst ? [prepared, waiting] : [prepared, waiting, working];
+  const deciding = definitionsOf(isFirst ? working : live, source).map((each) => ({ ...each, optional: false }));
+  const optional = others.flatMap((site) => definitionsOf(site, source));
+  return [...deciding, ...optional.map((each) => ({ ...each, optional: true }))];
 }
 
+const isIn = (root: string) => {
+  const rootOf = documentRootOf([root]);
+  return (path: string): boolean => rootOf(path) !== null;
+};
+
+/** Why other code cannot have `root`, beside the roots that are taken; null: it can. */
+function conflictOf(root: string, taken: Iterable<string>, live: LiveInputs): string | null {
+  const isInside = isIn(root);
+  const overlapping = [...taken].find((other) => isInside(other) || isIn(other)(root));
+  if (overlapping !== undefined) return `it overlaps the folder ${overlapping} of another collection of documents`;
+  const table = live.tables.find(isInside);
+  if (table !== undefined) return `the table ${table} in it is read by live code`;
+  const files = live.files.filter(isInside).length;
+  return files === 0 ? null : `${files} file(s) in it are pages or media of the selected content`;
+}
+
+const leftOut = (root: string, { collection }: DocumentReading, why: string): DocumentRootProblem => ({
+  root,
+  message:
+    `collection "${collection.name}" of code that is not live: the folder ${root} is not read as documents, because ` +
+    `${why}. Keep the documents in a folder of their own, or release what uses this one first`,
+});
+
 /** The plan of a sync of `source`; undefined when no code reads documents from it. */
-export function planDocumentSync(configs: CollectionConfigs, source: string): DocumentSyncPlan | undefined {
+export function planDocumentSync(
+  configs: CollectionConfigs,
+  source: string,
+  live: LiveInputs,
+): DocumentSyncPlan | undefined {
   const roots = new Map<string, DocumentDefinition[]>();
-  const codes = [
-    { site: configs.live, optional: false },
-    { site: configs.workingDocuments, optional: configs.live !== null },
-    { site: configs.waiting, optional: true },
-    { site: configs.prepared, optional: true },
-  ];
-  for (const { site, optional } of codes) {
-    for (const reading of definitionsOf(site, source)) {
-      const root = reading.collection.from.path;
-      const definitions = roots.get(root) ?? [];
-      if (!hasDefinition(definitions, reading)) definitions.push({ ...reading, optional });
-      roots.set(root, definitions);
+  const problems: DocumentRootProblem[] = [];
+  for (const definition of definitionsInOrder(configs, source)) {
+    const root = definition.collection.from.path;
+    const known = roots.get(root);
+    if (known !== undefined) {
+      if (!hasDefinition(known, definition)) known.push(definition);
+      continue;
     }
+    const why = definition.optional ? conflictOf(root, roots.keys(), live) : null;
+    if (why === null) roots.set(root, [definition]);
+    else problems.push(leftOut(root, definition, why));
   }
-  if (roots.size === 0) return undefined;
-  const paths = [...roots.keys()].sort();
-  refuseOverlap(paths);
-  return { roots, rootOf: documentRootOf(paths) };
+  if (roots.size === 0 && problems.length === 0) return undefined;
+  return { roots, rootOf: documentRootOf([...roots.keys()]), problems };
+}
+
+/** Whether live code reads documents, so that a sync of named items must list the whole source. */
+export const hasLiveRoot = (plan: DocumentSyncPlan | undefined): boolean =>
+  [...(plan?.roots.values() ?? [])].flat().some((definition) => !definition.optional);
+
+/**
+ * The plan for a connector that reads no documents. Live code that needs them stops the sync; the folders of other code
+ * are left out.
+ */
+export function planWithoutDocuments(plan: DocumentSyncPlan, plugin: string): DocumentSyncPlan {
+  const unable = `plugin "${plugin}" reads no documents of collections`;
+  const definitions = [...plan.roots].flatMap(([root, [first]]) => ({ root, first: first! }));
+  if (definitions.some(({ first }) => !first.optional)) {
+    throw new JobFailure('COLLECTION_DOCUMENTS_UNSUPPORTED', unable, 'rejected');
+  }
+  const problems = [...plan.problems, ...definitions.map(({ root, first }) => leftOut(root, first, unable))];
+  return { roots: new Map(), rootOf: () => null, problems };
 }

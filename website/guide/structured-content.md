@@ -132,9 +132,12 @@ Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
 - **A heading names a localized field.** The text up to the next heading is its value. Where a title occurs on several
   levels, write `{ "heading": "Name", "depth": 1 }`. With `"headingStyle": "atx"` only `#` headings count, so a line of
   dashes below a text makes no heading.
-- **Nothing is skipped silently.** An unknown heading or front matter name, a heading twice and a missing required text
-  stop the sync with the file and line. Name headings that only structure the document in `ignoreHeadings`, by language.
-  With `{ "heading": "Sources", "depth": 2, "allowContent": true }` their text is left out too.
+- **Mistakes stop the sync, with the file and line:** an unknown heading or front matter name, a heading twice and a
+  missing required text. Name headings that only structure the document in `ignoreHeadings`, by language. With
+  `{ "heading": "Sources", "depth": 2, "allowContent": true }` their text is left out too.
+- **A line that says only the title of a section must be its heading.** With `**Notes**` or `#Notes` instead of `# Notes`
+  the private notes would be a part of the public text above. Such a line is refused, also in a list, a quote or code,
+  and so is a code fence that is never closed. The word inside a sentence is fine.
 - **A required text is required in every language.** A missing translation stops the sync, so no page shows another
   language in its place. Leave `required` out for texts that may be missing. (In a table, one language is enough.)
 - Front matter can hold lists and nested objects for a `json` field. Lists keep their order.
@@ -144,10 +147,16 @@ Its neighbour `fr.md` has the French name below `# Nom`, and no front matter.
 document with a mark such as `{access=club.read}` stops the sync, and the message names the file, the line and the field.
 In a table a mark in a public field is an error on each page that shows the collection.
 
-**The folder is private.** No document in it becomes a page, also one with the front matter of a page. So that this can
-never fail silently, Foliwake refuses previews, publications and code releases when the site does not have the setting
-[`collections`](#turn-it-on) (`COLLECTION_DOCUMENTS_OFF`), or when the folder is not there, spelled exactly as in `path`
+**The folder is private.** No document in it becomes a page, also one with the front matter of a page. Foliwake refuses
+previews, publications and code releases when the site does not have the setting [`collections`](#turn-it-on)
+(`COLLECTION_DOCUMENTS_OFF`), and when the folder is not there, spelled exactly as in `path`, or holds no entity
 (`COLLECTION_DOCUMENTS_MISSING`). Use the folder for these documents only: a picture in it is refused.
+
+- **Check `path` yourself when several folders hold documents.** Foliwake cannot know that `path` names the wrong one:
+  the documents in the other folder are ordinary content then, and pages where their front matter makes them.
+- **Move the documents out of the content before you take the collection out of the code.** Without the collection their
+  folder is ordinary content again. A release of such code is refused while a working folder still holds them
+  (`COLLECTION_DOCUMENTS_LEFT`). Git and Drive are not checked: the next sync reads what is there.
 
 Documents are read from Markdown folders, Git and Google Drive. In a Drive folder whose source has `"docs": "read"`, a
 Google Docs document named `en` can take the place of `en.md`. Use heading styles for the headings and a

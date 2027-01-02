@@ -825,6 +825,19 @@ collection has no place for a warning. The refusal names the record, the languag
 field. It comes wherever documents are read: in a sync (a warning for code that is not live), a preview, a publication,
 `collection check` and `foliwake dev`.
 
+**A heading that is not read as one** would put its section, perhaps a private one, into the field above it. So a line
+that says the title of a configured or an ignored heading of its language, and is not read as that heading, is refused
+with the record, the language, the line and how to write the heading.
+
+- A line is compared by its letters and digits: without case, accents, spaces, signs, HTML tags, anchors and the address
+  of a link, with look-alike letters and character references resolved (`source-fold.ts`), also behind the number of a
+  list item or one stray letter. Two lines that say a title together count too. It is so in lists, quotes, tables,
+  emphasis, code and comments, and for an underlined title with `headingStyle: "atx"`. A sentence that holds the word is
+  text. A value that is nothing but such a title cannot be written.
+- Refused as well: a line outside code that begins with `#` directly before a letter (`\#` shows the sign), a line that
+  begins with `#`, is no heading and is one typing mistake away from a title, and a code fence or an HTML comment that
+  is never closed. An unknown heading is refused anyway; its message names the title it seems to mean.
+
 **Lists and objects.** A front matter value of a `json` field may be a list or an object, nested to 16 levels. The order
 of a list is part of the value and of the version; the order of the names in an object is not.
 
@@ -835,28 +848,37 @@ working folder, one or several sources, a selected snapshot, a folder given with
 - Without the site setting `collections` nothing would read the documents, so code that declares them is refused
   (`COLLECTION_DOCUMENTS_OFF`) by `code prepare`, a code release, a preview, a publication, a migration, a sync and
   every command that opens the site's content.
-- A root that is not there, spelled exactly so, may be a misspelt one, whose real documents would be pages. A code
+- A root that is not there, spelled exactly so, or that holds no record (a folder with a Markdown document), may be the
+  wrong one, and the real documents would be pages. A wrong folder that holds records cannot be told from the right one. A code
   release, a preview, a publication and a migration are refused (`COLLECTION_DOCUMENTS_MISSING`), and so is a snapshot
   that no sync took with the root (`COLLECTION_NEEDS_SYNC` for a command that opens the content). `code prepare` does
   not ask for the root: the documents of new code are read by `source sync --code`, which needs the prepared code. A
   disabled source is not asked either, since no page comes from it.
-- A code rollback is never refused for this; the next preview or publication is.
+- Without the collection in the code its folder is ordinary content again. A code release without it is refused
+  (`COLLECTION_DOCUMENTS_LEFT`) while an enabled working folder still holds the documents. Of a synced source the
+  selected snapshot keeps them private, and the next sync reads the folder as content.
+- A code rollback is never refused for any of this; the next preview or publication is.
 
 **Acquisition.** The plugin is told the roots in `create()` (`SessionContext.collectionDocumentRoot`). It lists the
 whole source, leaves the roots out of its items, and gives their files to the engine (`listCollectionDocuments`,
 `readCollectionDocument`, [content-source-plugins.md](content-source-plugins.md) §4). `git-markdown` and
-`google-drive-markdown` can; a sync of any other source that code reads documents from is refused
+`google-drive-markdown` can; a sync of any other source that live code reads documents from is refused
 (`COLLECTION_DOCUMENTS_UNSUPPORTED`). In a Drive folder with `"docs": "read"` a native Google Docs document is a
 document too: its heading styles are the headings, its `page` table the front matter.
 
-- **Roots** are those of the live code, of the code waiting in preview, of a migration sync's prepared code, and of the
+- **Roots** are those of the live code, of a migration sync's prepared code, of the code waiting in preview, and of the
   working tree, so that documents are read before the first code release. The rules of §5.5 hold: live code decides, and
-  what only other code reads is a warning when it fails, and spends the waiting code's requests. While there is no live
-  code, the working tree decides.
+  what only other code reads is a warning when it fails, spends the waiting code's requests, and uses the room that live
+  leaves in the snapshot budget. While there is no live code, the working tree decides.
+- **Other code takes nothing from live.** A root that live code does not name is left out, and its collection gets a
+  warning (`COLLECTION_CONFIG_INVALID`), when it overlaps a root taken before it, when a table that live code or its
+  redirects read is in it, when the selected snapshot has pages or media in it, and when the connector reads no
+  documents. Its folder is then the ordinary content it was. Documents for new code belong in a folder of their own.
 - **Kept documents.** A document whose listed fingerprint is the one recorded with the selected snapshot is taken from
   that snapshot and not read. `source sync --full`, other settings, credentials or another plugin version read all
   again.
-- **A sync of named items** lists the whole source and reads every page (`SCOPED_UNSUPPORTED`).
+- **A sync of named items** lists the whole source and reads every page when live code reads documents
+  (`SCOPED_UNSUPPORTED`). When only other code does, it stays one, and keeps the documents of its base snapshot.
 - **In the snapshot** the bytes are beside the pages, never among them, each once:
   `collection-documents/<sha256 hex>`. The manifest's `collection_documents` has root → path below it → digest; the
   acquisition record's `documents` has the fingerprints in the same shape. Neither member exists on a source without
@@ -1249,7 +1271,8 @@ nothing and changes no entry digest. `--assert` checks these claims on a run.
 | `COLLECTION_TABLE_MISSING` | the source has no regular file at a collection's `from.path` (in Drive: none in the listing under the root, or a shortcut there), or no Sheet there, or the Sheet has no such grid tab, or the Sheet left the source while it was read (§5.4, §5.5, §5.6) |
 | `COLLECTION_TABLE_INVALID` | a file names a `tab` (§5.5); in a working folder, `from.path` is not a `.csv`, `.json` or `.jsonl` file (a folder holds no Sheets) |
 | `COLLECTION_DOCUMENTS_OFF` | code reads documents, and the site does not have the setting `collections` (§5.7) |
-| `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so (§5.7) |
+| `COLLECTION_DOCUMENTS_MISSING` | the folder of a collection's documents is not in the content, spelled exactly so, or holds no record (§5.7) |
+| `COLLECTION_DOCUMENTS_LEFT` | a code release drops a collection of documents, and a working folder still holds them (§5.7) |
 | `COLLECTION_DOCUMENTS_UNSUPPORTED` | the source's plugin reads no documents of collections (§5.7) |
 | `COLLECTION_SECRET` | a public field's value holds a credential value of the site (§5.3, P6) |
 | `ACCESS_UNSUPPORTED` | on a site with `readers`, a document (§5.7) or a public text of a table (§5.3) has the mark of a closed block |
